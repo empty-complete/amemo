@@ -69,11 +69,17 @@ test("не открылась: так и сказано, «Повторить» 
     await userEvent.click(button);
   // the site does not answer; the other one gave what is no picture
   await waitFor(() => expect(images()).toHaveLength(1));
-  fireEvent.error(images()[0] as HTMLElement);
+  const broken = images()[0] as HTMLImageElement;
+  const src = broken.getAttribute("src");
+  fireEvent.error(broken);
   await waitFor(() => expect(rows()).toEqual([ru.text.picture_failed, ru.text.picture_failed]));
+  expect(images()).toEqual([]);
 
+  // the copy that did not open is named: the service brings another one, and it stands at another address
   await userEvent.click(screen.getAllByRole("button", { name: ru.region.retry })[1] as HTMLElement);
   await waitFor(() => expect(images()).toHaveLength(1));
+  expect(picturesMock.asked.at(-1)).toMatchObject({ urls: [PLAN], load: true, broken: [PLAN] });
+  expect(images()[0]?.getAttribute("src")).not.toBe(src);
   loaded();
   await waitFor(() => expect(states()).toEqual(["failed", "here"]));
 });

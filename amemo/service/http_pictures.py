@@ -1,11 +1,12 @@
 """Картинки по адресу в тексте записи (amemo/pictures.py; спецификация веб-интерфейса, «Текст записи»).
 
-POST /pictures {urls, ref?, typed?, load?} — что стоит на месте каждого адреса: here — картинка здесь, её адрес у
-  службы в src; ask — ждёт «Показать»; failed — не открылась. С сайта без load берётся только набранное рукой
+POST /pictures {urls, ref?, typed?, load?, broken?} — что стоит на месте каждого адреса: here — картинка здесь, её
+  адрес у службы в src; ask — ждёт «Показать»; failed — не открылась. С сайта без load берётся только набранное рукой
   человека: адрес, который его рука впервые внесла в запись ref, или адрес из typed — его набранного текста, который
-  ещё не стал версией. load — нажатие «Показать» или «Повторить»: берётся всё названное. Без ref (запись не здесь)
-  своей руки нет. obj:<id> — картинка своих документов. Только человек; на сервере команды — и читатель.
-GET /pictures/{id} — байты картинки; id — sha256 её адреса."""
+  ещё не стал версией. load — нажатие «Показать» или «Повторить»: берётся всё названное, чего здесь нет, и broken —
+  то, чья копия у страницы не открылась. Без ref (запись не здесь) своей руки нет. obj:<id> — картинка своих
+  документов. Только человек; на сервере команды — и читатель.
+GET /pictures/{id} — байты картинки; id — sha256 её адреса, v — отметка копии: по ней браузер отличает новую."""
 from __future__ import annotations
 
 from starlette.concurrency import run_in_threadpool
@@ -18,7 +19,7 @@ from . import problems, session
 from .app import API
 from .http_v1 import FILE_HEADERS, FileCopy, _body, _call, _owner
 
-KEEP = "private, max-age=31536000, immutable"       # адрес картинки не меняется, и она под ним тоже
+KEEP = "private, max-age=31536000, immutable"       # взятая заново стоит под другим адресом (v)
 
 
 def _addresses(body: dict, name: str) -> list[str]:
@@ -34,6 +35,7 @@ async def post_pictures(request: Request) -> JSONResponse:
         session.person_only(request, "fetching pictures")
     body = await _body(request)
     urls, typed, ref = _addresses(body, "urls"), set(_addresses(body, "typed")), body.get("ref")
+    broken = set(_addresses(body, "broken"))
     if ref is not None and not isinstance(ref, str):
         raise problems.Problem(400, "bad_request", "ref: a string is required")
     load, agent = body.get("load") is True, _owner(request)
@@ -42,7 +44,7 @@ async def post_pictures(request: Request) -> JSONResponse:
         own = {url: pictures.own(conn, url) for url in urls if url.startswith("obj:")}
         away = [url for url in urls if url not in own and not pictures.kept(url)]
         if load:
-            return own, away
+            return own, [url for url in urls if url in away or url in broken and url not in own]
         if ref is None or not away:
             return own, []
         hand = pictures.by_hand(conn, records.resolve(conn, ref)[1], away, agent=agent)
@@ -50,13 +52,14 @@ async def post_pictures(request: Request) -> JSONResponse:
 
     own, asked = await _call(request, read)
     if asked:                                       # соединение с базой уже отдано: сайт может отвечать долго
-        await run_in_threadpool(pictures.load, asked)
+        await run_in_threadpool(pictures.load, asked, again=broken)
 
     def answer(url: str) -> dict:
         if url in own:
             src = own[url]
         else:
-            src = f"{API}/pictures/{pictures.name_of(url)}" if pictures.kept(url) else None
+            copy = pictures.kept(url)
+            src = f"{API}/pictures/{pictures.name_of(url)}?v={copy}" if copy else None
         if src is not None:
             return {"url": url, "state": "here", "src": src}
         lost = url in own or url in asked or not pictures.reachable(url)

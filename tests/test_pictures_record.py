@@ -1,5 +1,7 @@
 """POST /pictures: чей адрес картинки, тот и решает, ждёт ли она нажатия (amemo/pictures.py, by_hand). Сайт здесь —
 подмена pictures.fetch: сам он проверен в tests/test_pictures.py. Настоящая база (PostgreSQL 18)."""
+import os
+
 import pytest
 
 import contract
@@ -125,6 +127,24 @@ def test_a_picture_that_did_not_open_is_asked_again_only_by_a_press(start, asked
     problem(many, 400, "bad_request", PATH, "post")
     program = client.post(f"{V1}{PATH}", json={"urls": [lost], "load": True}, headers={"X-Amemo-Agent": BOT})
     problem(program, 403, "person_required", PATH, "post")
+
+
+def test_a_copy_that_does_not_open_is_taken_again_by_a_press_and_stands_till_then(start, asked):
+    client, lost = start(person=True), "https://example.org/lost.png"
+
+    def press(url, *broken) -> str:
+        assert look(client, url, load=True, broken=list(broken)) == ["here"]
+        return client.post(f"{V1}{PATH}", json={"urls": [url]}).json()["items"][0]["src"]
+    press(MINE)
+    os.utime(pictures.file_of(pictures.name_of(MINE))[0], (1, 1))              # взята давно
+    first = press(MINE)
+    assert press(MINE) == first and asked == [MINE]                             # второе окно: сайт не спрошен
+    again = press(MINE, MINE)
+    assert again != first and asked == [MINE, MINE]                             # другой адрес: не из памяти браузера
+    assert contract.check(client.get(again), "/pictures/{id}") == PNG
+    pictures._save(lost, PNG)
+    src = press(lost)
+    assert press(lost, lost) == src and asked[2:] == [lost]                     # сайт молчит: прежняя копия стоит
 
 
 def test_a_picture_of_the_own_documents_is_its_current_version(start, kb, docs, asked):

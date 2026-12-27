@@ -297,9 +297,9 @@ and goes from the service, so a firewall must let it through only if you want th
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
 | **Show** in the place of a picture that an agent, another person or an import wrote by its address, or nobody here knows who | the site of the picture | the whole address, as the row shows it |
 
-A site gives a picture once: the copy stays here for everybody on this computer. Only `https`, port 443 and public
-addresses are asked, with no cookies and no page address; what comes must be PNG, JPEG, GIF or WebP up to 10 MB. For a
-cloud crystal opened on its server the server asks.
+A site gives a picture once: the copy stays here for everybody on this computer; **Retry** asks again. Only `https`,
+port 443 and public addresses are asked, with no cookies and no page address; what comes must be PNG, JPEG, GIF or WebP
+up to 10 MB. For a cloud crystal opened on its server the server asks.
 
 Zotero is asked at `127.0.0.1:23119` only while Zotero is on in Settings → Documents → Bibliography. A server that this
 amemo asks without a connection must be `https` with a public address; `AMEMO_OUTSIDE_PRIVATE` (key `outside_private`)

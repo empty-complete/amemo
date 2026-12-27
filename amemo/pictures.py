@@ -8,8 +8,10 @@
   configure(state) — папка состояния службы. Картинки лежат в pictures/<sha256 адреса>, всего не больше
     limits.PICTURES_KEPT; первыми уходят те, что дольше всех не читали. Это не документы: ни бэкап, ни обмен их не
     берёт.
-  kept(url) — здесь ли картинка. file_of(name) — она же по имени из адреса службы, и её тип.
-  load(urls) — взять картинки, которых здесь нет; ответ — адреса тех, что теперь есть.
+  kept(url) — отметка копии: когда её взяли; None — картинки здесь нет. file_of(name) — копия по имени из адреса
+    службы, и её тип.
+  load(urls, again=…) — взять картинки, которых здесь нет; ответ — адреса тех, что теперь есть. again — копия этих
+    не открылась: взять заново, прежняя стоит, пока новая не пришла.
   by_hand(conn, atom, urls, agent=…) — какие адреса стоят в версиях записи и какие из них набрал человек этой базы.
   own(conn, ref) — адрес содержимого картинки из своих документов (obj:<id>), текущая версия.
 
@@ -88,16 +90,18 @@ def file_of(name: str) -> tuple[Path, str] | None:
     return (path, media) if media else None
 
 
-def kept(url: str) -> bool:
-    """Картинка уже здесь; спрошенная уйдёт последней."""
+def kept(url: str) -> str | None:
+    """Отметка копии (взятая заново получает другую) или None; спрошенная уйдёт последней. Время изменения файла —
+    когда картинку взяли, время доступа — когда её спросили."""
     found = file_of(name_of(url))
     if found is None:
-        return False
+        return None
     try:
-        os.utime(found[0])
+        taken = found[0].stat().st_mtime_ns
+        os.utime(found[0], ns=(time.time_ns(), taken))
     except OSError:                                 # ушла только что
-        return False
-    return True
+        return None
+    return f"{taken:x}"
 
 
 def _target(url: str):
@@ -179,7 +183,7 @@ def trim(*, keep=()) -> None:
             found = path.stat()
         except OSError:
             continue
-        rows.append((found.st_mtime, path.name, found.st_size))
+        rows.append((found.st_atime, path.name, found.st_size))
     for name in view_cache.victims([(name, size) for _, name, size in sorted(rows)], limits.PICTURES_KEPT, keep):
         try:
             (_ROOT[0] / name).unlink(missing_ok=True)
@@ -187,15 +191,16 @@ def trim(*, keep=()) -> None:
             pass
 
 
-def load(urls, *, context=None) -> set[str]:
-    """Взять с сайтов картинки, которых здесь нет, несколько разом; ответ — адреса тех, что теперь здесь."""
+def load(urls, *, again=(), context=None) -> set[str]:
+    """Взять с сайтов картинки, которых здесь нет, и again, несколько разом; ответ — адреса тех, что взяты или уже
+    были здесь."""
     if not _ROOT:
         return set()
     silent: set[str] = set()                        # сайты, которые не ответили: по одному ожиданию на сайт
 
     def one(url: str) -> bool:
         with _LOCKS[int(name_of(url)[:2], 16)]:
-            if kept(url):
+            if url not in again and kept(url):
                 return True
             try:
                 site = _target(url)[1]

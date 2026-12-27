@@ -67,13 +67,16 @@ function addressesOf(payload: unknown): Set<string> {
 /** As many addresses as the service takes at once (amemo/limits.py, PICTURES_AT_ONCE). */
 const AT_ONCE = 50;
 
-async function ask(urls: readonly string[], how: { ref?: string; typed?: readonly string[]; load?: true }) {
+type How = { ref?: string; typed?: readonly string[]; load?: true; broken?: readonly string[] };
+
+async function ask(urls: readonly string[], how: How) {
   const parts: string[][] = [];
   for (let i = 0; i < urls.length; i += AT_ONCE) parts.push(urls.slice(i, i + AT_ONCE));
   const answers = await Promise.all(
     parts.map(async (part) => {
       const typed = how.typed?.filter((url) => part.includes(url));
-      return data(await api.POST("/pictures", { body: { ...how, urls: part, typed } })).items;
+      const broken = how.broken?.filter((url) => part.includes(url));
+      return data(await api.POST("/pictures", { body: { ...how, urls: part, typed, broken } })).items;
     }),
   );
   return answers.flat();
@@ -127,10 +130,15 @@ function Site({
     const now = new Map(fresh.map((x) => [x.url, x]));
     qc.setQueriesData<Picture[]>({ queryKey: key }, (was) => was?.map((x) => now.get(x.url) ?? x));
   };
-  const lose = (lost: readonly string[]) => put(lost.map((url) => ({ url, state: "failed", src: null })));
+  // a copy that came and did not open keeps its src: by it the next press asks the site for another one
+  const lose = (lost: readonly Picture[]) => put(lost.map((x): Picture => ({ ...x, state: "failed" })));
   const press = useMutation({
     mutationKey: key,
-    mutationFn: (waiting: string[]) => ask(waiting, { ref, load: true }),
+    mutationFn: (waiting: Picture[]) => {
+      const named = waiting.map((x) => x.url);
+      const broken = waiting.filter((x) => x.src).map((x) => x.url);
+      return ask(named, { ref, load: true, broken });
+    },
     networkMode: "always",
     onSuccess: put,
     onError: (_, waiting) => lose(waiting),
@@ -140,7 +148,7 @@ function Site({
   const show = () => {
     const others = qc.getQueriesData<Picture[]>({ queryKey: key, type: "active" });
     const all = [said.data, ...others.map(([, items]) => items)].flatMap((items) => items ?? []);
-    press.mutate([...new Set(all.filter((x) => x.state !== "here").map((x) => x.url))]);
+    press.mutate([...new Map(all.filter((x) => x.state !== "here").map((x) => [x.url, x])).values()]);
   };
   const items = new Map(said.data?.map((x) => [x.url, x]));
   return (
@@ -155,7 +163,7 @@ function Site({
             item={item}
             busy={busy}
             onPress={show}
-            onLost={() => lose([spot.url])}
+            onLost={() => lose([item])}
           />
         );
       })}
@@ -169,7 +177,7 @@ const drawn = new Map<string, { width: number; height: number }>();
 /** One place: the row that waits, then the picture. The words of the text stay under it. */
 function Place({
   spot,
-  item: { url, state, src },
+  item,
   busy,
   onPress,
   onLost,
@@ -181,6 +189,8 @@ function Place({
   onLost: () => void;
 }) {
   const { t } = useTranslation();
+  const { url, state } = item;
+  const src = state === "here" ? item.src : null;
   // the picture that came while the person looks opens; one seen before just stands
   const [opened, setOpened] = useState("");
   const size = src ? drawn.get(src) : undefined;

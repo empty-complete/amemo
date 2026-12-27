@@ -3871,7 +3871,8 @@ paths:
                 ref: { type: string, description: "The record whose text holds the pictures" }
                 urls: { type: array, maxItems: 50, items: { type: string } }
                 typed: { type: array, maxItems: 50, items: { type: string }, description: "Those of the text the person typed that is not a version yet" }
-                load: { type: boolean, description: "The press: ask the sites for all of them" }
+                load: { type: boolean, description: "The press: ask the sites for all of them that are not here" }
+                broken: { type: array, maxItems: 50, items: { type: string }, description: "With load: those whose copy did not open on the page. The site is asked again; the copy stays until another one comes, and that one has another src" }
       responses:
         "200":
           description: OK
@@ -3893,7 +3894,9 @@ paths:
       tags: [objects]
       operationId: getPicture
       summary: "The kept copy of a picture; id is the sha256 of its address. PNG, JPEG, GIF or WebP by the first bytes"
-      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: v, in: query, schema: { type: string }, description: "As src has it: another copy of the picture has another one, so the browser does not show the old copy" }
       responses:
         "200": { description: The picture, content: { "image/*": { schema: { type: string, format: binary } } } }
         default: { $ref: "#/components/responses/Problem" }

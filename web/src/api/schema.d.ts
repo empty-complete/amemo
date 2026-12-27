@@ -22003,8 +22003,10 @@ export interface operations {
                     urls: string[];
                     /** @description Those of the text the person typed that is not a version yet */
                     typed?: string[];
-                    /** @description The press: ask the sites for all of them */
+                    /** @description The press: ask the sites for all of them that are not here */
                     load?: boolean;
+                    /** @description With load: those whose copy did not open on the page. The site is asked again; the copy stays until another one comes, and that one has another src */
+                    broken?: string[];
                 };
             };
         };
@@ -22028,7 +22030,10 @@ export interface operations {
     };
     getPicture: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description As src has it: another copy of the picture has another one, so the browser does not show the old copy */
+                v?: string;
+            };
             header?: never;
             path: {
                 id: string;

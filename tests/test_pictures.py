@@ -139,7 +139,7 @@ def test_the_longest_unread_go_first(tmp_path, monkeypatch):
         os.utime(pictures.file_of(pictures.name_of(url))[0], (n, n))
     assert pictures.kept(urls[0])                                # прочитана сейчас
     pictures._save(urls[3], PNG)
-    assert [pictures.kept(url) for url in urls] == [True, False, True, True]
+    assert [bool(pictures.kept(url)) for url in urls] == [True, False, True, True]
     pictures.configure(None)
 
 
