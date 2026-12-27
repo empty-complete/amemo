@@ -608,12 +608,14 @@ class Keys:
                     (objs, [f[1] for f in files])):
                 self.files[(f"obj:{obj}", n)] = digest
 
-    def key(self, body: Mapping[str, Any]) -> str:
+    def key(self, body: Mapping[str, Any], *, whole: bool = False) -> str:
         # a document card is compared in its wire form (literature 10.9): an abstract, a cite label or another
-        # origin of a field is no difference between the own card and its cloud pair
+        # origin of a field is no difference between the own card and its cloud pair. whole — with those fields too:
+        # between two texts of one crystal an abstract is a text somebody wrote
         from .. import cards
         try:
-            return content.version_key(cards.wire(dict(body)), ids=self.ids, files=self.files)
+            return content.version_key(dict(body) if whole else cards.wire(dict(body)), ids=self.ids,
+                                       files=self.files)
         except canon.CanonError:
             # a body the canon refuses (an old form): its exact JSON, so it is equal only to itself
             return "raw:" + hashlib.sha256(repr(sorted(body.items())).encode()).hexdigest()

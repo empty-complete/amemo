@@ -20,9 +20,9 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, records, verbatim, visibility, witness
+from . import authorship, cards, records, verbatim, visibility, witness
 from .catalyst import credits
-from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
+from .legacy_entities import QUOTE_JOIN, QUOTE_STATE, as_atom_payload
 from .maintenance import access
 from .ids import uuid7
 from .records import as_target
@@ -552,10 +552,11 @@ def _by_wire(conn, t: str, record_id: uuid.UUID, wire) -> tuple | None:
 
 
 def _steps(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[tuple], bool]:
-    """Ревизии (id, payload, review_state, n), от которых сделано предложение, ближайшая первой, и доказано ли начало:
-    от его базы (base_revision_id, у прежнего расхождения — номер base_revision) вверх по базам предложений, пока
-    ревизия сама — предложение (принятое предложение, которое ни одно объединение не называет вторым родителем, было
-    основной версией само — на нём остановка). Базы нет в истории — цепочка обрывается, начало не доказано."""
+    """Ревизии (id, payload, review_state, n, details их пункта), от которых сделано предложение, ближайшая первой, и
+    доказано ли начало: от его базы (base_revision_id, у прежнего расхождения — номер base_revision) вверх по базам
+    предложений, пока ревизия сама — предложение (принятое предложение, которое ни одно объединение не называет вторым
+    родителем, было основной версией само — на нём остановка). Базы нет в истории — цепочка обрывается, начало не
+    доказано."""
     steps, seen = [], set()
     while True:
         if details.get("base_revision_id"):
@@ -567,7 +568,7 @@ def _steps(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[tupl
             row = None
         if row is None:
             return steps, False
-        steps.append(row)
+        steps.append((*row, {}))
         if row[2] == "none" or row[0] in seen:
             return steps, True
         if row[2] == "accepted" and not conn.execute(
@@ -584,36 +585,55 @@ def _steps(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[tupl
                 (up[0] or {}).get("base_revision"), int):
             return steps, True
         details = up[0]
+        steps[-1] = (*row, details)
 
 
-def _base_body(conn, t: str, record_id: uuid.UUID, details: dict) -> dict | None:
-    """Точка отсчёта принятия — ревизия основной линии, от которой сделан первый шаг ветки (решение server-1), в конце
-    _steps. Иначе продолженная ветка потеряла бы прежние шаги: основная версия их не держала, и merge3 счёл бы их
-    убранными. None — общего прошлого не доказано."""
+def _whole(details: dict, text: dict, before: dict | None) -> dict:
+    """Текст предложения целиком; before — текст, от которого оно сделано. Карточку документа присылают без полей,
+    которые остаются дома (cards.wire): аннотации или заметки в присланной версии нет не потому, что её убрали."""
+    return cards.keep_home(before, text) if before is not None and details.get("proposal") is True else text
+
+
+def _texts(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[dict], bool]:
+    """Точные тексты шагов предложения (_steps), ближайший первым, и доказано ли начало."""
     steps, proven = _steps(conn, t, record_id, details)
-    return verbatim.overlay(conn, t, steps[-1][0], steps[-1][1]) if proven else None
+    texts: list[dict] = []
+    for revision_id, payload, _, _, asked in reversed(steps):
+        text = verbatim.overlay(conn, t, revision_id, payload)
+        texts.insert(0, _whole(asked, text, texts[0] if texts else None))
+    return texts, proven
+
+
+def _is_one_of(conn, main: dict, texts: list[dict]) -> bool:
+    """Нынешний текст кристалла (main) — один из этих. Сравнивается содержание (version_key): служебная ревизия и
+    равная правка — не новый текст, возврат к чужому прежнему — новый. Карточка — вся (whole): аннотацию или заметку
+    мог написать человек прямо на сервере."""
+    from .versions import store as versions_store
+    main, texts = as_atom_payload(main), [as_atom_payload(text) for text in texts]
+    keys = versions_store.Keys(conn)
+    keys.prepare([main, *texts])
+    return keys.key(main, whole=True) in {keys.key(text, whole=True) for text in texts}
 
 
 def nothing_since(conn, record_id: uuid.UUID, details: dict, main: dict, proposal: dict | None = None) -> bool:
     """После начала предложения никто не писал другого: нынешний текст кристалла (main) — один из тех, от которых оно
-    сделано, или само предложение. Тогда принять его — ничего не потерять, иначе тексты объединяет человек. Сравнивается
-    содержание (version_key): служебная ревизия и равная правка — не новый текст, возврат к чужому прежнему — новый."""
-    from . import legacy_entities
-    from .versions import store as versions_store
-    bodies = [legacy_entities.as_atom_payload(row[1]) for row in _steps(conn, "atom", record_id, details)[0]]
+    сделано, или само предложение. Тогда принять его — ничего не потерять, иначе тексты объединяет человек."""
+    texts, _ = _texts(conn, "atom", record_id, details)
     if proposal is not None:
-        bodies.append(proposal)
-    main = legacy_entities.as_atom_payload(main)
-    keys = versions_store.Keys(conn)
-    keys.prepare([main, *bodies])
-    return keys.key(main) in {keys.key(body) for body in bodies}
+        texts.append(_whole(details, proposal, texts[0] if texts else None))
+    return _is_one_of(conn, main, texts)
 
 
-def merge_base(conn, t: str, record_id: uuid.UUID, details: dict, main: dict, own: dict) -> dict | None:
-    """Точка отсчёта, от которой объединяются предложение и нынешняя основная версия (main — хранимое тело, own — её
-    точный текст). Основная версия сама — один из шагов предложения (прежний шаг ветки уже принят) — отсчёт от неё:
-    места, которые ветка с тех пор поменяла ещё раз, никто другой не трогал, и спора в них нет."""
-    return own if nothing_since(conn, record_id, details, main) else _base_body(conn, t, record_id, details)
+def merge_sides(conn, t: str, record_id: uuid.UUID, details: dict, main: dict,
+                proposal: dict) -> tuple[dict | None, dict]:
+    """(точка отсчёта, предложение целиком) — с чем объединяется нынешняя основная версия (main; оба текста точные).
+    Отсчёт — ревизия основной линии, от которой сделан первый шаг ветки (решение server-1): иначе продолженная ветка
+    потеряла бы прежние шаги — основная версия их не держала, и merge3 счёл бы их убранными. Основная версия сама —
+    один из шагов (прежний шаг уже принят) — отсчёт от неё: места, которые ветка с тех пор поменяла ещё раз, никто
+    другой не трогал, и спора в них нет. None — общего прошлого не доказано."""
+    texts, proven = _texts(conn, t, record_id, details)
+    base = main if _is_one_of(conn, main, texts) else texts[-1] if proven else None
+    return base, _whole(details, proposal, texts[0] if texts else None)
 
 
 _OWN_FIELDS = ("key", "provenance", "confidence")     # always those of the main version (versions.merge RULES)
@@ -732,7 +752,7 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
         return
     details = item.get("details") or {}
     own = verbatim.overlay(conn, t, current[0], current[1])
-    base = merge_base(conn, t, record_id, details, current[1], own)
+    base, exact = merge_sides(conn, t, record_id, details, own, exact)
     if shown is not None:
         moved = (str(shown.get("main")) != _wire(conn, t, current[0])
                  or str(shown.get("proposal")) != _wire(conn, t, revision_id))

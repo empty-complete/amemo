@@ -5,16 +5,17 @@ import uuid
 
 import pytest
 
-from amemo import api
+from amemo import api, cards
 from amemo.versions import actions, view
 from amemo.versions.errors import VersionError
+from test_cards_exchange import push as push_cards
 from test_service_write import V1
 from test_sync_server import record
 from test_team_service import auth
 from test_versions_accept import (BORIS, LINES, _old_server, _proposal_seen_by_b, item_state, lines_version, main_body,
                                   main_edit)
 from test_versions_review_259_server import answer, preview, versions
-from test_versions_server import current, lines_doc, open_proposals, push, texts
+from test_versions_server import current, lines_doc, open_proposals, push, texts, version
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -82,6 +83,66 @@ def test_the_next_step_of_an_accepted_version_is_accepted_without_a_question(jou
     assert node["can"] == ["accept", "branch"]
     say(j, node["proposal"], "accept")
     assert main_body(kb, rid) == further
+
+
+# --- a document card: an abstract, a note or a cite key never leaves a computer, so no sent text shows them ---
+
+ABSTRACT = "Как строят метеостанции"
+
+
+@pytest.fixture
+def desk(server_, world):
+    return {"client": server_(), "id": None, "anna": auth(world, "admin"), "boris": auth(world, "member")}
+
+
+def save_card(j, who: str, base: int | None = None, **bib) -> None:
+    """The card as the page of the server saves it, whole; base — the number of the text it was begun from."""
+    one = {"target": "atom", "payload": {"kind": "document", "label": {"ru": "x"}, "bib": {
+        "type": "book", "title": "Метеостанции", "language": "ru", **bib}}}
+    if base is not None:
+        one |= {"record_id": str(j["id"]), "base_revision": base}
+    got = j["client"].post(f"{V1}/submit", json={"proposals": [one]}, headers=j[who])
+    assert got.status_code == 200, got.text
+    j["id"] = uuid.UUID(got.json()["records"][0]["record_id"])
+
+
+def main_card(kb, rid) -> tuple:
+    return kb.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()
+
+
+def test_an_abstract_written_since_is_a_text_to_merge(desk, kb):
+    j = desk
+    save_card(j, "anna")
+    save_card(j, "anna", 1, abstract=ABSTRACT)
+    save_card(j, "boris", 1, title="Метеостанции России")
+    node = waiting(j)
+    assert node["can"] == ["merge", "branch"]
+    assert say(j, node["proposal"], "accept", 409)["code"] == "version_moved"
+    seen = preview(j["client"], j["id"], node["proposal"], j["anna"]).json()
+    assert seen["places"] == []
+    say(j, node["proposal"], "accept", heads=seen["heads"], digest=seen["result"]["digest"])
+    bib = main_card(kb, j["id"])[1]["bib"]
+    assert (bib["title"], bib["abstract"]) == ("Метеостанции России", ABSTRACT)
+
+
+def test_an_accepted_sent_version_leaves_what_a_card_never_sends(desk, world, kb):
+    """Boris's computer sent the card without its abstract and cite key: he did not take them out. The second version
+    goes on from the first, and nobody else wrote: it is accepted without a question too."""
+    j = desk
+    save_card(j, "anna", abstract=ABSTRACT)
+    parent, first = main_card(kb, j["id"])
+    for title in ("Метеостанции России", "Метеостанции мира"):
+        sent = cards.wire({**first, "label": {"ru": title}, "bib": {**first["bib"], "title": title},
+                           "bib_by": {**first["bib_by"], "title": world["member"]["agent"]}})
+        assert not {"abstract", "citation-key"} & set(sent["bib"])
+        one = {**version(kb, j["id"], parent, title), "payload": sent}
+        got = push_cards(j["client"], world, kb, one)
+        assert got.status_code == 200, got.text
+        node = waiting(j)
+        assert node["can"] == ["accept", "branch"]
+        say(j, node["proposal"], "accept")
+        assert main_card(kb, j["id"])[1]["bib"] == {**first["bib"], "title": title}
+        parent = one["revision"]
 
 
 def test_not_accepting_is_taken_back_twice_in_a_row(journal, kb):

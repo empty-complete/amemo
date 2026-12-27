@@ -1268,7 +1268,7 @@ def proposal_preview(conn: psycopg.Connection, ref, item, body=None, *, agent: s
     current = conn.execute("SELECT c.id, c.payload, a.status, a.crystal FROM atom_current c JOIN atom a "
                            "ON a.id = c.atom_id WHERE c.atom_id = %s", (record_id,)).fetchone()
     own = verbatim.overlay(conn, "atom", current[0], current[1])
-    base = review.merge_base(conn, "atom", record_id, details, current[1], own)
+    base, exact = review.merge_sides(conn, "atom", record_id, details, own, exact)
     base_point = _divergence_base(conn, record_id, details)
     renamed = store.renames_after(conn, record_id, details.get("base_revision_id"))
     try:
