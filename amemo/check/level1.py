@@ -488,7 +488,8 @@ class _Level1:
         for key, slot, at, ref, words in textform.links(item.payload):
             if kept[ref, words]:
                 kept[ref, words] -= 1
-                continue
+                if ref not in self.names:           # старый сервер мог оставить ссылку на @имя как есть
+                    continue
             if ref.startswith("@"):
                 item.text_refs.setdefault((key, slot), []).append((at, ref))
             added.append((f"{item.label}: {key}.{slot}", ref))

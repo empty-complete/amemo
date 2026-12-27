@@ -39,7 +39,8 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional", "join_key", "together_alone")
+            "files_optional", "join_key", "together_alone", "batch_text_links")
+# batch_text_links — POST /submit resolves [[@name|words]] alongside @name in about.
 # together_alone — a shared text saved alone names the room version it was taken from (room, room_version): the server
 # writes the frozen text and merges the revision into the room from that version (read-8 live-witness-2)
 # files_optional — a file version without bytes ({n, digest, size, pages, stored: false}) in push, pages and stored of

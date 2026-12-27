@@ -1,10 +1,11 @@
 """Ссылки, которые программа написала в тексте. Недоступный адрес неотличим от отсутствующего."""
 import unicodedata
+from types import SimpleNamespace
 
 import pytest
 
 from amemo import canon, check, crystals, identity, outgoing, records, search, sync_ids, team, textform, verbatim
-from amemo import visibility
+from amemo import api, sync, sync_docs, visibility
 from amemo.catalyst import scope
 from amemo.check import Proposal, level1
 from amemo.check.report import Report
@@ -106,6 +107,39 @@ def test_link_scanner_keeps_plain_mentions_code_and_formulas():
     text = literal + "\n\nCheck [[ @gate |G-4]]."
     assert list(textform.links({"body": {"en": text}})) == [("body", "en", text.rindex("@gate"), "@gate", "G-4")]
     assert textform.link_words(text) == literal + "\n\nCheck G-4."
+
+
+def test_forwarding_a_batch_link_requires_server_support(monkeypatch):
+    features = {"propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
+                "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
+                "files_optional", "join_key", "together_alone"}   # 0.1.0a19
+    sent = []
+    monkeypatch.setattr(api, "_sync_route", lambda *a: (SimpleNamespace(crystal=uuid7()), True))
+    monkeypatch.setattr(sync, "server_has", lambda conn, crystal, feature: feature in features)
+    monkeypatch.setattr(sync, "server_numbers", lambda conn, proposals: proposals)
+    monkeypatch.setattr(sync, "forward", lambda *a, **kw: sent.append(a[4]) or {})
+    monkeypatch.setattr(api, "_catch_up", lambda *a: None)
+    payload = {"kind": "note", "description": {"en": r"[[ @gate\|G-4]]"}, "about": ["@gate"]}
+    edit = {"target": "atom", "record_id": str(uuid7()), "base_revision": 1, "payload": payload}
+    gate = {"target": "atom", "payload": {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}}}
+    with pytest.raises(api.BadRequest, match="Create it, then link it by its atm: id"):
+        api.submit(None, None, None, agent=BOT, proposals=[edit, gate], outside=True)
+    assert not sent
+    code = {**payload, "description": {"en": "`[[@gate|G-4]]`"}}
+    api.submit(None, None, None, agent=BOT, proposals=[{**edit, "payload": code}, gate], outside=True)
+    features.update(sync_docs.FEATURES)
+    api.submit(None, None, None, agent=BOT, proposals=[edit, gate], outside=True)
+    assert len(sent) == 2
+
+
+def test_an_old_unresolved_link_is_repaired_when_the_batch_has_its_target(kb):
+    old = {"kind": "note", "label": {"en": "Service"}, "body": {"en": "[[@gate|G-4]]"}}
+    rid = write(kb, old)
+    edit = Proposal("atom", {**old, "summary_plain": {"en": "Check the gate."}}, rid, base_revision=1)
+    gate = Proposal("atom", {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}})
+    report = Report()
+    batch = level1.check(kb, [edit, gate], [], report, agent=BOT, outside=True)
+    assert not report.has_violations() and batch.items[0].text_refs == {("body", "en"): [(2, "@gate")]}
 
 
 def test_batch_link_in_the_stored_text_hash_exact_copy_and_undo(kb, store, docs):

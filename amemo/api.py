@@ -4065,10 +4065,15 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         from . import sync
         remote, forward = route
         if forward:
+            from . import textform
             # путь источника — файл этого устройства: сервер прочёл бы под этим путём свой файл. Правка записи,
             # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
             for i, proposal in enumerate(proposals):
                 payload = proposal.get("payload") if isinstance(proposal, dict) else None
+                if not agent.startswith("person:") and isinstance(payload, dict) and any(
+                        ref.startswith("@") for _, _, _, ref, _ in textform.links(payload)) and \
+                        not sync.server_has(conn, remote.crystal, "batch_text_links"):
+                    raise BadRequest("This server needs the record first. Create it, then link it by its atm: id.")
                 for j, source in enumerate((payload or {}).get("sources") or []):
                     if isinstance(source, dict) and source.get("path") and not source.get("object"):
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
