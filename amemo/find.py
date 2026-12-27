@@ -130,14 +130,16 @@ def _newest(where: str) -> str:
 
 
 def _titles(where: str) -> str:
-    """Названия и марки за одно чтение названий. OFFSET 0 держит подзапросы раздельно: тело записи читается из строки и
-    название приводится к нижнему регистру один раз, а не в каждом сравнении."""
+    """Названия и марки за одно чтение названий, без учёта регистра. OFFSET 0 держит подзапросы раздельно: тело записи
+    читается из строки и название приводится к нижнему регистру один раз, а не в каждом сравнении."""
     title = lang.unicode_lower(lang.sql("label", lang.current()))
-    text, begins, like = (lang.unicode_lower(f"%({name})s") for name in ("text", "begins", "like"))
-    marks = "id IN (SELECT m.record_id FROM search_code m WHERE m.target = 'atom' AND m.code"
+    text, begins, like, mark, mark_begins = (lang.unicode_lower(f"%({name})s") for name in (
+        "text", "begins", "like", "mark", "mark_begins"))
+    marks = ("id IN (SELECT m.record_id FROM search_code m WHERE m.target = 'atom' "
+             f"AND {lang.unicode_lower('m.code')}")
     return (f"SELECT id, step FROM (SELECT id, at, CASE WHEN title = {text} THEN {EQUAL_TITLE} "
-            f"WHEN {marks} = %(mark)s::text) THEN {EQUAL_MARK} WHEN title LIKE {begins} THEN 2 "
-            f"WHEN title LIKE {like} THEN 3 WHEN {marks} LIKE %(mark_begins)s::text) THEN 4 END AS step FROM ("
+            f"WHEN {marks} = {mark}) THEN {EQUAL_MARK} WHEN title LIKE {begins} THEN 2 "
+            f"WHEN title LIKE {like} THEN 3 WHEN {marks} LIKE {mark_begins}) THEN 4 END AS step FROM ("
             f"SELECT id, at, {title} AS title FROM ("
             f"SELECT d.record_id AS id, d.updated_at AS at, c.payload->'label' AS label {_FROM} "
             f"JOIN atom_revision c ON c.id = d.revision_id WHERE {where} OFFSET 0) labels OFFSET 0) titles) steps "

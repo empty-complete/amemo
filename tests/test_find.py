@@ -71,7 +71,7 @@ def test_the_order_is_title_mark_beginning_middle_mark_beginning_words(kb):
     mark, title = put(kb, "Метеостанция", codes=["МС-1"]), put(kb, "мс-1")
     put(kb, "Крыша", "Без прибора")
     order = [title, mark, begins, holds, begins_mark, words]
-    assert refs(kb, "МС-1") == order
+    assert refs(kb, "МС-1") == order == refs(kb, "мс-1")                     # марка — без учёта регистра, как название
     first = find.find(kb, "МС-1", limit=2)
     assert [i["ref"] for i in first["records"]["items"]] == order[:2] and first["records"]["more"]
     assert first["exact"] == title and "place" not in first["records"]["items"][0]
