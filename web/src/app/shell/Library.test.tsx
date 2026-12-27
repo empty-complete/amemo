@@ -82,10 +82,12 @@ test("перенос папки с клавиатуры сохраняет ра�
     expect(screen.queryByRole("option", { name: source })).toBeNull();
     expect(screen.queryByRole("option", { name: `${source}/Листы` })).toBeNull();
     await user.click(screen.getByRole("option", { name: "Верхний уровень" }));
-    expect(dialog.getByRole("alert")).toHaveTextContent(/уже есть/i);
-    expect(dialog.getByRole("button", { name: "Перенести" })).toBeDisabled();
-    expect(rename).not.toHaveBeenCalled();
+    expect(dialog.queryByRole("alert")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Перенести" }));
     const name = dialog.getByRole("textbox", { name: "Имя папки" });
+    expect(name).toHaveAccessibleDescription(/уже есть/i);
+    expect(name).toHaveFocus();
+    expect(rename).not.toHaveBeenCalled();
     await user.clear(name);
     await user.type(name, "Астралит 2");
     await user.click(dialog.getByRole("button", { name: "Перенести" }));

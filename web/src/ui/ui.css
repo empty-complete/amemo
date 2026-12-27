@@ -804,6 +804,26 @@ input[type="number"]::-webkit-outer-spin-button {
   width: 100%;
 }
 
+/* A field of a form (ui/Field.tsx): its name over it, what is wrong with it in one red line under it */
+.uifield {
+  display: grid;
+  gap: var(--s-2xs);
+  min-width: 0;
+}
+.uifield > :first-child {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.uifield > [aria-invalid] {
+  border-color: var(--danger);
+}
+.fielderr,
+.modal__in .fielderr {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--t-meta);
+}
+
 /* The first line of a record under its name (ui/FirstLine.tsx) */
 .firstline {
   display: block;

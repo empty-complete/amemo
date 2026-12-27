@@ -49,7 +49,7 @@ test("перенос ветки мышью и с клавиатуры сохра
     await row("Астралит").dragTo(row("Проекты"));
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("alert")).toContainText("уже есть");
-    await expect(dialog.getByRole("button", { name: "Перенести", exact: true })).toBeDisabled();
+    await expect(dialog.getByRole("textbox", { name: "Имя папки" })).toBeFocused();
     const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
     expect(audit.violations.map((v) => v.id)).toEqual([]);
     expect(requests).toEqual([]);
