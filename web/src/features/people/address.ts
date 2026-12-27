@@ -21,6 +21,12 @@ export function addressOf(text: string | null | undefined): string | null {
   return url.href;
 }
 
+/** Up to here an address says whom it leads to: a site up to the end of its host, a letter all of it. The browser
+ * reads «\» as «/», so the host ends there too. */
+export function hostEnd(said: string): number {
+  return /^(?:https:\/\/)?[^/?#\\]*/i.exec(said)?.[0].length ?? said.length;
+}
+
 /** The person typed an address; «http://» is one too, though nobody opens it from a card. */
 export function looksAddress(text: string): boolean {
   const said = text.trim();

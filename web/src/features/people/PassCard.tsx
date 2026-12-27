@@ -1,11 +1,19 @@
 // Pass Card: the card of a person as they gave it out, front and back, drawn as the owner approved it: 300 × 476,
 // a portrait without a frame, a band, a seal and the stripes of the id. One component for every place that shows
 // a card; the small still portrait of a list is PassFace. Both load lazily: see lazy.tsx.
-import { type PointerEvent as Moved, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type PointerEvent as Moved,
+  type MouseEvent as Pressed,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { desktop } from "../../ui/desktop";
 import { shownId } from "../settings/identity/api";
-import { addressOf } from "./address";
+import { addressOf, hostEnd } from "./address";
 import { DOTS, dotsOf, fieldOf, stripesOf } from "./passField";
 import { usePortrait, useStillPortrait } from "./portrait";
 import { type CardLine, isLong, LINE_MAX } from "./words";
@@ -34,8 +42,6 @@ export interface PassCardProps {
 }
 
 const LINES = ["about", "site", "link"] as const;
-/** More than fits on the face in two lines. */
-const FACE_MAX = 60;
 
 /** The dark slants on the band, 26 units apart. */
 const SLANTS = Array.from({ length: 14 }, (_, i) => `M${i * 26 - 13} 0h13l-7 13h-13z`).join("");
@@ -50,17 +56,35 @@ function dayOf(issued: string, lang: string): string {
   return new Intl.DateTimeFormat("en-GB", parts).format(at);
 }
 
-/** A line of a card: an address that may be opened is a link and shows itself, the rest is text. */
+/** A line of a card: an address that may be opened is a link, the rest is text. A stranger wrote it, so on a line too
+ * short for it the end of the host stays in sight: «lab.example.org.login.example/a» leads to login.example. */
 function Said({ text }: { text: string }) {
   const to = addressOf(text);
+  if (!to) return <>{text}</>;
+  const end = hostEnd(text);
+  const shown = (
+    <>
+      <span className="pcard__host">
+        <bdi dir="ltr">{text.slice(0, end)}</bdi>
+      </span>
+      {text.slice(end)}
+    </>
+  );
   // the desktop app opens web pages only: a letter there is a text to copy
-  if (!to || (desktop() && !to.startsWith("https:"))) return <>{text}</>;
+  if (desktop() && !to.startsWith("https:")) return shown;
   return (
     <a href={to} title={to} target="_blank" rel="noreferrer noopener">
-      {text}
+      {shown}
     </a>
   );
 }
+
+/** The face had no room for all of the line, or for the host in it. Tall letters stand out of their line by a few
+ * pixels, a line that was cut away is 18 px or more. */
+const isCut = (line: HTMLElement) =>
+  [line, ...line.querySelectorAll<HTMLElement>("span")].some(
+    (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 9,
+  );
 
 function Seal() {
   return (
@@ -80,6 +104,8 @@ export function PassCard(p: PassCardProps) {
   const [sealed] = useState(verified);
   const toBack = useRef<HTMLButtonElement>(null);
   const toFront = useRef<HTMLButtonElement>(null);
+  const words = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState("");
   // a colour means a checked key: without one everybody has the same bare relief
   const face = verified || draft ? id : null;
   const field = useMemo(() => fieldOf(face), [face]);
@@ -88,12 +114,18 @@ export function PassCard(p: PassCardProps) {
   const stripes = useMemo(() => stripesOf(id), [id]);
   const letters = [...name].length;
   const size = letters > 26 ? 3 : letters > 19 ? 2 : letters > 15 ? 1 : 0;
-  const long = !onChange && !!about && (about.length > FACE_MAX || about.includes("\n"));
 
   // the side that turned away takes nothing any more: the focus goes over with the card
   useEffect(() => {
     if (turned) (back ? toFront : toBack).current?.focus({ preventScroll: true });
   }, [back, turned]);
+  // what the face cut stands whole on the back; measured, since letters are of different widths
+  useLayoutEffect(() => {
+    if (!turned) return;
+    const lines = [...(words.current?.querySelectorAll<HTMLElement>("p[data-line]") ?? [])];
+    const lost = lines.filter(isCut).map((line) => line.dataset.line);
+    setCut(lost.join(" "));
+  });
   const turn = (to: boolean) => {
     setTurned(true);
     setBack(to);
@@ -130,6 +162,17 @@ export function PassCard(p: PassCardProps) {
     />
   );
   const said = { about, site, link };
+  // the face draws the text in one piece, so its own lines are seen on the back only
+  const whole = LINES.flatMap((line) => {
+    const text = said[line]?.trim();
+    return text && (cut.includes(line) || (line === "about" && text.includes("\n"))) ? [{ line, text }] : [];
+  });
+  /** The words lie above the button, so that they can be selected: a press on them that selected nothing turns the
+   * card as well. */
+  const overWords = (e: Pressed<HTMLDivElement>) => {
+    if (onChange || e.button || (e.target as Element).closest("a")) return;
+    if (document.getSelection()?.isCollapsed ?? true) turn(true);
+  };
 
   return (
     <article
@@ -188,7 +231,8 @@ export function PassCard(p: PassCardProps) {
                 )}
               </span>
             </div>
-            <div className="pcard__said" data-size={size}>
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: words to select with the mouse; from the keyboard the button under them turns the card */}
+            <div ref={words} className="pcard__said" data-size={size} onMouseUp={overWords}>
               {onChange ? input("name", name) : <p className="pcard__name">{name}</p>}
               {LINES.map((line) => {
                 const typed = said[line] ?? "";
@@ -198,7 +242,7 @@ export function PassCard(p: PassCardProps) {
                 // at the first launch the lines stay where they were typed; elsewhere an empty one is left out
                 if (!text) return hang ? <p key={line}>{"\u00a0"}</p> : null;
                 return (
-                  <p key={line} className={`pcard__${line}`}>
+                  <p key={line} className={`pcard__${line}`} data-line={line}>
                     {line === "about" ? text : <Said text={text} />}
                   </p>
                 );
@@ -225,7 +269,10 @@ export function PassCard(p: PassCardProps) {
                   aria-label={t("pcard.front")}
                   onClick={() => turn(false)}
                 />
-                <div className="pcard__behind" data-long={(long && (about?.length ?? 0) > 160) || undefined}>
+                <div
+                  className="pcard__behind"
+                  data-long={whole.reduce((n, { text }) => n + text.length, 0) > 160 || undefined}
+                >
                   {sig && (
                     <svg
                       className="pcard__dots"
@@ -237,7 +284,13 @@ export function PassCard(p: PassCardProps) {
                     </svg>
                   )}
                   {verified && <b>{t("pcard.holds")}</b>}
-                  {long && <p>{about}</p>}
+                  {whole.length > 0 && (
+                    <div className="pcard__whole">
+                      {whole.map(({ line, text }) => (
+                        <p key={line}>{text}</p>
+                      ))}
+                    </div>
+                  )}
                   {verified && (
                     <small>
                       ML-DSA-44 + Ed25519

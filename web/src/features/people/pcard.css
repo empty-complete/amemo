@@ -122,7 +122,8 @@
   pointer-events: none;
   transition: opacity 0.4s;
 }
-/* a press anywhere on the card turns it: the button lies under the words, only an address is above it */
+/* a press anywhere on the card turns it: the button lies under everything, only the words to select or open are above
+   it; on the face they pass the press on */
 .pcard__turn {
   position: absolute;
   inset: 0;
@@ -145,8 +146,13 @@
   position: relative;
   pointer-events: none;
 }
-.pcard__said :is(a, input) {
+.pcard__said :is(p, input),
+.pcard__whole {
   pointer-events: auto;
+}
+.pcard__said p,
+.pcard__whole {
+  user-select: text;
 }
 
 .pcard__top {
@@ -243,6 +249,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* an address never hides whom it leads to: a path is cut at its end, a host longer than the line at its beginning;
+   room for the dots of the path is left after it */
+.pcard__host {
+  display: inline-block;
+  max-width: calc(100% - 1.2em);
+  overflow: hidden;
+  direction: rtl;
+  text-decoration: inherit;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
 .pcard__said a {
   color: inherit;
@@ -376,14 +393,19 @@
   font-size: 14px;
   font-weight: 600;
 }
-.pcard__behind p {
+/* the words the face had no room for, whole; the longest of them roll here */
+.pcard__whole {
   flex: 0 1 auto;
   min-height: 0;
-  margin: 0;
   overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  pointer-events: auto;
+}
+.pcard__whole p {
+  margin: 0;
+}
+.pcard__whole p + p {
+  margin-top: 6px;
 }
 .pcard__behind small {
   color: var(--p-cap);

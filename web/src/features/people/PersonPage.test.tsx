@@ -1,4 +1,6 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
@@ -14,6 +16,7 @@ import ru from "./i18n/ru.json";
 import PersonPage from "./PersonPage";
 import { personPage } from "./store";
 
+const ANNA = "0193b000-0000-7000-8000-0000000000b1";
 const SECOND = "0193b000-0000-7000-8000-0000000000b2";
 const MARCH = dayOf("2026-03-03T00:00:00");
 
@@ -45,7 +48,7 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
 test("the page of a person shows their card as they signed it; an address on it is a link, nothing else is", async () => {
   const user = userEvent.setup();
   await renderWithApp(<PersonPage />);
-  act(() => personPage.open("0193b000-0000-7000-8000-0000000000b1"));
+  act(() => personPage.open(ANNA));
   const card = await screen.findByRole("article", { name: "Pass Card: Анна Петрова" });
   expect(within(card).getByText("Метеоролог")).toBeInTheDocument();
   const site = within(card).getByRole("link", { name: "anna.example.org" });
@@ -54,6 +57,57 @@ test("the page of a person shows their card as they signed it; an address on it 
   expect(within(card).queryByRole("textbox")).toBeNull();
   await user.click(within(card).getByRole("button", { name: "Обратная сторона" }));
   expect(await within(card).findByText("Подпись верна")).toBeInTheDocument();
+});
+
+describe("the words of a card", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("a letter in the desktop app is text to copy; a press that selects nothing turns the card", async () => {
+    vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
+    const user = userEvent.setup();
+    await renderWithApp(<PersonPage />);
+    act(() => personPage.open(ANNA));
+    const card = await screen.findByRole("article", { name: "Pass Card: Анна Петрова" });
+    const letter = within(card).getByText("anna@example.org");
+    expect(letter.closest("a")).toBeNull();
+    document.getSelection()?.selectAllChildren(letter);
+    fireEvent.mouseUp(letter);
+    expect(String(document.getSelection())).toBe("anna@example.org");
+    expect(within(card).queryByText("Подпись верна")).toBeNull();
+    await user.click(letter);
+    expect(await within(card).findByText("Подпись верна")).toBeInTheDocument();
+  });
+
+  test("they lie above the button that turns the card, otherwise the mouse could not select them", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/features/people/pcard.css"), "utf8");
+    expect(css).toMatch(/\.pcard__said :is\(p, input\),\s+\.pcard__whole \{\s+pointer-events: auto;/);
+    expect(css).toMatch(/\.pcard__said p,\s+\.pcard__whole \{\s+user-select: text;/);
+  });
+
+  test("what the face had to cut stands whole on the back, and nothing else does", async () => {
+    const about = "Метеоролог, наблюдаю облака и ветер";
+    const site = "https://station.example.org/archive/2026/observations/clouds/morning";
+    Object.assign(peopleMock.rows[0]?.card ?? {}, { about, site, link: "anna.example.org" });
+    // jsdom has no layout: a letter is one pixel wide here, and a line has room for thirty
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(30);
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+      return this.textContent?.length ?? 0;
+    });
+    const user = userEvent.setup();
+    await renderWithApp(<PersonPage />);
+    act(() => personPage.open(ANNA));
+    const card = await screen.findByRole("article", { name: "Pass Card: Анна Петрова" });
+    // the host is kept apart from the path: on a line too short for both the path is cut
+    expect(within(card).getByText("https://station.example.org")).toBeInTheDocument();
+    expect(within(card).queryByText(site)).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Обратная сторона" }));
+    expect(await within(card).findByText(site)).toBeInTheDocument();
+    expect(within(card).getAllByText(about)).toHaveLength(2);
+    expect(within(card).getAllByText("anna.example.org")).toHaveLength(1);
+  });
 });
 
 test("the own signed card that no crystal has says «Видите только вы»", async () => {

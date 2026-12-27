@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addressOf, looksAddress } from "./address";
+import { addressOf, hostEnd, looksAddress } from "./address";
 
 test("a press on a card opens a site over https or a letter", () => {
   expect(addressOf("example.org")).toBe("https://example.org/");
@@ -30,6 +30,18 @@ test("everything else that a stranger may write stays text", () => {
     "https://",
   ])
     expect(addressOf(text), String(text)).toBeNull();
+});
+
+test("whom an address leads to is kept apart from the path: only the path may be cut at its end", () => {
+  const host = (said: string) => said.slice(0, hostEnd(said));
+  expect(host("lab.example.org.login.example/page?q=1")).toBe("lab.example.org.login.example");
+  expect(host("https://other.example\\.lab.example.org/a")).toBe("https://other.example");
+  expect(["example.org?q", "example.org#a", "example.org:8443/a"].map(host)).toEqual([
+    "example.org",
+    "example.org",
+    "example.org:8443",
+  ]);
+  expect(host("mailto:anna@example.org")).toBe("mailto:anna@example.org");
 });
 
 test("the field of the card takes http for an address too, and a nickname for none", () => {
