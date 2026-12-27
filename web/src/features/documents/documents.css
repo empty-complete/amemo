@@ -372,10 +372,6 @@ fieldset.docs-filters__set {
 }
 
 /* lit-9: «Указать», «Найти» and the actions under «Ещё» */
-.file-block__find {
-  display: grid;
-  gap: var(--s-xs);
-}
 .file-block__same {
   display: grid;
   gap: var(--s-xs);
