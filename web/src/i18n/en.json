@@ -745,7 +745,7 @@
     "three": "3D",
     "three_off": "3D is not available in this browser",
     "empty": "No links yet. They appear when there is a reason.",
-    "announce": "Selected: {{kind}} “{{label}}”, {{status}}, links: {{degree}}",
+    "announce": "Selected: {{kind}} “{{label}}”, links: {{degree}}",
     "open": "Open",
     "around": "Neighbourhood",
     "note_about": "Write about this object",

@@ -130,7 +130,7 @@ test("клавиши: стрелка выбирает, Enter открывает,
   await user.keyboard("{ArrowRight}");
   await waitFor(() =>
     expect(
-      screen.getByText(/Выбрано: .*«Погрешность влажности В-2: ±2 %», ждёт решения/),
+      screen.getByText(/^Выбрано: .*«Погрешность влажности В-2: ±2 %», связей: \d+$/),
     ).toBeInTheDocument(),
   );
   await user.keyboard("{Escape}");

@@ -440,7 +440,6 @@ export function MemoryMap(props: MemoryMapProps) {
     ? t("map.announce", {
         kind: kindLabel(vocab.data, node.kind, i18n.language),
         label: node.label,
-        status: node.pending ? t("map.pending") : t(`status.${node.status}`),
         degree: node.degree,
       })
     : "";
