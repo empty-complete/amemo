@@ -44,6 +44,13 @@ test("туда и обратно — то же содержание", () => {
   expect(twice).toEqual(once);
 });
 
+test("слова из description — текст документа; без строки «суть» первый абзац остаётся в тексте", () => {
+  const words = "Ёмкостный.\n\nСтоит на мачте.";
+  const d = recordToDocument({ kind: "note", label: { ru: "Датчик" }, description: { ru: words } });
+  expect(d.endsWith(`---\n# Датчик\n\n${words}\n`)).toBe(true);
+  expect(documentToRecord(d, false)).toMatchObject({ label: "Датчик", summary_plain: "", body: words });
+});
+
 test("документ без шапки — заметка с заголовком", () => {
   const r = documentToRecord("# Мысль\n\nкороткая");
   expect(r).toMatchObject({ kind: "note", label: "Мысль", summary_plain: "короткая", body: "" });

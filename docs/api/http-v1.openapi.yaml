@@ -4048,12 +4048,13 @@ paths:
                 retired: { type: string, description: "The record that becomes superseded" }
                 text:
                   type: object
-                  description: "The person's merged text over the proposal: label, aliases, summary_plain, body"
+                  description: "The person's merged text over the proposal: label, aliases, summary_plain, body, description (the second text of a kind that names it, as a deviation does)"
                   properties:
                     label: { type: object }
                     aliases: { type: array, items: { type: string } }
                     summary_plain: { type: [object, "null"] }
                     body: { type: [object, "null"] }
+                    description: { type: [object, "null"] }
                 review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
                 choices: { type: object, additionalProperties: { type: string, enum: [survivor, retired] }, description: "Which value stays where the two records hold different single values (the conflicts of the preview); without a choice the merge answers 409 merge_choice_required with conflicts" }
       responses:
@@ -8353,7 +8354,7 @@ components:
         crystal: {"type": "string", "format": "uuid"}
         number: {"type": "integer"}
         revision: {"type": "string", "format": "uuid"}
-        field: {"type": "string", "enum": ["body", "label", "summary_plain"]}
+        field: {"type": "string", "enum": ["body", "description", "label", "summary_plain"]}
         language: {"type": "string", "enum": ["en", "ru"]}
         start: {"type": "integer"}
         end: {"type": "integer"}

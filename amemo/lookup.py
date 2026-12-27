@@ -29,6 +29,7 @@ from psycopg.types.json import Jsonb
 
 from . import authorship, folders, lang as lang_, search, visibility
 from .catalyst import credits
+from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
 from .objects import object_uuid
 from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, parse_ref, resolve
 
@@ -625,14 +626,15 @@ def revisions_sources(conn: psycopg.Connection, target: Target,
         return out
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            f"SELECT {target}_revision_id AS revision_id, id, position, object_id, object_version, selectors, quote, "
-            f"edition_id, role, verdict, page, anchor, checked_at, "
-            f"(SELECT r.payload->'sources'->source.position FROM atom_revision r WHERE r.id=source.atom_revision_id) "
-            f"AS citation FROM source "
-            f"WHERE {target}_revision_id = ANY(%s) AND EXISTS (SELECT 1 FROM atom_revision ar "
-            f"WHERE ar.id=source.atom_revision_id AND {visibility.record_sql('ar.atom_id')} "
+            f"SELECT s.{target}_revision_id AS revision_id, s.id, s.position, s.object_id, s.object_version, "
+            f"s.selectors, s.quote, s.edition_id, s.role, {QUOTE_STATE}, "
+            f"(SELECT r.payload->'sources'->s.position FROM atom_revision r WHERE r.id=s.atom_revision_id) "
+            f"AS citation FROM source s {QUOTE_JOIN}"
+            f"WHERE s.{target}_revision_id = ANY(%s) AND EXISTS (SELECT 1 FROM atom_revision ar "
+            f"WHERE ar.id=s.atom_revision_id AND {visibility.record_sql('ar.atom_id')} "
             f"AND {visibility.revision_sql('ar')}) "
-            f"AND (edition_id IS NULL OR {visibility.record_sql('source.edition_id')}) ORDER BY {target}_revision_id, position",
+            f"AND (s.edition_id IS NULL OR {visibility.record_sql('s.edition_id')}) "
+            f"ORDER BY s.{target}_revision_id, s.position",
             (list(out),)).fetchall()
     for r in rows:
         item = {"id": str(r["id"]), "position": r["position"], "object": f"obj:{r['object_id']}",
@@ -713,8 +715,9 @@ def _citations(conn: psycopg.Connection, object_id: str) -> list[dict]:
     with conn.cursor(row_factory=dict_row) as cur:
         for target in ("atom",):
             rows = cur.execute(
-                f"SELECT r.{target}_id AS record_id, s.object_version, s.selectors, s.quote, s.verdict "
-                f"FROM source s JOIN {target}_revision r ON r.id = s.{target}_revision_id "
+                f"SELECT r.{target}_id AS record_id, s.object_version, s.selectors, s.quote, "
+                f"coalesce(s.verdict, was.verdict) AS verdict "
+                f"FROM source s JOIN {target}_revision r ON r.id = s.{target}_revision_id {QUOTE_JOIN}"
                 f"WHERE s.object_id = %s AND r.review_state <> 'declined' AND {_shown(target)} "
                 f"AND {visibility.record_sql('r.atom_id')} ORDER BY r.{target}_id, s.object_version, s.position", (object_id,), prepare=False)
             for r in rows:

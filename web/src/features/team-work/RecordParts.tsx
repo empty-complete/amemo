@@ -11,6 +11,8 @@ import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { type TextField, textOf } from "../../ui/textOf";
+import type { selectionRange } from "../chat/context";
 import { Body, type WikiTarget } from "../record/Body";
 import { recordPath } from "../records/RecordList";
 import { AnswerQuestion } from "./AnswerQuestion";
@@ -18,6 +20,12 @@ import "./parts.css";
 import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 
 type View = components["schemas"]["RecordView"];
+/** Выделение в тексте записи; field — часть, показанная своим полем: место в ней и есть место в поле. */
+export type OnTextSelection = (
+  range: ReturnType<typeof selectionRange>,
+  ambiguous: string,
+  field?: TextField,
+) => void;
 type Payload = {
   kind?: string;
   body?: LangString;
@@ -54,6 +62,44 @@ function PartText({ text, target, onSelection }: ComponentProps<typeof Body>) {
   );
 }
 
+/** Два текста отклонения, «Не прошло» и «Решили», под своими названиями — внутри tw-parts, где бы его ни читали. */
+export function DeviationText({
+  payload,
+  target = toSearch,
+  onSelection,
+}: {
+  payload: unknown;
+  onSelection?: OnTextSelection;
+  target?: (label: string) => WikiTarget;
+}) {
+  const { t, i18n } = useTranslation();
+  const p = payload as Payload;
+  const part = (field: TextField, name: string) => (
+    <Part name={name}>
+      <PartText
+        text={pickText(p[field], i18n.language)}
+        target={target}
+        onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field))}
+      />
+    </Part>
+  );
+  return (
+    <>
+      {part("body", t("teamwork.deviation.failed"))}
+      {part("description", t("teamwork.deviation.decided"))}
+    </>
+  );
+}
+
+/** Слова из description под редактором текста: правка их не держит, но видно, что они у записи есть. */
+export function AsideText({ name, text }: { name: string; text: string }) {
+  return (
+    <Part name={name}>
+      <Body text={text} target={toSearch} />
+    </Part>
+  );
+}
+
 /** Части отклонения, решения и состояние вопроса. Без своих частей у вида — ничего. */
 export function RecordParts({
   view,
@@ -61,7 +107,7 @@ export function RecordParts({
   onSelection,
 }: {
   view: View;
-  onSelection?: ComponentProps<typeof Body>["onSelection"];
+  onSelection?: OnTextSelection;
   target?: (label: string) => WikiTarget;
 }) {
   const { t, i18n } = useTranslation();
@@ -91,17 +137,7 @@ export function RecordParts({
               : "—"}
           </p>
         </Part>
-        <Part name={t("teamwork.deviation.failed")}>
-          <PartText text={pickText(p.body, lang)} target={target} onSelection={onSelection} />
-        </Part>
-        <Part name={t("teamwork.deviation.decided")}>
-          {/* Description cannot be cited as a range of body. Keep it as an unverified excerpt. */}
-          <PartText
-            text={pickText(p.description, lang)}
-            target={target}
-            onSelection={onSelection && ((range, raw) => onSelection(null, range?.quote ?? raw))}
-          />
-        </Part>
+        <DeviationText payload={p} target={target} onSelection={onSelection} />
         {!!view.about?.length && (
           <Part name={t("teamwork.deviation.about")}>
             <p className="tw-part__text">
@@ -118,7 +154,7 @@ export function RecordParts({
     );
   }
   if (p.kind === "decision") {
-    const body = pickText(p.body, lang);
+    const body = textOf(p, lang);
     // with an end date the Properties row shows the whole range, so the start is not shown twice
     const since = p.valid_to ? undefined : p.valid_from;
     if (!body && !since) return null;

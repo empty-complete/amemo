@@ -11,6 +11,8 @@ from ..maintenance.attest import ModelEvidence
 
 # A missing row is a legacy revision. An explicit row with a NULL writer is positive
 # knowledge that the writer is unknown (in particular, never fall back to an importer).
+# A service revision (authorship.service_sql) has no writer of its own, and a tag rename over it kept «unknown»: the
+# writer of both is read from the text revision under them.
 _JOINS = (" JOIN changeset cc ON cc.id = cr.changeset_id"
           " LEFT JOIN activity ca ON ca.id = cc.activity"
           " LEFT JOIN catalyst_credit cw ON cw.revision = cr.id")
@@ -19,7 +21,7 @@ _JOINS = (" JOIN changeset cc ON cc.id = cr.changeset_id"
 def _legacy(field):
     first = (authorship.origin_sql if field == "agent" else authorship.origin_person_sql)("atom", "cr.atom_id")
     imported = authorship._legacy_import("atom", cs="cc", revision="cr")
-    return (f"CASE WHEN cr.n = 1 THEN {first} WHEN ca.kind = 'migration' "
+    return (f"CASE WHEN cr.n = 1 THEN {first} WHEN ca.kind = 'migration' OR {authorship.service_sql('cc', 'cr.n')} "
             f"OR cc.report_format = '{authorship.IMPORT_REPORT}' OR {imported} "
             f"THEN NULL ELSE cc.{field} END")
 
@@ -28,21 +30,35 @@ def _writer():
     return f"CASE WHEN cw.revision IS NOT NULL THEN cw.writer ELSE {_legacy('agent')} END"
 
 
-def writer_sql(record, *, revision=False):
-    table, key = ("atom_revision", "id") if revision else ("atom_current", "atom_id")
+def _writer_of(table, key, record):
     return f"(SELECT {_writer()} FROM {table} cr{_JOINS} WHERE cr.{key} = {record})"
 
 
 def text_sql(record, expression):
-    """SQL: expression over w.writer and w.role of the current text of the record; NULL without a current text.
-    OFFSET 0 keeps w a row of its own: without it PostgreSQL would put the whole search for the writer in every place
-    of expression that names w.writer and run it again there."""
-    return (f"(SELECT {expression} FROM (SELECT {_writer()} AS writer, cw.role FROM atom_current cr{_JOINS} "
-            f"WHERE cr.atom_id = {record} OFFSET 0) w)")
+    """SQL: expression over w.writer and w.role of the current text of the record; NULL without a current text. A
+    revision that left the text as it was (authorship.neutral_sql) and has no writer is looked through (writer_sql).
+    OFFSET 0 keeps every part a row of its own: without it PostgreSQL would put the whole search for the writer in every
+    place of expression that names w.writer and run it again there."""
+    own = (f"(SELECT {_writer()} AS writer, cw.role, CASE WHEN cw.writer IS NULL AND "
+           f"{authorship.neutral_sql('cc', 'cr.n')} THEN {authorship.text_revision_sql('cr.atom_id', 'cr.n')} END "
+           f"AS under FROM atom_current cr{_JOINS} WHERE cr.atom_id = {record} OFFSET 0) o")
+    below = (f"(SELECT {_writer()} AS writer, cw.role FROM atom_revision cr{_JOINS} "
+             "WHERE cr.id = o.under AND o.writer IS NULL OFFSET 0) b")
+    return (f"(SELECT {expression} FROM (SELECT coalesce(o.writer, b.writer) AS writer, "
+            f"coalesce(o.role, b.role) AS role FROM {own} LEFT JOIN LATERAL {below} ON true OFFSET 0) w)")
+
+
+def writer_sql(record, *, revision=False):
+    """SQL expression; record is written into it more than once: a column or a named parameter."""
+    table, key = ("atom_revision", "id") if revision else ("atom_current", "atom_id")
+    under = (f"(SELECT {authorship.text_revision_sql('sr.atom_id', 'sr.n')} FROM {table} sr "
+             f"JOIN changeset sc ON sc.id = sr.changeset_id "
+             f"WHERE sr.{key} = {record} AND {authorship.neutral_sql('sc', 'sr.n')})")
+    return f"coalesce({_writer_of(table, key, record)}, {_writer_of('atom_revision', 'id', under)})"
 
 
 def current_writer(conn, ref):
-    return conn.execute(f"SELECT {writer_sql('%s')}", (UUID(ref.split(":", 1)[1]),)).fetchone()[0]
+    return conn.execute(f"SELECT {writer_sql('%(id)s')}", {"id": UUID(ref.split(":", 1)[1])}).fetchone()[0]
 
 
 def _read(conn, ids, current):
@@ -54,16 +70,22 @@ def _read(conn, ids, current):
         "CASE WHEN cw.revision IS NOT NULL AND cq.uid IS NOT NULL THEN cw.person || jsonb_build_object('name', cq.name) "
         "WHEN cw.revision IS NOT NULL THEN cw.person WHEN cp.uid IS NOT NULL THEN "
         "jsonb_build_object('uid', cp.uid, 'name', cp.name) END, cw.role, cw.observed_model, cw.effort, "
-        f"cw.restored_from FROM {table} cr{_JOINS} LEFT JOIN person cp ON cw.revision IS NULL "
+        f"cw.restored_from, CASE WHEN cw.writer IS NULL AND {authorship.neutral_sql('cc', 'cr.n')} "
+        f"THEN {authorship.text_revision_sql('cr.atom_id', 'cr.n')} END "
+        f"FROM {table} cr{_JOINS} LEFT JOIN person cp ON cw.revision IS NULL "
         f"AND cp.uid = {_legacy('person')} "
         # a person of this device (with an agent here) is shown under the name they have now, not the copy kept
         # with the credit: their records from a cloud crystal follow a rename in Settings
         "LEFT JOIN person cq ON cw.revision IS NOT NULL AND cq.agent IS NOT NULL "
         "AND cq.uid::text = cw.person->>'uid' "
-        f"WHERE cr.{key} = ANY(%s::uuid[])", (list(ids),))
-    return {str(key): {"writer": writer, "person": person if writer and writer.startswith("person:") else None, "role": role, "observed_model": model,
-                       "effort": effort, "restored_from": str(source) if source else None}
-            for key, writer, person, role, model, effort, source in rows}
+        f"WHERE cr.{key} = ANY(%s::uuid[])", (list(ids),)).fetchall()
+    out = {str(key): {"writer": writer, "person": person if writer and writer.startswith("person:") else None,
+                      "role": role, "observed_model": model, "effort": effort,
+                      "restored_from": str(source) if source else None}
+           for key, writer, person, role, model, effort, source, _ in rows}
+    under = {str(key): text for key, writer, *_, text in rows if writer is None and text is not None}
+    below = _read(conn, set(under.values()), False)
+    return out | {key: {**below[str(text)], "restored_from": None} for key, text in under.items()}
 
 
 def revisions(conn, ids):

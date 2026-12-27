@@ -3,7 +3,7 @@
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api, authorship, lang, private, visibility
+from .. import api, authorship, lang, private, search, visibility
 from ..agents import memory
 from ..catalyst import destinations
 from ..catalyst import memory_policy as policy
@@ -98,7 +98,7 @@ async def change(request):
                     if not old or old[0][2] != body["revision"]:
                         raise api.Missing("note unavailable")
                     _, head, _, payload = old[0]
-                    text = lang.pick(payload.get("body")) or lang.pick(payload.get("summary_plain"))
+                    text = search.whole_text(payload) or lang.pick(payload.get("summary_plain"))
                     memory.write(conn, state.store, state.settings.docs, text, title=lang.pick(payload.get("label")),
                                  owner=owner, purpose="agreement", sources=[head])
                     return {"updated": True}

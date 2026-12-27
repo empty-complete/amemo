@@ -7,7 +7,8 @@ import { Unfold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
-import { type LangString, pickText } from "../../ui/lang";
+import { pickText } from "../../ui/lang";
+import { summaryOf, textOf } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { MapVersionLine } from "../versions/marks";
@@ -38,11 +39,10 @@ export function MapCard({
   // временный атом (@new-…) ещё не записана — читать нечего
   const rec = useQuery({ ...q.record(node.id), retry: false, enabled: !node.id.startsWith("@") });
   const vocab = useKindVocab(rec.data?.crystal?.id);
-  const p = rec.data?.payload as
-    | { summary_plain?: LangString; description?: LangString; body?: LangString }
-    | undefined;
-  const body = node.kind === "note" && !node.object ? pickText(p?.body, i18n.language) : "";
-  const line = body || pickText(p?.summary_plain, i18n.language) || pickText(p?.description, i18n.language);
+  const text = textOf(rec.data?.payload, i18n.language);
+  // a note shows its own words, any other record its plain sentence
+  const line =
+    (node.kind === "note" && !node.object && text) || summaryOf(rec.data?.payload, i18n.language) || text;
   return (
     <section className={floating ? "mapcard home__card" : "mapcard"} aria-label={t("map.selected")}>
       <div className="mapcard__top">

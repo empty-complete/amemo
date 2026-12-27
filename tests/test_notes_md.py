@@ -92,7 +92,8 @@ def test_parse_front_matter_title_and_generated_sections():
     assert notes_md.parse("# Заголовок\n\nТекст", "f")["title"] == "Заголовок"
     assert notes_md.parse("Просто текст", "Имя файла")["title"] == "Имя файла"
     assert notes_md.parse("---\n: : кривая\n---\nТекст", "f") == {"meta": {}, "title": "f", "body": "Текст", "tags": [],
-                                                                 "cut": None, "tail": "", "typed": False}
+                                                                 "cut": None, "tail": "", "typed": False,
+                                                                 "description": None}
     exported = '---\namemo_id: "atm:x"\n---\n\nТело.\n\n## Источники\n\n- [[Источники/a.md]]\n'
     assert notes_md.parse(exported, "f")["body"] == "Тело."
 
@@ -214,6 +215,28 @@ def test_an_unchanged_upload_of_a_retired_record_gets_no_revision(pg, monkeypatc
         z.extractall(root)
     assert notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=True)["counts"] == \
         {"new": 0, "changed": 0, "same": 1, "skipped": 0}
+
+
+def test_a_deviation_leaves_with_what_was_decided_and_its_edit_comes_back(pg, store, docs, tmp_path):
+    db.prepare(pg)
+    made = records.commit(pg, [Item("atom", {"kind": "deviation", "label": {"ru": "Анкер"},
+                                            "summary_plain": {"ru": "Заменили."}, "body": {"ru": "Не держит."},
+                                            "description": {"ru": "Поставили М12."}})], agent=PERSON)
+    out = tmp_path / "notes.zip"
+    notes_md.export(pg, store=store, out=out, agent=PERSON,
+                    selection=bundle.Selection(refs=(f"atm:{made.revisions[0].record_id}",)))
+    root = tmp_path / "up"
+    with zipfile.ZipFile(out) as z:
+        z.extractall(root)
+    [file] = root.glob("*.md")
+    text = file.read_text(encoding="utf-8")
+    assert "Не держит.\n\n<!-- amemo: generated below: 3 -->\n\n## Решили\n\nПоставили М12.\n" in text
+
+    def counts():
+        return notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=True)["counts"]
+    assert counts() == {"new": 0, "changed": 0, "same": 1, "skipped": 0}
+    file.write_text(text.replace("М12", "М14"), encoding="utf-8")
+    assert counts() == {"new": 0, "changed": 1, "same": 0, "skipped": 0}
 
 
 def test_object_is_an_ordinary_note_in_its_folder(pg, store, tmp_path):

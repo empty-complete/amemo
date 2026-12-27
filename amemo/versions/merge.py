@@ -31,6 +31,9 @@ key is never a place. The result keeps the original values.
 Without a base (no proven common past) sets are united and every other difference is a place with the own value
 preset, so nothing is taken silently and a bulk action can skip the record.
 
+The words of `description` are the same text in its older place: when the base has them and a version wrote them into
+its body, all three are read with one text (_in_one_place).
+
 Tag renames are replayed first on the base and on the other side (migrate.writer.renamed), else every line with the
 tag would look changed. When both sides renamed one tag to different names, both new tags stay and the texts use the
 own name: no question.
@@ -58,7 +61,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .. import canon, merges
+from .. import canon, merges, search
+from .. import lang as lang_
 from .. import tags as tags_
 from ..migrate import writer
 from . import content
@@ -785,6 +789,7 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
     own, cloud = dict(own), dict(cloud)
     if renames_own or renames_cloud:
         base, own, cloud = _replay(base, own, cloud, renames_own, renames_cloud, based)
+    base, own, cloud = _in_one_place(base, own, cloud)
     run = _Run(choices or {}, based)
     body: dict[str, Any] = {}
     fields = list(RULES) + sorted(k for k in {*own, *cloud, *base} if k not in RULES)
@@ -821,6 +826,14 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
     run.out.unused = sorted(set(run.choices) - run.used)
     run.out.digest = digest
     return run.out
+
+
+def _in_one_place(*sides: dict) -> tuple[dict, ...]:
+    """The base and the two versions with their text in one place. An edit by a person writes the words of `description`
+    into the body (search.one_text). When one side did, and the other did not or did it too, all three are read that
+    way, else the same paragraph would look removed on one side and written on the other."""
+    base, *versions = (bool(lang_.texts(side.get("description"))) for side in sides)
+    return tuple(search.one_text(side) for side in sides) if base and not all(versions) else sides
 
 
 def result_digest(body: Mapping[str, Any], main: Any, other: Any) -> str:

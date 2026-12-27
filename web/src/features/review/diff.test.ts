@@ -34,6 +34,22 @@ test("по полям: только изменённые, заголовок р�
   expect(r[0]?.pieces.at(-1)).toEqual({ text: " после ветра", op: "add" });
 });
 
+test("words moved from description into the body are no change, an edit of them is one of the text", () => {
+  const words = "Отвес не больше двух градусов";
+  const apart = { description: { ru: words } };
+  expect(fieldDiff(apart, { body: { ru: words } })).toEqual([]);
+  const r = fieldDiff(apart, { body: { ru: `${words} и снег` } });
+  expect(r.map((x) => x.field)).toEqual(["body"]);
+  expect(r[0]?.pieces).toEqual([
+    { text: words, op: "same" },
+    { text: " и снег", op: "add" },
+  ]);
+  // «Решили» of a deviation is a field of its own
+  const own = { kind: "deviation", body: { ru: "Не прошёл" } };
+  const gone = fieldDiff({ ...own, description: { ru: "Ставим М16" } }, own);
+  expect(gone.map((x) => x.field)).toEqual(["description"]);
+});
+
 it("keeps complete text for long, unrelated passages without a quadratic matrix", () => {
   const a = "🙂 old ".repeat(12000);
   const b = "✨ new ".repeat(13000);

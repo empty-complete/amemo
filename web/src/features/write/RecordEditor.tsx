@@ -18,10 +18,12 @@ import { langString, pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
+import { ownDescription, wholePieces } from "../../ui/textOf";
 import { Window } from "../../ui/Window";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
+import { AsideText } from "../team-work/RecordParts";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { draftMark, dropDraft, holdSignIn, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -49,7 +51,7 @@ import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import type { SharedText } from "../live/collab";
-import type { OwnTextNow } from "../live/fields";
+import { type OwnTextNow, partAside } from "../live/fields";
 import { HeldBy } from "../live/HeldBy";
 import { type OwnAction, QuestionBar, type Together, TogetherBar } from "../live/Together";
 
@@ -317,6 +319,14 @@ export function RecordEditor(p: RecordEditorProps) {
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
   const together = p.together;
   const sharedText = (together?.showing && together.shared) || null;
+  // what the text field does not hold is read under it: what a deviation decided, and the words a room of 0.1.0a19
+  // keeps in description beside its text
+  const held: Record<string, unknown> = sharedText?.fields ?? p.base ?? {};
+  const decided = ownDescription(held);
+  const apart = decided || (!!sharedText && partAside(held));
+  const inSlot = sharedText?.slot ?? d.slots?.body ?? lang;
+  const words = apart ? wholePieces({ ...held, body: d.body }, inSlot) : [];
+  const aside = words.find((x) => x.field === "description")?.text;
   // the ordinary text of before, while a shared one is on the screen. A shared text that leaves an editor that stays
   // open gives it back: left here, the shared one would go into the room a second time (read-15 live-editor-1)
   const [before, setBefore] = useState<string | null>(null);
@@ -465,8 +475,6 @@ export function RecordEditor(p: RecordEditorProps) {
         {
           kind: d.kind,
           label: langString(d.label, lang),
-          summary_plain: langString(d.summary, lang),
-          body: langString(d.body, lang),
           tags: (d.values.tags as string[]) ?? [],
           basis: d.basis,
           qualifiers: inSource(d.extra).map((x) => ({
@@ -478,6 +486,7 @@ export function RecordEditor(p: RecordEditorProps) {
         ((d.values.about as string[]) ?? []).map((r) => ({ ref: r, label: labels[r] ?? r })),
         d.sources as never,
         lang,
+        d,
       ),
     );
     setSourceErr(null);
@@ -485,7 +494,7 @@ export function RecordEditor(p: RecordEditorProps) {
   };
   const fromSource = (): Draft | null => {
     try {
-      const r = documentToRecord(sourceText);
+      const r = documentToRecord(sourceText, !!d.summary.trim());
       // a property the source does not show stays as it is: its absence there says nothing
       const shown = inSource(d.extra);
       const gone = shown.filter((x) => !(x.property in r.qualifiers));
@@ -931,6 +940,12 @@ export function RecordEditor(p: RecordEditorProps) {
                   <p className="fielderr" role="alert">
                     {issues.body}
                   </p>
+                )}
+                {aside && (
+                  <AsideText
+                    name={t(decided ? "teamwork.deviation.decided" : "review.field.description")}
+                    text={aside}
+                  />
                 )}
               </div>
             )}

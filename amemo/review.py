@@ -22,6 +22,7 @@ from psycopg.types.json import Jsonb
 
 from . import authorship, records, verbatim, visibility, witness
 from .catalyst import credits
+from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
 from .maintenance import access
 from .ids import uuid7
 from .records import as_target
@@ -229,8 +230,9 @@ def _body(conn, item: dict) -> dict:
     n, payload, review_state = conn.execute(f"SELECT n, payload, review_state FROM {t}_revision WHERE id = %s",
                                             (item["revision_id"],)).fetchone()
     sources = conn.execute(
-        "SELECT position, object_id, object_version, selectors, quote, role, verdict, page, anchor, checked_at "
-        f"FROM source WHERE {t}_revision_id = %s ORDER BY position", (item["revision_id"],)).fetchall()
+        f"SELECT s.position, s.object_id, s.object_version, s.selectors, s.quote, s.role, {QUOTE_STATE} "
+        f"FROM source s {QUOTE_JOIN}WHERE s.{t}_revision_id = %s ORDER BY s.position",
+        (item["revision_id"],)).fetchall()
     keys = ("position", "object", "object_version", "selectors", "quote", "role", "verdict", "page", "anchor",
             "checked_at")
     return {"n": n, "payload": payload, "review_state": review_state,
@@ -975,10 +977,11 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
 
     # a file not here counts twice (lit-30b): no_file without a witness of a check, no_file_witnessed with one
     verdicts = dict(conn.execute(
-        "SELECT CASE WHEN s.verdict = 'no_file' AND EXISTS (SELECT 1 FROM source_witness w JOIN atom_revision r "
-        "ON r.id = s.atom_revision_id WHERE w.revision_wire = coalesce(r.origin, r.id) AND w.position = s.position "
-        f"AND {witness.counted('w')}) "
-        "THEN 'no_file_witnessed' ELSE coalesce(s.verdict, 'unchecked') END, count(*) FROM source s "
+        "SELECT CASE WHEN coalesce(s.verdict, was.verdict) = 'no_file' AND EXISTS (SELECT 1 FROM source_witness w "
+        "JOIN atom_revision r ON r.id = s.atom_revision_id WHERE w.revision_wire = coalesce(r.origin, r.id) "
+        f"AND w.position = s.position AND {witness.counted('w')}) "
+        "THEN 'no_file_witnessed' ELSE coalesce(s.verdict, was.verdict, 'unchecked') END, count(*) "
+        f"FROM source s {QUOTE_JOIN}"
         f"WHERE s.atom_revision_id IN (SELECT id FROM atom_current ac WHERE {visibility.record_sql('ac.atom_id')}) "
         "GROUP BY 1").fetchall())
 

@@ -10,9 +10,21 @@ import type { components } from "../../api/schema";
 import { creditName, formatDate } from "../../ui/format";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { langOf, pickText, slotOf } from "../../ui/lang";
+import { type Lang, langOf, pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
+import {
+  oneText,
+  ownDescription,
+  placeOf,
+  summaryOf,
+  type TextField,
+  type TextPlace,
+  textOf,
+  textPieces,
+  wholePieces,
+  wholeText,
+} from "../../ui/textOf";
 import { useCopy } from "../../ui/useCopy";
 import {
   type Entry,
@@ -49,6 +61,7 @@ import {
   type Template,
   toProposal,
   typedSlots,
+  upgraded,
 } from "../write/proposal";
 import { type CaughtUp, RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
@@ -65,7 +78,6 @@ import { MergedBar } from "./MergedBar";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
-import { distinctSummary } from "./summary";
 import { TitleProposal } from "./TitleProposal";
 import { versionsTip } from "./versionsTip";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
@@ -464,8 +476,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // a draft may have another kind than the stored text: its fields are those of its own form
   const formOf = (code: string) => templates.data?.find((x) => x.code === code) ?? tpl;
   const editKey = draftKey("edit", view.ref);
+  /** The draft of this browser. One begun in 0.1.0a19 gets the words that stood outside its text field then; a draft
+   * of another revision gets them where it is compared (toProposal). */
+  const typedDraft = () => {
+    const left = loadDraft(editKey);
+    return left?.revision === saved.revision ? upgraded(left, saved.payload as never) : left;
+  };
   // the newest text first: a refused save opens with its own draft, and what is typed after it is only in the browser
-  const draft = editing ? (loadDraft(editKey) ?? rejected?.draft ?? null) : null;
+  const draft = editing ? (typedDraft() ?? rejected?.draft ?? null) : null;
   // who edits («Сейчас»): a cloud record kept in full on the own amemo, or any record on the server page; the pencil
   // tells the others the id of the record, never its text
   const serverPage = !!session.data?.role;
@@ -480,11 +498,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // slot — the language of the text in the editor, the same until it closes, whatever the screen speaks meanwhile
   type From = { id: string; n: number; payload: Record<string, unknown>; slot: string };
   const [from, setFrom] = useState<From | null>(null);
+  const slotIn = (payload: View["payload"]) =>
+    slotOf(oneText(payload as unknown as Payload).body, lang) ?? langOf(lang);
   const fromOf = (v: View, payload = v.payload): From => ({
     id: v.revision_id ?? "",
     n: v.revision,
     payload: payload as Record<string, unknown>,
-    slot: loadDraft(editKey)?.slots?.body ?? slotOf(payload.body as never, lang) ?? langOf(lang),
+    slot: typedDraft()?.slots?.body ?? slotIn(payload),
   });
   const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
@@ -587,7 +607,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   };
   // «Вместе»: in the open editor of a person, on a server that offers it; the first text goes out on «Вместе». In
   // reading: a shared text left on this computer, and «Вместе» as the pencil and the question in one press
-  const bodySlot = from?.slot ?? slotOf(view.payload.body as never, lang) ?? langOf(lang);
+  const bodySlot = from?.slot ?? slotIn(view.payload);
   const together = useTogether({
     crystal: liveCrystal,
     record: view.ref,
@@ -598,8 +618,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     // a draft kept from an older revision than the one the editor opened with waits for the merge (together-send-1)
     fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === (startRev ?? view.revision),
     draft: () => {
-      const typed = loadDraft(editKey);
-      const payload = (from?.payload ?? view.payload) as Record<string, unknown>;
+      const typed = typedDraft();
+      const payload = oneText((from?.payload ?? view.payload) as Record<string, unknown>);
       if (!typed) return payload;
       const old = (payload.body as Record<string, string> | undefined) ?? {};
       return { ...payload, body: { ...old, [bodySlot]: typed.body } };
@@ -607,7 +627,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     // the typed text is in the shared one: a draft that says nothing more than the record goes, or the next opening
     // of the editor would ask to merge it
     keepBody: (body) => {
-      const left = loadDraft(editKey);
+      const left = typedDraft();
       if (!left) return;
       const opened = {
         ...fromPayload((from?.payload ?? view.payload) as never, tpl, view.target),
@@ -686,7 +706,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
 
   // [[подпись]] ведёт на запись: из связей и «О чём», иначе — запись или объект с тем же названием в базе (как в
   // Obsidian); не нашлось — поиск
-  const wiki = useWikiRefs(pickText(p.body, lang));
+  const wiki = useWikiRefs(wholeText(p, lang));
   const target = useCallback(
     (l: string): WikiTarget => {
       const key = l.trim().toLowerCase();
@@ -706,36 +726,35 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     });
 
   const pending = view.open_items.find((i) => i.state === "queued" || i.state === "claimed");
-  const summary = distinctSummary(pickText(p.label, lang), pickText(p.summary_plain ?? p.description, lang));
-  const body = pickText(p.body, lang);
+  const summary = summaryOf(p, lang);
+  const body = textOf(p, lang);
   const scopeKey = ownerKey(session.data?.base, session.data?.agent);
-  const field: Source["field"] = body ? "body" : pickText(p.summary_plain, lang) ? "summary_plain" : "label";
-  const slot = slotOf(p[field], lang);
-  const text = pickText(p[field], lang);
+  // what stands for the whole record in the chat: its text, a piece for each field that holds a part of it, else its
+  // summary, else its title (as orchestrator.whole of the service)
+  const whole = useMemo(() => {
+    const text: { field: Source["field"]; slot: Lang | null; text: string }[] = wholePieces(p, lang);
+    const other = (["summary_plain", "label"] as const).find((x) => pickText(p[x], lang));
+    return text.length || !other
+      ? text
+      : [{ field: other, slot: slotOf(p[other], lang), text: pickText(p[other], lang) }];
+  }, [p, lang]);
   const [picked, setPicked] = useState<{ key: string; entry: Entry } | null>(null);
-  const contextKey = JSON.stringify([view.ref, view.revision, editing, text, slot, scopeKey]);
+  const contextKey = JSON.stringify([view.ref, view.revision, editing, whole, scopeKey]);
   const noteSource = useMemo(
     () =>
-      slot && view.crystal
-        ? {
-            atom: uuid,
-            crystal: view.crystal.id,
-            number: view.revision,
-            revision: view.revision_id,
-            field,
-            language: slot,
-          }
+      view.crystal
+        ? { atom: uuid, crystal: view.crystal.id, number: view.revision, revision: view.revision_id }
         : null,
-    [uuid, view.crystal, view.revision, view.revision_id, field, slot],
+    [uuid, view.crystal, view.revision, view.revision_id],
   );
   const pick = useCallback(
-    (range: ReturnType<typeof selectionRange>, unsaved: string) => {
+    (place: TextPlace | null, unsaved: string) => {
       const entry: Entry | null = unsaved
         ? { kind: "draft", quote: unsaved }
-        : range && noteSource
+        : place && noteSource
           ? {
               kind: "source",
-              source: { ...noteSource, ...range },
+              source: { ...noteSource, ...place },
               title: label || undefined,
             }
           : null;
@@ -743,35 +762,43 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     },
     [contextKey, noteSource, label],
   );
+  // field: the words stand under a name of their own; else they are the text of the record, from its body and its
+  // description. What is in no single field of the saved revision goes as a quote without a place
   const onBodySelection = useCallback(
-    (range: ReturnType<typeof selectionRange>, ambiguous: string) =>
-      pick(range, ambiguous || (queued ? (range?.quote ?? "") : "")),
-    [pick, queued],
+    (range: ReturnType<typeof selectionRange>, ambiguous: string, field?: TextField) => {
+      const pieces = field
+        ? [{ field, slot: slotOf(p[field], lang), skip: 0, text: pickText(p[field], lang) }]
+        : textPieces(p, lang);
+      const place = range && !queued ? placeOf(pieces, range) : null;
+      pick(place, ambiguous || (place ? "" : (range?.quote ?? "")));
+    },
+    [pick, queued, p, lang],
   );
   const noteEntries = useMemo<Entry[]>(() => {
     if (!session.data?.owner || !noteSource) return [];
     if (picked?.key === contextKey) return [picked.entry];
-    // as much as a selection by hand may hold (the service takes the same for a whole record)
-    const quote = Array.from(text).slice(0, WHOLE_RECORD).join("");
-    return !quote
-      ? []
-      : queued
-        ? [{ kind: "draft", quote }]
-        : [
+    // as much of a field as a selection by hand may hold (the service takes the same for a whole record)
+    const start = (text: string) => Array.from(text).slice(0, WHOLE_RECORD).join("");
+    if (queued) {
+      const quote = start(whole.map((x) => x.text).join("\n\n"));
+      return quote ? [{ kind: "draft", quote }] : [];
+    }
+    return whole.flatMap(({ field, slot, text }): Entry[] => {
+      const quote = start(text);
+      const place = { start: 0, end: Array.from(quote).length, quote };
+      return slot
+        ? [
             {
               kind: "source",
               wholeAtom: true,
               passive: true,
               title: label || undefined,
-              source: {
-                ...noteSource,
-                start: 0,
-                end: Array.from(quote).length,
-                quote,
-              },
+              source: { ...noteSource, field, language: slot, ...place },
             },
-          ];
-  }, [session.data?.owner, noteSource, picked, contextKey, text, queued, label]);
+          ]
+        : [];
+    });
+  }, [session.data?.owner, noteSource, picked, contextKey, whole, queued, label]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
   const exposure = askOwn && (
@@ -1045,7 +1072,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
                 onBodySelection={(value, from, to) => {
                   const range = selectionRange(value, from, to);
-                  pick(range, range && (queued || value !== body) ? range.quote : "");
+                  // the text field holds the whole text; one with a description of its own, the body alone
+                  const stored = ownDescription(p) ? { ...p, description: null } : p;
+                  const same = !queued && value === wholeText(stored, lang);
+                  const place = range && same ? placeOf(wholePieces(stored, lang), range) : null;
+                  pick(place, place ? "" : (range?.quote ?? ""));
                 }}
                 recordId={view.ref}
                 // the fields the form does not show come from the revision the text began from, as its tags do
@@ -1127,7 +1158,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 {PARTED.has(kind) && (kind === "deviation" || body) ? null : body ? (
                   <Body text={body} target={target} onSelection={onBodySelection} />
                 ) : (
-                  !summary && <p className="muted">{t("record.no_body")}</p>
+                  !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>
                 )}
                 <PropertyView recordRef={view.ref} />
                 {/* a document with a text of its own: the note, and its bibliography under the text */}

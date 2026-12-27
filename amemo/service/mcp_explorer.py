@@ -101,7 +101,7 @@ def _label(ref, row):
 def _note(conn, ref, row):
     _, rid, payload, _ = row
     payload = verbatim.overlay(conn, "atom", rid, payload)
-    body = (lang.pick(payload.get("body"), lang.current()) or lang.pick(payload.get("summary_plain"), lang.current())
+    body = (search.main_text(payload, lang.current()) or lang.pick(payload.get("summary_plain"), lang.current())
             or search.shown_text(payload, "atom", lang.current()))
     return {**_label(ref, row), "body": body, "kind": payload.get("kind")}
 

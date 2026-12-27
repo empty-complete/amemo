@@ -61,6 +61,22 @@ def test_two_list_items_edited_are_no_conflict():
     assert far.done and far.body["body"]["ru"] == "- [x] хлеб\n- [ ] молоко\n- [x] сыр"
 
 
+def test_words_moved_from_description_into_the_body_are_one_text_on_every_side():
+    """An edit by a person writes them into the body (search.one_text), an older app leaves them where they are."""
+    base = {"kind": "note", "label": {"ru": "Мост"}, "description": {"ru": "Пролёт\nОпоры"}}
+    moved = {"kind": "note", "label": {"ru": "Мост"}, "body": {"ru": "Пролёт 42 м\nОпоры"}}
+    out = merge.merge3(base, moved, base | {"tags": ["мост"]})
+    assert out.done and out.body == moved | {"tags": ["мост"]}
+    new = {"ru": "Пролёт\nОпоры новые"}
+    for theirs in (moved | {"body": new}, base | {"description": new}):
+        for sides in ((moved, theirs), (theirs, moved)):
+            out = merge.merge3(base, *sides)
+            assert out.done and out.body == moved | {"body": {"ru": "Пролёт 42 м\nОпоры новые"}}
+    # nobody moved anything: the field is merged under its own name
+    out = merge.merge3(base, base | {"description": new}, base | {"tags": ["мост"]})
+    assert out.done and out.body == base | {"description": new, "tags": ["мост"]}
+
+
 def test_the_same_line_changed_by_both_is_one_place():
     base, own, cloud = body(), body("один\nДВА\nтри"), body("один\ndva\nтри")
     out = merge.merge3(base, own, cloud)

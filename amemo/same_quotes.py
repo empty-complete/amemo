@@ -23,6 +23,7 @@ from typing import NamedTuple
 import psycopg
 
 from . import cards, objects, page_text, same_text, sources
+from .legacy_entities import QUOTE_JOIN
 
 log = logging.getLogger(__name__)
 
@@ -42,10 +43,11 @@ class Quote(NamedTuple):
 def of_card(conn: psycopg.Connection, card) -> list[Quote]:
     card = str(card).removeprefix("atm:")
     rows = conn.execute(
-        "SELECT DISTINCT s.object_id, s.object_version, s.edition_id, s.quote, s.page, "
+        "SELECT DISTINCT s.object_id, s.object_version, s.edition_id, s.quote, coalesce(s.page, was.page), "
         "r.payload -> 'sources' -> s.position -> 'selectors' "
-        "FROM source s JOIN atom_current r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
-        "WHERE s.quote IS NOT NULL AND a.status <> ALL(%(retired)s) AND coalesce(s.verdict, 'no_file') = ANY(%(stood)s) "
+        f"FROM source s JOIN atom_current r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id {QUOTE_JOIN}"
+        "WHERE s.quote IS NOT NULL AND a.status <> ALL(%(retired)s) "
+        "AND coalesce(s.verdict, was.verdict, 'no_file') = ANY(%(stood)s) "
         "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
         "AND s.object_id IN (SELECT f.object_id FROM source f JOIN atom_current c ON c.id = f.atom_revision_id "
         "WHERE c.atom_id = %(card)s::uuid AND f.quote IS NULL) "

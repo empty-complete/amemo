@@ -15,6 +15,7 @@ import {
   textLang,
   withText,
 } from "../../ui/lang";
+import { oneText, sameText, wholeText } from "../../ui/textOf";
 import { same } from "../live/fields";
 import { bodyTags } from "./tokens";
 
@@ -73,6 +74,9 @@ export interface Draft {
   /** Правка: ревизия записи, от которой начат черновик. Черновик хранится и после ухода со страницы — служба
    * сверит этот номер с текущей ревизией и откажет (revision_stale), если запись за это время изменили. */
   revision?: number;
+  /** The text field holds all the words of the record. Absent in drafts of 0.1.0a19: what stood in description was
+   * not in it (upgraded). */
+  whole?: boolean;
   /** [[Link]] picks: the label (trimmed, lower case) → the record chosen for it. Stored with the draft, so a
    * restored draft links to the record that was picked, not to the first record with the same name. Absent in
    * drafts saved before 0.1.0a19. */
@@ -227,11 +231,34 @@ const strip = (q: Quantity) =>
     Object.entries(q).filter(([k, x]) => x != null && x !== "" && k !== "property"),
   ) as Quantity;
 
+/** A draft of 0.1.0a19 over the record it was begun from: the words of description, which its form never showed as the
+ * text, come into the text after what was typed there. The plain sentence it took from them goes: it was a copy. */
+export function upgraded(
+  d: Draft,
+  base: Record<string, unknown> | undefined,
+  lang: string = i18n.language,
+): Draft {
+  const record = base && oneText(base);
+  if (d.whole || !record || record === base) return d;
+  const slot = d.slots?.body ?? slotOf(record.body as LangString, lang) ?? undefined;
+  const other = base.description as LangString;
+  const copied =
+    !hasText(base.summary_plain as LangString) && LANGS.some((x) => sameText(other[x] ?? "", d.summary));
+  return {
+    ...d,
+    summary: copied ? "" : d.summary,
+    body: wholeText({ body: d.body, description: pickText(other, slot ?? lang) }),
+    slots: { ...d.slots, ...(slot ? { body: slot } : {}) },
+    whole: true,
+  };
+}
+
 /** Документ → Proposal. base — текущее тело при правке: неизвестные форме поля и другие языковые слоты
  * сохраняются; lang — язык правки (по умолчанию — интерфейса). gone: fields emptied in the form whose value is out of
- * base already (a shared text): the next value of the property was never shown, and stays. */
+ * base already (a shared text): the next value of the property was never shown, and stays. Слова из description
+ * уходят в текст: в форме они уже стоят там (ui/textOf, oneText). */
 export function toProposal(
-  d: Draft,
+  draft: Draft,
   t: Template | undefined,
   opts: {
     recordId?: string | null;
@@ -242,13 +269,17 @@ export function toProposal(
   } = {},
 ): { proposal: Proposal; links: LinkProposal[] } {
   const lang = opts.lang ?? i18n.language;
-  const payload: Record<string, unknown> = structuredClone(opts.base ?? {});
+  const d = upgraded(draft, opts.base, lang);
+  const textless = t?.body === "none"; // no text field: the words the record has stay where they are
+  const base: Record<string, unknown> = opts.base ?? {};
+  const payload = structuredClone(textless ? base : oneText(base));
   // объект — атом предустановленного вида: тело всегда атомное, старое entity_class уходит (objects-as-atoms)
   delete payload.entity_class;
   payload.kind = d.kind;
   putText(payload, "label", d.label, lang, d.slots?.label);
   putText(payload, "summary_plain", d.summary, lang, d.slots?.summary_plain);
-  putText(payload, "body", t?.body !== "none" ? d.body : "", lang, d.slots?.body);
+  if (!textless || base.kind !== d.kind)
+    putText(payload, "body", textless ? "" : d.body, lang, d.slots?.body);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   // a field that stands as the stored record fills it is not touched: the record may have more than the form shows
@@ -329,8 +360,8 @@ export function toProposal(
     );
   // record_id в /submit — UUID записи без приставки atm:/ent: (контракт 4a)
   const recordId = opts.recordId ? opts.recordId.replace(/^(atm|ent):/, "") : null;
-  const base = recordId && d.revision ? { base_revision: d.revision } : {};
-  return { proposal: { target: "atom", payload, record_id: recordId, ...base }, links };
+  const over = recordId && d.revision ? { base_revision: d.revision } : {};
+  return { proposal: { target: "atom", payload, record_id: recordId, ...over }, links };
 }
 
 /** Пояснение «простыми словами» ядро требует у каждого атома (шаблон has_label). Где человек его не дал —
@@ -348,25 +379,27 @@ export function withSummary<T extends { proposals: Proposal[] }>(body: T): T {
   };
 }
 
-/** The body of a stored record in all its language slots; a new record has none. */
+/** The text of a stored record in all its language slots; a new record has none. */
 export function storedBodies(base: Record<string, unknown> | undefined): string[] {
-  const b = base?.body;
+  const b = base && oneText(base).body;
   if (typeof b === "string") return [b];
   if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
   return [];
 }
 
 /** A draft left behind (the window was closed after «Записать», or others wrote the shared text since) over the record
- * as it is now. True: each field it changed since its own revision (was) stands in the record so, with what a save adds
- * (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order, language or
- * letter is news. */
+ * as it is now. True: each field it changed since its own revision (begun) stands in the record so, with what a save
+ * adds (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order,
+ * language or letter is news. */
 export function saysNothingNew(
-  d: Draft,
+  left: Draft,
   t: Template,
-  was: Record<string, unknown>,
-  now: Record<string, unknown>,
+  begun: Record<string, unknown>,
+  current: Record<string, unknown>,
   linked: (ref: string, rel?: string) => boolean,
 ): boolean {
+  // the words of description are the text on every side: their move into the body alone is no news
+  const [d, was, now] = [upgraded(left, begun), oneText(begun), oneText(current)];
   const named = new Set([...d.body.matchAll(WIKI)].map((m) => wikiKey((m[1] ?? "").split("|")[0] ?? "")));
   const picks = Object.entries(d.wiki ?? {}).filter(([label]) => named.has(label));
   const links = Object.entries(d.links ?? {}).flatMap(([rel, refs]) => refs.map((ref) => ({ rel, ref })));
@@ -436,16 +469,18 @@ export function fromPayload(
   const typed = (x: unknown, slot?: Lang) =>
     slot && x && typeof x === "object" ? ((x as Partial<Record<Lang, string>>)[slot] ?? "") : s(x);
   const d = emptyDraft(String(p.kind ?? p.entity_class ?? "note"), target);
+  const { body } = oneText(p);
   d.label = typed(p.label, slots.label);
-  d.summary = typed(p.summary_plain ?? p.description, slots.summary_plain);
-  d.body = typed(p.body, slots.body);
+  d.summary = typed(p.summary_plain, slots.summary_plain);
+  d.body = typed(body, slots.body);
+  d.whole = true;
   const shown = (x: unknown) => slotOf(x as LangString | null | undefined, lang) ?? undefined;
   d.slots = Object.fromEntries(
     (
       [
         ["label", slots.label ?? shown(p.label)],
         ["summary_plain", slots.summary_plain ?? shown(p.summary_plain)],
-        ["body", slots.body ?? shown(p.body)],
+        ["body", slots.body ?? shown(body)],
       ] as const
     ).filter(([, v]) => v),
   ) as Draft["slots"];

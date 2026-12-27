@@ -11,6 +11,7 @@ export type MergeText = {
   aliases?: string[];
   summary_plain?: Record<string, string> | null;
   body?: Record<string, string> | null;
+  description?: Record<string, string> | null;
 };
 
 export type ClearPair = components["schemas"]["MergeTarget"];

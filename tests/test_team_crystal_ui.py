@@ -228,6 +228,8 @@ def test_a_deviation_is_copied_as_a_note_with_its_text(local, two):
     assert made.json()["kind"] == "note" and made.json()["kind_changed"] is True
     kind, payload = _copied(a, made.json()["ref"])
     assert kind == "note" and payload["body"] == {"ru": "Раз в день не успевали."}
+    # «решили» остаётся частью текста и не встаёт в пояснение вторым разом
+    assert payload["description"] == {"ru": "Раз в неделю."} and payload["summary_plain"] == payload["label"]
     assert payload["derived_from"] == [origin]
 
 

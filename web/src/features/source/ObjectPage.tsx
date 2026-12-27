@@ -11,8 +11,8 @@ import { AuthedImg } from "../../ui/FileLink";
 import { formatDate, formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
-import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { summaryOf, textOf } from "../../ui/textOf";
 import { useCopy } from "../../ui/useCopy";
 import { useKindVocab } from "../crystals/kindVocab";
 import { FileBlock } from "../documents/FileBlock";
@@ -107,11 +107,9 @@ function Brief({ objectId }: { objectId: string }) {
   const first = notes.data?.items.find((r) => r.kind_or_class === "note");
   const rec = useQuery({ ...q.record(first?.ref ?? ""), enabled: !!first });
   const { t, i18n } = useTranslation();
-  const p = rec.data?.payload as { summary_plain?: LangString; body?: LangString } | undefined;
+  const p = rec.data?.payload;
   if (!p) return null;
-  const md = [pickText(p.summary_plain, i18n.language), pickText(p.body, i18n.language)]
-    .filter(Boolean)
-    .join("\n\n");
+  const md = [summaryOf(p, i18n.language), textOf(p, i18n.language)].filter(Boolean).join("\n\n");
   return (
     <section className="widget" aria-label={t("source.brief")}>
       <h2>{t("source.brief")}</h2>

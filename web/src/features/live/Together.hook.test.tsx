@@ -1009,3 +1009,39 @@ it("«Вместе» in reading: Борис stopped before the editor opened; a 
   rerender({ ...input, ...reading, onOpen: undefined });
   expect(result.current.join).toBeNull();
 });
+
+/** An older record: its words stand in description, in two languages. */
+const APART = { kind: "note", description: { ru: "Ёмкостный", en: "Capacitive" } };
+
+it("the words of description are in the shared text once, and a save loses no language of them", async () => {
+  const bodies = submits();
+  const { result, agree, open } = mount({
+    base: { id: "rev5", n: 5, payload: APART },
+    draft: () => ({ kind: "note", body: { ru: "Ёмкостный датчик" } }),
+  });
+  await agree();
+  const fields = { kind: "note", body: { en: "Capacitive" } };
+  open("Ёмкостный", { fields });
+  expect(result.current.shared?.text.toString()).toBe("Ёмкостный датчик");
+  await act(async () => {
+    await expect(result.current.save(fields)).resolves.toBe("saved");
+  });
+  const body = { ru: "Ёмкостный датчик", en: "Capacitive" };
+  expect(bodies.map((x) => x.payload)).toEqual([{ kind: "note", body }]);
+});
+
+it("a room of 0.1.0a19 has description beside its text: untouched it stays, changed the room is left", async () => {
+  const room = { fields: APART };
+  const base = { id: "rev5", n: 5, payload: APART };
+  const same = mount({ base, draft: () => ({ body: { ru: "Ёмкостный" } }) });
+  await same.agree();
+  same.open("", room);
+  expect(same.result.current.showing).toBe(true);
+  expect(same.result.current.shared?.text.toString()).toBe("");
+  same.unmount();
+  const changed = mount({ base, draft: () => ({ body: { ru: "Резистивный" } }) });
+  await changed.agree();
+  changed.open("", room);
+  await waitFor(() => expect(changed.result.current.failed).toBe("failed"));
+  expect(changed.result.current.showing).toBe(false); // the ordinary editor stays, with what was typed
+});

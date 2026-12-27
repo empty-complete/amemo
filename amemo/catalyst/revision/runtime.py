@@ -9,6 +9,8 @@ from .. import jobs, orchestrator, scope
 from ..dispatch import Refused
 from . import findings, incremental, passes
 
+START = 320     # characters of a record a page reads when no fragment of it was chosen
+
 
 def bind(conn, registry, owner, context, job):
     report = context["report"]
@@ -197,17 +199,14 @@ def read_inputs(connect, ticket):
 
 
 def excerpts(key, crystal, rev, n, payload, at, parts, lang):
-    """The exact excerpts a page shows of one record: the chosen fragments, or the start of its first filled field."""
+    """The exact excerpts a page shows of one record: the chosen fragments, or the first START characters of its text
+    (orchestrator.whole). Two fields share them, a short one leaves its rest to the other."""
     row = (str(crystal), str(rev), n, payload, at.isoformat())
     if not parts:
-        for field in ("body", "summary_plain", "label"):
-            slots = payload.get(field)
-            if isinstance(slots, dict):
-                language = next((k for k in (lang, "en", "ru") if isinstance(slots.get(k), str) and slots[k]), None)
-                if language:
-                    parts = [dict(field=field, language=language, start=0, end=min(320, len(slots[language])))]
-                    break
-    return [orchestrator.excerpt(key, row, p["field"], p["language"], p["start"], p["end"]) for p in parts or []]
+        parts = orchestrator.whole(key, row, lang)
+        size = sum(p["end"] for p in parts)
+        parts = [{**p, "end": min(p["end"], max(START // len(parts), START - size + p["end"]))} for p in parts]
+    return [orchestrator.excerpt(key, row, p["field"], p["language"], p["start"], p["end"]) for p in parts]
 
 
 def inputs(conn, report, atom):

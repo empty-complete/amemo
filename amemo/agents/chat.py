@@ -15,7 +15,7 @@ from threading import Lock
 
 from psycopg.types.json import Jsonb
 
-from .. import api, duplicates, ids, lang, private, visibility
+from .. import api, duplicates, ids, lang, private, search, visibility
 from ..catalyst import memory_policy, spending
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import access, attest, executors, runner, runs
@@ -748,7 +748,8 @@ def _recent_sources(conn):
         if private.marked_fields(payload):
             continue
         label = lang.pick(payload.get("label"), lang.current())
-        snippet = lang.pick(payload.get("body"), lang.current()) or lang.pick(payload.get("summary_plain"), lang.current())
+        snippet = (search.main_text(payload, lang.current())
+                   or lang.pick(payload.get("summary_plain"), lang.current()))
         ref = f"atm:{atom_id}"
         sources.append({"ref": ref, "revision": revision, "label": (label or ref)[:220], "snippet": (snippet or "")[:600]})
         if len(sources) == 6:

@@ -43,8 +43,10 @@ def _decode(cursor: str):
 
 # The time of a record in a pass window is the time of its text revision (h, joined by TEXT_JOIN to atom_current c):
 # a tag rename (authorship.TAG_REPORT) changes a label, and a pass neither reads nor counts the record again for it.
+# The service revision of 0029 keeps its own time: with it a former object is among the atoms a pass reads.
 # One expression for the scan, its progress (progress.py) and the recall words of a batch (runner._batch_query).
-TEXT_JOIN = f"JOIN atom_revision h ON h.id = coalesce({authorship.text_revision_sql('c.atom_id', 'c.n')}, c.id)"
+TEXT_JOIN = ("JOIN atom_revision h ON h.id = "
+             f"coalesce({authorship.text_revision_sql('c.atom_id', 'c.n', service=False)}, c.id)")
 TEXT_TIME = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
 # A document card is not in a pass window (literature 5.7): no link proposals, no recall words, not counted
 NOT_CARD = "NOT (a.kind = 'document' AND c.payload ? 'bib')"

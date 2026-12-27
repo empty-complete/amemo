@@ -54,6 +54,35 @@ test("одна выбранная запись — один чип; без по�
   expect(changes.at(-1)).toEqual([]);
 });
 
+test("запись с двумя текстами — один чип: оба видны, закрепляются и убираются вместе", async () => {
+  const user = userEvent.setup();
+  const decided: Entry = {
+    ...source,
+    source: { ...source.source, field: "description", quote: "Поставили М12" },
+  };
+  const changes: Entry[][] = [];
+  await renderWithApp(
+    <ContextChips
+      visible
+      entries={[source, decided]}
+      change={(next) => changes.push(next)}
+      refresh={() => {}}
+    />,
+  );
+  const region = await screen.findByRole("region", { name: "Контекст сообщения" });
+  const [chip, ...rest] = within(region).getAllByRole("listitem");
+  expect(rest).toEqual([]);
+  expect(chip).toHaveTextContent("Температура");
+  expect(chip).toHaveTextContent("Поставили М12");
+  await user.click(within(chip as HTMLElement).getByRole("button", { name: "Закрепить" }));
+  expect(changes.at(-1)).toEqual([
+    { ...source, pinned: true },
+    { ...decided, pinned: true },
+  ]);
+  await user.click(within(chip as HTMLElement).getByRole("button", { name: "Убрать" }));
+  expect(changes.at(-1)).toEqual([]);
+});
+
 test("без записи файл остаётся, пока есть другая запись", async () => {
   const user = userEvent.setup();
   const other: Entry = {

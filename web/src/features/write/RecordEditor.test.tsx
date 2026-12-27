@@ -1003,7 +1003,11 @@ test("the answer to a shared save closes no other editor and drops no newer draf
 });
 
 /** The editor of a record beside its text shared with Борис (n 2); sent — what this screen (n 1) says to the room. */
-async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEditorProps> = {}) {
+async function besideBoris(
+  over: Partial<Together> = {},
+  props: Partial<RecordEditorProps> = {},
+  inRoom: Record<string, unknown> = {},
+) {
   window.localStorage.clear();
   const base = { kind: "note", label: { ru: "Мачта" }, basis: "author", body: { ru: "до общего" } };
   const again: Again = { draw: () => {} };
@@ -1033,7 +1037,7 @@ async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEd
     base: 5,
     base_id: "rev5",
     slot: "ru",
-    fields: { kind: "note", label: { ru: "Мачта" }, basis: "author" },
+    fields: { kind: "note", label: { ru: "Мачта" }, basis: "author", ...inRoom },
     you: 1,
     people: [
       { uid: "a", name: "Анна", n: 1, color: 0 },
@@ -1080,6 +1084,31 @@ function Drawn({ again, editor }: { again: Again; editor: RecordEditorProps }) {
   again.draw = () => setN((n) => n + 1);
   return <RecordEditor {...editor} />;
 }
+
+test("the words a room of 0.1.0a19 keeps beside its text are read under it", async () => {
+  const { shared } = await besideBoris({}, {}, { description: { ru: "Фундамент свайный" } });
+  const part = await screen.findByRole("region", { name: "Описание" });
+  expect(await within(part).findByText("Фундамент свайный")).toBeInTheDocument();
+  expect(within(part).queryByRole("textbox")).toBeNull();
+  expect(shared.text.toString()).toBe("общий #отвес"); // the room's text stays as the others have it
+  shared.leave();
+});
+
+test("what a deviation decided is read under its text", async () => {
+  const words = { body: { ru: "Анкер не встал" }, description: { ru: "Перенесли на 200 мм" } };
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft("deviation"), body: "Анкер не встал" }}
+      base={{ kind: "deviation", ...words }}
+      recordId={N1}
+      draftKey="deviation-words"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  const part = await screen.findByRole("region", { name: "Решили" });
+  expect(await within(part).findByText("Перенесли на 200 мм")).toBeInTheDocument();
+});
 
 test("a field another is in has their name and waits until they leave it (spec-28 live-4)", async () => {
   const { shared, title, room } = await besideBoris();

@@ -25,6 +25,7 @@ from psycopg.types.json import Jsonb
 from .. import api, authorship, private, review, visibility
 from ..ids import uuid7
 from ..catalyst import credits
+from ..legacy_entities import QUOTE_JOIN
 from . import access, runs
 
 # Каталист не получает и не советует по пунктам, которые проверяют его самого: аудит и калибровка (их решает человек,
@@ -132,8 +133,8 @@ def _public(value):
 def _view(conn, item: dict) -> dict:
     body = review._body(conn, item)
     return {"item": str(item["id"]), "reason": item["reason"], "ref": item["ref"], "revision": body["n"],
-            "record": _public({k: body["payload"].get(k) for k in ("kind", "label", "summary_plain", "body", "value",
-                                                                    "unit")
+            "record": _public({k: body["payload"].get(k) for k in ("kind", "label", "summary_plain", "body",
+                                                                    "description", "value", "unit")
                                if body["payload"].get(k) is not None}),
             "sources": [_public({"position": s["position"], "object": s["object"], "page": s["page"],
                                  "quote": s["quote"], "verdict": s["verdict"]}) for s in body["sources"]],
@@ -258,7 +259,8 @@ def unverifiable(conn, item_id, place: dict | None) -> str | None:
         return "source_changed"
     if not place or not isinstance(place.get("source"), int):
         return "no_fragment"
-    src = conn.execute("SELECT quote, verdict FROM source WHERE atom_revision_id = %s AND position = %s",
+    src = conn.execute("SELECT s.quote, coalesce(s.verdict, was.verdict) "
+                       f"FROM source s {QUOTE_JOIN}WHERE s.atom_revision_id = %s AND s.position = %s",
                        (revision, place["source"])).fetchone()
     fragment = " ".join(private.strip((src[0] if src else None) or "").split())
     # a file not here whose quote a witness of a check found (lit-30b): found; the fragment is the quote itself
@@ -300,7 +302,7 @@ def _statement(payload: dict) -> str:
     """Утверждение записи: название, краткое содержание и текст на всех языках."""
     from .. import lang
 
-    return " ".join(text for field in ("label", "summary_plain", "body")
+    return " ".join(text for field in ("label", "summary_plain", "body", "description")
                     for _slot, text in lang.texts(payload.get(field)))
 
 

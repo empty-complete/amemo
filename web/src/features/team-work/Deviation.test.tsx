@@ -347,7 +347,7 @@ test("the start date of a decision: a row in the review queue, a part on the rec
   expect(screen.queryByRole("region", { name: "Действует с" })).toBeNull();
 });
 
-test("выделение в решении об отклонении не выдаётся за цитату из описания сбоя", async () => {
+test("выделенное в «Не прошло» и «Решили» называет своё поле записи", async () => {
   server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
   const v = view({
     payload: {
@@ -371,9 +371,14 @@ test("выделение в решении об отклонении не выд
   try {
     const body = "Сорвана резьба";
     await select(body);
-    expect(capture).toHaveBeenLastCalledWith({ start: 0, end: body.length, quote: body }, "");
-    await select("Заменили анкер");
-    expect(capture).toHaveBeenLastCalledWith(null, "Заменили анкер");
+    expect(capture).toHaveBeenLastCalledWith({ start: 0, end: body.length, quote: body }, "", "body");
+    const decided = "Заменили анкер";
+    await select(decided);
+    expect(capture).toHaveBeenLastCalledWith(
+      { start: 0, end: decided.length, quote: decided },
+      "",
+      "description",
+    );
   } finally {
     selection.removeAllRanges();
   }

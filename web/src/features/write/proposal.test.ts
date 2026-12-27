@@ -7,9 +7,11 @@ import {
   fromPayload,
   issuesToFields,
   saysNothingNew,
+  storedBodies,
   type Template,
   toProposal,
   typedSlots,
+  upgraded,
   withSummary,
 } from "./proposal";
 
@@ -377,6 +379,65 @@ const SOURCES = [
   { object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1", object_version: 1, quote: "Отвес не больше 2°" },
   { object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a2", object_version: 3 },
 ];
+/** A record of before one text: its words stand in description. */
+const APART = {
+  kind: "note",
+  label: { ru: "Датчик" },
+  description: { ru: "Ёмкостный. #метео" },
+  tags: ["метео"],
+  basis: "author",
+};
+const saved = (d: Draft, base: Record<string, unknown>, code = "note") =>
+  toProposal(d, T(code), { recordId: "atm:1", base }).proposal.payload;
+
+test("a save moves the words of description into the body letter for letter and copies them nowhere", () => {
+  const { description, ...rest } = APART;
+  const d = fromPayload(APART, T("note"), "atom");
+  expect(d).toMatchObject({ summary: "", body: description.ru, slots: { label: "ru", body: "ru" } });
+  expect(saved(d, APART)).toEqual({ ...rest, body: description });
+  expect(storedBodies(APART)).toEqual([description.ru]); // its #tags are not new ones of this edit
+  const both = { ...APART, body: { ru: "Стоит на мачте.", en: "On the mast." } };
+  const e = fromPayload(both, T("note"), "atom");
+  expect(e.body).toBe("Стоит на мачте.\n\nЁмкостный. #метео");
+  const out = saved({ ...e, body: "Стоит на мачте. Ёмкостный." }, both);
+  expect(out.body).toEqual({ ru: "Стоит на мачте. Ёмкостный.", en: "On the mast.\n\nЁмкостный. #метео" });
+  expect(out).not.toHaveProperty("description");
+  // the whole text erased by the person is gone, from both places
+  const none = saved({ ...d, body: "" }, APART);
+  expect([none.body, none.description]).toEqual([undefined, undefined]);
+});
+
+test("a kind with a description of its own, and one without a text field, keep their words in place", () => {
+  const deviation = { ...APART, kind: "deviation", body: { ru: "Не прошёл." } };
+  const d = fromPayload(deviation, undefined, "atom");
+  expect(d).toMatchObject({ summary: "", body: "Не прошёл." });
+  expect(saved(d, deviation, "deviation")).toEqual(deviation);
+  const reading = { ...APART, kind: "sensor_reading", body: { ru: "Замер вручную." } };
+  const e = fromPayload(reading, T("sensor_reading"), "atom");
+  expect(saved(e, reading, "sensor_reading")).toEqual(reading);
+});
+
+test("a draft of 0.1.0a19 keeps what was typed, gets the words of description and loses their copy", () => {
+  const { ru } = APART.description;
+  const old = { ...emptyDraft("note"), label: "Датчик М-2", summary: ru, body: "Набрано", revision: 1 };
+  const out = saved(old, APART);
+  expect(out).toMatchObject({ label: { ru: "Датчик М-2" }, body: { ru: `Набрано\n\n${ru}` } });
+  expect(out).not.toHaveProperty("summary_plain");
+  expect(out).not.toHaveProperty("description");
+  expect(upgraded({ ...old, summary: "Своё" }, APART, "ru")).toMatchObject({ summary: "Своё", whole: true });
+  const now = fromPayload(APART, T("note"), "atom");
+  expect(upgraded(now, APART, "ru")).toBe(now);
+});
+
+test("the move alone is no news of a draft left behind, a letter is", () => {
+  const says = (d: Draft, now: Record<string, unknown>) =>
+    saysNothingNew(d, T("note") as Template, APART, now, () => false);
+  const d = fromPayload(APART, T("note"), "atom");
+  expect(says(d, APART)).toBe(true);
+  expect(says({ ...d, body: "Ёмкостный" }, APART)).toBe(false);
+  expect(says({ ...d, body: "Ёмкостный" }, { ...saved(d, APART), body: { ru: "Ёмкостный" } })).toBe(true);
+});
+
 /** The record a draft was begun from, the draft with its changes, and the record with all of them. */
 const WAS = {
   kind: "note",

@@ -13,7 +13,7 @@ def selection(conn, owner, body):
         or body["mode"] not in ("full", "incremental")
         or body["language"] not in ("ru", "en")
         or not isinstance(body["sources"], list)
-        or len(body["sources"]) > 64
+        or len(body["sources"]) > orchestrator.SOURCES
     ):
         raise Refused("invalid_revision")
     principal = owner.partition("/")[2]

@@ -13,8 +13,9 @@ the authenticated agent of revision 1 (the owner's session — owner; a model cl
 X-Amemo-Agent, a client name, the reason text or provenance.origin_agent never make a model's write the person's.
 Until such a channel exists, a model's verbatim copy of a dictation is classed agent, not owner.
 
-Author filters classify the current revision writer. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
-agent (any other model:…), person (another human) and unknown.
+Author filters classify the current revision writer; a tag rename and the service revision of 0029 (service_sql) are
+looked through. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's
+own notes), agent (any other model:…), person (another human) and unknown.
 Scopes: all — every visible record. AUTHORS — mine: class owner; agents: class agent (models and agents of anybody,
 except the keeper); keeper: class keeper; others: classes person and unknown. A filter may hold several authors and
 single names (the id of a writer, person:… or model:…): a record of any of them passes, and the four together are all.
@@ -28,6 +29,8 @@ from __future__ import annotations
 import re
 
 import psycopg
+
+from .legacy_entities import MIGRATION_AGENT
 
 CLASSES = ("owner", "agent", "keeper", "person", "unknown")
 AUTHORS = ("mine", "agents", "keeper", "others")       # in the order of a written filter; several may be chosen
@@ -68,20 +71,33 @@ def renamed_sql(changeset: str) -> str:
     return f"(coalesce({changeset}.report_format, '') = '{TAG_REPORT}')"
 
 
-def _text_revision(record: str, n: str, column: str) -> str:
+def service_sql(changeset: str, n: str) -> str:
+    """SQL condition: the changeset wrote a service revision (legacy_entities): when objects became atoms (0029), the
+    program wrote the current body of each object once more in the new form. Nothing but the form changed, so the text
+    and its author are of the revision under it. n — the number of the revision: the first one has none under it."""
+    return f"({changeset}.agent = '{MIGRATION_AGENT}' AND {n} > 1)"
+
+
+def neutral_sql(changeset: str, n: str) -> str:
+    """SQL condition: the changeset left the text of its revision (number n) as it was: a tag rename or 0029."""
+    return f"({renamed_sql(changeset)} OR {service_sql(changeset, n)})"
+
+
+def _text_revision(record: str, n: str, column: str, service: bool = True) -> str:
+    neutral = neutral_sql("t_cs", "t_r.n") if service else renamed_sql("t_cs")
     return (f"(SELECT {column} FROM atom_revision t_r JOIN changeset t_cs ON t_cs.id = t_r.changeset_id "
             f"WHERE t_r.atom_id = {record} AND t_r.n <= {n} "
             f"AND (t_r.n = {n} OR t_r.review_state IN ('none', 'accepted')) "
-            f"AND NOT {renamed_sql('t_cs')} ORDER BY t_r.n DESC LIMIT 1)")
+            f"AND NOT {neutral} ORDER BY t_r.n DESC LIMIT 1)")
 
 
-def text_revision_sql(record: str, n: str) -> str:
+def text_revision_sql(record: str, n: str, *, service: bool = True) -> str:
     """SQL expression: the id of the revision that holds the text of the record — its current revision (number n),
-    or, when a tag rename wrote that one (TAG_REPORT), the newest acting revision under it that a rename did not
-    write; NULL when there is none. record and n are SQL expressions from code, never from a request. The caller
-    passes the number of the current revision itself: a condition on a column does not reach inside the view
-    atom_current (see profile.py)."""
-    return _text_revision(record, n, "t_r.id")
+    or, when a tag rename (TAG_REPORT) or the upgrade to 0029 (service_sql) wrote that one, the newest acting revision
+    under it that they did not write; NULL when there is none. service=False — look through tag renames only. record
+    and n are SQL expressions from code, never from a request. The caller passes the number of the current revision
+    itself: a condition on a column does not reach inside the view atom_current (see profile.py)."""
+    return _text_revision(record, n, "t_r.id", service)
 
 
 def text_agent_sql(record: str, n: str) -> str:

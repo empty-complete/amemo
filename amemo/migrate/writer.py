@@ -69,6 +69,8 @@ def payload(note: Note, kind: str, attachments: list[dict] | None = None, vault:
            "basis": "author"}
     if note.body:
         out["body"] = {lang: note.body}
+    if note.description:
+        out["description"] = {lang: note.description}
     if note.tags:
         out["tags"] = list(note.tags)
     if note.aliases:
@@ -406,23 +408,30 @@ def _by_id(conn, note: Note, kind: str, vault: str | None, crystal) -> Planned |
     lang = _lang(note)
     text_slot = _slot(current.get("body") or current.get("description"), lang)
     label_slot = _slot(current.get("label"), lang)
-    shown = _text(current.get("body"), text_slot) or _text(current.get("description"), text_slot)
+    shown, into = notes_md.shown_text(current, text_slot, note.body)
     tail = ""
     if note.cut == "heading":
         shown, tail = notes_md.split_generated(shown)
+    second_slot = _slot(current.get("description"), lang)
     incoming = renamed({"label": {label_slot: note.title}, "body": {text_slot: note.body},
+                        "description": {second_slot: note.description or ""},
                         "tags": _incoming_tags(note, shown)}, renames(conn, record_id))
     title, text = incoming["label"][label_slot], incoming["body"][text_slot]
+    second = incoming["description"][second_slot]           # «Решили» отклонения; в других заметках его нет
+    if second == _text(current.get("description"), second_slot).strip():
+        second = ""
     tags = incoming.get("tags") or []
     own = {tags_.fold(t) for t in current.get("tags") or []}
     if (_text(current.get("label"), label_slot).strip() == title.strip() and shown.strip() == text.strip()
-            and own == {tags_.fold(t) for t in tags}):
+            and own == {tags_.fold(t) for t in tags} and not second):
         return Planned("same", record_id, row["n"], home)
-    body = dict(current)
+    body = dict(into)
     body["label"] = {**(current.get("label") or {}), label_slot: title}
     text = text.strip() + (f"\n\n{tail.strip()}" if tail.strip() else "")
     if text:
-        body["body"] = {**(current.get("body") or {}), text_slot: text}
+        body["body"] = {**(body.get("body") or {}), text_slot: text}
+    if second:
+        body["description"] = {**(body.get("description") or {}), second_slot: second}
     if tags:
         spelled = {tags_.fold(t): t for t in current.get("tags") or []}
         body["tags"] = list(dict.fromkeys(spelled.get(tags_.fold(t), t) for t in tags))

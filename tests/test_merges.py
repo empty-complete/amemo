@@ -187,6 +187,27 @@ def test_text_is_compared_exactly_and_legacy_strings_are_kept():
     assert body["body"] == {"ru": "Старый текст."}
 
 
+def test_the_words_of_description_stand_in_the_merged_text():
+    """Окно правит один текст: слова из description любой из записей — в нём, а не в стороне от правки."""
+    a = {"kind": "project", "label": {"ru": "Мост"}, "description": {"ru": "Пролёт 42 м."}}
+    b = {"kind": "project", "label": {"ru": "Мост"}, "body": {"ru": "Опоры прежние."}}
+    body = merges.plan(a, b, "atm:a", "atm:b")["body"]
+    assert body["body"] == {"ru": "Пролёт 42 м.\n\nОпоры прежние."} and "description" not in body
+    same = {**b, "body": a["description"]}
+    assert merges.plan(a, same, "atm:a", "atm:b")["changes"] == []
+    assert merges.compare(a, same) == (["label", "body"], [])
+    own = {"kind": "deviation", "label": {"ru": "Анкер"}, "body": {"ru": "Не держит."}}
+    p = merges.plan(own, own | {"description": {"ru": "Поставили М12."}}, "atm:a", "atm:b")
+    assert (p["body"]["body"], p["body"]["description"]) == ({"ru": "Не держит."}, {"ru": "Поставили М12."})
+
+
+def test_a_merge_that_adds_nothing_leaves_the_words_in_their_place(kb):
+    a = put(kb, {"kind": "project", "label": {"ru": "Мост"}, "description": {"ru": "Пролёт 42 м."}})
+    b = put(kb, {"kind": "project", "label": {"ru": "Мост"}})
+    assert merges.merge(kb, a, b, agent=PERSON)["revision"] == 1
+    assert lookup.get(kb, "atom", a)["description"] == {"ru": "Пролёт 42 м."}
+
+
 def test_the_key_and_provenance_of_the_retired_record_are_listed_as_left_behind():
     a = {"kind": "person", "label": {"ru": "П"}, "key": "p1"}
     b = {"kind": "person", "label": {"ru": "П"}, "key": "p2"}

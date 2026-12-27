@@ -80,6 +80,7 @@ class Note:
     tail_links: list[Link] = field(default_factory=list)    # ссылки, вложения и теги этой части — тоже только
     tail_attachments: list[str] = field(default_factory=list)   # новой записи (у записи они уже свои)
     tail_tags: list[str] = field(default_factory=list)
+    description: str | None = None          # второй текст выгруженной записи: «Решили» отклонения (notes_md.parse)
     origin: dict[str, str] = field(default_factory=dict)    # ещё поля происхождения: import_url, import_author
 
 

@@ -30,6 +30,7 @@ import psycopg
 
 from . import cards, copies, held, objects, places, review, same_quotes, same_text
 from .doc_jobs import FOLDER_MAX
+from .legacy_entities import QUOTE_JOIN
 from .ocfl_store import ObjectStore
 
 log = logging.getLogger(__name__)
@@ -329,7 +330,8 @@ def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent:
             revisions.add((t, revision_id))
     closed = 0
     for t, revision_id in sorted(revisions, key=lambda r: (r[0], str(r[1]))):
-        shaky = conn.execute(f"SELECT 1 FROM source WHERE {t}_revision_id = %s AND verdict = ANY(%s) LIMIT 1",
+        shaky = conn.execute(f"SELECT 1 FROM source s {QUOTE_JOIN}WHERE s.{t}_revision_id = %s "
+                             "AND coalesce(s.verdict, was.verdict) = ANY(%s) LIMIT 1",
                              (revision_id, list(UNCONFIRMED))).fetchone()
         if shaky is None:
             closed += conn.execute(

@@ -7,6 +7,7 @@ import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { StatusText } from "../../ui/StatusText";
+import { summaryOf, textOf, wholeText } from "../../ui/textOf";
 import { DistinctMark } from "../record/DistinctMarks";
 import { recordPath } from "../records/RecordList";
 import "./duplicate.css";
@@ -21,10 +22,8 @@ function Side({ view, keep, pages }: { view: View; keep: boolean; pages?: number
   const p = view.payload as {
     label?: LangString;
     aliases?: string[];
-    summary_plain?: LangString;
-    body?: LangString;
   };
-  const text = pickText(p.summary_plain, i18n.language) || pickText(p.body, i18n.language);
+  const text = summaryOf(p, i18n.language) || textOf(p, i18n.language);
   return (
     <section className="dpair__side" aria-label={pickText(p.label, i18n.language) || view.ref}>
       <p className="dpair__role muted">{keep ? t("dup.stays") : t("dup.goes")}</p>
@@ -41,7 +40,11 @@ function Side({ view, keep, pages }: { view: View; keep: boolean; pages?: number
         <span>{formatDate(view.recorded_at, i18n.language)}</span>
         {pages != null && <span>{t("docs.pair.pages", { n: pages })}</span>}
       </p>
-      {text ? <p className="dpair__text">{text}</p> : <p className="muted">{t("record.no_body")}</p>}
+      {text ? (
+        <p className="dpair__text">{text}</p>
+      ) : (
+        !wholeText(p, i18n.language) && <p className="muted">{t("record.no_body")}</p>
+      )}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 // Пословное сравнение ревизий: LCS по словам (знаки препинания — отдельные токены, пробелы сохраняются).
 import { i18n } from "../../app/i18n";
-import { LANGS, type Lang, type LangString, pickText } from "../../ui/lang";
+import { hasText, LANGS, type Lang, type LangString, pickText } from "../../ui/lang";
+import { oneText } from "../../ui/textOf";
 
 export type Op = "same" | "del" | "add";
 export interface Piece {
@@ -216,6 +217,7 @@ const ORDER = [
   "label",
   "summary_plain",
   "body",
+  "description",
   "content",
   "about",
   "tags",
@@ -225,8 +227,16 @@ const ORDER = [
   "sources",
 ];
 
+/** The two sides with their text in one place: when only one of them still has words in description, the move of those
+ * words into the body is no change of the text. */
+function inOnePlace(a: Payload, b: Payload): [Payload, Payload] {
+  const apart = (x: Payload) => hasText(x.description as LangString | null | undefined);
+  return apart(a) === apart(b) ? [a, b] : [oneText(a), oneText(b)];
+}
+
 /** Только изменённые поля, в порядке, в котором их читает человек. Lists are sets: added and removed items. */
-export function fieldDiff(current: Payload, proposed: Payload): FieldChange[] {
+export function fieldDiff(from: Payload, to: Payload): FieldChange[] {
+  const [current, proposed] = inOnePlace(from, to);
   const keys = [...new Set([...Object.keys(current), ...Object.keys(proposed)])].filter((k) => k !== "ref");
   keys.sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
   return keys.flatMap((field): FieldChange[] => {

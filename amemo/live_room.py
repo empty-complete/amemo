@@ -16,7 +16,9 @@ their own typing, by the app. Lines are merged only for a revision written outsi
 (The brief of line L4 chose Yjs and pycrdt over the spec's @codemirror/collab: the version count below is only a
 count of accepted changes, for freezing, not an order the editors depend on.)
 
-Other fields of the body are whole values (`set`), each held by one person at a time (`hold`).
+Other fields of the body are whole values (`set`), each held by one person at a time (`hold`). The words an older
+record has in `description` are its text: a room begins with them in the live text (opened) and reads every revision so
+(Room._as_here), and the revision written from it has them in the body, as an edit by one person does.
 
 Whose letters: one mark per character of the text: 0 — the base revision, n — the person with that number, 255 — an
 earlier typing whose author the server does not know (a text that came back after a break). The marks follow the
@@ -49,7 +51,8 @@ from typing import Any
 
 import pycrdt
 
-from . import limits, merges, private
+from . import lang as lang_
+from . import limits, merges, private, search
 from .versions import merge as merge_
 
 TEXT = "body"                                   # the root Text of the document
@@ -299,8 +302,10 @@ class Room:
               origin: str) -> "Room":
         """A room that is gone, made again from the document of one who was in it: the same key and lineage, a new id.
         base — the revision that document is based on. Letters and fields it does not have are of people this server
-        no longer knows (UNKNOWN)."""
-        room = cls(record, base, base["payload"], slot, now, key=key, origin=origin)
+        no longer knows (UNKNOWN). A copy of a room of 0.1.0a19 has `description` among its fields: it stays there."""
+        apart = isinstance(fields, dict) and lang_.texts(fields.get("description"))
+        room = cls(record, base, base["payload"] if apart else search.one_text(base["payload"]), slot, now, key=key,
+                   origin=origin)
         old = str(room.text)
         room.doc, room.text = _document()
         new, _, part = room._try(state)
@@ -339,7 +344,8 @@ class Room:
             return {}, []
         was = copy.fields
         if held is not None and isinstance(since, int) and isinstance(copy.n, int) and since > copy.n:
-            was = _merged(*(_without_slot(p, self.slot) for p in (copy.payload, was, held))).body
+            held = self._as_here(held)
+            was = _merged(*(_without_slot(p, self.slot) for p in (self._as_here(copy.payload), was, held))).body
         else:
             since, held = copy.n, copy.payload
         names = {k for k in {*was, *given} - NOT_SET if was.get(k) != given.get(k)}
@@ -633,7 +639,7 @@ class Room:
         """merge3(ancestor, room, incoming): text lines of both stay, the incoming first; a single field in dispute
         keeps the room's value and is listed (left) with the value the incoming one has there. The update that brings
         the room's text to the result. revision — the number of the incoming one; by, name — who wrote it."""
-        body, ancestor = _lined(body, self.slot), _lined(ancestor, self.slot)
+        body, ancestor = (_lined(self._as_here(p), self.slot) for p in (body, ancestor))
         result = _merged(ancestor, self.payload(), body)
         left = sorted({p.path.split(".")[0].split("~")[0] for p in result.places})
         theirs = _theirs(ancestor, self.payload(), body, result, self.slot) if left else {}
@@ -660,6 +666,12 @@ class Room:
                 self.left[key]["value"] = theirs.get(key)
         self.version += 1
         return update, left
+
+    def _as_here(self, payload: dict | None) -> dict | None:
+        """A revision as this room reads it: with one text, unless the room itself has a `description`."""
+        if payload is None or lang_.texts(self.fields.get("description")):
+            return payload
+        return search.one_text(payload)
 
     # --- what a stream receives ---
 
@@ -753,6 +765,14 @@ def _without_slot(payload: dict, slot: str) -> dict:
 def text_of(state: bytes) -> str:
     """The text of a whole Yjs state (a draft, a test)."""
     return str(_document(state)[1])
+
+
+def opened(payload: dict, lang: Any) -> tuple[dict, str]:
+    """The record as a new room begins with it, and the language of its live text. lang — see slot_of: an app of
+    0.1.0a19 names the one of its empty text field, whatever the language of the words in `description`."""
+    whole = search.one_text(payload)
+    slot = slot_of(whole, lang)
+    return whole, slot if whole is payload or slot in whole["body"] else slot_of(whole, None)
 
 
 def slot_of(payload: dict, lang: Any) -> str:

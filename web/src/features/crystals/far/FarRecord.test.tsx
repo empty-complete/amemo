@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
@@ -87,6 +87,24 @@ test("the page shows the text of the record once, its sources and its files", as
     "href",
     `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`,
   );
+});
+
+test("both texts of a deviation stand under their names", async () => {
+  const far = shown("fresh");
+  far.page = {
+    payload: {
+      kind: "deviation",
+      label: { ru: "Анкер" },
+      body: { ru: "М10 не держит." },
+      description: { ru: "Поставили М12." },
+    },
+  } as never;
+  server.use(record(far));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  const part = (name: string) => within(screen.getByRole("region", { name }));
+  expect(await screen.findByRole("region", { name: "Не прошло" })).toBeInTheDocument();
+  expect(await part("Не прошло").findByText("М10 не держит.")).toBeInTheDocument();
+  expect(await part("Решили").findByText("Поставили М12.")).toBeInTheDocument();
 });
 
 test("a file the server does not give says so beside its name", async () => {
