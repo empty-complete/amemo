@@ -28,6 +28,8 @@ test("a window that leaves gives the focus back at once and lets the page work",
   await opener(page).click();
   const win = page.locator(".setwin");
   await expect(page.getByRole("dialog", { name: "Настройки" })).toBeVisible();
+  // it stands before the page slows down: a press waits for a button that still moves
+  await expect.poll(() => moves(page)).toEqual([[], []]);
   // 120 ms become 12 s
   await speed(0.01);
   await win.getByRole("button", { name: "Закрыть" }).click();
