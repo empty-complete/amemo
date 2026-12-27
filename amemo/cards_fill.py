@@ -380,8 +380,9 @@ def second_file(conn, store, card, object_id: str, version: int | None = None, *
 
 def _spare_card(conn, atom_id: uuid.UUID, oid: uuid.UUID, *, agent: str) -> None:
     """After «Ещё файл» the file is held by one card (documents-pages-5): the one other whole card of the file in this
-    crystal, made by a machine (not checked, no field of a person), is joined into this card, its values left out
-    where they differ; else the two are offered as a pair. A failure leaves the file added."""
+    crystal, made by a machine for this file only (not checked, no field of a person, no other file), is joined into
+    this card, its values left out where they differ; else the two are offered as a pair: a card with more files is
+    another work, not a spare one. A failure leaves the file added."""
     from . import card_pairs, merges
     rows = conn.execute(
         "SELECT DISTINCT a.id, a.status, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
@@ -392,7 +393,8 @@ def _spare_card(conn, atom_id: uuid.UUID, oid: uuid.UUID, *, agent: str) -> None
         return
     other, status, body = rows[0]
     try:
-        if status != "verified" and not any(str(v).startswith("person:") for v in (body.get("bib_by") or {}).values()):
+        touched = status == "verified" or any(str(v).startswith("person:") for v in (body.get("bib_by") or {}).values())
+        if not touched and len(_own(body)) == 1:
             me = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0]
             conflicts = merges.plan(me, body, f"atm:{atom_id}", f"atm:{other}")["conflicts"]
             merges.merge(conn, atom_id, other, agent=agent, choices={c["field"]: "survivor" for c in conflicts})

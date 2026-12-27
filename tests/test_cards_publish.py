@@ -201,10 +201,10 @@ def test_read5_pages2_a_published_copy_does_not_take_the_file_from_the_own_card(
     assert body["sources"][0]["edition"] == f"atm:{card}"
 
 
-def _second_file(member, name="Снег.md"):
+def _second_file(member, name="Снег.md", more=""):
     from amemo import objects
     (member.docs / "Заметки").mkdir(parents=True, exist_ok=True)
-    (member.docs / "Заметки" / name).write_text(f"# Снег\n\n## Кронштейн\n\n{QUOTE}\n", encoding="utf-8")
+    (member.docs / "Заметки" / name).write_text(f"# Снег\n\n## Кронштейн\n\n{QUOTE}\n{more}", encoding="utf-8")
     return objects.ingest(member.conn, member.store, member.docs, f"Заметки/{name}", agent=member.agent)
 
 
@@ -223,6 +223,25 @@ def test_documents_pages_5_more_file_joins_the_machine_card_of_that_file(two):
     assert cards_fill.second_file(a.conn, a.store, card, version.ref, agent=a.agent) is True
     assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (spare,)).fetchone()[0] == "superseded"
     assert cards.holder(a.conn, version.object_id, version.n) == f"atm:{card}"
+
+
+def test_documents_pages_5_a_card_with_more_files_is_not_joined_with_the_file(two):
+    """The other card of the file holds another file too, so it is another work: it stays, the two are a pair."""
+    from amemo import cards_fill, check
+    a = two["a"]
+    card, _ = own_card_and_fact(a)
+    shared, scan = _second_file(a), _second_file(a, "Снег, приложение.md", "\nПриложение А.\n")
+    made = check.submit(a.conn, a.store, a.docs, [check.Proposal("atom", {
+        "kind": "document", "label": {"ru": "Снег"}, "bib": {"type": "document", "title": "Снег"},
+        "sources": [{"object": v.ref, "object_version": v.n, "digest": v.digest} for v in (shared, scan)]})],
+        agent="model:amemo-files", crystal=a.personal)
+    assert made.state == "approved", made.report["issues"]
+    other = made.records[0]["record_id"]
+    assert cards_fill.second_file(a.conn, a.store, card, shared.ref, agent=a.agent) is True
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (other,)).fetchone()[0] != "superseded"
+    pairs = a.conn.execute("SELECT count(*) FROM review_item WHERE reason = 'duplicate' AND state = 'queued' AND "
+                           "%s::text IN (record_id::text, substr(details->>'pair', 5))", (str(other),)).fetchone()[0]
+    assert pairs == 1
 
 
 def test_documents_pages_5_a_published_card_joined_into_another_keeps_its_file_at_home(two):
