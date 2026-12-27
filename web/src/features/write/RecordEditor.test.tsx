@@ -983,6 +983,24 @@ test("nothing can be typed while a shared text is saved; «Выйти» stays (r
   await waitFor(() => expect(title.closest("[inert]")).toBeNull());
 });
 
+test("a shared text of a card an older server would cut: update the server, not «save again»", async () => {
+  const { together, save } = savedShared();
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "общий" }}
+      draftKey="shared-older-server"
+      recordId={N1}
+      together={together}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(together.save).toHaveBeenCalled());
+  await act(async () => save.finish("old_server"));
+  expect(await screen.findByText("Обновите сервер. Ничего не изменено.")).toBeInTheDocument();
+});
+
 test("the answer to a shared save closes no other editor and drops no newer draft (read-22 editor-4)", async () => {
   const { together, save } = savedShared();
   const onQueued = vi.fn();

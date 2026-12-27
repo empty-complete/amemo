@@ -3498,6 +3498,16 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
                     sync_docs.require_feature(sync.features(conn, remote, agent=agent), "merge")
                 except sync_docs.ServerTooOld as e:
                     raise sync.SyncError(str(e), code=e.code, status=409) from None
+                # the waiting text of a card came without the fields a card never sends: an older server reads that
+                # as their removal — from the text the edit began from, or from the main one it replaces whole
+                waits, details = conn.execute("SELECT r.payload, i.details FROM review_item i JOIN atom_revision r "
+                                              "ON r.id = i.atom_revision_id WHERE i.id = %s", (iid,)).fetchone()
+                if cards.is_card(waits.get("kind"), waits):
+                    details = details if isinstance(details, dict) else {}
+                    began = None if whole or details.get("proposal") is True else details.get("base_revision")
+                    number = sync._server_n(conn, row[2], began)[0] if type(began) is int else None
+                    sync.require_card_home(conn, remote, cards.home_gone(
+                        sync.home_there(conn, remote, row[2], number), waits), agent=agent)
             body = {"outcome": outcome, **({"note": note} if note is not None else {}),
                     **({"confidence": confidence} if confidence is not None else {}),
                     **({"choices": choices} if choices is not None else {}),
@@ -4061,7 +4071,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
-           together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False) -> dict:
+           together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False,
+           from_copy: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -4085,7 +4096,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
 
     tidy — set by the same entrances, for Catalyst's own runs too: the layout of a text a program wrote is tidied
     (textform.py), never a person's. A signed text stays letter for letter, so an edit sent on to a team server is
-    tidied here, before it is signed."""
+    tidied here, before it is signed.
+
+    from_copy — the request came from a member's copy (session.from_copy): a card edit keeps the fields a copy never
+    sends (_whole_card)."""
     signatures, proposals = _take_signatures(proposals)
     tidy = tidy and not signatures
     crystal = _crystal(conn, crystal)
@@ -4144,15 +4158,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record", code="source_new_file")
                 # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
-                # never dropped in silence (cards-page-2)
+                # never dropped in silence (cards-page-2). Typed now — not in the text the edit began from
                 if isinstance(payload, dict) and proposal.get("record_id") and \
                         cards.is_card(payload.get("kind"), payload):
-                    try:
-                        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
-                                           (uuid.UUID(str(proposal["record_id"])),)).fetchone()
-                    except ValueError:
-                        row = None
-                    lost = cards.cut(payload, row[0] if row else None)
+                    lost = cards.cut(payload, sync.card_text(conn, proposal))
                     if lost:
                         raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
                                        f"cloud crystal: {', '.join(lost)}", code="card_home_field")
@@ -4173,6 +4182,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             proposals = [{k: v for k, v in p.items()
                           if not (k == "room_version" or k == "room") or (alone_ok and "room_version" in p)}
                          if isinstance(p, dict) else p for p in proposals]
+            proposals = sync.card_edits(conn, remote, proposals, agent=agent)
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             sign_as = None if shared_text else \
@@ -4193,7 +4203,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
+                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy,
+                             from_copy=from_copy)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected:
             _quoted_files(conn, store, proposals, since, agent=agent)
@@ -4221,7 +4232,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
+                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy,
+                             from_copy=from_copy)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
@@ -4345,7 +4357,8 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
             crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict",
-            together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False) -> dict:
+            together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False,
+            from_copy: bool = False) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -4389,6 +4402,11 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             raise BadRequest(f"{where}.restore_revision: restoring requires a person and base_revision")
         if CREDIT_INPUT_FIELDS.intersection(proposal):
             raise BadRequest(f"{where}: the service assigns revision credit")
+        home_removed = proposal.get("home_removed")
+        if home_removed is not None and not cards.home_names(home_removed):
+            raise BadRequest(f"{where}.home_removed: a list of field names is required")
+        if from_copy and base is not None and agent.startswith("person:"):
+            payload = _whole_card(conn, payload, record_id, base, restore, home_removed or ())
         distinct = proposal.get("distinct_from")
         if distinct is not None:
             removed = []
@@ -4438,6 +4456,19 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
                "record_id": str(q["record_id"])} for q in result.queued]
     return {"changeset_id": str(result.changeset_id), "complete": result.complete, "records": written,
             "queued": queued, "report": _report(result.report), "warnings": warnings}
+
+
+def _whole_card(conn, payload, record_id, base: int, restore: int | None, removed):
+    """Правка карточки, которую человек прислал из своей копии: поля, которых копия не шлёт, — из текста ревизии, от
+    которой он начал (cards.filled), кроме названных в home_removed. Возврат прежней ревизии — её текст, как он был.
+    Программам это не нужно: их правка карточки — заплатка (check._card_patches), лишнего она не стирает."""
+    if not isinstance(payload, dict) or not cards.is_card(payload.get("kind"), payload):
+        return payload
+    row = conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                       (_state_id(str(record_id).split(":")[-1]), restore or base)).fetchone()
+    if row is None:
+        return payload
+    return cards.filled(verbatim.overlay(conn, "atom", *row), payload, () if restore else removed)
 
 
 def _report(report: dict) -> dict:

@@ -39,8 +39,11 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional", "join_key", "together_alone", "reopen", "batch_text_links")
-# batch_text_links — POST /submit resolves [[@name|words]] alongside @name in about.
+            "files_optional", "join_key", "together_alone", "reopen", "batch_text_links", "card_home")
+# batch_text_links — POST /submit resolves [[@name|words]] alongside @name in about
+# card_home — a card edit from a copy keeps the fields a card never sends (cards.filled: abstract, note, a closed
+# address, …) unless home_removed of the proposal or of the pushed record names them (literature 10.3); a client that
+# named it also gets the signatures of a revision whose text here holds such fields (they sign the wire form)
 # reopen — a decision «do not accept» about a proposed version is taken back: answer reopen of
 # POST /records/{ref}/versions/proposals/{id}, the version waits again
 # together_alone — a shared text saved alone names the room version it was taken from (room, room_version): the server
@@ -284,6 +287,12 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
             if r["id"] in given:
                 r["witnesses"] = given[r["id"]]
         witness_people = witness.people(conn, kept_revisions)
+    if "card_home" not in features:
+        # a signature covers the wire form of a card: an older copy checks it over the whole stored text and would
+        # mark a right one «Автор не подтверждён»
+        for r in rev_rows:
+            if "signatures" in r and cards.home(r["payload"]):
+                del r["signatures"]
     reviews = [r for r in reviews if r["revision"] in kept_revisions]
     links = [link for link in links if link["src"] in inside and link["dst"] in inside]
     records = _record_rows(conn, _ids(inside))
@@ -614,7 +623,7 @@ def _check_unit(unit) -> dict:
     out["records"] = []
     for r in records_:
         if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent", "same",
-                                                 "checked", "signature"} \
+                                                 "checked", "signature", "home_removed"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
                 or isinstance(r.get("n"), bool) or r["n"] < 1 \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
@@ -640,6 +649,12 @@ def _check_unit(unit) -> dict:
             raise SyncError(str(e), code="bad_request") from None
         if marks is not None and (r.get("base") is not None or propose is not None):
             raise SyncError("units[].records[]: same goes only with a new record", code="bad_request")
+        # home_removed (FEATURES: card_home) — names of the fields a card never sends that its person removed; only
+        # with base: a new card and a proposed version bring nothing to remove them from
+        removed = r.get("home_removed")
+        if removed is not None and (r.get("base") is None or not cards.home_names(removed)):
+            raise SyncError("units[].records[]: home_removed is a list of field names and goes only with base",
+                            code="bad_request")
         # checked (FEATURES: cards) — человек отметил свою карточку «Верно» (литература 5.7): только у тела с bib
         checked = r.get("checked")
         if checked is not None and (checked is not True or not cards.is_card(r["payload"].get("kind"), r["payload"])):
@@ -647,7 +662,7 @@ def _check_unit(unit) -> dict:
                             code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
                                "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base"),
-                               "same": marks,
+                               "same": marks, "home_removed": removed,
                                "propose": propose is True, "checked": checked is True,
                                "parent": _uuid(r["parent"], "records[].parent") if propose else None,
                                # net-11: подпись текста; её форма не отвергает единицу — только подпись (refused)
@@ -681,6 +696,32 @@ def _check_unit(unit) -> dict:
                                 "with stored false has its digest and size", code="bad_request")
         out["objects"].append({**o, "id": _fresh(o.get("id"), "objects[].id")})
     return out
+
+
+CARD_REASON = "document cards"          # reason of a unit of «Отправить» for own cards (card_sync), since 0.1.0a19
+
+
+def _with_home(conn, record: dict, reason) -> dict:
+    """The body of a pushed edit (base) with the fields a card never sends, from the text of revision base
+    (cards.filled). home_removed tells that the sender knows about them; own cards sent by 0.1.0a19 are known by the
+    reason of the unit. Any other unit without home_removed is a lost revision 0.1.0a19 sends again under its own id
+    (sync.resend_lost): it would not know that revision again with more text in it, so the unit is refused, and the
+    client then sends the same text as an edit (POST /submit), which keeps the fields."""
+    payload = record["payload"]
+    if not cards.is_card(payload.get("kind"), payload):
+        return payload
+    row = conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                       (record["id"], record["base"])).fetchone()
+    if row is None:
+        return payload                   # no such revision: the check refuses the edit
+    if record["home_removed"] is None and reason != CARD_REASON:
+        lost = cards.home_lost(row[1], payload)
+        if lost:
+            raise SyncError(f"the card {record['id']} has fields that are not sent ({', '.join(lost)}) and this unit "
+                            "does not say what becomes of them: send its text as an edit", code="card_home")
+        return payload
+    from . import verbatim
+    return cards.filled(verbatim.overlay(conn, "atom", *row), payload, record["home_removed"] or ())
 
 
 def _refs_in(payload) -> list[str]:
@@ -1226,8 +1267,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                                                  "device_name": device,
                                                                  "installation": installation}))
                     elif r["base"] is not None:
-                        proposals.append(check.Proposal("atom", _rewrite(r["payload"], names), record_id=r["id"],
-                                                        base_revision=r["base"]))
+                        proposals.append(check.Proposal("atom", _rewrite(_with_home(conn, r, unit["reason"]), names),
+                                                        record_id=r["id"], base_revision=r["base"]))
                     else:
                         proposals.append(check.Proposal("atom", {**_rewrite(r["payload"], names), "ref": f"@s{i}"}))
                 links, link_ids = [], {}

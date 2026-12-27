@@ -114,7 +114,7 @@ export interface Together {
   save: (
     payload: Record<string, unknown>,
     links?: { src: string; dst: string; rel: string }[],
-  ) => Promise<"saved" | "same" | "moved" | "failed">;
+  ) => Promise<"saved" | "same" | "moved" | "old_server" | "failed">;
   leave: () => void;
   /** The text on the screen as «Своя версия» takes it, with this person's fields; none: no shared text here. */
   ownText: (payload: Record<string, unknown>) => OwnText | null;
@@ -666,6 +666,8 @@ export function useTogether(i: TogetherInput): Together {
           : null;
     const done = async (sent: Sent) => {
       const no = refusal(sent);
+      // a server before card_home would erase fields of this card: pressing again would end the same way
+      if (no?.code === "card_home_old") return "old_server" as const;
       if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
       const unchanged = (sent as { data?: { same?: string } }).data?.same === "main";
       // the text was the record's already, and the server wrote nothing of the batch: the links go alone
