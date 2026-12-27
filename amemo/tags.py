@@ -32,9 +32,7 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import (authorship, enrichment, legacy_entities, link_review, objects, records, review, textform, titles,
-               verbatim)
-from .catalyst import credits
+from . import authorship, carried, legacy_entities, objects, records, textform, titles, verbatim
 from .migrate import obsidian
 
 NAME_MAX = 80
@@ -360,70 +358,14 @@ def tidy(conn: psycopg.Connection, atom_id: uuid.UUID, n: int, *, agent: str) ->
 
 
 def _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at) -> tuple[int, int]:
-    """Write body as a new revision of a locked record whose words did not change: what rests on them stays (see the
-    module text). changeset — a function that makes the changeset or gives the one made. Returns the number of the
-    new revision and how many links of Catalyst left; _Unchanged — the record already has this body."""
-    plan = records._Planned(records.Item("atom", body, atom_id), atom_id, f"atm:{atom_id}", new=False,
-                            crystal=crystal)
-    records._prepare_body(conn, plan, {})
-    old_texts = [link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", old_id, payload)]
-    rev = records._write_revision(conn, plan, changeset(), agent, reason, at, links=False)
+    """Write body as a new revision of a locked record whose words did not change: what rests on them stays
+    (amemo/carried.py). changeset — a function that makes the changeset or gives the one made. Returns the number of
+    the new revision and how many links of Catalyst left; _Unchanged — the record already has this body."""
+    rev, hidden = carried.write(conn, atom_id, old_id, old_n, payload, body, crystal, changeset(), agent, reason, at,
+                                same_words=True)
     if not rev.created:
         raise _Unchanged
-    new_id = rev.revision_id
-    credits.keep_text(conn, rev, old_n)
-    conn.execute("UPDATE source n SET verdict = o.verdict, page = o.page, anchor = o.anchor, checked_at = o.checked_at "
-                 "FROM source o WHERE n.atom_revision_id = %(new)s AND o.atom_revision_id = %(old)s "
-                 "AND o.position = n.position AND o.verdict IS NOT NULL", {"new": new_id, "old": old_id})
-    conn.execute("INSERT INTO embedding (target, revision_id, model_id, dims, text_hash, vec, created_at) "
-                 "SELECT target, %(new)s, model_id, dims, text_hash, vec, %(at)s FROM embedding "
-                 "WHERE target = 'atom' AND revision_id = %(old)s ON CONFLICT DO NOTHING",
-                 {"new": new_id, "old": old_id, "at": at})
-    for item_id, reason_, details, changeset_id, created_by, created_at in conn.execute(
-            "SELECT id, reason, details, changeset_id, created_by, created_at FROM review_item "
-            "WHERE atom_revision_id = %s AND state IN ('queued', 'claimed') ORDER BY created_at, id",
-            (old_id,)).fetchall():
-        made = review.insert_item(conn, "atom", atom_id, new_id, reason_, changeset_id=changeset_id,
-                                  details=details or {}, agent=created_by, at=created_at)
-        if made:
-            # Catalyst's published advice on the item stays with it (a review item cannot change its revision); a
-            # verdict still staged in a running pass is voided, so a later pass takes the new item
-            conn.execute("UPDATE catalyst_verdict SET review_item_id = %s, revision_id = %s "
-                         "WHERE review_item_id = %s AND state = 'published'", (made["id"], new_id, item_id))
-            conn.execute("UPDATE catalyst_verdict SET state = 'void' WHERE review_item_id = %s AND state = 'staged'",
-                         (item_id,))
-    review.close_stale(conn, "atom", atom_id, at=at)
-    _carry_pins(conn, atom_id, old_id, old_n, new_id, rev.n)
-    enrichment.carry(conn, atom_id, old_n=old_n, new_n=rev.n, old=payload,
-                     new=conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()[0])
-    written = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()[0]
-    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=rev.n,
-                      new_texts=[link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", new_id,
-                                                                                        written)])
-    return rev.n, link_review.reconcile(conn, atoms=[atom_id])["hidden"]
-
-
-def _carry_pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:
-    """What Catalyst keeps about the text of the record follows it to the new revision, since its words did not
-    change: memory notes built on it (catalyst_dependency) and chat exchanges that cited or recalled it
-    (agent_chat_turn: memory_context holds revision ids, sources the revision numbers by ref). Without this they
-    would be hidden for good as built on an older text (memory_policy.eligible, chat._permitted)."""
-    conn.execute("UPDATE catalyst_dependency SET source_revision = %s WHERE source_revision = %s", (new_id, old_id))
-    ref = f"atm:{atom_id}"
-    # every parameter is cast: jsonb_build_object and to_jsonb take "any", so an untyped one cannot be planned
-    pin = "jsonb_build_object('ref', %(ref)s::text, 'revision', %(old_n)s::int)"
-    moved = ("(SELECT coalesce(jsonb_agg(CASE WHEN e.s @> " + pin + " "
-             "  THEN jsonb_set(e.s, '{revision}', to_jsonb(%(new_n)s::int)) ELSE e.s END ORDER BY e.i), '[]'::jsonb) "
-             "  FROM jsonb_array_elements({list}) WITH ORDINALITY e(s, i))")
-    conn.execute(
-        "UPDATE agent_chat_turn SET memory_context = array_replace(memory_context, %(old)s::uuid, %(new)s::uuid), "
-        "  sources = " + moved.replace("{list}", "sources") + ", "
-        # a group proposed in the answer pins its members the same way (agents/grouping.proposal)
-        "  grouping = CASE WHEN jsonb_typeof(grouping->'members') = 'array' THEN jsonb_set(grouping, '{members}', "
-        + moved.replace("{list}", "grouping->'members'") + ") ELSE grouping END "
-        "WHERE memory_context @> ARRAY[%(old)s::uuid] OR sources @> jsonb_build_array(" + pin + ") "
-        "   OR grouping->'members' @> jsonb_build_array(" + pin + ")",
-        {"old": old_id, "new": new_id, "ref": ref, "old_n": old_n, "new_n": new_n})
+    return rev.n, hidden
 
 
 def _team_counts(conn, source: str) -> list[tuple[uuid.UUID, str, int]]:

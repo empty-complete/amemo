@@ -211,7 +211,7 @@ def test_scoped_jobs_share_the_thread_without_entering_legacy_history(connected,
 
 def test_a_tag_rename_keeps_the_exchanges_that_cite_or_recall_the_record(connected, pg):
     """An exchange pins the revisions it read (memory_context, sources): a tag rename moves the pins with the text,
-    so the exchange stays listed (tags._carry_pins), and back again."""
+    so the exchange stays listed (carried.pins), and back again."""
     from psycopg.types.json import Jsonb
 
     from amemo import tags
