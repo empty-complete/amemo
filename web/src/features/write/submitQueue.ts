@@ -22,7 +22,14 @@ export interface Pending {
   what: string;
   about: string[];
   kind: string;
-  body: { proposals: Proposal[]; links: LinkProposal[]; reason?: string; crystal?: string };
+  body: {
+    proposals: Proposal[];
+    links: LinkProposal[];
+    reason?: string;
+    crystal?: string;
+    /** Places of the text that was pasted, not typed (pasted.ts). */
+    pasted?: number[][];
+  };
   /** Текст тоста целиком («Подтверждено», «Перенесено в «Архив»»); без него — «Записано: <what>». */
   toast?: string;
   /** The word of its button; without it — «Отменить». */

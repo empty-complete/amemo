@@ -2773,6 +2773,7 @@ paths:
                 also: { type: [array, "null"], items: { type: string }, description: "Other records a saved thought is about, in order after about" }
                 links: { type: [array, "null"], items: { type: string }, description: "Records the [[links]] of a saved thought name: a delivery from the device links the note to them (see_also), as the editor's own submission does" }
                 crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox" }
+                pasted: { type: [array, "null"], maxItems: 200, items: { type: array, minItems: 2, maxItems: 2, items: { type: integer, minimum: 0 } }, description: "The pieces of the text that were pasted, not typed: [[from, to], …] in characters of the text as sent. A request to Catalyst is never read there" }
                 typing: { type: [boolean, "null"], description: "The text is still being typed: the copy keeps the words and is not delivered as a record by itself. Saving the thought sends it without this mark" }
       responses:
         "404": { $ref: "#/components/responses/Problem" }
@@ -4599,6 +4600,7 @@ paths:
                   type: [string, "null"]
                   format: uuid
                   description: "Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired"
+                pasted: { type: array, maxItems: 200, items: { type: array, minItems: 2, maxItems: 2, items: { type: integer, minimum: 0 } }, description: "The pieces of the text that were pasted, not typed: [[from, to], …] in characters of the text as sent. A request to Catalyst is never read there" }
                 resent: { type: boolean, description: "Team server: a revision this server lost, sent again by the exchange; how it is written is not judged a second time" }
             example:
               proposals:
@@ -12338,6 +12340,7 @@ components:
         text: { type: string }
         slot: { type: string, enum: [ru, en] }
         about: { type: [string, "null"] }
+        pasted: { type: array, items: { type: array, items: { type: integer } }, description: "The places of the pieces that were pasted, not typed, as saved" }
         updated: { type: [string, "null"], format: date-time }
         file: { type: string, description: "<id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE" }
         state: { type: string, description: "pending, typing (never delivered by itself), private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed" }

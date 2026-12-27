@@ -12570,6 +12570,8 @@ export interface components {
             /** @enum {string} */
             slot: "ru" | "en";
             about?: string | null;
+            /** @description The places of the pieces that were pasted, not typed, as saved */
+            pasted?: number[][];
             /** Format: date-time */
             updated: string | null;
             /** @description <id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE */
@@ -20219,6 +20221,8 @@ export interface operations {
                      * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox
                      */
                     crystal?: string | null;
+                    /** @description The pieces of the text that were pasted, not typed: [[from, to], …] in characters of the text as sent. A request to Catalyst is never read there */
+                    pasted?: number[][] | null;
                     /** @description The text is still being typed: the copy keeps the words and is not delivered as a record by itself. Saving the thought sends it without this mark */
                     typing?: boolean | null;
                 };
@@ -23298,6 +23302,8 @@ export interface operations {
                      * @description Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
                      */
                     crystal?: string | null;
+                    /** @description The pieces of the text that were pasted, not typed: [[from, to], …] in characters of the text as sent. A request to Catalyst is never read there */
+                    pasted?: number[][];
                     /** @description Team server: a revision this server lost, sent again by the exchange; how it is written is not judged a second time */
                     resent?: boolean;
                 };

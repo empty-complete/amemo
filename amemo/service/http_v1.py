@@ -1054,6 +1054,7 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
+        pasted=body.get("pasted"),
         outside=fresh, tidy=fresh and room is None,                    # a shared text keeps the letters of its room
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,

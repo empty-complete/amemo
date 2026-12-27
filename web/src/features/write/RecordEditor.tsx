@@ -5,7 +5,7 @@ import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "re
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
-import { pickText } from "../../ui/lang";
+import { type LangString, pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
@@ -21,6 +21,7 @@ import { draftMark, dropDraft, holdSignIn, loadDraft, saveDraft } from "./drafts
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { fetchMentions, useMentionKind } from "./mentionKind";
+import { pastedField, withPasted } from "./pasted";
 import {
   type Draft,
   type FieldIssues,
@@ -29,8 +30,10 @@ import {
   storedBodies,
   type Template,
   toProposal,
+  typedSlots,
   wikiKey,
 } from "./proposal";
+import { publicText } from "./quickDrafts";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
@@ -266,6 +269,13 @@ function FormatMenu({
   );
 }
 
+/** The places of the pasted pieces in the text of the record as it goes to the service. */
+function pastedIn(payload: Record<string, unknown>, d: Draft) {
+  const slot = typedSlots(d)?.body;
+  const text = slot && (payload.body as LangString | undefined)?.[slot];
+  return text ? pastedField(publicText(text), d.pasted) : {};
+}
+
 /** Команда меню над редактором: оформление, вставка, буфер обмена. */
 async function runMenu(key: string, e: BodyEditorApi) {
   const cmd = ALL.find((c) => c.key === key);
@@ -278,7 +288,7 @@ async function runMenu(key: string, e: BodyEditorApi) {
   }
   if (key === "paste") {
     const text = await navigator.clipboard?.readText().catch(() => "");
-    if (text) e.insert(text);
+    if (text) e.insert(text, true);
     else e.focus();
   }
 }
@@ -530,6 +540,13 @@ export function RecordEditor(p: RecordEditorProps) {
     setSourceErr(null);
     setSource(true);
   };
+  /** A long piece came from elsewhere: it is the text of the record, but not the person's own word to Catalyst. */
+  const notePasted = (piece: string, into: string) => {
+    const pasted = withPasted(latest.current.pasted, into, piece);
+    if (pasted === latest.current.pasted) return;
+    latest.current = { ...latest.current, pasted };
+    setD(latest.current);
+  };
   const typeSource = (text: string) => {
     inSource.current.text = text;
     setSourceText(text);
@@ -749,7 +766,12 @@ export function RecordEditor(p: RecordEditorProps) {
     }
     const mark = draftMark(p.draftKey);
     submit(
-      { proposals: [going], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
+      {
+        proposals: [going],
+        links: sent,
+        ...pastedIn(going.payload, draft),
+        ...(p.writeTo ? { crystal: p.writeTo } : {}),
+      },
       {
         ...meta,
         onDone: () => dropDraft(p.draftKey, mark),
@@ -789,7 +811,7 @@ export function RecordEditor(p: RecordEditorProps) {
       const going = { ...proposal, ...joined };
       const send = (): string =>
         submit(
-          { proposals: [going], links: sent },
+          { proposals: [going], links: sent, ...pastedIn(going.payload, draft) },
           {
             ...meta,
             toast: savedWords(draft.label, { seen: name, here: here.current }),
@@ -1031,6 +1053,7 @@ export function RecordEditor(p: RecordEditorProps) {
               <BodyEditor
                 value={sourceText}
                 onChange={typeSource}
+                onPasted={notePasted}
                 label={t("record.source_view")}
                 placeholder=""
                 suggest={suggest}
@@ -1069,6 +1092,7 @@ export function RecordEditor(p: RecordEditorProps) {
                     ref={editor}
                     value={d.body}
                     onSelection={p.onBodySelection}
+                    onPasted={notePasted}
                     onReady={ready}
                     onChange={(v) =>
                       sharedText ? follow(v, sharedText.mine) : change({ ...latest.current, body: v })

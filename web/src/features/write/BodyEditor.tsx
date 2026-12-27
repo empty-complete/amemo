@@ -18,8 +18,8 @@ export interface BodyEditorApi {
   /** Выделенный текст («» — ничего не выделено). */
   selection: () => string;
   cut: (onWriteFailed: () => void) => Promise<void>;
-  /** Заменить выделение (или вставить в курсор) текстом. */
-  insert: (text: string) => void;
+  /** Заменить выделение (или вставить в курсор) текстом. pasted — текст из буфера обмена, а не с панели. */
+  insert: (text: string, pasted?: boolean) => void;
   selectAll: () => void;
   /** The text with the cursor as they are now: the shared editor takes both over (live/Together.tsx). */
   state: () => { text: string; anchor: number; head: number; focused: boolean } | null;
@@ -141,6 +141,8 @@ const BodyEditor = forwardRef<
   {
     value: string;
     onChange: (v: string) => void;
+    /** Text came from outside, by a paste or a drop: called before onChange, with the text it came into. */
+    onPasted?: (piece: string, into: string) => void;
     label: string;
     placeholder: string;
     suggest: Suggest;
@@ -249,6 +251,11 @@ const BodyEditor = forwardRef<
               const { from, to } = u.state.selection.main;
               live.current.onSelection(u.state.doc.toString(), from, to);
             }
+            for (const tr of u.transactions) {
+              if (!tr.isUserEvent("input.paste") && !tr.isUserEvent("input.drop")) continue;
+              const into = tr.startState.doc.toString();
+              tr.changes.iterChanges((_a, _b, _c, _d, piece) => live.current.onPasted?.(`${piece}`, into));
+            }
             if (u.docChanged) live.current.onChange(u.state.doc.toString());
           }),
         ],
@@ -295,10 +302,10 @@ const BodyEditor = forwardRef<
         v.dispatch(v.state.replaceSelection(""));
       }
     },
-    insert: (text) => {
+    insert: (text, pasted) => {
       const v = view.current;
       if (!v) return;
-      v.dispatch(v.state.replaceSelection(text));
+      v.dispatch(v.state.replaceSelection(text), pasted ? { userEvent: "input.paste" } : {});
       v.focus();
     },
     selectAll: () => {

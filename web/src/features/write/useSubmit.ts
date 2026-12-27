@@ -46,6 +46,7 @@ export function useSubmit() {
         reason?: string;
         /** Кристалл пачки, когда он задан записью (отклонение — в кристалле «было»), а не полем записи. */
         crystal?: string;
+        pasted?: number[][];
       },
       meta: {
         label: string;

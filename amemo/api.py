@@ -4061,7 +4061,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
-           together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False) -> dict:
+           together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False,
+           pasted=None) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -4074,7 +4075,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     signature differs every time) and kept on the revision it signs (text_signatures.keep; signer — the person of
     the token on a team server). typed — the person typed the texts in the editor of their own service
     (http_v1.submit after session.person_only, drafts.deliver): the batch is marked written_here author, and an edit
-    of a cloud record leaves signed as author.
+    of a cloud record leaves signed as author. pasted — with typed: the places of the pieces that were pasted into the
+    text, [[from, to], …] in characters; they are kept with that mark (text_signatures.written) and change nothing else.
 
     room_base — a shared text (http_live.save): base_revision was set by its room, not by the request, so the receipt
     leaves it out (and an atm: before record_id): a repeat of the request is the same batch.
@@ -4087,6 +4089,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     (textform.py), never a person's. A signed text stays letter for letter, so an edit sent on to a team server is
     tidied here, before it is signed."""
     signatures, proposals = _take_signatures(proposals)
+    pasted = _pasted(pasted)
     tidy = tidy and not signatures
     crystal = _crystal(conn, crystal)
     from . import visibility
@@ -4174,14 +4177,16 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                           activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination,
-                          person_status=person_status, quotes=quotes, typed=typed, outside=outside, tidy=tidy)
+                          person_status=person_status, quotes=quotes, typed=typed, outside=outside, tidy=tidy,
+                          pasted=pasted)
     since = datetime.now(timezone.utc)
     if client_key is None:
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
                              quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
-            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
+            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal,
+                          pasted=pasted)
         except CheckRejected:
             _quoted_files(conn, store, proposals, since, agent=agent)
             raise
@@ -4209,7 +4214,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
                              quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
-            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
+            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal,
+                          pasted=pasted)
         except CheckRejected as e:
             rejected = e
         else:
@@ -4295,13 +4301,27 @@ def _take_signatures(proposals):
     return signatures, out
 
 
-def _after_submit(conn, result: dict, signatures: dict, *, typed: bool, agent: str, signer, crystal) -> None:
+PASTED_MAX = 200                    # places of pasted text in one batch, no more
+
+
+def _pasted(value) -> list | None:
+    if value in (None, []):
+        return None
+    if not isinstance(value, list) or len(value) > PASTED_MAX or not all(
+            isinstance(p, list) and len(p) == 2 and all(type(x) is int for x in p) and 0 <= p[0] < p[1]
+            for p in value):
+        raise BadRequest(f"pasted: at most {PASTED_MAX} places [from, to] of the text are required")
+    return value
+
+
+def _after_submit(conn, result: dict, signatures: dict, *, typed: bool, agent: str, signer, crystal,
+                  pasted=None) -> None:
     """net-11, in the transaction of the batch: written_here author for a batch the person typed; signatures that
     came with an edit kept on the revisions written (kept or refused in result['signatures'])."""
     from . import text_signatures
     changeset = _state_id(result.get("changeset_id"))
     if typed and changeset:
-        text_signatures.written(conn, changeset, "author")
+        text_signatures.written(conn, changeset, "author", pasted)
     if not signatures:
         return
     answers: dict[str, str] = {}

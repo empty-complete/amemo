@@ -41,6 +41,7 @@ import {
 import { completeSource, submitCapture, uploadCaptureFile } from "./captureSubmission";
 import { mentionMatches, useMentionKind } from "./mentionKind";
 import { captureNames, lostConnection, noteBatch, useOutboxCounts } from "./outbox";
+import { withPasted } from "./pasted";
 import {
   captureScope,
   continuedId,
@@ -283,8 +284,12 @@ export function QuickWrite({
     setDraft(null);
     return true;
   }
+  // what the field takes in with its next change came from the clipboard or was dropped there
+  const pasting = useRef("");
   function edit(text: string, picked = draft?.picked) {
     if (!draft) return;
+    const pasted = pasting.current ? withPasted(draft.pasted, draft.text, pasting.current) : draft.pasted;
+    pasting.current = "";
     // a picked record is remembered only while its token is still in the text
     const inText = picked?.length ? parseTokens(text) : [];
     const kept = picked?.filter((p) => inText.some((tk) => pickedFor([p], tk)));
@@ -292,6 +297,7 @@ export function QuickWrite({
       ...draft,
       text,
       picked: kept?.length ? kept : undefined,
+      pasted: text ? pasted : undefined,
       delivery: undefined,
       refused: undefined,
       privateRemoved: text ? draft.privateRemoved : undefined,
@@ -580,6 +586,7 @@ export function QuickWrite({
         { device, session },
         links,
         crystal,
+        current.pasted,
       );
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made) throw new Error("Missing record in the submission response");
@@ -708,11 +715,16 @@ export function QuickWrite({
             value={draft.text}
             readOnly={busy || addingFiles || speech.phase === "transcribing"}
             onPaste={(e) => {
-              if (noFiles) return;
-              const files = pastedFiles(e.clipboardData);
-              if (!files.length) return;
+              const files = noFiles ? [] : pastedFiles(e.clipboardData);
+              if (!files.length) {
+                pasting.current = e.clipboardData.getData("text/plain");
+                return;
+              }
               e.preventDefault();
               void addFiles(files);
+            }}
+            onDrop={(e) => {
+              pasting.current = e.dataTransfer.getData("text/plain");
             }}
             onChange={(e) => {
               edit(e.target.value);
