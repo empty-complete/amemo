@@ -6637,7 +6637,8 @@ export interface paths {
         delete: operations["revokeCloudGrant"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person */
+        patch: operations["changeCloudGrant"];
         trace?: never;
     };
     "/records/{ref}/versions": {
@@ -25659,6 +25660,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeCloudGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true — read and write; false — read only */
+                    write?: boolean;
+                    /** @description The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals */
+                    crystals?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudGrant"];
+                };
             };
             default: components["responses"]["Problem"];
         };

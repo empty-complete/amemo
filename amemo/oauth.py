@@ -787,6 +787,21 @@ def revoke_grant(conn: psycopg.Connection, grant_id, why: str) -> bool:
     return done is not None
 
 
+def change_grant(conn: psycopg.Connection, grant_id, *, write: bool | None = None, crystals=None) -> dict | None:
+    """Сменить права выданного доступа без нового входа: write — и писать или только читать, crystals — его кристаллы;
+    None — как было. Токены остаются: объём и кристаллы читает authenticate при каждом запросе, поэтому смена
+    действует со следующего вызова, и в уже открытой сессии чата. Ответ — доступ, как в grants; None — его нет."""
+    with conn.transaction():
+        row = conn.execute("SELECT scope, crystals FROM oauth_grant WHERE id = %s AND revoked_at IS NULL FOR UPDATE",
+                           (grant_id,)).fetchone()
+        if row is None:
+            return None
+        scope = row[0] if write is None else f"{READ} {WRITE}" if write else READ
+        chosen = row[1] if crystals is None else granted_crystals(conn, crystals)
+        conn.execute("UPDATE oauth_grant SET scope = %s, crystals = %s WHERE id = %s", (scope, chosen, grant_id))
+    return next((g for g in grants(conn) if g["id"] == str(grant_id)), None)
+
+
 def pkce_ok(verifier, challenge: str) -> bool:
     if not isinstance(verifier, str) or not _VERIFIER.fullmatch(verifier):
         return False

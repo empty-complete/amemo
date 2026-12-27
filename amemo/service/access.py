@@ -371,7 +371,8 @@ HTTP: dict[tuple[str, str], Rule] = {
         ("POST", "/oauth/revoke"), ("GET", f"{V}/cloud-access"), ("POST", f"{V}/cloud-access/start"),
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
-        ("GET", f"{V}/cloud-access/grants"), ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
+        ("GET", f"{V}/cloud-access/grants"), ("PATCH", f"{V}/cloud-access/grants/{{id}}"),
+        ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
 }
 
 # Что интерфейс прячет на сервере команды: имя возможности → маршрут таблицы HTTP, который её даёт. Session.off — те

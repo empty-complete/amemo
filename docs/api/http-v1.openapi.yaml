@@ -6885,6 +6885,25 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
+    patch:
+      tags: [cloud]
+      operationId: changeCloudGrant
+      summary: "Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                write: { type: boolean, description: "true — read and write; false — read only" }
+                crystals: { type: array, items: { type: string }, description: "The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudGrant" } } } }
+        default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [cloud]
       operationId: revokeCloudGrant

@@ -29,6 +29,9 @@ INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
+BOILER = [{"target": "atom", "payload": {           # a note that passes the check
+    "kind": "note", "label": {"en": "Boiler inspection"}, "body": {"en": "Check the feed valve"},
+    "summary_plain": {"en": "Feed valve inspection"}, "basis": "assumed"}}]
 
 
 @pytest.fixture
@@ -388,6 +391,54 @@ def test_the_person_decides_the_scope_not_the_chat_and_every_token_answer_names_
                            client_id=signed["client_id"], **words)
             assert fresh.status_code == 200 and fresh.json()["scope"] == given, (words, fresh.text)
             signed = {**signed, **fresh.json()}
+
+
+def test_the_person_changes_the_rights_of_a_connected_chat_in_place(svc, kb):
+    """A chat let in by 0.1.0a19 only reads the main crystal: one change repairs it, with the same token and in the
+    session already open; back to less works the same way."""
+    from amemo import crystals
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    theirs = _note(kb, "copper valve theirs", crystal=team)
+    signed = _sign_in(svc)
+    token, sid = signed["access_token"], _open_mcp(svc, signed["access_token"])
+    grant = svc.get(f"{API}/grants").json()["grants"][0]
+    one, main = f"{API}/grants/{grant['id']}", grant["crystals"][0]
+
+    def seen() -> set:
+        found = _tool(svc, token, sid, "amemo_search", {"query": "copper valve", "limit": 50})
+        return {item["ref"] for item in found["structuredContent"]["items"]}
+
+    def write():
+        return _tool(svc, token, sid, "amemo_submit", {"proposals": BOILER, "crystal": main})
+
+    assert theirs not in seen() and _refused(write()) == "insufficient_scope"
+    # only the person, only from this computer, only what the sign-in would take; a refused change changes nothing
+    assert svc.patch(one, json={"write": True},
+                     headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
+    assert svc.patch(f"{CLOUD}{one}", json={"write": True}).status_code == 404
+    for named in (["0190a000-0000-7000-8000-000000000000"], ["nope"], []):
+        refused = svc.patch(one, json={"write": True, "crystals": named})
+        assert refused.status_code == 400 and refused.json()["code"] == "bad_crystals", named
+    for body in ({}, {"write": "yes"}, {"crystals": main}, {"crystals": None}, {"scope": "amemo.write"}):
+        assert svc.patch(one, json=body).json()["code"] == "bad_request", body
+    assert theirs not in seen() and _refused(write()) == "insufficient_scope"
+
+    wider = svc.patch(one, json={"write": True, "crystals": [main, team]})
+    assert wider.status_code == 200 and wider.json()["write"] is True and wider.json()["crystals"] == [main, team]
+    assert theirs in seen() and not write().get("isError")
+    fresh = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
+                   client_id=signed["client_id"], scope="amemo.read")
+    assert fresh.json()["scope"] == "amemo.read amemo.write"
+    token = fresh.json()["access_token"]                             # the refreshed token goes on in the same session
+
+    assert svc.patch(one, json={"write": False}).json()["crystals"] == [main, team]      # what is not named stays
+    assert theirs in seen() and _refused(write()) == "insufficient_scope"
+    assert svc.patch(one, json={"crystals": [main]}).json()["write"] is False
+    assert theirs not in seen()
+    assert svc.delete(one).status_code == 204
+    assert svc.patch(one, json={"write": True}).status_code == 404
 
 
 def test_cloud_tool_table_is_an_explicit_allow_list():
@@ -765,9 +816,7 @@ def test_unaddressed_cloud_write_uses_the_granted_agent_inbox(svc, kb):
     inbox, = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox'").fetchone()
     token = _sign_in(svc, write=True, crystals=[str(inbox)])["access_token"]
     sid = _open_mcp(svc, token)
-    payload = {"kind": "note", "label": {"en": "Boiler inspection"}, "body": {"en": "Check the feed valve"},
-               "summary_plain": {"en": "Feed valve inspection"}, "basis": "assumed"}
-    result = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "payload": payload}]})
+    result = _tool(svc, token, sid, "amemo_submit", {"proposals": BOILER})
     assert not result.get("isError"), result
     record = result["structuredContent"]["records"][0]["record_id"]
     assert kb.execute("SELECT crystal FROM atom WHERE id=%s", (record,)).fetchone() == (inbox,)
@@ -1531,12 +1580,10 @@ def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
     graph = _tool(svc, token, sid, "amemo_graph_roles", {})
     assert not graph.get("isError") and hidden not in json.dumps(graph)
     # writing was given as well: the crystal closed to AI takes nothing from the chat, the open one does
-    note = [{"target": "atom", "payload": {"kind": "note", "label": {"en": "Boiler inspection"},
-                                           "body": {"en": "Check the feed valve"},
-                                           "summary_plain": {"en": "Feed valve inspection"}, "basis": "assumed"}}]
-    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": note, "crystal": str(other)})) == "not_found"
+    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": BOILER, "crystal": str(other)})) == \
+        "not_found"
     assert kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (other,)).fetchone()[0] == 1
-    wrote = _tool(svc, token, sid, "amemo_submit", {"proposals": note, "crystal": main})
+    wrote = _tool(svc, token, sid, "amemo_submit", {"proposals": BOILER, "crystal": main})
     assert not wrote.get("isError"), wrote
     empty = _sign_in(svc, crystals=[other])["access_token"]
     empty_sid = _open_mcp(svc, empty)

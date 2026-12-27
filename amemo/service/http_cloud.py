@@ -7,7 +7,7 @@ request.state.cloud_request; иначе 404): описание ресурса и
 
 Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с мастером
 «Подключения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
-решение, выданный доступ и его отзыв. Всё, что меняет доступ, — только человек (session.person_only).
+решение, выданный доступ, смена его прав и его отзыв. Всё, что меняет доступ, — только человек (session.person_only).
 
 Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location.
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 import html
 import logging
 import urllib.parse
+import uuid
 
 import anyio
 from starlette.requests import Request
@@ -876,15 +877,39 @@ async def list_grants(request: Request) -> JSONResponse:
     return JSONResponse({"grants": await _db(request, oauth.grants)}, headers=NO_STORE)
 
 
+def _grant_id(request: Request) -> uuid.UUID:
+    try:
+        return uuid.UUID(request.path_params["id"])
+    except ValueError:
+        raise problems.Problem(404, "not_found", "no such access") from None
+
+
+async def change_grant(request: Request) -> JSONResponse:
+    """Права подключённого чата на месте: чтение или чтение и запись, его кристаллы; действует со следующего
+    вызова чата (oauth.change_grant)."""
+    available(request)
+    session.person_only(request, "changing the access of a cloud chat")
+    from .http_v1 import _body
+    grant = _grant_id(request)
+    body = await _body(request)
+    if not body or body.keys() - {"write", "crystals"} or not isinstance(body.get("write", False), bool) \
+            or not isinstance(body.get("crystals", []), list):
+        raise problems.Problem(400, "bad_request", "name what changes — write: true or false, crystals: a list of "
+                               "crystal ids")
+    try:
+        changed = await _db(request, lambda conn: oauth.change_grant(conn, grant, write=body.get("write"),
+                                                                     crystals=body.get("crystals")))
+    except ValueError as e:
+        raise problems.Problem(400, "bad_crystals", str(e)) from None
+    if changed is None:
+        raise problems.Problem(404, "not_found", "no such access")
+    return JSONResponse(changed)
+
+
 async def revoke_grant(request: Request) -> Response:
     available(request)
     session.person_only(request, "revoking the access of a cloud chat")
-    raw = request.path_params["id"]
-    import uuid
-    try:
-        grant = uuid.UUID(raw)
-    except ValueError:
-        raise problems.Problem(404, "not_found", "no such access") from None
+    grant = _grant_id(request)
     if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person")):
         raise problems.Problem(404, "not_found", "no such access")
     return Response(status_code=204)
@@ -965,5 +990,6 @@ ROUTES = [
     Route(f"{API}/requests", list_requests, methods=["GET"]),
     Route(f"{API}/requests/{{id}}", decide, methods=["POST"]),
     Route(f"{API}/grants", list_grants, methods=["GET"]),
+    Route(f"{API}/grants/{{id}}", change_grant, methods=["PATCH"]),
     Route(f"{API}/grants/{{id}}", revoke_grant, methods=["DELETE"]),
 ]
