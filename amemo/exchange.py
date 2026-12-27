@@ -217,7 +217,7 @@ def forget(conn, file_id) -> None:
 
 # --- импорт (литература 8.2, lit-27) ---
 # Файл из чужой программы — данные: предел размера и времени, ни одна команда файла не исполняется, ни один путь
-# списка не открывается и не читается без нажатия. До «Импортировать» ничего не пишется. Известная работа (правило
+# списка не открывается и не читается без нажатия. До «Добавить» ничего не пишется. Известная работа (правило
 # 5.8) не получает второй карточки: заполняются только её пустые поля, отличия становятся предложениями; поле человека
 # и поле проверенной карточки не меняются. Ключевые слова ждут предложением «Теги», заметки остаются в исходной
 # записи (card_raw). Импорт отменяется одним действием: все его пакеты несут причину «import:<id>».
@@ -227,7 +227,7 @@ SECONDS = 60.0                   # чтение дольше — отказ impo
 PREVIEW = 3                      # первые записи как прочитаны
 BATCH = 100
 ORIGIN = "import"
-LOCK = 0x616D656D6F494D50          # pg advisory lock of «Импортировать»: "amemoIMP"
+LOCK = 0x616D656D6F494D50          # pg advisory lock of an import: "amemoIMP"
 READERS = {"bibtex": bibtex.read, "ris": ris.read, "csl": csljson.read}
 _LIVE = ("draft", "needs_review", "auto_verified", "verified")
 
@@ -463,7 +463,7 @@ def _fill_known(conn, store, docs, atom_id: uuid.UUID, entry: dict, *, agent: st
 
 def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str | None = None, *,
         agent: str) -> dict:
-    """«Импортировать»: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
+    """«Добавить» окна «Импорт»: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
     got = parse(data, name, encoding)
     # one import at a time (read-8 import-second-4): a second press while the first runs would see its cards as new
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:

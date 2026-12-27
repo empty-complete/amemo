@@ -288,7 +288,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo */
+        /** «Добавить» of «Импорт» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo */
         post: operations["runReferenceImport"];
         delete?: never;
         options?: never;
