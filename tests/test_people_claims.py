@@ -40,6 +40,7 @@ def test_a_named_old_id_gives_check_with_the_old_text_and_same_person_joins(kb):
     people.set_label(kb, old, "Анна из лаборатории")
     claim = people.person(kb, new, None)["claim"]
     assert claim["check"] is True and claim["before"]["about"] == "старый текст" and claim["id"] == new
+    assert claim["before"]["verified"] is True and claim["before"]["sig"]       # окно рисует её целиком, с печатью
     people.one(kb, new, old)
     assert people.person(kb, new, None)["claim"] is None
 

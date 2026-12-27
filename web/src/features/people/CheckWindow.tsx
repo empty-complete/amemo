@@ -1,12 +1,13 @@
-// Окно «Проверить» (net-13): «Анна раньше, от 3 марта:» и текст прежней визитки — всегда прежней, не новой; «Новый id»
-// со значком «скопировать»; одна строка «Найдите этот id там или спросите сами.»; «Один человек» и «Нет».
+// Окно «Проверить» (net-13): «Анна раньше, от 3 марта:» и прежняя Pass Card — всегда прежняя, не новая; «Новый id» со
+// значком «скопировать»; одна строка «Найдите этот id там или спросите сами.»; «Один человек» и «Нет».
 import { Button } from "@heroui/react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { dayText } from "../../ui/format";
+import { Window, WindowFoot } from "../../ui/Window";
 import { shownId } from "../settings/identity/api";
 import type { PersonPage } from "./api";
 import { CopyId } from "./CopyId";
+import { PassCard } from "./lazy";
 import "./i18n/load";
 import "./people.css";
 
@@ -30,35 +31,41 @@ export function CheckWindow({
   const { t, i18n } = useTranslation();
   const before = claim.before;
   return (
-    <ModalOverlay isOpen onOpenChange={(o) => !o && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal people__modal">
-        <Dialog className="modal__in people__card" aria-label={t("people.claim.check")}>
-          <Heading slot="title">{t("people.claim.check")}</Heading>
-          {before && (
-            <>
-              <p>
-                {t("people.claim.before", {
-                  name: before.name ?? claim.name ?? "",
-                  date: day(before.at, i18n.language),
-                })}
-              </p>
-              {before.about && <p className="people__abouttext">{before.about}</p>}
-            </>
-          )}
-          <p className="people__id">
-            <CopyId id={newId}>{t("people.claim.new_id", { id: shownId(newId) })}</CopyId>
+    <Window title={t("people.claim.check")} onOpenChange={(o) => !o && onClose()}>
+      {before && (
+        <>
+          <p>
+            {t("people.claim.before", {
+              name: before.name ?? claim.name ?? "",
+              date: day(before.at, i18n.language),
+            })}
           </p>
-          <p className="people__line">{t("people.claim.find")}</p>
-          <div className="crymerge__actions">
-            <Button size="sm" variant="ghost" onPress={onNo}>
-              {t("people.claim.no")}
-            </Button>
-            <Button size="sm" variant="primary" onPress={onSame}>
-              {t("people.claim.same")}
-            </Button>
+          <div className="people__own">
+            <PassCard
+              name={before.name ?? claim.name ?? ""}
+              about={before.about}
+              site={before.site}
+              link={before.link}
+              id={claim.was}
+              issued={before.at}
+              verified={!!before.verified}
+              sig={before.sig}
+            />
           </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+        </>
+      )}
+      <p className="people__id">
+        <CopyId id={newId}>{t("people.claim.new_id", { id: shownId(newId) })}</CopyId>
+      </p>
+      <p className="people__line">{t("people.claim.find")}</p>
+      <WindowFoot>
+        <Button size="sm" variant="ghost" onPress={onNo}>
+          {t("people.claim.no")}
+        </Button>
+        <Button size="sm" variant="primary" onPress={onSame}>
+          {t("people.claim.same")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }

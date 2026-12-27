@@ -1,0 +1,14 @@
+{
+  "pcard": {
+    "name": "Name",
+    "about": "What you do",
+    "site": "Site",
+    "link": "Link",
+    "signed": "Signed",
+    "id": "Id",
+    "seal": "Post-quantum signature",
+    "holds": "Signature is valid",
+    "back": "Back side",
+    "front": "Front side"
+  }
+}

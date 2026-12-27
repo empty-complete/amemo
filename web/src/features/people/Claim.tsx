@@ -1,11 +1,12 @@
 // Заявление «раньше я был…» на странице заявившего (net-13): знаком или назван мной — «Говорит: раньше K7QF · Анна ·
-// Лаборатория» · «Проверить»; не знаком — серая строка без кнопки; прежней визитки нет, прежний id ответил «нет» или
+// Лаборатория» · «Проверить»; не знаком — серая строка без кнопки; прежней карточки нет, прежний id ответил «нет» или
 // ещё пишет — по строке. Само заявление ничего не меняет: соединяет только «Один человек» в окне «Проверить». Обе
-// визитки уже называют друг друга (both) — сверять нечего: «Один человек» и «Нет» стоят у самой строки.
+// карточки уже называют друг друга (both) — сверять нечего: «Один человек» и «Нет» стоят у самой строки.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { dayText } from "../../ui/format";
+import { Leaving } from "../../ui/Leaving";
 import { crystalsOf, type PersonPage, shortId } from "./api";
 import { CheckWindow } from "./CheckWindow";
 import "./i18n/load";
@@ -72,21 +73,23 @@ export function Claim({
           {t("people.claim.writes", { date: day(claim.writes, i18n.language) })}
         </span>
       )}
-      {open && old && (
-        <CheckWindow
-          claim={claim}
-          newId={claim.id}
-          onClose={() => setOpen(false)}
-          onSame={() => {
-            setOpen(false);
-            onSame(old);
-          }}
-          onNo={() => {
-            setOpen(false);
-            onNo(old);
-          }}
-        />
-      )}
+      <Leaving>
+        {open && old && (
+          <CheckWindow
+            claim={claim}
+            newId={claim.id}
+            onClose={() => setOpen(false)}
+            onSame={() => {
+              setOpen(false);
+              onSame(old);
+            }}
+            onNo={() => {
+              setOpen(false);
+              onNo(old);
+            }}
+          />
+        )}
+      </Leaving>
     </div>
   );
 }

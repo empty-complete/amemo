@@ -8,9 +8,9 @@
 .people__row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
-  min-height: 36px;
+  min-height: 48px;
   padding: 6px 0;
   border: 0;
   border-radius: 8px;
@@ -20,10 +20,14 @@
   text-align: start;
   cursor: pointer;
 }
-/* the chevron at the right edge, also when the row has no second words */
 .people__row > svg {
   flex: none;
-  margin-inline-start: auto;
+}
+/* the name over the crystals */
+.people__who {
+  flex: 1 1 auto;
+  display: grid;
+  min-width: 0;
 }
 .people__row:hover {
   background: var(--hover, color-mix(in srgb, currentColor 6%, transparent));
@@ -33,7 +37,6 @@
   outline-offset: 1px;
 }
 .people__name {
-  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -43,7 +46,6 @@
   color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
 }
 .people__where {
-  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -61,18 +63,10 @@
   margin: 8px 0;
   color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
 }
-.people__modal {
-  width: min(480px, calc(100vw - 24px));
-}
-/* the title stands on the same edge as the text under it */
-.people__modal .setwin__bar {
-  padding-inline: 0;
-}
 .people__page {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 8px;
 }
 .people__page p {
   margin: 0;
@@ -98,44 +92,6 @@
   text-decoration-style: dotted;
   cursor: pointer;
 }
-.people__cardrow {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--t-label);
-}
-.people__card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.people__cardname {
-  margin: 0;
-  font-weight: 600;
-}
-.people__count {
-  align-self: flex-end;
-  font-size: 0.85em;
-  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
-}
-.people__count--over {
-  color: var(--danger, #c0392b);
-}
-.people__where {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.people__check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .people__line {
   display: flex;
   align-items: center;
@@ -143,7 +99,7 @@
   margin: 0;
 }
 
-/* Визитка на странице человека: «О себе» — текст, который можно скопировать, не ссылки */
+/* the card a former id or another crystal names: its words as text one can copy, not links */
 .people__about {
   display: grid;
   gap: 4px;
@@ -154,7 +110,7 @@
   user-select: text;
 }
 
-/* «Не встречались: N» · «Очистить» · «Получать»; «Передавать визитки между кристаллами» · «Включить» (net-13) */
+/* «Не встречались: N» · «Очистить» · «Получать»; «Передавать Pass Card между кристаллами» · «Включить» (net-13) */
 .people__groupbar,
 .people__pass {
   display: flex;
@@ -170,15 +126,61 @@
   gap: 8px;
 }
 
-/* «Показать визитку» в окне подключения */
+/* «Показать Pass Card» in the connect window */
 .people__connect {
   display: grid;
   gap: 6px;
   font-size: var(--t-label);
 }
-.people__nothere {
+
+/* the own card in «Профиль», and the card on the page of a person */
+.people__own {
+  display: grid;
+  justify-content: center;
+  padding: var(--s-sm) 0 var(--s-md);
+}
+/* who sees it: a line for each state */
+.people__places {
+  display: grid;
+}
+/* «Изменить»: the card on the left lives while one types, the fields stand on the right */
+.people__cardgrid {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: var(--s-md) 28px;
+  align-items: start;
+}
+.people__cardform {
+  display: grid;
+  gap: var(--s-sm);
+  font-size: var(--t-label);
+}
+.people__field {
+  display: grid;
+  gap: 4px;
+}
+.people__whom {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.people__whom legend {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+.people__whom .settings__row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 2.5rem;
+}
+@media (max-width: 45rem) {
+  .people__cardgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .people__cardface {
+    justify-self: center;
+  }
 }

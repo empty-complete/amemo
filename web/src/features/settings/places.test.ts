@@ -79,6 +79,7 @@ test.each([
   ["dictation", "Модели распознавания речи", "Transcription models"],
   ["dictation", "Язык речи", "Spoken language"],
   ["version", "Обновлять автоматически", "Update automatically"],
+  ["person-card", "Визитка", "Business card"],
 ] as const)("the search finds %s by «%s» and «%s»", (id, ru, en) => {
   const words = SETTINGS.find((x) => x.id === id)?.words ?? "";
   expect([answers(ru, words), answers(en, words)]).toEqual([true, true]);

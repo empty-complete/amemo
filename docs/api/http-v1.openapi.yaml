@@ -2248,7 +2248,7 @@ paths:
     put:
       tags: [session]
       operationId: keepCardDraft
-      summary: "The draft of the own card {about, site, link, where, was}: nothing is signed or sent; site, link and was stay when the body does not carry them. Only the person of the app; off on a team server"
+      summary: "The draft of the own card {about, site, link, where, was}: nothing is signed or sent; about, site, link and was stay when the body does not carry them. What a signature put on the card leaves the draft. Only the person of the app; off on a team server"
       requestBody:
         required: true
         content:
@@ -2271,7 +2271,7 @@ paths:
     post:
       tags: [session]
       operationId: signOwnCard
-      summary: "«Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that is shown already — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server"
+      summary: "«Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key, except in the last month of the year a card is taken for. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that stands in a crystal of this computer — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server"
       requestBody:
         required: true
         content:
@@ -10273,7 +10273,7 @@ components:
     CardDraft:
       type: object
       properties:
-        about: { type: string }
+        about: { type: string, description: "Not there — the one of the card stays" }
         site: { type: string, description: "Not there — the one of the card stays" }
         link: { type: string, description: "Not there — the one of the card stays" }
         where: { type: array, items: { type: string } }
@@ -10361,10 +10361,11 @@ components:
 
     PersonRow:
       type: object
-      description: "One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…»"
+      description: "One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…»; portrait — the id the portrait of the Pass Card is drawn from, null without a card that stands"
       required: [who, name, num, label, met, removed, also]
       properties:
         who: { type: string }
+        portrait: { type: [string, "null"] }
         name: { type: [string, "null"] }
         num: { type: [integer, "null"] }
         label: { type: [string, "null"] }
@@ -10425,7 +10426,7 @@ components:
                     name: { type: [string, "null"] }
                     num: { type: [integer, "null"] }
                     crystal: { type: [string, "null"] }
-                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)" }
+                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «Чем занимаетесь», site or link (net-12)" }
                     since: { type: [string, "null"], format: date }
             same_id:
               description: "Only to an administrator of the crystal: another member of it holds the same id («Same id: Anna (2)»); otherwise null"
@@ -10502,6 +10503,8 @@ components:
                             site: { type: [string, "null"] }
                             link: { type: [string, "null"] }
                             at: { type: string, format: date }
+                            sig: { type: string, description: "The signature of the former card, as in card" }
+                            verified: { type: boolean, description: "It was checked on this computer for this answer and is right" }
                     denied: { type: [string, "null"], format: date }
                     writes: { type: [string, "null"], format: date }
             claims: { type: integer, description: "«Claim to be this person: 2»" }

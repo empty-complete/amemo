@@ -1,3 +1,5 @@
+import firstEn from "../app/first/i18n/en.json";
+import firstRu from "../app/first/i18n/ru.json";
 import bundlesEn from "../features/bundles/i18n/en.json";
 import bundlesRu from "../features/bundles/i18n/ru.json";
 import dialogueEn from "../features/chat/dialogue-i18n/en.json";
@@ -20,6 +22,10 @@ import builderEn from "../features/keeper/team-i18n/en.json";
 import builderRu from "../features/keeper/team-i18n/ru.json";
 import liveEn from "../features/live/i18n/en.json";
 import liveRu from "../features/live/i18n/ru.json";
+import peopleEn from "../features/people/i18n/en.json";
+import peopleRu from "../features/people/i18n/ru.json";
+import passEn from "../features/people/pass-i18n/en.json";
+import passRu from "../features/people/pass-i18n/ru.json";
 import recordsEn from "../features/records/i18n/en.json";
 import recordsRu from "../features/records/i18n/ru.json";
 import refsEn from "../features/references/i18n/en.json";
@@ -28,6 +34,8 @@ import reviewEn from "../features/review/i18n/en.json";
 import reviewRu from "../features/review/i18n/ru.json";
 import settingsEn from "../features/settings/i18n/en.json";
 import settingsRu from "../features/settings/i18n/ru.json";
+import identityEn from "../features/settings/identity/i18n/en.json";
+import identityRu from "../features/settings/identity/i18n/ru.json";
 import speechEn from "../features/speech/i18n/en.json";
 import speechRu from "../features/speech/i18n/ru.json";
 import statusbarEn from "../features/statusbar/i18n/en.json";
@@ -69,6 +77,10 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(statusbarEn).sort()).toEqual(flat(statusbarRu).sort());
   expect(flat(uiEn).sort()).toEqual(flat(uiRu).sort());
   expect(flat(recordsEn).sort()).toEqual(flat(recordsRu).sort());
+  expect(flat(firstEn).sort()).toEqual(flat(firstRu).sort());
+  expect(flat(peopleEn).sort()).toEqual(flat(peopleRu).sort());
+  expect(flat(passEn).sort()).toEqual(flat(passRu).sort());
+  expect(flat(identityEn).sort()).toEqual(flat(identityRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -91,11 +103,18 @@ test("ru и en имеют одинаковые ключи", () => {
     statusbarEn,
     uiEn,
     recordsEn,
+    firstEn,
+    peopleEn,
+    passEn,
+    identityEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });
 
-test("Каталист везде назван Каталистом: ни «хранитель», ни keeper в текстах", () => {
+test.each([
+  ["Каталист везде назван Каталистом: ни «хранитель», ни keeper в текстах", /хранител|\bkeeper/i],
+  ["карточка человека на всех языках — Pass Card", /визитк|business card/i],
+])("%s", (_, old) => {
   const bundles = import.meta.glob<{ default: object }>("../**/*i18n/*.json", { eager: true });
   const values = (o: object): string[] =>
     Object.values(o).flatMap((v) =>
@@ -107,7 +126,7 @@ test("Каталист везде назван Каталистом: ни «хр
     .filter(([file]) => !file.endsWith("/glossary.json"))
     .flatMap(([file, bundle]) =>
       values(bundle.default)
-        .filter((text) => /хранител|\bkeeper/i.test(text))
+        .filter((text) => old.test(text))
         .map((text) => `${file}: ${text}`),
     );
   expect(named).toEqual([]);

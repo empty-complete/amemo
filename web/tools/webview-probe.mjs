@@ -24,6 +24,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const tauri = join(here, "..", "..", "desktop", "src-tauri");
 const root = await mkdtemp(join(temp, "amemo-probe-"));
 await mkdir(report, { recursive: true });
+// the first step «Ваша Pass Card» has no way out by Esc, and nothing is signed here: it counts as passed
+await mkdir(join(root, "state"));
+await writeFile(join(root, "state", "pass-card.json"), '{"card": 999}\n');
 
 const SERVICE = "http://127.0.0.1:8767/ui/";
 const STAGE = `${SERVICE}probe-stage`;

@@ -3,7 +3,7 @@
 // where it came from. A dialog that its caller stops rendering needs <Leaving> around it: see ui/Leaving.tsx.
 // Every window of amemo is this one. With a title it is drawn whole: the title and × on top, what is inside, and the
 // buttons in <WindowFoot> at its end. Without a title the caller draws its own <Dialog>: the settings, the field of a
-// new thought, the page of a person.
+// new thought, the first launch.
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";

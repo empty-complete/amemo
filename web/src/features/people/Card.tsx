@@ -1,329 +1,312 @@
-// Профиль, строка «Визитка» (net-12): «не показана» · «Показать»; показана — кристаллы с состояниями · «Изменить» ·
-// «Убрать»; имя в Профиле и в визитке разное — «Имя изменилось» · «Обновить». «Убрать» спрашивает одну строку: отзыв
-// подписан вместе с визиткой. Подписанного нет, а ключ заперт — поле пароля; пустое — визитку уберёт только сервер.
+// Профиль, своя Pass Card (net-12, a20): сама карточка, под ней строка «Pass Card» — кто её видит, «Изменить» и, пока
+// её никому не показали, «Показать»; без подписи — «Подписать». Строки ниже стоят, только пока верны: год карточки,
+// другое имя в Профиле, «Раньше вы были», «Кто-то назвался вами», уход и старая карточка в одном из кристаллов.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { lazy, Suspense, useState } from "react";
-import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { Window } from "../../ui/Window";
+import { Leaving } from "../../ui/Leaving";
+import { IDENTITY } from "../settings/identity/api";
+import { EnterKey } from "../settings/identity/lazy";
+import { Group, Row } from "../settings/Row";
+import { ConnectDialog } from "../team/lazy";
 import {
   denyClaims,
+  isShown,
   keepDraft,
   notBefore,
   type OwnCard,
   ownCard,
+  ownFace,
   PEOPLE,
-  removeCard,
   removeFormer,
   shortId,
+  signedCard,
 } from "./api";
-import { CardWindow } from "./CardWindow";
+import { CardPlace, PassCard } from "./lazy";
 import { cardRefusal } from "./refused";
 import "./i18n/load";
 import "./people.css";
 
-const EnterKey = lazy(async () => {
-  await import("../settings/identity/i18n/load");
-  return { default: (await import("../settings/identity/EnterKey")).EnterKey };
-});
+const windows = () => import("./CardWindow");
+const CardWindow = lazy(() => windows().then((m) => ({ default: m.CardWindow })));
+const RemoveCard = lazy(() => windows().then((m) => ({ default: m.RemoveCard })));
 
-const IDENTITY = {
-  queryKey: ["identity"],
+const identity = {
+  queryKey: IDENTITY,
   queryFn: async () => data(await api.GET("/identity")),
   retry: false,
 };
 
-/** «Это я» (net-13): «Ввести ключ» with the key of the id others name as theirs. */
-function EnterYours({ onClose }: { onClose: () => void }) {
-  const qc = useQueryClient();
-  const me = useQuery(IDENTITY);
-  if (!me.data) return null;
-  return (
-    <Suspense fallback={null}>
-      <EnterKey
-        personal={me.data.personal ?? 0}
-        hasKey={!!me.data.shown}
-        onClose={onClose}
-        onDone={() => {
-          void qc.invalidateQueries({ queryKey: ["identity"] });
-          void qc.invalidateQueries({ queryKey: PEOPLE });
-          onClose();
-        }}
-      />
-    </Suspense>
-  );
-}
-
-/** «Лаборатория, Кухня · ждёт связи»: the crystals where the card is to be shown, each with its state. */
-function where(own: OwnCard, t: (k: string) => string): string {
-  const word: Record<string, string> = {
-    wait: "people.card.id_waits",
-    other: "people.card.other_id",
-    old: "people.card.old",
-    removed: "people.card.by_admin",
-    later: "people.card.tomorrow",
-    bad: "people.card.tomorrow",
-  };
-  return own.crystals
-    .filter((c) => c.want)
-    .map((c) => {
-      const state = c.result === null ? "people.card.waits" : word[c.result];
-      return state ? `${c.crystal} · ${t(state)}` : c.crystal;
-    })
-    .join(", ");
+type Place = OwnCard["crystals"][number];
+/** What a server answered about the card; anything else — it lies there and is seen. */
+const STATES: Record<string, string> = {
+  wait: "id_waits",
+  other: "other_id",
+  old: "old",
+  removed: "by_admin",
+  later: "later",
+  bad: "later",
+};
+/** «Видят: Лаборатория, Кухня», «Ждёт связи: Наука»: the crystals of the card, a line for each state. */
+function places(own: OwnCard, t: TFunction): string[] {
+  const groups = new Map<string, string[]>();
+  for (const c of own.crystals) {
+    if (!c.want) continue;
+    const state = c.result === null ? "waits" : (STATES[c.result] ?? "seen_in");
+    groups.set(state, [...(groups.get(state) ?? []), c.crystal]);
+  }
+  return [...groups].map(([state, names]) => t(`people.card.${state}`, { crystals: names.join(", ") }));
 }
 
 /** A crystal whose server has not removed a card yet (no connection): «Убрать» goes there again. */
-const leaving = (c: OwnCard["crystals"][number]) =>
-  !c.want && (c.result === "remove" || c.result === "unshow");
+const leaving = (c: Place) => !c.want && (c.result === "remove" || c.result === "unshow");
 
 const WAIT_EVERY = 10_000; // ms: something waits for connection, the exchange may have carried it meanwhile
 const waits = (own?: OwnCard) => !!own?.crystals.some((c) => leaving(c) || (c.want && c.result === null));
 
-export default function Card({ name }: { name: string }) {
+/** Others take a card for a year; it is signed anew with the same words in the last 30 days (people.RENEW). */
+const YEAR = 365;
+const RENEW = 30;
+const ageOf = (at?: string | null) => (at ? (Date.now() - Date.parse(at)) / 86_400_000 : 0);
+
+/** «Старая карточка: Кухня» · «Убрать»: this one crystal only. The card shown in the others stays, no key signs it. */
+function Alone({ place }: { place: Place }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const own = useQuery({
-    ...ownCard,
-    refetchInterval: (query) => (waits(query.state.data) ? WAIT_EVERY : false),
-  });
-  const me = useQuery(IDENTITY);
-  const [editing, setEditing] = useState(false);
-  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState("");
-  // «Это я»: the old key of this person is entered here, as in «Ввести ключ» of the Profile
-  const [entering, setEntering] = useState(false);
-  // people-7: «Это не я» signs a new card: a key saved with a password asks for it here, as the card window does
-  const [denyPass, setDenyPass] = useState<string | null>(null);
-  const [denyError, setDenyError] = useState("");
-  const [removePass, setRemovePass] = useState("");
-  const [dropping, setDropping] = useState("");
-  const [kept, setKept] = useState(""); // the connection whose old card did not go
-  if (!own.data) return null;
-  const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
-  // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
-  // with the password removes it
-  const held = own.data.crystals.some((c) => c.result === "held");
-  // a key saved with a password signs nothing by itself. The removal is signed when the card is shown; a card shown
-  // by an older amemo or on another computer has none here: the password is offered, and may stay empty
-  const unsigned = me.data?.key?.state === "locked" && !own.data.revocable;
-  // «Убрать» of the card takes it off everywhere. A crystal that goes alone has its own «Убрать», which leaves the
-  // card shown in the others and needs no key: an old card, an unticked crystal, a removal still on its way
-  const left = own.data.crystals.filter((c) => !shown && leaving(c) && c.result === "remove");
-  const alone = own.data.crystals.filter((c) => (c.former || leaving(c)) && !left.includes(c));
-  const remove = async () => {
+  const [kept, setKept] = useState(false); // the old card did not go
+  const drop = async () => {
     setBusy(true);
-    setFailed("");
-    try {
-      await removeCard(removePass ? { password: removePass } : undefined);
-      await qc.invalidateQueries({ queryKey: PEOPLE });
-      setAsking(false);
-      setRemovePass("");
-    } catch (e) {
-      // the window stays open and says why: the card is still where it was
-      const code = e instanceof ApiError ? e.code : "";
-      setFailed(cardRefusal(e, t, held || code === "wrong_password" || code === "not_own"));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
-  const drop = async (remote: string) => {
-    setDropping(remote);
-    setKept("");
+    setKept(false);
     let stays = true;
     try {
-      const after = await removeFormer(remote);
-      stays = after.crystals.some((c) => c.remote === remote && c.former && !leaving(c));
+      const after = await removeFormer(place.remote);
+      stays = after.crystals.some((c) => c.remote === place.remote && c.former && !leaving(c));
     } catch {
       // it stays, and the row says so
     }
-    await refresh();
-    if (stays) setKept(remote);
-    setDropping("");
+    await qc.invalidateQueries({ queryKey: PEOPLE });
+    setKept(stays);
+    setBusy(false);
   };
+  return (
+    <Row label={t(leaving(place) ? "people.card.leaves" : "people.card.old", { crystals: place.crystal })}>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`${t("people.card.remove")}: ${place.crystal}`}
+        isPending={busy}
+        onPress={() => void drop()}
+      >
+        {t("people.card.remove")}
+      </Button>
+      {kept && (
+        <span className="fielderr" role="alert">
+          {t("people.failed")}
+        </span>
+      )}
+    </Row>
+  );
+}
+
+/** «Кто-то назвался вами» (net-13): «Не я» signs the shown card anew; a key saved with a password asks for it here. */
+function Claims({ shown, onMe }: { shown: boolean; onMe: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [password, setPassword] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const deny = async () => {
-    setDenyError("");
+    setError("");
     try {
-      await denyClaims(denyPass !== null ? { password: denyPass } : undefined);
-      setDenyPass(null);
-      await refresh();
+      await denyClaims(password === null ? undefined : { password });
+      await qc.invalidateQueries({ queryKey: PEOPLE });
     } catch (e) {
-      const code = e instanceof ApiError ? e.code : "";
-      if (code === "key_needed" && denyPass === null) setDenyPass("");
-      else setDenyError(cardRefusal(e, t, denyPass !== null));
+      if (e instanceof ApiError && e.code === "key_needed" && password === null) setPassword("");
+      else setError(cardRefusal(e, t, password !== null));
     }
   };
-  const was = own.data.draft.was ?? [];
-  // a former id entered by its key is proven by both cards: nobody has to look for the new id on a site
-  const claimed = was.filter((id) => !own.data?.proven?.includes(id));
   return (
-    <span className="people__cardrow">
-      {entering && <EnterYours onClose={() => setEntering(false)} />}
-      {own.data.before?.map((b) => (
-        <span key={b.id} className="people__claim">
-          <span>{t("people.card.were", { name: b.name ?? name, id: shortId(b.id) })}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() =>
-              void keepDraft({
-                about: own.data?.draft.about ?? own.data?.card?.about ?? "",
-                where: own.data?.draft.where ?? [],
-                was: [...was, b.id].slice(-3),
-              }).then(refresh)
-            }
-          >
-            {t("people.card.yes")}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={() => void notBefore(b.id).then(refresh)}>
-            {t("people.card.no")}
-          </Button>
-        </span>
-      ))}
-      {claimed.length > 0 && <span className="people__muted">{t("people.card.put_id")}</span>}
-      {(own.data.claims ?? 0) > 0 && (
-        <span className="people__claim">
-          <span>{t("people.card.claims", { count: own.data.claims })}</span>
-          {shown && (
-            <>
-              {denyPass !== null && (
-                <input
-                  className="fld"
-                  type="password"
-                  autoComplete="current-password"
-                  aria-label={t("people.card.password")}
-                  value={denyPass}
-                  onChange={(e) => setDenyPass(e.target.value)}
-                />
-              )}
-              <Button size="sm" variant="ghost" isDisabled={denyPass === ""} onPress={() => void deny()}>
-                {t("people.card.not_me")}
-              </Button>
-              {denyError && (
-                <span className="fielderr" role="alert">
-                  {denyError}
-                </span>
-              )}
-            </>
-          )}
-          <Button size="sm" variant="ghost" onPress={() => setEntering(true)}>
-            {t("people.card.me")}
-          </Button>
+    <Row label={t("people.card.claims")}>
+      {password !== null && (
+        <input
+          className="fld"
+          type="password"
+          autoComplete="current-password"
+          aria-label={t("people.card.password")}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      )}
+      <Button size="sm" variant="outline" onPress={onMe}>
+        {t("people.card.me")}
+      </Button>
+      {shown && (
+        <Button size="sm" variant="outline" isDisabled={password === ""} onPress={() => void deny()}>
+          {t("people.card.not_me")}
+        </Button>
+      )}
+      {error && (
+        <span className="fielderr" role="alert">
+          {error}
         </span>
       )}
-      {alone.map((c) => (
-        <span key={c.remote} className="people__claim">
-          <span className="people__muted">
-            {leaving(c)
-              ? `${t("people.card.remove")}: ${c.crystal} · ${t("people.card.waits")}`
-              : `${c.crystal} · ${t("people.card.old")}`}
+    </Row>
+  );
+}
+
+export default function Card({ name }: { name: string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const card = useQuery({
+    ...ownCard,
+    refetchInterval: (query) => (waits(query.state.data) ? WAIT_EVERY : false),
+  });
+  const me = useQuery(identity);
+  const [open, setOpen] = useState<null | "edit" | "show" | "remove" | "enter" | "connect">(null);
+  const own = card.data;
+  if (!own)
+    return card.isPending ? (
+      <div className="people__own">
+        <CardPlace />
+      </div>
+    ) : null;
+
+  const close = () => setOpen(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
+  const state = me.data?.key?.state;
+  const signed = signedCard(own);
+  const shown = isShown(own);
+  // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
+  // with the password removes it
+  const held = own.crystals.some((c) => c.result === "held");
+  // «Убрать» of the card takes it off everywhere; a crystal that goes alone has its own (Alone)
+  const left = own.crystals.filter((c) => !shown && leaving(c) && c.result === "remove");
+  const alone = own.crystals.filter((c) => (c.former || leaving(c)) && !left.includes(c));
+  const age = shown ? ageOf(signed?.at) : 0;
+  const old = age > YEAR - RENEW;
+  const was = own.draft.was ?? [];
+  // a former id entered by its key is proven by both cards: nobody has to look for the new id on a site
+  const claimed = was.filter((id) => !own.proven?.includes(id));
+  const value = shown ? places(own, t) : [t(signed ? "people.card.only_you" : "people.card.unsigned")];
+  /** «Да»: the former id waits in the draft, and the window opens: the card says it only after a signature. */
+  const yes = async (id: string) => {
+    await keepDraft({ where: own.draft.where ?? [], was: [...was, id].slice(-3) });
+    await refresh();
+    if (state !== "no_work") setOpen("edit");
+  };
+
+  return (
+    <>
+      <div className="people__own">
+        <PassCard {...ownFace(own, name)} />
+      </div>
+      <Group>
+        <Row label={t("people.card.title")} info={t("people.card.tip")}>
+          <span className="setvalue people__places">
+            {value.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
           </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={`${t("people.card.remove")}: ${c.crystal}`}
-            isPending={dropping === c.remote}
-            onPress={() => void drop(c.remote)}
-          >
-            {t("people.card.remove")}
-          </Button>
-          {kept === c.remote && (
-            <span className="fielderr" role="alert">
-              {t("people.failed")}
-            </span>
+          {signed ? (
+            <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
+              {t("people.card.edit")}
+            </Button>
+          ) : (
+            state !== "no_work" && (
+              <Button size="sm" onPress={() => setOpen("edit")}>
+                {t("people.card.sign")}
+              </Button>
+            )
           )}
-        </span>
-      ))}
-      {left.length > 0 && (
-        <span className="people__muted">
-          {t("people.card.remove")}: {left.map((c) => c.crystal).join(", ")} · {t("people.card.waits")}
-        </span>
-      )}
-      {shown ? (
-        <>
-          <span className="people__where">{where(own.data, t)}</span>
-          {own.data.name_changed && <span className="people__muted">{t("people.card.name_changed")}</span>}
-          <Button size="sm" variant="ghost" onPress={() => setEditing(true)}>
-            {own.data.name_changed ? t("people.card.update") : t("people.card.edit")}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => {
-              setFailed("");
-              setRemovePass("");
-              setAsking(true);
+          {signed && !shown && own.crystals.some((c) => !c.older) && (
+            <Button size="sm" variant="outline" onPress={() => setOpen("show")}>
+              {t("people.card.show")}
+            </Button>
+          )}
+        </Row>
+        {old && (
+          <Row
+            label={t(age < YEAR ? "people.card.year_soon" : "people.card.year")}
+            tone="warning"
+            info={t("people.card.year_tip")}
+          >
+            <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
+              {t("people.card.renew")}
+            </Button>
+          </Row>
+        )}
+        {signed && own.name_changed && (
+          <Row label={t("people.card.name_changed")}>
+            <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
+              {t("people.card.update")}
+            </Button>
+          </Row>
+        )}
+        {(own.claims ?? 0) > 0 && <Claims shown={shown} onMe={() => setOpen("enter")} />}
+        {own.before?.map((b) => (
+          <Row key={b.id} label={t("people.card.were", { name: b.name ?? name, id: shortId(b.id) })}>
+            <Button size="sm" variant="outline" onPress={() => void yes(b.id)}>
+              {t("people.card.yes")}
+            </Button>
+            <Button size="sm" variant="outline" onPress={() => void notBefore(b.id).then(refresh)}>
+              {t("people.card.no")}
+            </Button>
+          </Row>
+        ))}
+        {claimed.length > 0 && <Row label={t("people.card.put_id")} />}
+        {held && (
+          <Row label={t("people.card.held")} tone="warning" info={t("people.card.held_tip")}>
+            <Button size="sm" variant="outline" onPress={() => setOpen("remove")}>
+              {t("people.card.remove")}
+            </Button>
+          </Row>
+        )}
+        {left.length > 0 && !held && (
+          <Row label={t("people.card.leaves", { crystals: left.map((c) => c.crystal).join(", ") })}>
+            <Button size="sm" variant="outline" onPress={() => setOpen("remove")}>
+              {t("people.card.remove")}
+            </Button>
+          </Row>
+        )}
+        {alone.map((c) => (
+          <Alone key={c.remote} place={c} />
+        ))}
+      </Group>
+      <Suspense fallback={null}>
+        <Leaving>
+          {open === "edit" || open === "show" ? (
+            <CardWindow
+              own={own}
+              start={open}
+              old={old}
+              onClose={close}
+              onRemove={() => setOpen("remove")}
+              onEnter={() => setOpen("enter")}
+              onConnect={() => setOpen("connect")}
+            />
+          ) : open === "remove" ? (
+            <RemoveCard own={own} locked={state === "locked"} onClose={close} />
+          ) : null}
+        </Leaving>
+        {/* «Это я» and a key that is on another computer: the window of the key, as in the row below */}
+        {open === "enter" && me.data && (
+          <EnterKey
+            personal={me.data.personal ?? 0}
+            hasKey={!!me.data.shown}
+            onClose={close}
+            onDone={() => {
+              void qc.invalidateQueries({ queryKey: IDENTITY });
+              void refresh();
+              close();
             }}
-          >
-            {t("people.card.remove")}
-          </Button>
-        </>
-      ) : (
-        <>
-          {(held || !own.data.crystals.some(leaving)) && (
-            <span className="people__muted">{held ? t("people.card.held") : t("people.card.not_shown")}</span>
-          )}
-          {(held || left.length > 0) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                setFailed("");
-                setRemovePass("");
-                setAsking(true);
-              }}
-            >
-              {t("people.card.remove")}
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onPress={() => setEditing(true)}>
-            {t("people.card.show")}
-          </Button>
-        </>
-      )}
-      {editing && <CardWindow own={own.data} name={name} onClose={() => setEditing(false)} />}
-      <Window isOpen={asking} onOpenChange={(o) => !o && !busy && setAsking(false)} isDismissable>
-        <Dialog className="modal__in">
-          <Heading slot="title">{t("people.card.remove_title")}</Heading>
-          <p>{t("people.card.remove_line")}</p>
-          {(held || unsigned) && (
-            <label className="people__label">
-              <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
-              <input
-                className="fld"
-                type="password"
-                autoComplete="current-password"
-                value={removePass}
-                onChange={(e) => setRemovePass(e.target.value)}
-              />
-            </label>
-          )}
-          {failed && (
-            <p className="fielderr" role="alert">
-              {failed}
-            </p>
-          )}
-          <div className="crymerge__actions">
-            <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
-              {t("people.card.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              isPending={busy}
-              isDisabled={held && !removePass}
-              onPress={() => void remove()}
-            >
-              {t("people.card.remove")}
-            </Button>
-          </div>
-        </Dialog>
-      </Window>
-    </span>
+          />
+        )}
+        {open === "connect" && <ConnectDialog onClose={close} />}
+      </Suspense>
+    </>
   );
 }

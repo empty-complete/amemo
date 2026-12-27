@@ -1,11 +1,13 @@
 // Once after the update that stopped copying files: two lines at the top of the main view, closed with a cross.
 // Only in a personal base that already holds copies (earlier_copies); not on a team server page and not while the
-// connection wizard is open. The answer «no copies» sets the mark as well, so a new base never asks again.
+// first launch or the connection wizard is open. The answer «no copies» sets the mark as well, so a new base never
+// asks again.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
+import { useFirstShown } from "../../app/first/shown";
 import { IconButton } from "../../ui/IconButton";
 import { remember, remembered } from "../../ui/remember";
 import { useWizardShown } from "../connections/wizardStore";
@@ -23,6 +25,7 @@ export function DocsNotice() {
     enabled: !done && own,
   });
   const wizard = useWizardShown();
+  const card = useFirstShown();
   const earlier = view.data?.earlier_copies;
   useEffect(() => {
     if (!done && earlier === false) {
@@ -30,7 +33,7 @@ export function DocsNotice() {
       setDone(true);
     }
   }, [done, earlier]);
-  if (done || !own || earlier !== true || wizard) return null;
+  if (done || !own || earlier !== true || wizard || card) return null;
   return (
     <div className="docs-notice" role="status">
       <p>

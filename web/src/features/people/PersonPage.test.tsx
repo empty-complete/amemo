@@ -1,7 +1,10 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
+import { SAMPLE_IDS } from "../../mocks/keys";
 import { server } from "../../mocks/node";
 import { noKey, peopleMock } from "../../mocks/people";
 import { connectTeam, ME, TEAM, TEAM_NAME, team } from "../../mocks/team";
@@ -13,6 +16,7 @@ import ru from "./i18n/ru.json";
 import PersonPage from "./PersonPage";
 import { personPage } from "./store";
 
+const ANNA = "0193b000-0000-7000-8000-0000000000b1";
 const SECOND = "0193b000-0000-7000-8000-0000000000b2";
 const MARCH = dayOf("2026-03-03T00:00:00");
 
@@ -39,6 +43,89 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
   expect(await screen.findByText(ru.people.removed)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: ru.people.return }));
   expect(await screen.findByRole("button", { name: ru.people.remove })).toBeInTheDocument();
+});
+
+test("a person opened again: the focus is on the window with their name, not in «Имя у меня»", async () => {
+  await renderWithApp(<PersonPage />);
+  const named = { name: "Анна Петрова (2)" };
+  act(() => personPage.open(SECOND));
+  expect(await screen.findByRole("dialog", named)).toBeInTheDocument();
+  act(() => personPage.close());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+  act(() => personPage.open(SECOND));
+  expect(await screen.findByRole("dialog", named)).toHaveFocus();
+});
+
+test("the page of a person shows their card as they signed it; an address on it is a link, nothing else is", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(ANNA));
+  const card = await screen.findByRole("article", { name: "Pass Card: Анна Петрова" });
+  expect(within(card).getByText("Метеоролог")).toBeInTheDocument();
+  const site = within(card).getByRole("link", { name: "anna.example.org" });
+  expect(site).toHaveAttribute("href", "https://anna.example.org/");
+  expect(site).toHaveAttribute("rel", "noreferrer noopener");
+  expect(within(card).queryByRole("textbox")).toBeNull();
+  await user.click(within(card).getByRole("button", { name: "Обратная сторона" }));
+  expect(await within(card).findByText("Подпись верна")).toBeInTheDocument();
+});
+
+describe("the words of a card", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("a letter in the desktop app is text to copy; a press that selects nothing turns the card", async () => {
+    vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
+    const user = userEvent.setup();
+    await renderWithApp(<PersonPage />);
+    act(() => personPage.open(ANNA));
+    const card = await screen.findByRole("article", { name: "Pass Card: Анна Петрова" });
+    const letter = within(card).getByText("anna@example.org");
+    expect(letter.closest("a")).toBeNull();
+    document.getSelection()?.selectAllChildren(letter);
+    fireEvent.mouseUp(letter);
+    expect(String(document.getSelection())).toBe("anna@example.org");
+    expect(within(card).queryByText("Подпись верна")).toBeNull();
+    await user.click(letter);
+    expect(await within(card).findByText("Подпись верна")).toBeInTheDocument();
+  });
+
+  test("they lie above the button that turns the card, otherwise the mouse could not select them", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/features/people/pcard.css"), "utf8");
+    expect(css).toMatch(/\.pcard__said :is\(p, input\),\s+\.pcard__whole \{\s+pointer-events: auto;/);
+    expect(css).toMatch(/\.pcard__said p,\s+\.pcard__whole \{\s+user-select: text;/);
+  });
+
+  test("what the face had to cut stands whole on the back, and nothing else does", async () => {
+    const about = "Метеоролог, наблюдаю облака и ветер";
+    const site = "https://station.example.org/archive/2026/observations/clouds/morning";
+    Object.assign(peopleMock.rows[0]?.card ?? {}, { about, site, link: "anna.example.org" });
+    // jsdom has no layout: a letter is one pixel wide here, and a line has room for thirty
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(30);
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+      return this.textContent?.length ?? 0;
+    });
+    const user = userEvent.setup();
+    await renderWithApp(<PersonPage />);
+    act(() => personPage.open(ANNA));
+    const card = await screen.findByRole("article", { name: "Pass Card: Анна Петрова" });
+    // the host is kept apart from the path: on a line too short for both the path is cut
+    expect(within(card).getByText("https://station.example.org")).toBeInTheDocument();
+    expect(within(card).queryByText(site)).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Обратная сторона" }));
+    expect(await within(card).findByText(site)).toBeInTheDocument();
+    expect(within(card).getAllByText(about)).toHaveLength(2);
+    expect(within(card).getAllByText("anna.example.org")).toHaveLength(1);
+  });
+});
+
+test("the own signed card that no crystal has says «Видите только вы»", async () => {
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(db.person.uid));
+  expect(await screen.findByRole("article", { name: `Pass Card: ${db.person.name}` })).toBeInTheDocument();
+  expect(await screen.findByText(ru.people.card.only_you)).toBeInTheDocument();
 });
 
 test("the own page names you and says that the card is not shown; a failed answer says so", async () => {
@@ -171,7 +258,7 @@ test("«Мой прежний id» on a card of nobody here puts its id into the
   await waitFor(() => expect(peopleMock.own.draft.was).toEqual([OLD]));
 });
 
-test("тот же адрес в «О себе»: строка «Тот же адрес» называет другого человека", async () => {
+test("тот же адрес в «Чем занимаетесь»: строка «Тот же адрес» называет другого человека", async () => {
   const WHO = "K7QFyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyA";
   server.use(
     http.get(`*/api/v1/people/${WHO}`, () =>
@@ -222,6 +309,20 @@ const member = (over: Record<string, unknown> = {}) =>
       ...over,
     }),
   );
+
+test("a card whose signature is not right here stands without the seal; the cards of other ids are words", async () => {
+  const words = { about: null, site: null, link: null, at: "2026-03-03", gone: false };
+  const other = { ...words, id: SAMPLE_IDS.file, name: "Анна", about: "Другая Анна", by: "Кухня" };
+  const card = { ...words, id: SAMPLE_IDS.made, name: "Борис", sig: "AAAA", verified: false };
+  server.use(member({ card: { ...card, by: "Метеостанция", others: [other] } }));
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(BORIS));
+  const shown = await screen.findByRole("article", { name: "Pass Card: Борис" });
+  expect(within(shown).queryByText("Постквантовая подпись")).toBeNull();
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByText("Другая Анна")).toBeInTheDocument();
+  expect(screen.getByText(`от ${MARCH} · по словам: Кухня`)).toBeInTheDocument();
+});
 
 test("«Убрать с сервера» turns into «Вернуть на сервер» in the same place, also after a reload", async () => {
   const user = userEvent.setup();

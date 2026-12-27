@@ -45,8 +45,19 @@ function writeLocal(key: string, name: string | null) {
   window.dispatchEvent(new Event(changed));
 }
 
-/** Queries that show who made a record: read again after the name changes. */
-const AUTHORSHIP = ["session", "record", "records", "changes", "history", "search", "news", "review-item"];
+/** Queries that show who made a record, and the own Pass Card, which says «Имя изменилось»: read again after the
+ * name changes. */
+const AUTHORSHIP = [
+  "session",
+  "record",
+  "records",
+  "changes",
+  "history",
+  "search",
+  "news",
+  "review-item",
+  "people",
+];
 
 export const identityApi = {
   /** everywhere — the line «Имя изменится везде.» was on the screen: the name goes to the servers too. */
@@ -107,6 +118,10 @@ export function useProfileName() {
       const text = next.trim();
       if (editable) return void (await rename.mutateAsync({ name: text, everywhere }));
       if (key) writeLocal(key, text || null);
+    },
+    /** The service did not take the name now: it waits in this browser, and the field of the Profile shows it. */
+    keep: (next: string) => {
+      if (key && next.trim()) writeLocal(key, next.trim());
     },
     saving: rename.isPending,
   };

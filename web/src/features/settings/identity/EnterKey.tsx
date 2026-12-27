@@ -1,6 +1,7 @@
 // «Ввести ключ»: a key file with its password, or the 12 words. The window shows whose key it is and how many records
 // at once; «Подключить» is the yes. Nothing is written before it; the only separate question is «Это вы?» about the
-// records of another key (spec 2026-12-24-amemo-person-keys-design, «Окно «Ввести ключ»»).
+// records of another key (spec 2026-12-24-amemo-person-keys-design, «Окно «Ввести ключ»»). At the first launch it also
+// takes the link of another computer (EnterLink).
 import { Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +18,7 @@ import {
   shownId,
   withWindow,
 } from "./api";
+import { useLink } from "./EnterLink";
 import { KeyDialog } from "./KeyDialog";
 
 type File = { text: string; id: string };
@@ -36,11 +38,14 @@ export function outcomeOf(e: unknown): Outcome {
 }
 
 export function EnterKey({
+  link = false,
   personal,
   hasKey,
   onClose,
   onDone,
 }: {
+  /** the first launch: nothing is connected yet, so the link of another computer is the first way */
+  link?: boolean;
   /** personal records here: a server page cannot know this number */
   personal: number;
   /** a key of this person is here: «Без пароля» can put the id of a file into «Раньше» */
@@ -52,7 +57,8 @@ export function EnterKey({
   const { t } = useTranslation();
   // the one-time value: taken at the first press or check, kept for the next ones, renewed when it ran out
   const win = useRef<string | null>(null);
-  const [mode, setMode] = useState<"file" | "words">("file");
+  const [mode, setMode] = useState<"link" | "file" | "words">(link ? "link" : "file");
+  const joining = useLink();
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [words, setWords] = useState("");
@@ -76,6 +82,7 @@ export function EnterKey({
   useEffect(() => () => clearTimeout(timer.current), []);
   /** what to check: the text that is in the field now (`text`), not the one of the render that armed a timer */
   const opener = (text?: string): KeyOpener | null => {
+    if (mode === "link") return null;
     if (mode === "words") return words.trim() ? { words } : null;
     const value = text ?? password;
     return file && value ? { file: file.text, password: value } : null;
@@ -214,15 +221,20 @@ export function EnterKey({
     );
   }
   const line = found ? foundLine(found, t) : "";
+  // the link was taken: what it brought is read even when the window is closed by «Отмена» or a press outside
+  const close = joining.taken ? () => onDone(null, "") : onClose;
+  const tabs = link ? (["link", "file", "words"] as const) : (["file", "words"] as const);
   return (
     <KeyDialog
-      title={t("identity.enter_key")}
-      busy={busy}
-      onClose={onClose}
+      title={t(link ? "identity.enter_have" : "identity.enter_key")}
+      busy={busy || joining.busy}
+      onClose={close}
       actions={
-        found?.case === "is_you" ? (
+        mode === "link" ? (
+          joining.actions(close)
+        ) : found?.case === "is_you" ? (
           <>
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
               {t("identity.no")}
             </Button>
             <Button size="sm" isPending={busy} onPress={() => void ask({ yes: true })}>
@@ -231,7 +243,7 @@ export function EnterKey({
           </>
         ) : (
           <>
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
               {t("identity.cancel")}
             </Button>
             {wrong && hasKey && (
@@ -256,29 +268,25 @@ export function EnterKey({
         )
       }
     >
-      <p className="muted">{t("identity.only_own", { count: personal })}</p>
+      {!link && <p className="muted">{t("identity.only_own", { count: personal })}</p>}
       <div className="keydlg__tabs">
-        <Button
-          size="sm"
-          variant={mode === "file" ? "primary" : "ghost"}
-          onPress={() => {
-            setMode("file");
-            setFound(null);
-          }}
-        >
-          {t("identity.file")}
-        </Button>
-        <Button
-          size="sm"
-          variant={mode === "words" ? "primary" : "ghost"}
-          onPress={() => {
-            setMode("words");
-            setFound(null);
-            setFailure("");
-          }}
-        >
-          {t("identity.words")}
-        </Button>
+        {tabs.map((tab) => (
+          <Button
+            key={tab}
+            size="sm"
+            variant={mode === tab ? "primary" : "ghost"}
+            aria-pressed={mode === tab}
+            isDisabled={joining.busy}
+            onPress={() => {
+              if (tab === mode) return;
+              setMode(tab);
+              setFound(null);
+              setFailure("");
+            }}
+          >
+            {t(`identity.${tab}`)}
+          </Button>
+        ))}
         <input
           ref={picker}
           type="file"
@@ -291,6 +299,7 @@ export function EnterKey({
           }}
         />
       </div>
+      {mode === "link" && joining.body}
       {/* the tab only switches the mode: the picker opens from its own button */}
       {mode === "file" && (
         <Button size="sm" variant="outline" className="keydlg__pick" onPress={() => picker.current?.click()}>

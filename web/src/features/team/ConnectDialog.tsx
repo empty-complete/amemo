@@ -15,6 +15,7 @@ import { rememberCrystal } from "../crystals/choice";
 import { useProfileName } from "../settings/profile";
 import { settingsWindow } from "../settings/store";
 import { AskForm } from "./Asks";
+import { afterPair, readPair } from "./pairLink";
 import { roleName } from "./words";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
@@ -47,30 +48,6 @@ export function splitAbout(text: string): string | null {
   return m?.[2] && m[3] && HOST.test(m[2])
     ? `${(m[1] ?? "https://").toLowerCase()}${m[2]}/about#${m[3]}`
     : null;
-}
-
-/** The link of a second computer amemo-add:<base64url of JSON> (net-10) → its name and crystals; anything else null.
- * It is read here only to show «Анна · кристаллов: 2»: the own service checks it again. */
-export function readPair(text: string): { link: string; name: string; crystals: number } | null {
-  const m = text.match(/amemo-add:([A-Za-z0-9_-]+)/);
-  if (!m?.[1] || m[1].length > 9000) return null;
-  try {
-    const b = m[1].replace(/-/g, "+").replace(/_/g, "/");
-    const bytes = Uint8Array.from(atob(b + "=".repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
-    const doc = JSON.parse(new TextDecoder().decode(bytes)) as {
-      v?: unknown;
-      name?: unknown;
-      crystals?: unknown;
-    };
-    if (doc.v !== 1 || !Array.isArray(doc.crystals) || doc.crystals.length === 0) return null;
-    return {
-      link: `amemo-add:${m[1]}`,
-      name: typeof doc.name === "string" ? doc.name : "",
-      crystals: doc.crystals.length,
-    };
-  } catch {
-    return null;
-  }
 }
 
 /** A bare server address (with or without https://) → its base; anything else — "". */
@@ -184,6 +161,7 @@ export function ConnectDialog({
   const [paired, setPaired] = useState<Awaited<ReturnType<typeof remoteApi.pair>> | null>(null);
   // «Показать Pass Card» is off; the card goes only after connecting and only with it on
   const [card, setCard] = useState<CardChoice>({ on: false, about: "" });
+  const [hidden, setHidden] = useState(false); // it was on, and the card did not go
   const showAfter = useShowAfterConnect();
   // the number of the text in the field: an answer for an older text (a slow server, a link replaced) is dropped
   const turn = useRef(0);
@@ -200,11 +178,7 @@ export function ConnectDialog({
   const running = step.kind === "done" && (made?.remote?.busy ?? true);
   const seen = step.kind === "seen" ? step.seen : null;
   const pairing = readPair(text);
-  // «Повторить» helps a crystal without a connection, and one that waits for the first computer: its word comes
-  // through a crystal connected already. Where neither can come, only a new link helps
-  const rows = new Set(paired?.crystals.map((c) => c.state));
-  const again = rows.has("unreachable") || (rows.has("waits") && rows.has("connected"));
-  const stuck = !!paired && !again && !rows.has("connected") && !rows.has("other_id");
+  const { again, stuck, otherId } = afterPair(paired?.crystals);
   const bare = splitLink(text) || splitAbout(text) || pairing ? "" : bareAddress(text);
   // a copy whose connection was revoked or detached is not «here»: its person may ask again
   const held = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
@@ -343,7 +317,7 @@ export function ConnectDialog({
       setText("");
       refreshTeam(qc);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
-      void showAfter(card, done.crystal.id).catch(() => undefined);
+      void showAfter(card, done.crystal.id).catch(() => setHidden(true));
     } catch (e) {
       if (e instanceof ApiError && e.code === "connect_unfinished") setUnfinished(seen?.name ?? null);
       // a copy is here: «целиком» first, «Хранить кратко» after it (far-5)
@@ -362,7 +336,7 @@ export function ConnectDialog({
       refreshTeam(qc);
       setUnfinished(null);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
-      void showAfter(card, done.crystal.id).catch(() => undefined);
+      void showAfter(card, done.crystal.id).catch(() => setHidden(true));
     } catch (e) {
       fail(e);
     } finally {
@@ -402,6 +376,11 @@ export function ConnectDialog({
             <Icon name={running ? "refresh" : "check"} className={running ? "teamdlg__spin" : undefined} />
             <span>{t(running ? "team.receiving" : "team.received", { count: made?.atoms ?? 0 })}</span>
           </p>
+          {hidden && (
+            <p className="crymerge__error" role="alert">
+              {t("people.card.not_sent")}
+            </p>
+          )}
           {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
           {!running && (
             <Suspense fallback={null}>
@@ -532,7 +511,7 @@ export function ConnectDialog({
               ))}
             </ul>
           )}
-          {rows.has("other_id") && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
+          {otherId && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
           {stuck && <p className="teamdlg__note">{t("team.pair.new_link")}</p>}
           {page && (
             <section className="teamdlg__seen about" aria-label={t("about.title")}>
@@ -591,7 +570,9 @@ export function ConnectDialog({
               {t("team.everywhere")}
             </small>
           )}
-          {seen && !seen.connected && seen.people && <ConnectCard value={card} onChange={setCard} />}
+          {seen && !seen.connected && seen.people && (
+            <ConnectCard value={card} name={shownName} onChange={setCard} />
+          )}
           {seen && !seen.connected && (
             <fieldset className="teamdlg__field">
               <legend id={`${ids}-keep`}>{t("team.keep")}</legend>

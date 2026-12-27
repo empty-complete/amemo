@@ -89,6 +89,8 @@ jobs:
       - name: Seed the sample
         run: |
           mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
+          # the first step «Ваша Pass Card» is passed: it would lie over every picture (amemo/card_step.py)
+          echo '{"card": 999}' > "$AMEMO_STATE/pass-card.json"
           if [ -n "$SHOT_PACKS" ]; then echo "AMEMO_PACKS=$GITHUB_WORKSPACE/$SHOT_PACKS" >> "$GITHUB_ENV"; fi
           if [ -n "$SHOT_PACKS" ]; then export AMEMO_PACKS="$GITHUB_WORKSPACE/$SHOT_PACKS"; fi
           /tmp/amemo/bin/python "$SHOT_SEED"
