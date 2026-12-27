@@ -67,6 +67,9 @@ function More() {
   );
 }
 
+/** One element for all drawings: a new one would go there again each time, and each step draws the page anew. */
+const AWAY = <Navigate to="/records" replace />;
+
 export function DocumentsPage() {
   const { t } = useTranslation();
   const session = useQuery(q.session());
@@ -133,7 +136,7 @@ export function DocumentsPage() {
     if (rest.length) dropped.mutate(rest);
   };
   // the documents belong to the own service: on a cloud server the page has nothing and the menu does not name it
-  if (session.data && !owner) return <Navigate to="/records" replace />;
+  if (session.data && !owner) return AWAY;
   return (
     <section
       className="docs-page"

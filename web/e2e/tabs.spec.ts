@@ -1,6 +1,7 @@
 // The way through the pages (src/app/tabs): in the program the window keeps one entry and amemo walks its own
 // tab; a browser walks its own history. Both find the page where it was left.
 import { expect, type Page, test } from "@playwright/test";
+import views from "../src/mocks/fixtures/records-b.json" with { type: "json" };
 import { MOCK_APP, stillProfile } from "./russian-profile";
 
 const list = (page: Page) => page.getByRole("heading", { name: "Все записи", level: 1 });
@@ -54,8 +55,12 @@ test("a page begins at its top and is found again where it was left", async ({ p
   // a phone scrolls the page itself, a wide window its pane
   const top = () =>
     page.evaluate(() => Math.max(document.body.scrollTop, document.getElementById("main")?.scrollTop ?? 0));
-  const last = page.getByRole("main").locator(".rows a").last();
-  await last.focus();
+  // the last row whose record the sample holds in full
+  const rows = page.getByRole("main").locator(".rows a");
+  await expect(rows.first()).toBeVisible();
+  const hrefs = await rows.evaluateAll((all) => all.map((a) => decodeURIComponent(a.getAttribute("href") ?? "")));
+  const full = Object.keys(views);
+  await rows.nth(hrefs.findLastIndex((href) => full.some((ref) => href.includes(ref)))).focus();
   const left = await top();
   expect(left).toBeGreaterThan(100);
   await page.keyboard.press("Enter");

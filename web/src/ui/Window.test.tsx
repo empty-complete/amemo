@@ -68,6 +68,8 @@ test("a window comes from the place of the press, within its limit; without a pl
   fireEvent.click(opener);
   expect(from()).toEqual(["100px", "320px"]);
   await user.keyboard("{Escape}");
+  // the first one is still leaving for a moment
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   opener.focus();
   await user.keyboard("{Enter}");
   expect(from()).toEqual(["", ""]);
