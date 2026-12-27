@@ -347,7 +347,8 @@ HeroUI v3 сочетает доступность уровня React Aria с м�
 | `GET /api/v1/vocab/{scheme}` | словари пакетов | коды с подписями ru/en (для фильтров и форм: `kind`, `entity_class`, `property`, `rel`) |
 | `GET /api/v1/base` | `meta`, пакеты | `base_id`, пакеты (имя, версия, digest), версия amemo |
 | `GET /api/v1/backups` | `backup.backups` | список |
-| `POST /api/v1/bundles/export` | `bundle.export` (+ антология, часть E) | `selection`, `with_files`, `anthology`; ответ — сводка и ссылки на zip и отчёт |
+| `POST /api/v1/bundles/export` | `bundle.export` (+ антология, часть E) | `selection`, `with_files`, `anthology`, `leave_out`; ответ — сводка и ссылки на zip и отчёт |
+| `POST /api/v1/bundles/count` | `bundle.count`, `anthology.count` | `selection`, `anthology`; ответ — сколько войдёт, сколько устарело, сколько личных; файл не пишется |
 | `GET /api/v1/bundles/{id}/download`, `…/report` | — | zip, HTML-отчёт антологии |
 | `POST /api/v1/bundles/inspect` (multipart) | `bundle.inspect` | отчёт и `upload_id` |
 | `POST /api/v1/bundles/import` | `bundle.import_` | `upload_id`, `trust`, `dry_run`; ответ `Imported` |
