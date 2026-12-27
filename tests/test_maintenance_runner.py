@@ -249,6 +249,7 @@ def test_a_verdict_stuck_on_a_cloud_record_is_closed_by_the_next_pass(kb):
     assert out["result"] == "done" and spawn.seen == []
     assert ended(kb, stuck) == ("withdrawn", "cloud_record") and ended(kb, good) == ("published", None)
     assert starts(kb) == [own]
+    assert runner._handled(kb, reviewer, "reviewer") == 1                    # what was put aside is not work done
 
 
 def test_a_verdict_that_fails_twice_no_longer_stops_the_pass(kb, monkeypatch):

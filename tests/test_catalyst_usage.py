@@ -75,14 +75,15 @@ def test_what_came_of_the_work_and_what_nobody_looked_at(kb, store, docs, run): 
     ends = [f"atm:{rec['record_id']}" for rec in (ra, rc)]
     records.commit(kb, [], [{"rel": "refines", "src": ends[0], "dst": ends[1]}], agent=PERSON)
     link = kb.execute("SELECT id FROM link WHERE rel = 'refines' AND src_atom = %s", (ra["record_id"],)).fetchone()[0]
-    for rel, state in (("refines", "published"), ("answers", "rejected"), ("example_of", "withdrawn"),
-                       ("depends_on", "pending")):
+    for rel, state, reason in (("refines", "published", None), ("answers", "rejected", None),
+                               ("example_of", "withdrawn", "owner_withdrawn"), ("depends_on", "pending", None),
+                               ("see_also", "withdrawn", "cloud_record")):      # not made: nobody rejected it
         insert(kb, "link_proposal", {
             "id": uuid7(), "rel": rel, "src_atom": ra["record_id"], "src_revision": 1, "src_quote": "q",
             "src_start": 0, "src_end": 1, "dst_atom": rc["record_id"], "dst_revision": 1, "dst_quote": "q",
             "dst_start": 0, "dst_end": 1, "reason": "same load", "rules_version": "linking/1", "origin": "linker",
             "proposer_run_id": run, "proposer_model_source": "observed", "state": state,
-            "link_id": link if state == "published" else None,
+            "link_id": link if state == "published" else None, "pending_reason": reason,
             "decided_at": None if state == "pending" else spending.now()})
     assert report(kb)["results"] == []                                   # the journal does not know this pass
     add(kb, 0, ref_kind="pass", ref=run)

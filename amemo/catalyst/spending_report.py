@@ -11,6 +11,7 @@ from datetime import datetime, time, timedelta
 
 from psycopg.rows import dict_row
 
+from ..maintenance import access
 from . import prices, share, spending
 
 DAYS = 7
@@ -18,16 +19,18 @@ WEEK = DAYS * 24 * 60                    # minutes; Claude does not name the len
 KINDS = ("input", "cache_write", "cache_read", "output")
 WINDOWS = ("session", "week", "model", "other")
 
-# What came of the work of these runs: accepted, rejected, not looked at. A record that changed since (stale) and a
-# link that the review replaced with a better one (countered) are in none of them.
+# What came of the work of these runs: accepted, rejected, not looked at. A record that changed since (stale), a link
+# that the review replaced with a better one (countered) and what could not be written (access.PUT_ASIDE) are in none
+# of them.
+_COUNTED = access.counted_sql("pending_reason")
 RESULTS = {
     # «published» is the word of the reviewing agent; the person's own word is the removal of a link (withdrawn)
     "links": "SELECT count(*) FILTER (WHERE state = 'published'), "
              "count(*) FILTER (WHERE state IN ('rejected', 'withdrawn')), count(*) FILTER (WHERE state = 'pending') "
-             "FROM link_proposal WHERE proposer_run_id = ANY(%(passes)s::uuid[])",
+             f"FROM link_proposal WHERE proposer_run_id = ANY(%(passes)s::uuid[]) AND {_COUNTED}",
     "tidying": "SELECT count(*) FILTER (WHERE state = 'applied'), "
                "count(*) FILTER (WHERE state IN ('rejected', 'withdrawn')), count(*) FILTER (WHERE state = 'pending') "
-               "FROM enrich_proposal WHERE proposer_run_id = ANY(%(passes)s::uuid[])",
+               f"FROM enrich_proposal WHERE proposer_run_id = ANY(%(passes)s::uuid[]) AND {_COUNTED}",
     # what the pass confirmed itself, and its advice to the person: followed, not followed, not looked at; a decision
     # that was undone stands again as an open item with the same advice
     "records_check": """

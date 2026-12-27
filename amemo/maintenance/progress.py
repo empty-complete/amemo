@@ -17,7 +17,7 @@ from datetime import datetime
 
 from .. import enrichment, lang, link_review, private, review, visibility
 from ..catalyst import scope
-from . import runs
+from . import access, runs
 from .scan import INACTIVE, NOT_CARD, TEXT_JOIN, TEXT_TIME
 
 RECENT = 12
@@ -127,10 +127,14 @@ def _verified(conn, run: dict, binding: str) -> dict:
 
 def _events(conn, run_ids: list, since: datetime) -> tuple[list[dict], dict]:
     """The latest proposals and verdicts of this pass, each with the record it touched, and the counts."""
-    lp = " FROM link_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND " + link_review.visible_proposal()
-    ep = " FROM enrich_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND " + enrichment.visible_proposal()
+    counted = access.counted_sql("p.pending_reason")
+    lp = (f" FROM link_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND {counted} "
+          f"AND {link_review.visible_proposal()}")
+    ep = (f" FROM enrich_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND {counted} "
+          f"AND {enrichment.visible_proposal()}")
     rv = (" FROM link_review r JOIN link_proposal p ON p.id=r.proposal_id WHERE r.reviewer_run_id=ANY(%s::uuid[]) "
-          f"AND {link_review.visible_proposal()} AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')}")
+          f"AND {access.counted_sql('r.void_reason')} AND {link_review.visible_proposal()} "
+          f"AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')}")
     links = conn.execute("SELECT id, src_atom, created_at" + lp + " ORDER BY created_at DESC LIMIT %s",
                          (run_ids, RECENT)).fetchall()
     enrich = conn.execute("SELECT id, op, atoms[1], created_at" + ep + " ORDER BY created_at DESC LIMIT %s",

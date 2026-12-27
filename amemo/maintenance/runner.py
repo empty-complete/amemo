@@ -306,11 +306,13 @@ def _outcome(conn, run, state, reason) -> dict:
 
 
 def _handled(conn, run, role: str) -> int:
-    """How many records the run went through, or how many proposals it judged."""
+    """How many records the run went through, or how many proposals it judged (not those that were put aside)."""
     if role != "reviewer":
         return runs.get(conn, run)["scan_seen"] or 0
-    return conn.execute("SELECT (SELECT count(*) FROM link_review WHERE reviewer_run_id = %s) + "
-                        "(SELECT count(*) FROM enrich_review WHERE reviewer_run_id = %s)", (run, run)).fetchone()[0]
+    counted = access.counted_sql("void_reason")
+    return conn.execute(f"SELECT (SELECT count(*) FROM link_review WHERE reviewer_run_id = %s AND {counted}) + "
+                        f"(SELECT count(*) FROM enrich_review WHERE reviewer_run_id = %s AND {counted})",
+                        (run, run)).fetchone()[0]
 
 
 def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, store, env, amemo) -> dict:
