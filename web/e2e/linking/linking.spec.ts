@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 
 // Против настоящей изолированной службы (playwright.linking.config.ts): связь answers опубликована обычным
 // жизненным циклом — предложение связывателя на claude-opus-5-5, независимое принятие рецензентом на
@@ -140,11 +141,10 @@ test("читатель по токену видит историю, но не «
   const panel = page.getByRole("region", { name: "История связи с «Два слова на закладке»" });
   await expect(panel.getByText("claude-sonnet-5-5")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Убрать связь" })).toHaveCount(0);
-  await page.goto(`${info.token_url}/ui/settings`);
-  await page.getByRole("button", { name: "Каталист", exact: true }).click();
-  await expect(page.getByText("Менять настройки Каталиста может только владелец.")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Фоновая работа" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Запустить сейчас" })).toHaveCount(0);
+  const keeper = await openPlace(page, "keeper", `${info.token_url}/ui/`);
+  await expect(keeper.getByText("Менять настройки Каталиста может только владелец.")).toBeVisible();
+  await expect(keeper.getByRole("switch", { name: "Фоновая работа" })).toBeDisabled();
+  await expect(keeper.getByRole("button", { name: "Запустить сейчас" })).toHaveCount(0);
 });
 
 test("другой человек с правом записи не владелец: «Убрать связь» скрыта", async ({ page }) => {
@@ -162,8 +162,7 @@ test("другой человек с правом записи не владел
 test("настройки Каталиста: состояние простыми словами, включение, пауза, продолжение, проход", async ({
   page,
 }) => {
-  await page.goto("settings");
-  await page.getByRole("button", { name: "Каталист", exact: true }).click();
+  await openPlace(page, "keeper");
   const sec = page.locator(".keeper-set");
   await expect(sec.getByRole("status").first()).toHaveText(/Выключена|Ждёт следующего прохода|На паузе/);
   // в изолированном окружении нет ни Claude Code, ни Codex: проверка честно недоступна
@@ -194,9 +193,8 @@ test("настройки Каталиста: состояние простыми
   // проход ушёл в заглушку службы через обычный вход владельца — агент не запускался
   const passes = readFileSync(info.pass_log, "utf8").trim().split("\n");
   expect(passes.length).toBeGreaterThanOrEqual(1);
-  // перезагрузка: состояние хранит служба, а не страница
-  await page.reload();
-  await page.getByRole("button", { name: "Каталист", exact: true }).click();
+  // страница загружена заново: состояние хранит служба, а не она
+  await openPlace(page, "keeper");
   await expect(page.locator(".keeper-set").getByText("Ждёт следующего прохода")).toBeVisible();
   await shot(page, "settings-after");
   await page.locator(".keeper-set").getByRole("switch", { name: "Фоновая работа" }).click();

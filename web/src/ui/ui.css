@@ -145,6 +145,12 @@
   background: var(--surface-secondary);
   color: var(--foreground);
 }
+.infotip[data-tone="warning"] .infotip__btn {
+  color: var(--warning);
+}
+.infotip[data-tone="ok"] .infotip__btn {
+  color: var(--success);
+}
 /* closed, the bubble takes no room at all (a hidden absolute box would still widen a scrolling sheet); the text
    stays in the DOM for aria-describedby */
 .infotip__text {

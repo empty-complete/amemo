@@ -364,7 +364,7 @@ function Update() {
   return (
     <Item
       label={t(`statusbar.update_${kind}`, { version: s.latest?.version ?? "" })}
-      onPress={() => settingsWindow.open("profile")}
+      onPress={() => settingsWindow.open("updates")}
       attention
       tone={kind === "failed" ? "danger" : "accent"}
     >
@@ -402,7 +402,7 @@ function Background() {
 }
 
 /** Доступ облачным чатам включён: значок облака виден на любой ширине, пока доступ включён; адрес ещё не готов —
- * акцентный тон, адрес не работает — тон тревоги. Открывает «Подключения» сразу на блоке «Облачные чаты». */
+ * акцентный тон, адрес не работает — тон тревоги. Открывает «Приложения» сразу на блоке «Облачные чаты». */
 function Cloud() {
   const { t } = useTranslation();
   // only the owner of the local service can have cloud access; elsewhere the route answers 404 — not asked at all

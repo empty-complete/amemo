@@ -205,7 +205,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               type="button"
               aria-label={profile}
               data-tip={name || t("settings.profile")}
-              onClick={() => settingsWindow.open("profile")}
+              onClick={() => settingsWindow.open()}
             >
               <span className="profile-initial" aria-hidden="true" data-initial={initial}>
                 {!initial && <Icon name="user" />}

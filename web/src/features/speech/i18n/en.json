@@ -1,0 +1,16 @@
+{
+  "speech": {
+    "privacy": "Transcribed locally, up to 3 minutes at a time",
+    "language": "Spoken language",
+    "auto": "Automatic",
+    "models": "Models",
+    "megabytes": "About {{size}} MB",
+    "active": "In use",
+    "use": "Use",
+    "download": "Download",
+    "again": "Retry",
+    "downloading": "Downloading…",
+    "custom": "Another model",
+    "repository": "Hugging Face model"
+  }
+}

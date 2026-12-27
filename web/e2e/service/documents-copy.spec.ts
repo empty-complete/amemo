@@ -33,13 +33,14 @@ test("«Хранить копию» and «Убрать копию» on the page 
   expect((await (await kept).json()).state).toBe("copy");
   await expect(block.getByText("Копия сохранена.")).toBeVisible();
   await expect(block.getByText("Копия", { exact: true })).toBeVisible();
-  // the settings count the copy; «Убрать копии» first says how many go and how many exist nowhere else
+  // the settings, opened over the page, count the copy; «Убрать копии» first says how many go and how many exist
+  // nowhere else
   await page
     .getByRole("navigation", { name: "Разделы" })
     .getByRole("button", { name: /Профиль$/ })
     .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
-  await settings.getByRole("button", { name: "Документы и поиск", exact: true }).press("Enter");
+  await settings.getByRole("button", { name: "Документы", exact: true }).press("Enter");
   // other tests of the same base keep copies too: the count is theirs and this one
   await expect(settings.getByText(/^Копии: \d+ файл/)).toBeVisible();
   await settings.getByRole("button", { name: "Убрать копии" }).click();

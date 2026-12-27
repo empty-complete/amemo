@@ -4,11 +4,14 @@ import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
 import { Window } from "../../ui/Window";
 import { SettingsView } from "./SettingsView";
-import { settingsWindow, useSettingsWindow } from "./store";
+import { settingsWindow, useSettingsAsks, useSettingsWindow } from "./store";
+import { useTurn } from "./turn";
+import { Up } from "./Up";
 
 export default function SettingsWindow() {
   const { t } = useTranslation();
   const section = useSettingsWindow();
+  const asks = useSettingsAsks();
   return (
     <Window
       isOpen={section != null}
@@ -18,14 +21,26 @@ export default function SettingsWindow() {
       overlay="modal-overlay settings-backdrop"
     >
       <Dialog className="setwin__in" aria-label={t("settings.title")}>
-        <div className="setwin__bar">
-          <Heading slot="title" className="setwin__title">
-            {t("settings.title")}
-          </Heading>
-          <IconButton icon="cross" label={t("window.close")} onPress={() => settingsWindow.close()} />
-        </div>
-        {section != null && <SettingsView key={section} initial={section} />}
+        {section != null && <Inside key={asks} section={section} />}
       </Dialog>
     </Window>
+  );
+}
+
+/** The head and the place asked for: a place asked for while the window is open starts them anew. */
+function Inside({ section }: { section: string }) {
+  const { t } = useTranslation();
+  const turn = useTurn(section);
+  return (
+    <>
+      <div className="setwin__bar">
+        <Up turn={turn} />
+        <Heading slot="title" className="setwin__title">
+          {t("settings.title")}
+        </Heading>
+        <IconButton icon="cross" label={t("window.close")} onPress={() => settingsWindow.close()} />
+      </div>
+      <SettingsView initial={section} turn={turn} takesFocus />
+    </>
   );
 }

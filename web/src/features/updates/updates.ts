@@ -79,25 +79,25 @@ export function useUpdateActions() {
   };
 }
 
-// Known lines of the service's English status message (amemo/updates.py) → i18n keys; "" — the line repeats
-// the state already shown above it. Any other line stays as is, under «Service details», for diagnostics.
+// Known lines of the service's English status message (amemo/updates.py) → i18n keys; "" — the row «Версия» says it by
+// its state and its button. Any other line stays as is, behind «!» of the row, for the one who repairs the service.
 const KNOWN: [RegExp, string][] = [
   [/^No updates available\.$/, "updates.msg.none"],
-  [/^Updates have not been checked yet\.$/, "updates.never"],
+  [/^Updates have not been checked yet\.$/, ""],
   [
     /^(Checking for releases|Installing the update|Update installed|Restarting the service|Update failed)\.$/,
     "",
   ],
   // shown from the status field rolled_back, with the button to try again
   [/^The update to (\S+) failed: .+$/, ""],
-  [/^Installing (\S+)\.$/, "updates.msg.installing"],
+  [/^Installing (\S+)\.$/, ""],
   [/^Another amemo process is installing the update\.$/, "updates.msg.installing_other"],
-  [/^Version (\S+) is available and the service will install it automatically\.$/, "updates.msg.auto"],
-  [/^Version (\S+) is available\. Select Update now or run amemo update install\.$/, "updates.msg.manual"],
+  [/^Version (\S+) is available and the service will install it automatically\.$/, ""],
+  [/^Version (\S+) is available\. Select Update(?: now)? or run amemo update install\.$/, ""],
   [/^Update (\S+) installed\. The service will restart when idle\.$/, "updates.msg.installed"],
   [/^Update (\S+) installed\. Restart the service\.$/, "updates.msg.installed_restart"],
   [/^amemo was updated to (\S+)$/, "updates.msg.updated"],
-  [/^Restarting into (\S+)\.$/, "updates.msg.restarting"],
+  [/^Restarting into (\S+)\.$/, ""],
   // the reason after the colon (HTTP status, network error) is for the log of the service and for amemo update check
   [/^Update check failed: GitHub: HTTP (?:403|429)\b.*$/, "updates.msg.check_limited"],
   [/^Update check failed: .+$/, "updates.msg.check_failed"],

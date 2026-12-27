@@ -54,7 +54,7 @@ Zotero is not moved into a crystal: amemo reads it when you press a button and c
 
 1. Start Zotero 10 on the same computer and allow other programs to reach it in Zotero's settings (until then amemo
    says **Allow access in Zotero.**). From WSL, Zotero on Windows is not reachable.
-2. In amemo turn on Settings → **Zotero**. Until then amemo sends Zotero no request at all.
+2. In amemo turn on **Zotero** in Settings → Documents → Bibliography. Until then amemo sends Zotero no request at all.
 3. Choose **Collections** or **Whole library**, tick **PDF highlights** if you want them, and press
    **Read**. Each item becomes a card in **Documents** with the origin Zotero; attachments become places of files.
    No file is read at this step: a card says **In Zotero**, and **Open** or **To record** reads its file. A group

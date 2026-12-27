@@ -1,18 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { activateSampleLibrary } from "./sample-crystal";
 
 test("Settings lists atom kinds in place and a row opens its exact ordinary list by keyboard", async ({
   page,
 }, testInfo) => {
-  await page.goto("./");
-  await page
-    .getByRole("navigation", { name: "Разделы" })
-    .getByRole("button", { name: /Профиль$/ })
-    .click();
+  const atoms = await openPlace(page, "atoms");
   const settings = page.getByRole("dialog", { name: "Настройки" });
-  await settings.getByRole("button", { name: "Виды записей", exact: true }).press("Enter");
-  await expect(settings.getByRole("button", { name: "Открыть таблицу" })).toHaveCount(0);
-  const kinds = settings.getByRole("region", { name: "Виды записей" });
+  await atoms.getByRole("button", { name: /^Виды/ }).press("Enter");
+  const kinds = settings.getByRole("region", { name: "Виды", exact: true });
   const row = kinds.getByRole("link", { name: /^Вопрос/ });
   const search = new URL(await row.evaluate((el) => (el as HTMLAnchorElement).href)).search;
   const count = (await (await page.request.get(`/api/v1/records${search}`)).json()).total;
@@ -114,7 +110,8 @@ test("the command palette opens record types and the full editor opens «Мои 
   await page.getByRole("button", { name: "Настроить виды", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await expect(settings.getByRole("region", { name: "Мои виды" })).toBeVisible();
-  await expect(settings.getByRole("button", { name: "Виды записей" }).first()).toBeVisible();
+  // the way back over the page leads to «Виды»
+  await expect(settings.getByRole("button", { name: "Виды", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
   await expect(kind).toBeVisible();

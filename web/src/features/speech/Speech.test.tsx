@@ -1,7 +1,8 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { changeLocale } from "../../app/i18n";
+import en from "../../i18n/en.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
@@ -135,10 +136,53 @@ it("only downloads the custom repository on explicit request and saves the langu
   await screen.findByRole("button", { name: /Spoken language$/ });
   await chooseValue(userEvent.setup(), "Spoken language", "ru");
   await waitFor(() => expect(selectTrigger("Spoken language")).toHaveTextContent("Русский"));
-  await userEvent.type(screen.getByRole("textbox"), "other/voice");
+  // a model from elsewhere is a rare need: its field is under one line
+  await userEvent.click(screen.getByRole("button", { name: "Another model" }));
+  const field = await screen.findByRole("textbox", { name: "Hugging Face model" });
+  await userEvent.type(field, "other/voice");
   expect(models).toEqual([]);
-  await userEvent.click(screen.getByRole("button", { name: "Download" }));
+  await userEvent.click(within(field.closest("form") as HTMLElement).getByRole("button"));
   await waitFor(() => expect(models).toEqual(["other/voice"]));
+});
+
+it("says what went wrong in the row of its model, with one button to try again", async () => {
+  state({
+    ...initial,
+    model: "tiny",
+    failure: { model: "base", code: "speech_download_failed" },
+    models: [
+      { id: "tiny", label: "Tiny", installed: true, size_mb: 78 },
+      { id: "base", label: "Base", installed: false, size_mb: 148 },
+    ],
+  });
+  await renderWithApp(<SpeechSection />);
+  const list = await screen.findByRole("list", { name: "Models" });
+  const [tiny, base] = within(list).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+  expect(within(base).getByRole("alert")).toHaveTextContent(en.speech.errors.speech_download_failed);
+  expect(within(base).getByRole("button")).toHaveAccessibleName("Retry");
+  expect(within(tiny).queryByRole("alert")).toBeNull();
+});
+
+it("a model named by hand that did not download keeps a row with the reason and «Retry»", async () => {
+  let value: SpeechSettings = {
+    ...initial,
+    failure: { model: "other/voice", code: "speech_download_failed" },
+  };
+  server.use(
+    http.get("/api/v1/speech", () => HttpResponse.json(value)),
+    http.post("/api/v1/speech/models", async ({ request }) => {
+      const { model: downloading } = (await request.json()) as { model: string };
+      value = { ...initial, downloading };
+      return HttpResponse.json(value, { status: 202 });
+    }),
+  );
+  await renderWithApp(<SpeechSection />);
+  // the person comes back after the download: «Another model» is closed, the row is in the list
+  const row = within((await screen.findByText("other/voice")).closest("li") as HTMLElement);
+  expect(row.getByRole("alert")).toHaveTextContent(en.speech.errors.speech_download_failed);
+  await userEvent.click(row.getByRole("button", { name: "Retry" }));
+  expect(await row.findByRole("status")).toHaveTextContent("Downloading…");
+  expect(row.queryByRole("alert")).toBeNull();
 });
 
 it("records and transcribes when the dictation scene fails", async () => {

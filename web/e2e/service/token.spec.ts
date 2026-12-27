@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { TOKENS } from "./tokens";
 
 // общая служба (AMEMO_TOKENS): статика открыта, API — только по токену; cookie нет
@@ -32,8 +33,7 @@ test("с токеном: PDF источника грузится (pdf.js с за
     .first()
     .click();
   await expect(page.locator(".textLayer mark, mark.q").first()).toBeVisible({ timeout: 15_000 });
-  await page.goto("./settings");
-  await page.getByRole("button", { name: "Выйти" }).click();
+  await (await openPlace(page, "profile")).getByRole("button", { name: "Выйти" }).click();
   await page.reload();
   await expect(page.getByRole("dialog", { name: "Вход в общую службу" })).toBeVisible();
 });

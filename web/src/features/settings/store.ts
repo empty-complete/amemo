@@ -11,11 +11,19 @@ const subscribe = (f: () => void) => {
 };
 
 let open: string | null = null;
+/** How many times a place was asked for: asked for again, it is shown again. */
+let asks = 0;
 
-/** Открыть окно настроек на разделе (по умолчанию — «Профиль»); null — закрыть. */
+/** The settings with no place asked for: «Профиль» beside the menu, on a phone the menu alone. */
+export const MENU = "menu";
+
+/** Открыть окно настроек на месте (какие есть и куда ведут прежние имена — places.ts); null — закрыть. */
 export const settingsWindow = {
-  open(section = "profile") {
+  open(section: string = MENU) {
+    // the window is open and no place is named (Ctrl+,): the person stays where they are
+    if (section === MENU && open !== null) return;
     open = section;
+    asks += 1;
     emit();
   },
   close() {
@@ -24,16 +32,16 @@ export const settingsWindow = {
   },
 };
 
-/** The page «Мои виды» inside «Виды записей»: settingsWindow.open(MY_KINDS). */
+/** The page «Атомы › Виды › Мои виды»: settingsWindow.open(MY_KINDS). */
 export const MY_KINDS = "kinds/mine";
 
-/** «Хранилище» with the ontology wizard of the main crystal open on «Мои виды»: own kinds go into a crystal there. */
+/** «Кристаллы» with the ontology wizard of the main crystal open on «Мои виды»: own kinds go into a crystal there. */
 export const ONTOLOGY_LIBRARY = "storage/library";
 
-/** «Хранилище» with «Команда» of one cloud crystal open: settingsWindow.open(teamOf(id)). */
+/** «Кристаллы» with «Команда» of one cloud crystal open: settingsWindow.open(teamOf(id)). */
 export const teamOf = (crystal: string) => `storage/team/${crystal}`;
 
-/** «Подключения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
+/** «Приложения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
 export const CLOUD_CHATS = "connections/cloud";
 
 // ?settings=раздел — открыть окно на разделе (ссылка из amemo project trust); параметр не остаётся в адресе
@@ -48,6 +56,7 @@ if (typeof window !== "undefined") {
 }
 
 export const useSettingsWindow = () => useSyncExternalStore(subscribe, () => open);
+export const useSettingsAsks = () => useSyncExternalStore(subscribe, () => asks);
 
 /** Плагины ядра — части экрана, которые выключаются в настройках; граф («карта») — тоже плагин. */
 export const CORE_PLUGINS = ["map.home", "map.record"] as const;

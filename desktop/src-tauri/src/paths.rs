@@ -33,7 +33,7 @@ pub struct State {
     /// версия комплекта, которая не встала (upgrade.rs): не пробовать её снова при каждом запуске
     #[serde(default)]
     pub skipped_runtime: Option<String>,
-    /// причина skipped_runtime — ошибка, с которой упал переход; её показывает служба (Настройки → Профиль,
+    /// причина skipped_runtime — ошибка, с которой упал переход; её показывает служба (Настройки → Общие,
     /// amemo/updates.py: rolled_back), а «Попробовать снова» снимает все метки
     #[serde(default)]
     pub skipped_reason: Option<String>,

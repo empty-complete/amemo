@@ -1,0 +1,95 @@
+import type { components } from "../../api/schema";
+import { answers, found, HOME, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
+import { CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
+
+type Session = components["schemas"]["Session"];
+const person: Session = {
+  agent: "person:anna",
+  base: "0193b000-0000-7000-8000-000000000001",
+  amem_version: "0.1.0",
+  semantic: "used",
+  can_write: true,
+  owner: true,
+};
+const own = metNeeds({ ...person, local: true }, true);
+
+/** Every id the settings were ever opened with: links, notices, ?settings=, the command line. */
+const OLD: Record<string, string> = {
+  profile: "profile",
+  "person-key": "profile",
+  people: "profile/people",
+  general: "general",
+  appearance: "general",
+  core: "general",
+  updates: "general#version",
+  speech: "general/dictation",
+  hotkeys: "general/keys",
+  files: "atoms",
+  tags: "atoms/tags",
+  kinds: "atoms/kinds",
+  [MY_KINDS]: "atoms/kinds/mine",
+  documents: "documents",
+  zotero: "documents/library",
+  styles: "documents/library",
+  storage: "storage",
+  [ONTOLOGY_LIBRARY]: "storage",
+  [teamOf("0190a000-0000-7000-8000-00000000c0de")]: "storage",
+  connections: "apps",
+  [CLOUD_CHATS]: "apps",
+  keeper: "keeper",
+  agents: "keeper",
+  linking: "keeper",
+  team: "team",
+  [MENU]: "profile",
+  "no-such-place": "profile",
+};
+
+test.each(Object.entries(OLD))("the old id %s leads to %s", (id, place) => {
+  const { section, page, anchor } = resolve(id);
+  expect(`${section}${page ? `/${page}` : ""}${anchor ? `#${anchor}` : ""}`).toBe(place);
+});
+
+test("the menu has seven rows, and «Команда» after «Кристаллы» only on a team server", () => {
+  const rows = (met: ReturnType<typeof metNeeds>) =>
+    PLACES.filter((x) => opens(met, { section: x.id })).map((x) => x.id);
+  expect(rows(own)).toEqual(["profile", "storage", "atoms", "documents", "apps", "keeper", "general"]);
+  const member = metNeeds(
+    { ...person, owner: false, role: "member", off: ["documents", "speech", "updates", "catalyst"] },
+    false,
+  );
+  expect(rows(member)).toEqual(["profile", "storage", "team", "atoms", "general"]);
+});
+
+test("every setting stands in a place that opens, and every address it names is its own", () => {
+  expect(new Set(SETTINGS.map((x) => x.id)).size).toBe(SETTINGS.length);
+  for (const setting of SETTINGS.filter((x) => !x.needs?.includes("server") && x.id !== "team")) {
+    expect(found(own, setting), setting.id).toBe(true);
+    // an address nobody knows would silently lead to «Профиль»
+    if (setting.at !== "profile") expect(resolve(setting.at), setting.id).not.toEqual(HOME);
+  }
+});
+
+// the names on the buttons and in the rows behind «›», and the names of a19: a place alone does not show them
+test.each([
+  ["about", "О службе", "About the service"],
+  ["crystals", "Влить в другой кристалл", "Merge into another crystal"],
+  ["connections", "Подключить всё", "Connect all"],
+  ["keeper", "Проверять другой моделью", "Check with another model"],
+  ["semantic", "Модель поиска", "Search model"],
+  ["dictation", "Модели распознавания речи", "Transcription models"],
+  ["dictation", "Язык речи", "Spoken language"],
+  ["version", "Обновлять автоматически", "Update automatically"],
+] as const)("the search finds %s by «%s» and «%s»", (id, ru, en) => {
+  const words = SETTINGS.find((x) => x.id === id)?.words ?? "";
+  expect([answers(ru, words), answers(en, words)]).toEqual([true, true]);
+  expect(answers(`${ru} нет`, words)).toBe(false);
+});
+
+test("what a team server refuses is not found either", () => {
+  const met = metNeeds({ ...person, owner: false, role: "reader", off: ["documents", "updates"] }, false);
+  const ids = SETTINGS.filter((x) => found(met, x)).map((x) => x.id);
+  for (const gone of ["people", "person-key", "docs", "library", "semantic", "connections"])
+    expect(ids).not.toContain(gone);
+  // the version stays: without /updates it is a plain row
+  expect(ids).toEqual(expect.arrayContaining(["team", "server-key", "language", "version", "dictation"]));
+});

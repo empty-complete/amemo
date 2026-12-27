@@ -32,7 +32,7 @@ test("on the local service the name is the service's: saved on Enter, «Вы в�
   await user.type(field, "  Анна Петрова {Enter}");
   await vi.waitFor(() => expect(db.person.name).toBe("Анна Петрова"));
   expect(field).toHaveValue("Анна Петрова");
-  expect(await within(region).findByText("Анна Петрова", { selector: "dd" })).toBeInTheDocument();
+  expect(await within(region).findByText("Анна Петрова", { selector: ".setvalue" })).toBeInTheDocument();
 });
 
 test("a name kept in this browser is never sent by itself: it waits in the field until Enter", async () => {
@@ -117,7 +117,7 @@ test("with a token on a shared service the owner's person is not the reader's: b
   const field = within(region).getByRole("textbox", { name: "Имя" });
   await vi.waitFor(() => expect(field).toHaveValue("Боря"));
   expect(within(region).queryByText("Мой id")).not.toBeInTheDocument();
-  expect(await within(region).findByText("bob", { selector: "dd" })).toBeInTheDocument();
+  expect(await within(region).findByText("bob", { selector: ".setvalue" })).toBeInTheDocument();
   await user.clear(field);
   await user.type(field, "Борис{Enter}");
   expect(localStorage.getItem(`amemo.profile.name:${JSON.stringify([session.base, "person:bob"])}`)).toBe(

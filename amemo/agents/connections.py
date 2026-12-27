@@ -713,7 +713,7 @@ def connect_lock(env: Mapping[str, str], state_dir: Path | None, wait: float | N
                 yield
                 return
         if time.monotonic() >= deadline:
-            raise Busy("another connection is being set up on this computer (Connections, the wizard or amemo "
+            raise Busy("another connection is being set up on this computer (Settings → Apps, the wizard or amemo "
                        "connect/install); try again when it finishes")
         time.sleep(0.2)
 
@@ -893,7 +893,7 @@ def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: boo
             continue
         if current.conflict is not None:          # the person's own description: never replaced by one button
             results.append(Result(current.id, False, left="decide",
-                                  error="amemo is described twice in the settings: choose in Connections"))
+                                  error="amemo is described twice in the settings: choose in Settings → Apps"))
             continue
         if current.id in AUTO and {"connect", "update_plugin", "fix"} & set(current.actions):
             results.append(_connect(current.id, env, dry_run=dry_run))

@@ -1,20 +1,14 @@
-// Settings → Zotero against the real service and the fake local Zotero of the tests on Zotero's own port
-// (literature, lit-34a): the switch is off and nothing is asked; on, the collections come, «Прочитать» makes cards
-// of the whole library and the result line counts them; «Обновить» (lit-34b) brings nothing new from an unchanged
-// library and says so in its three parts; off again, the section is quiet.
+// Settings → «Библиография» → Zotero against the real service and the fake local Zotero of the tests on Zotero's
+// own port (literature, lit-34a): the switch is off and nothing is asked; on, the collections come, «Прочитать»
+// makes cards of the whole library and the result line counts them; «Обновить» (lit-34b) brings nothing new from an
+// unchanged library and says so in its three parts; off again, the section is quiet.
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { fakeZotero } from "./fake-zotero";
 
 fakeZotero();
 
-async function section(page: Page) {
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Zotero", exact: true })
-    .click();
-  return page.locator(".zotero");
-}
+const section = async (page: Page) => (await openPlace(page, "documents/library")).locator(".zotero");
 
 test("Zotero is read into cards by one press, and nothing is asked while it is off", async ({ page }) => {
   const asked: string[] = [];

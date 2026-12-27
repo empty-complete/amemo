@@ -32,7 +32,7 @@ amemo needs PostgreSQL 18 with pgvector. There are three ways to get it.
 
 `amemo init --dsn` remembers the connection string in `~/.config/amemo/amemo.toml` (mode `0600`). If that file already
 exists, the command does not change it. Set the folder with the documents amemo cites in the same file
-(`docs = "/path/to/folder"`) or in Settings → Documents and search → Documents folder. Without it, records that name a
+(`docs = "/path/to/folder"`) or in Settings → Documents → Documents folder. Without it, records that name a
 file by its path from the root of this folder are not accepted; a document added to amemo can be quoted without it.
 
 ### Own PostgreSQL in a data folder
@@ -76,8 +76,8 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
   such a request never passes as a program of this computer. A key made for this computer does not work from the
   internet. A key limits the app that uses it; it does not lock amemo from other programs on this computer.
 - **No proxy.** A personal service on `127.0.0.1` cannot be opened through your own proxy: requests with
-  proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For chats there is Settings → Connections
-  → Cloud chats, for several people a [server](team-server.md).
+  proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For chats there is Settings → Apps →
+  Cloud chats, for several people a [server](team-server.md).
 - **Access by tokens.** With `AMEMO_TOKENS` (a `0600` file with token hashes) every API request needs
   `Authorization: Bearer <token>`. `amemo token create person:NAME` issues a token. A token made with `--read-only`
   only reads: writes answer `403 read_only`. `/health` and the UI's static files stay public. A `--host` other than
@@ -108,14 +108,14 @@ back). If there are new migrations but no PostgreSQL 18 client for a backup, the
 exact version is installed in place. After 2 minutes without requests the service makes a backup, if migrations are
 needed, and restarts.
 
-The service does not retry a version that failed. The reason and the **Try again** button are in Settings → Profile →
-Version and updates. A running `amemo mcp` process answers the next call, adds "amemo was updated … — restart the
+The service does not retry a version that failed. The reason and the **Retry** button are in Settings → General →
+Version. A running `amemo mcp` process answers the next call, adds "amemo was updated … — restart the
 agent" to the answer and exits. Restart the agent after that.
 
 ```bash
 amemo update             # check now: current version, latest release, what happens next (--json)
 amemo update install     # install the available version now (a person only)
-amemo update auto off    # stop updating by itself; the same in the web: Settings → Profile → Update automatically
+amemo update auto off    # stop updating by itself; the same in the web: Settings → General → Update automatically
 ```
 
 - **The Windows app** updates itself and the service: it checks releases at start and every 6 hours. The switch is
@@ -147,7 +147,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   asks for what amemo will check. `GET /templates` returns the forms of one crystal's kinds (`crystal`, the main one by
   default), and `view=library` those of the whole installed library. How a pack template sets the form (the `ui`
   block) is in [amemo/packs/README.md](../amemo/packs/README.md).
-- **My kinds.** A person creates a kind in Settings → Record types → My kinds. To make it available in a crystal, open
+- **My kinds.** A person creates a kind in Settings → Atoms → Kinds → My kinds. To make it available in a crystal, open
   Settings → Crystals → Crystal ontology, choose **Installed template library**, preview the changes and confirm.
   Changes to a kind are applied the same way. Your kinds are stored in the database as the `mine` pack, one for all
   its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
@@ -158,7 +158,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   Settings → Crystals → Crystal ontology. The same kind code with other content is a `bundle_pack_conflict`.
 - **Files.** The **Add files** button on the Capture screen does not copy a PDF or another document: amemo finds the
   file on the disk or holds it until you name its place. Any other file goes into the documents folder, by default as
-  `Загрузки/<file name>`. Set the folder in Settings → Documents and search → Documents folder or in `AMEMO_DOCS`. If
+  `Загрузки/<file name>`. Set the folder in Settings → Documents → Documents folder or in `AMEMO_DOCS`. If
   another file is already at that path, it stays as it is and the upload answers `409 object_path_taken`. Without a
   documents folder the answer is `503 docs_unavailable`. In the API this is `POST /objects` (multipart, the `Origin`
   header is required); `GET /objects?q=` finds files by part of the name or path.
@@ -170,8 +170,8 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 ## Dictation
 
 On the Capture screen, select the microphone beside the thought field. If there is no model yet, **Settings →
-Dictation** opens. Download one of the Whisper models: Tiny (78 MB), Base (148 MB), Small (486 MB) or Large v3 Turbo
-(1.6 GB). In the field **Other Whisper model** you can give a public multilingual CTranslate2 model from Hugging Face,
+General → Dictation** opens. Download one of the Whisper models: Tiny (78 MB), Base (148 MB), Small (486 MB) or Large v3 Turbo
+(1.6 GB). Under **Another model** you can give a public multilingual CTranslate2 model from Hugging Face,
 for example `Systran/faster-whisper-medium`. Choose the spoken language: automatic, Russian or English. Select the
 microphone again, dictate the thought and finish the recording. The text appears at the cursor, and you can edit it
 before saving. One recording lasts up to three minutes.
@@ -227,8 +227,8 @@ docker compose --profile web up -d --wait amemo-web   # the same with the web UI
 A scanned PDF page is an image without a text layer: a quote from it can be checked only after the page is recognised.
 Recognition (OCR) is optional. Without it everything works, and scanned pages are reported as having no text.
 
-The simplest way to turn it on is the Windows setup wizard ("Recognise scans") or the app: Settings → Documents and
-search → Scan recognition. From the terminal:
+The simplest way to turn it on is the Windows setup wizard ("Recognise scans") or the app: Settings → Documents →
+Scan recognition. From the terminal:
 
 ```bash
 amemo ocr install rus eng            # download languages and turn OCR on (or: amemo init --ocr rus,eng)
@@ -245,7 +245,7 @@ amemo ocr remove deu
   downloads nothing; `--force` downloads anew.
 - **Languages.** tessdata codes: `rus`, `eng`, `deu`, `fra`, `chi_sim` and any other from the repository. `rus` and
   `eng` are recognised by default.
-- **Settings.** In the app: Settings → Documents and search → Scan recognition — Automatic, On or Off, and the
+- **Settings.** In the app: Settings → Documents → Scan recognition — Automatic, On or Off, and the
   languages. amemo downloads a missing language itself. The list has Russian, English and the languages already
   installed; `amemo ocr install` adds others. The same in `amemo.toml`: `ocr = "tesseract"` — recognise,
   `ocr = "none"` — do not, no key — recognise when language data is found. `ocr_languages` is the list of languages,
@@ -269,14 +269,14 @@ names `amemo/<version>` and carries no e-mail.
 |---|---|---|
 | **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
 | **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
-| **More styles** → **Download** in Settings → Styles | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
+| **More styles** → **Download** in Settings → Documents → Bibliography | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
 | `/research` or `/literature_review` in the Catalyst chat → **Allow** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the search words you typed |
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
 
-Zotero is asked at `127.0.0.1:23119` only while Settings → Zotero is on. A server that this amemo asks without a
-connection must be `https` with a public address; `AMEMO_OUTSIDE_PRIVATE` (key `outside_private`) names the servers in
-a private network that are allowed anyway ([team-server.md](team-server.md)).
+Zotero is asked at `127.0.0.1:23119` only while Zotero is on in Settings → Documents → Bibliography. A server that this
+amemo asks without a connection must be `https` with a public address; `AMEMO_OUTSIDE_PRIVATE` (key `outside_private`)
+names the servers in a private network that are allowed anyway ([team-server.md](team-server.md)).
 
 ## Semantic search
 
@@ -304,10 +304,10 @@ amemo embed status                   # active model, how many records have a vec
   `amemo embed status` shows how many lack a vector, and search results report the share as `embedding_coverage`.
 - **Who enables.** Only a person: a model gets exit code 2 from `amemo embed enable`, since it downloads a model and
   changes the installation. `amemo embed status` is for everyone.
-- **Turning it off and on.** Settings → Documents and search → Semantic search. The same in `amemo.toml`:
+- **Turning it off and on.** Settings → General → Search by meaning. The same in `amemo.toml`:
   `backend = "none"`. `amemo embed enable` turns it back on. The variable `AMEMO_BACKEND=none` overrides both: while
   it is set, neither the app nor the command can turn the search on. Without semantic search, search by words keeps
   working and results say `semantic: unavailable`.
 - **Checking.** `amemo doctor` shows a `semantic search` line: the active model and the share of records with a
   vector, or why the search is unavailable and which command fixes it. In the app the same state is in Settings →
-  Documents and search.
+  General.

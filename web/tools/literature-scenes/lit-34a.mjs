@@ -11,8 +11,8 @@ export const view = (zotero, job) => ({
   zotero,
 });
 
-/** Answer /zotero with what answer() gives at the moment, two collections and two groups; then open the section. */
-export async function zoteroSection(page, open, answer) {
+/** Answer /zotero with what answer() gives at the moment, two collections and two groups; then open the page. */
+export async function zoteroSection(page, openPlace, answer) {
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/zotero"),
     (route) =>
@@ -37,8 +37,7 @@ export async function zoteroSection(page, open, answer) {
       }),
   );
   const show = async () => {
-    await open(page, "/ui/settings");
-    await page.locator(".setview__sec").filter({ hasText: "Zotero" }).first().click();
+    await openPlace(page, "documents/library");
     await page.locator(".zotero").waitFor();
     await page.waitForTimeout(500);
   };
@@ -46,10 +45,10 @@ export async function zoteroSection(page, open, answer) {
   return show;
 }
 
-export default ({ t, open, shot }) => ({
+export default ({ t, openPlace, shot }) => ({
   async "lit34a-zotero-settings"(page) {
     let answer = view({ state: "ready", version: "10.0.11" }, null);
-    const show = await zoteroSection(page, open, () => answer);
+    const show = await zoteroSection(page, openPlace, () => answer);
     await page.getByText(t("zotero.whole"), { exact: true }).waitFor();
     await shot(page, "lit34a-zotero-settings");
     answer = view({ state: "closed", version: null }, null);

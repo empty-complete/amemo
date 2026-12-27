@@ -4,18 +4,12 @@
 // (zotero://select of its item). The text stays in Zotero.
 // The file sorts after zotero-read.spec.ts (one worker, files in name order): that one needs a library never read.
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { fakeZotero } from "./fake-zotero";
 
 fakeZotero();
 
-async function section(page: Page) {
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Zotero", exact: true })
-    .click();
-  return page.locator(".zotero");
-}
+const section = async (page: Page) => (await openPlace(page, "documents/library")).locator(".zotero");
 
 type Job = { kind: string; state: string; total: number | null; done: number; failed: number };
 

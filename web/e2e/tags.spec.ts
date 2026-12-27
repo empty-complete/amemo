@@ -1,8 +1,9 @@
-// Settings → Tags on the sample (spec 2026-12-21-amemo-tag-management-design): rename, merge through the window,
-// no sideways scroll on a phone, no axe violations in either theme, the same words in English.
+// Settings → Atoms → Tags on the sample (spec 2026-12-21-amemo-tag-management-design): rename, merge through the
+// window, no sideways scroll on a phone, no axe violations in either theme, the same words in English.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import records from "../src/mocks/fixtures/records.json" with { type: "json" };
+import { openPlace } from "./settings";
 
 /** The sample as the person of the local app, with one record moved from #метео to #зима. */
 async function seed(page: Page, extra: Record<string, string> = {}) {
@@ -18,18 +19,12 @@ async function seed(page: Page, extra: Record<string, string> = {}) {
   );
 }
 
-async function openTags(page: Page, name = "Теги", sections = "Разделы настроек") {
-  await page.goto("./settings");
-  await page.getByRole("navigation", { name: sections }).getByRole("button", { name, exact: true }).click();
-  return page.getByRole("region", { name, exact: true });
-}
-
 const noSideScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test("rename a tag, then merge it into one that exists", async ({ page }) => {
   await seed(page);
-  const tags = await openTags(page);
+  const tags = await openPlace(page, "atoms/tags");
   await tags.getByRole("button", { name: "Переименовать #метео" }).click();
   const field = tags.getByRole("textbox", { name: "Новое имя тега #метео" });
   await field.fill("погода");
@@ -56,7 +51,7 @@ test.describe("on a phone", () => {
 
   test("no sideways scroll in the list, the edit and the merge window", async ({ page }) => {
     await seed(page);
-    const tags = await openTags(page);
+    const tags = await openPlace(page, "atoms/tags");
     await expect(tags.getByRole("listitem").first()).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
     await tags.getByRole("button", { name: "Переименовать #метео" }).click();
@@ -69,9 +64,9 @@ test.describe("on a phone", () => {
 });
 
 for (const theme of ["light", "dark"]) {
-  test(`no axe violations in the Tags section, ${theme} theme`, async ({ page }) => {
+  test(`no axe violations in the edit of a tag, ${theme} theme`, async ({ page }) => {
     await seed(page, { "amemo.theme": theme });
-    const tags = await openTags(page);
+    const tags = await openPlace(page, "atoms/tags");
     await tags.getByRole("button", { name: "Переименовать #метео" }).click();
     const r = await new AxeBuilder({ page }).include(".setview__body").analyze();
     const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
@@ -79,9 +74,10 @@ for (const theme of ["light", "dark"]) {
   });
 }
 
-test("the same section in English", async ({ page }) => {
+test("the same page in English", async ({ page }) => {
   await seed(page, { "amemo.locale": "en" });
-  const tags = await openTags(page, "Tags", "Settings sections");
+  const tags = await openPlace(page, "atoms/tags");
+  await expect(tags.getByRole("heading", { name: "Tags" })).toBeVisible();
   await tags.getByRole("button", { name: "Rename #метео" }).click();
   await tags.getByRole("textbox", { name: "New name for #метео" }).fill("зима");
   await page.keyboard.press("Enter");

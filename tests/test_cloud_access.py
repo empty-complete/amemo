@@ -280,7 +280,7 @@ def test_the_sign_in_page_names_the_app_and_where_to_go():
         assert write in pages["waiting"] and read in pages["waiting"] and back in pages["expired"]
         for kind, page in pages.items():
             text = re.sub(r"<style>.*?</style>|<[^>]+>", " ", page, flags=re.S).lower()
-            assert "чат" not in text and "chat" not in text and "{" not in text, (language, kind)
+            assert not re.search(r"\b(чат|chat)", text) and "{" not in text, (language, kind)   # not «начат»
 
 
 def test_deny_redirects_with_access_denied(svc):

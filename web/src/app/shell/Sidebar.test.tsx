@@ -94,9 +94,10 @@ test("свёрнутая колонка сохраняет имена пункт
   expect(screen.getByRole("navigation", { name: "Разделы" })).toHaveAttribute("data-rail");
 });
 
-test("профиль открывает настройки на разделе профиля", async () => {
+test("строка с именем открывает настройки", async () => {
   const open = vi.spyOn(settingsWindow, "open");
   await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />);
   await userEvent.setup().click(column().getByRole("button", { name: /Профиль$/ }));
-  expect(open).toHaveBeenCalledWith("profile");
+  // no place is named: «Профиль» beside the menu, on a phone the list of places
+  expect(open).toHaveBeenCalledWith();
 });

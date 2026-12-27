@@ -1,0 +1,16 @@
+{
+  "speech": {
+    "privacy": "Распознаётся локально, до 3 минут за раз",
+    "language": "Язык речи",
+    "auto": "Автоматически",
+    "models": "Модели",
+    "megabytes": "Около {{size}} МБ",
+    "active": "Выбрана",
+    "use": "Выбрать",
+    "download": "Скачать",
+    "again": "Повторить",
+    "downloading": "Скачивается…",
+    "custom": "Другая модель",
+    "repository": "Модель Hugging Face"
+  }
+}

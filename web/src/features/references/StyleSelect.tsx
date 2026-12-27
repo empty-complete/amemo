@@ -5,7 +5,7 @@ import type { ReferenceStyle } from "../../api/references";
 import { Select } from "../../ui/Select";
 import { settingsWindow } from "../settings/store";
 
-/** The last row «Стили…»: it opens Settings → «Стили», it is not a style. */
+/** The last row «Стили…»: it opens «Библиография» of the settings, it is not a style. */
 const MANAGE = "__styles__";
 
 export function styleName(t: TFunction, s: ReferenceStyle, lang: string): string {

@@ -22,15 +22,6 @@
   padding: var(--s-sm) 0;
   border-bottom: 1px solid var(--separator);
 }
-.keeper-set .settings__ctl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-/* the numbers of the queue: at the right edge as the switches around them, also when they wrap on a phone */
-.keeper-set .settings__row--wide > .settings__ctl {
-  text-align: end;
-}
 .kcard > .settings__row + .settings__row,
 .kacc,
 .kprov__add,
@@ -46,29 +37,6 @@
   gap: var(--s-2xs) var(--s-sm);
   align-items: center;
   justify-content: space-between;
-}
-/* строки выбора (провайдер, модель, усилие) — широкое поле; строки-переключатели — обычная ширина */
-/* only the agent picker: the shared select keeps a hidden native select inside, which matched here and squeezed
-   the explanation of every row with a short select (where records go) into a narrow column */
-.kcard > .settings__row:has(.agentsel),
-.kcard > .settings__row:has(.agentsel) ~ .settings__row:has(.uisel) {
-  grid-template-columns: minmax(min(8rem, 40%), 1fr) minmax(0, 30rem);
-}
-/* «Усилие» under the two pickers: a field as wide as theirs, so its label never jumps above it */
-.kcard > .settings__row:has(.agentsel) ~ .settings__row .uisel {
-  flex: 1 1 0;
-  width: 100%;
-}
-.keeper-set .settings__ctl > .agentsel,
-.keeper-set .settings__ctl > select {
-  flex: 1 1 0;
-  /* a select is as wide as its longest option; without this a long model name pushes the row past a phone */
-  min-width: 0;
-  max-width: 100%;
-}
-.keeper-set .settings__row,
-.keeper-set .settings__ctl {
-  min-width: 0;
 }
 .keeper-set__stale {
   grid-column: 1 / -1;

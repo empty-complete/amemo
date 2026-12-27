@@ -54,7 +54,7 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
 
 ## Manual settings for each program
 
-Settings → Connections and `amemo connect` write these settings for you. Use the manual forms only when you need them.
+Settings → Apps and `amemo connect` write these settings for you. Use the manual forms only when you need them.
 
 **Over stdio.** `amemo mcp` runs one session per process. If the service of the same database runs on this computer
 and answers without a token, `amemo mcp` passes the calls to it. Then one connection pool and one semantic search model
@@ -126,7 +126,7 @@ switches off every key and every sign-in; make a key again from the same row.
 | OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
 | Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
-| ChatGPT, claude.ai chat | a public address: Settings → Connections → Cloud chats |
+| ChatGPT, claude.ai chat | a public address: Settings → Apps → Cloud chats |
 | Any other app | an access key: Settings → Apps → Another app |
 
 **Connect all** connects the programs found and puts back the parts of amemo that are missing or old in their
@@ -162,8 +162,8 @@ computers, and an old plugin keeps working with a new amemo.
   `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
   removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. The
   amemo app for Windows does this by itself.
-- **Updates and removal.** Moving amemo does not need a new plugin. If Connections says that the plugin in your Claude
-  account is old, delete it in **Customize → Plugins**: amemo cannot change your account, and a new file beside the old
+- **Updates and removal.** Moving amemo does not need a new plugin. If Settings → Apps says that the plugin in your
+  Claude account is old, delete it in **Customize → Plugins**: amemo cannot change your account, and a new file beside the old
   one makes two plugins. Then press **Make the plugin file** (or run `amemo install cowork`) and upload it.
   `amemo uninstall cowork` deletes only the zip. An old copy of the account does not disturb Claude Code when
   `amemo@amemo` is there: Claude Code does not load it. **Update the plugin** updates `amemo@amemo`.
@@ -174,7 +174,7 @@ computers, and an old plugin keeps working with a new amemo.
 with `--project DIR`. `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.
 `amemo uninstall …` removes what was installed. `--dry-run` shows the changes first. If the settings of Codex, Claude
 Desktop, Gemini CLI, Cursor or Kimi Code already hold your own `amemo` entry, the installer shows both and replaces it
-only with `--replace`. amemo does not edit a settings file with comments: the Connections screen shows the entry to
+only with `--replace`. amemo does not edit a settings file with comments: Settings → Apps shows the entry to
 paste.
 
 What the direct installation writes:
@@ -197,7 +197,7 @@ What the direct installation writes:
   `amemo` must be on the agent's `PATH`. A global install uses the full path.
 - **Windows.** The hooks need no shell: Claude Code gets a program with arguments, Codex a `cmd.exe` line. Agent
   settings are found under `%USERPROFILE%`.
-- **Check.** Settings → Connections and `amemo connect` show every program, the plugin included. `amemo doctor` checks
+- **Check.** Settings → Apps and `amemo connect` show every program, the plugin included. `amemo doctor` checks
   only the direct installation in Claude Code, Codex and OpenCode; it does not see the plugin. `claude mcp list` or
   `codex mcp list` confirms the agent sees the server.
 

@@ -5,6 +5,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { DocumentSettings } from "./DocumentSettings";
+import { SearchRows } from "./SearchRows";
 
 const view = (over: Record<string, unknown> = {}) => ({
   docs: { path: null as string | null, exists: false, locked: false },
@@ -57,23 +58,36 @@ function serve(start = view()) {
   return sent;
 }
 
-test("documents folder, semantic search and scan recognition: what acts now, and changes are sent", async () => {
+test("documents folder and scan recognition: what acts now, and changes are sent", async () => {
   const sent = serve();
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
   const folder = await screen.findByRole("textbox", { name: "Папка документов" });
   expect(folder).toHaveAttribute("placeholder", "Не задана");
-  expect(screen.getByText("Работает")).toBeInTheDocument();
+  // the search by meaning stands in «Общие»
+  expect(screen.queryByRole("switch")).toBeNull();
   // the chips name the languages: no second line «Распознаёт: …»
   expect(screen.queryByText(/^Распознаёт/)).toBeNull();
   await user.type(folder, "/home/anna/Документы{Enter}");
   await waitFor(() => expect(sent).toEqual([{ docs: "/home/anna/Документы" }]));
-  await user.click(screen.getByRole("switch", { name: "Смысловой поиск" }));
-  expect(await screen.findByText("Выключен")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Убрать Английский" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr_languages: ["rus"] }));
   await choose(user, "Распознавание сканов", "Выключено");
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
+});
+
+test("the search by meaning is one switch, without a line that repeats it", async () => {
+  const sent = serve();
+  const user = userEvent.setup();
+  await renderWithApp(<SearchRows />);
+  const search = await screen.findByRole("switch", { name: "Поиск по смыслу" });
+  expect(search).toBeChecked();
+  await user.click(search);
+  await waitFor(() => expect(search).not.toBeChecked());
+  expect(sent).toEqual([{ semantic: false }]);
+  expect(screen.queryByText(/^(Работает|Выключен)$/)).toBeNull();
+  // the model is there: nothing to download
+  expect(screen.queryByText("Модель поиска")).toBeNull();
 });
 
 test("in the desktop app the folder button opens the system dialog and saves the chosen folder", async () => {
@@ -116,11 +130,15 @@ test("settings the service environment sets are shown and cannot be changed here
       },
     }),
   );
-  await renderWithApp(<DocumentSettings />);
+  await renderWithApp(
+    <>
+      <DocumentSettings />
+      <SearchRows />
+    </>,
+  );
   expect(await screen.findByRole("textbox", { name: "Папка документов" })).toBeDisabled();
-  expect(screen.getByRole("switch", { name: "Смысловой поиск" })).toBeDisabled();
-  expect(screen.getByText("Задано администратором")).toBeInTheDocument();
-  expect(screen.getByText("Задано администратором · Выключен")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Поиск по смыслу" })).toBeDisabled();
+  expect(screen.getAllByText("Задано администратором")).toHaveLength(2);
 });
 
 test("a configured language that is not downloaded is not chosen, and turning recognition on says what it downloads", async () => {
@@ -205,9 +223,9 @@ test("a picked language joins the installed ones and is a chip at once, while it
 });
 
 test.each([
-  ["unavailable", "no_package", null, "Не работает: нет пакета смыслового поиска"],
+  ["unavailable", "no_package", null, "Не работает: нет пакета поиска по смыслу"],
   ["unavailable", "no_model", null, "Не работает: модели нет на компьютере"],
-  ["loading", null, 12, "Включается: осталось 12 записей"],
+  ["loading", null, 12, "Осталось 12 записей"],
 ])("the semantic search row says what is really going on: %s %s", async (state, why, missing, text) => {
   server.use(
     http.get("*/api/v1/settings/documents", () =>
@@ -226,7 +244,7 @@ test.each([
       ),
     ),
   );
-  await renderWithApp(<DocumentSettings />);
+  await renderWithApp(<SearchRows />);
   expect(await screen.findByText(text)).toBeInTheDocument();
 });
 
@@ -287,7 +305,7 @@ test("a missing search model is downloaded only by «Скачать», with its 
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<DocumentSettings />);
+  await renderWithApp(<SearchRows />);
   expect(await screen.findByText("Не работает: модели нет на компьютере")).toBeInTheDocument();
   expect(screen.getByText("250 МБ, скачивается один раз")).toBeInTheDocument();
   expect(posted).toBe(0);

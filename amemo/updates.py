@@ -714,7 +714,7 @@ class Updater:
         elif self.auto(data):
             message = f"Version {version} is available and the service will install it automatically."
         else:
-            message = f"Version {version} is available. Select Update now or run amemo update install."
+            message = f"Version {version} is available. Select Update or run amemo update install."
         return f"{message}\n{check}" if check else message
 
     # --- проверка ---

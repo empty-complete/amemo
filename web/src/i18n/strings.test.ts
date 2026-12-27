@@ -33,6 +33,11 @@ test.each(pairs)("%s and its English pair have the same keys", (ru, en) => {
   expect(keys(en)).toEqual(keys(ru));
 });
 
+/** Texts that keep a word of the «do not write» column on purpose, each with its reason. */
+const WORD_OK: Record<string, string> = {
+  "settings.s_atoms": "the owner's name for the place of tags and kinds in the settings, and only for it",
+};
+
 test("no word from the «do not write» column of the glossary", () => {
   const rules = glossary.terms.flatMap((term) =>
     (["ru", "en"] as const).flatMap((l) =>
@@ -42,7 +47,7 @@ test("no word from the «do not write» column of the glossary", () => {
   const hits = files.flatMap((file) =>
     flat((bundles[file] as Bundle).default).flatMap(([key, text]) =>
       rules
-        .filter((r) => r.l === lang(file) && r.re.test(text))
+        .filter((r) => r.l === lang(file) && r.re.test(text) && !(key in WORD_OK))
         .map((r) => `${file} ${key} (${r.term}): ${text}`),
     ),
   );

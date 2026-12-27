@@ -250,7 +250,7 @@ function FieldRow({
 
 /** Конструктор вида (разд. 5.9): свои виды и свойства в пакете «Мои виды»; ничего не зашито. */
 /** Конструктор видов: page — отдельной страницей «Мои виды» (/kinds), иначе — внутри окна настроек
- * (Настройки → Виды записей → Мои виды; туда же ведёт «Настроить виды» в выборе вида). */
+ * (Настройки → Атомы → Виды → Мои виды; туда же ведёт «Настроить виды» в выборе вида). */
 export function KindDrawer({ page = false }: { page?: boolean } = {}) {
   const uid = useId();
   const { t, i18n } = useTranslation();
@@ -519,7 +519,7 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     </>
   );
 
-  // inside Settings: the section draws its own heading and the way back to «Виды записей»
+  // inside Settings: the section draws its own heading and the way back to «Виды»
   if (!page) return <div className="kindspage">{content}</div>;
   return (
     <section className="kindspage" aria-labelledby="kinds-title">

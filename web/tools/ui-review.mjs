@@ -292,13 +292,7 @@ const probe = (page) =>
 /** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
 /** Открыть «Настройки → Каталист» и дождаться провайдеров. */
 async function openKeeper(page) {
-  await open(page, "/ui/");
-  await openSettings(page);
-  await page
-    .locator(".setview__sec")
-    .filter({ hasText: t("keeper.title") })
-    .first()
-    .click();
+  await openPlace(page, "keeper");
   await page.locator(".keeper-set .kprov").first().waitFor();
   await idle(page);
   await page.waitForTimeout(600);
@@ -480,11 +474,18 @@ async function openMenu(page) {
   await page.waitForTimeout(400);
 }
 
+/** Настройки кнопкой с именем: место «Профиль», на телефоне — список мест. */
 async function openSettings(page) {
   if (phone) await openMenu(page);
   await page.locator(".profile-link").click();
   await page.locator(".setwin .setview").waitFor();
   await page.waitForTimeout(500);
+}
+
+/** Настройки сразу на месте по его адресу (src/features/settings/places.ts), как в web/e2e/settings.ts. */
+async function openPlace(page, id) {
+  await open(page, `/ui/?settings=${id}`);
+  await page.locator(".setwin .setview__page").waitFor();
 }
 
 const lines = [
@@ -1337,12 +1338,7 @@ async function fakeTeam(
 }
 
 async function openStorage(page) {
-  await openSettings(page);
-  await page
-    .locator(".setview__sec")
-    .filter({ hasText: t("settings.s_storage") })
-    .first()
-    .click();
+  await openPlace(page, "storage");
   await page.locator(".crylist").waitFor();
   await page.waitForTimeout(400);
 }
@@ -1938,15 +1934,10 @@ const scenes = {
     await shot(page, "00-connection-wizard-quiet", { wizardOpened: opened > 0 });
     if (opened) await skipWizard(page);
   },
-  // 39. «Подключения»: строки в каждом состоянии, не найденные раскрыты
+  // 39. «Приложения»: строки в каждом состоянии, не найденные раскрыты
   async "39-connections"(page) {
     await connectionMocks(page);
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("connections.title") })
-      .click();
+    await openPlace(page, "apps");
     await page.getByRole("button", { name: t("connections.connect_all") }).waitFor();
     await page.getByRole("button", { name: /Не найдены/ }).click();
     await page.waitForTimeout(600);
@@ -2121,12 +2112,7 @@ const scenes = {
           crystals: [main, "01900000-0000-7000-8000-0000000000cc"],
         }),
     );
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("connections.title") })
-      .click();
+    await openPlace(page, "apps");
     const ask = page.locator(".cloud-asks");
     await ask.getByRole("button", { name: t("cloud.allow_write"), exact: true }).waitFor();
     await page.waitForTimeout(500);
@@ -2232,12 +2218,7 @@ const scenes = {
     const state = await connectionMocks(page, { cloud: off });
     for (const [name, cloud] of steps) {
       state.cloud = cloud;
-      await open(page, "/ui/");
-      await openSettings(page);
-      await page
-        .locator(".setview__sec")
-        .filter({ hasText: t("connections.title") })
-        .click();
+      await openPlace(page, "apps");
       const block = page.locator(".cloud-set");
       await block.waitFor();
       await block.scrollIntoViewIfNeeded();
@@ -2515,46 +2496,42 @@ const scenes = {
     await page.waitForTimeout(500);
     await shot(page, "11-nav-rail", { sidebarWidth: (await box(page.locator("#sidebar")))?.width });
   },
-  // 12. настройки: каждый раздел, затем «Мои виды»
+  // 12. настройки: каждое место, каждая страница за его строками и поиск по прежнему имени раздела
   async "12-settings"(page) {
     await open(page, "/ui/");
     await openSettings(page);
-    const ids = {
-      [t("settings.profile")]: "profile",
-      [t("speech.title")]: "speech",
-      [t("settings.s_appearance")]: "appearance",
-      [t("settings.s_files")]: "files",
-      [t("catalogue.title")]: "kinds",
-      [t("tags.title")]: "tags",
-      [t("settings.s_storage")]: "storage",
-      Zotero: "zotero",
-      [t("connections.title")]: "connections",
-      [t("keeper.title")]: "keeper",
-      [t("settings.s_hotkeys")]: "hotkeys",
-      [t("settings.s_core")]: "core",
+    // the window on a phone starts with the list of places
+    if (phone) await shot(page, "12-settings-00-list");
+    const ids = await page.locator(".setview__sec").evaluateAll((els) => els.map((x) => x.dataset.sec));
+    if (!ids.length) throw new Error("нет мест настроек");
+    const behind = async (nn) => {
+      const rows = await page
+        .locator(".setwin .setview__page [data-to]")
+        .evaluateAll((els) => els.map((x) => x.dataset.to));
+      for (const to of rows) {
+        await page.locator(`.setwin [data-to="${to}"]`).click();
+        await page.waitForTimeout(700);
+        const extra = to === "general/keys" ? { hotkeys: await hotkeyMetrics(page) } : {};
+        await shot(page, `12-settings-${nn}-${to.replaceAll("/", "-")}`, extra);
+        await behind(nn);
+        await page.locator(".setwin .setpage__back").click();
+        await page.waitForTimeout(500);
+      }
     };
-    const sections = page.locator(".setview__sec");
-    const n = await sections.count();
-    if (!n) throw new Error("нет разделов настроек");
-    for (let i = 0; i < n; i++) {
-      const button = sections.nth(i);
-      const title = ((await button.textContent()) ?? "").trim();
-      await button.click();
+    const up = page.locator(".setwin .setview__up");
+    for (const [i, id] of ids.entries()) {
+      const nn = String(i + 1).padStart(2, "0");
+      if (await up.isVisible()) await up.click();
+      await page.locator(`.setview__sec[data-sec="${id}"]`).click();
       await page.waitForTimeout(700);
-      const extra = { title };
-      if (ids[title] === "hotkeys") extra.hotkeys = await hotkeyMetrics(page);
-      await shot(page, `12-settings-${String(i + 1).padStart(2, "0")}-${ids[title] ?? "section"}`, extra);
-      if (ids[title] === "storage") await storageShift(page);
+      await shot(page, `12-settings-${nn}-${id}`);
+      if (id === "storage") await storageShift(page);
+      await behind(nn);
     }
-    await sections.filter({ hasText: t("catalogue.title") }).click();
-    await page.getByRole("button", { name: t("kinds.title"), exact: true }).click();
-    // «Мои виды» is a page inside the settings window, not a dialog of its own
-    await page
-      .locator(".setwin")
-      .getByRole("region", { name: t("kinds.title") })
-      .waitFor();
-    await page.waitForTimeout(800);
-    await shot(page, "12-settings-my-kinds", { dialogs: await page.getByRole("dialog").count() });
+    if (await up.isVisible()) await up.click();
+    await page.locator(".setview__nav input[type=search]").fill("документы и поиск");
+    await page.waitForTimeout(500);
+    await shot(page, "12-settings-search");
   },
   // 13. «О кристалле»: каждая вкладка (или раскрываемый раздел); ширина документа и левый край до и после
   async "13-base"(page) {
@@ -3273,13 +3250,7 @@ const scenes = {
   // 34. настройки «Кристаллы»: список, подсказка у «Влить», создание в строке, имя занято, подтверждение вливания
   async "34-crystal-settings"(page) {
     await ensureCrystals(page);
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     const list = page.locator(".crylist");
     await list.waitFor();
     await page.waitForTimeout(400);
@@ -3351,13 +3322,7 @@ const scenes = {
   // tests/fixtures/evernote (папки по пути). Только просмотр: кристалл не создаётся.
   async "36-crystal-migration-sources"(page) {
     await ensureCrystals(page);
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
     await page.locator(".migr__apps").waitFor();
     await page.locator(".migr__app", { hasText: "Notion" }).click();
@@ -3386,13 +3351,7 @@ const scenes = {
   // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Заметки Obsidian».
   async "36-crystal-migration"(page) {
     await ensureCrystals(page);
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
     await page.locator(".migr").waitFor();
     await page.waitForTimeout(300);
@@ -3527,7 +3486,6 @@ const scenes = {
   // PublishPreview, ReviewItemView, Team*)
   async "40-team-connect"(page) {
     await fakeTeam(page, { states: [] });
-    await open(page, "/ui/");
     await openStorage(page);
     await shot(page, "40-team-entry");
     await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
@@ -3572,7 +3530,6 @@ const scenes = {
   },
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });
-    await open(page, "/ui/");
     await openStorage(page);
     await page.locator("[data-team-crystal]").first().waitFor();
     await shot(page, "41-team-list", {
@@ -3608,7 +3565,6 @@ const scenes = {
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
-    await open(page, "/ui/");
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
@@ -3805,7 +3761,6 @@ const scenes = {
   async "53-cloud-actions"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
-    await open(page, "/ui/");
     await openStorage(page);
     await page.locator(".teamrow__rejected").first().waitFor();
     await shot(page, "53-cloud-rejected", {
@@ -4048,7 +4003,6 @@ const scenes = {
         });
       },
     );
-    await open(page, "/ui/");
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.locator(".vsum").waitFor();
@@ -4113,7 +4067,6 @@ const scenes = {
   },
   async "46-team-section"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
-    await open(page, "/ui/");
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
@@ -4139,7 +4092,6 @@ const scenes = {
   },
   async "47-team-member"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
-    await open(page, "/ui/");
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
@@ -4189,12 +4141,7 @@ const scenes = {
     );
     await open(page, "/ui/");
     await shot(page, "48-team-server-home");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("team.section.title") })
-      .first()
-      .click();
+    await openPlace(page, "team");
     await page.locator(".teamsec").getByText(t("team.section.log")).waitFor();
     await page.waitForTimeout(500);
     await shot(page, "48-team-server-settings", {
@@ -4220,7 +4167,6 @@ const scenes = {
             )
           : route.fallback(),
     );
-    await open(page, "/ui/");
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
@@ -4244,7 +4190,6 @@ const scenes = {
   // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами за «i»
   async "91-team-remove"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
-    await open(page, "/ui/");
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
@@ -4576,12 +4521,7 @@ const scenes = {
     await open(page, "/ui/");
     await page.waitForTimeout(600);
     await shot(page, "41-projects-statusbar");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     const block = page.locator(".crystals-set__projects");
     await block.waitFor();
     await block.scrollIntoViewIfNeeded();
@@ -4762,15 +4702,10 @@ const scenes = {
     await shot(page, "49-clear-pairs", { group: await box(group) });
   },
   // 50. «Настройки → Теги» (спецификация 2026-12-21-amemo-tag-management-design): список, поиск, «такого тега нет»,
-  // правка в строке, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка карандаша.
+  // правка в строке, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка значка.
   async "50-tag-settings"(page) {
     await tagMocks(page, () => TAG_LIST);
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("tags.title") })
-      .click();
+    await openPlace(page, "atoms/tags");
     const region = page.locator(".setwin").getByRole("region", { name: t("tags.title"), exact: true });
     const rows = region.getByRole("list", { name: t("tags.title") });
     await rows.getByRole("listitem").first().waitFor();
@@ -4783,22 +4718,23 @@ const scenes = {
     await region.getByText(t("tags.no_match")).waitFor();
     await shot(page, "50-tags-no-match");
     await search.fill("");
-    const pencil = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
+    const rename = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
     if (!phone) {
-      // the tip from the keyboard, as in scene 31: a key press, then the focus on the pencil
+      const list = region.getByRole("button", { name: `${t("refs.do.list")}: #yfxer`, exact: true });
+      // the tip from the keyboard, as in scene 31: a key press, then the focus on the icon of the list
       // the tip can close again while the list settles: focus once more until it holds still for the shot
       const tip = page.locator(".icontip");
       let place = null;
       for (let i = 0; i < 4 && !place; i++) {
         await page.keyboard.press("Shift");
-        await pencil.blur();
-        await pencil.focus();
+        await list.blur();
+        await list.focus();
         place = await tip
           .waitFor({ timeout: 3000 })
           .then(() => tip.boundingBox({ timeout: 2000 }))
           .catch(() => null);
       }
-      if (!place) throw new Error("the pencil tip did not stay open");
+      if (!place) throw new Error("the tip of the list did not stay open");
       await shot(page, "50-tags-tip", {
         tip: {
           x: Math.round(place.x * 10) / 10,
@@ -4808,8 +4744,8 @@ const scenes = {
         },
       });
     }
-    await pencil.click();
-    // the pointer leaves the row: the tip of the cross that took the pencil's place would cover the error line
+    await rename.click();
+    // the pointer leaves the row: the tip of the cross in it would cover the error line
     await page.mouse.move(0, 0);
     await page.locator(".icontip").waitFor({ state: "detached" });
     const field = region.getByRole("textbox");
@@ -4837,12 +4773,7 @@ const scenes = {
     await page.close();
     const empty = await newPage();
     await tagMocks(empty, () => []);
-    await open(empty, "/ui/");
-    await openSettings(empty);
-    await empty
-      .locator(".setview__sec")
-      .filter({ hasText: t("tags.title") })
-      .click();
+    await openPlace(empty, "atoms/tags");
     await empty.getByText(t("tags.empty")).waitFor();
     await shot(empty, "50-tags-empty");
     await empty.context().close();
@@ -5005,18 +4936,12 @@ const scenes = {
     await page.keyboard.press("Escape");
   },
 
-  // 53. «Документы и поиск» в настройках (G25): папка документов, смысловой поиск, распознавание сканов. У службы
-  // образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан; второй —
-  // те же строки, когда окружение их не задаёт (ответ подменён)
+  // 53. «Документы» в настройках (G25): папка документов, распознавание сканов; «Поиск по смыслу» — в «Общих». У
+  // службы образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан;
+  // второй — те же строки, когда окружение их не задаёт (ответ подменён)
   async "53-documents-settings"(page) {
     const section = async () => {
-      await open(page, "/ui/");
-      await openSettings(page);
-      await page
-        .locator(".setview__sec")
-        .filter({ hasText: t("docset.title") })
-        .first()
-        .click();
+      await openPlace(page, "documents");
       await page.getByRole("textbox", { name: t("docset.docs") }).waitFor();
       await page.waitForTimeout(400);
     };
@@ -5104,7 +5029,7 @@ const scenes = {
         return route.fulfill(json(missing({ ...download, state: "downloading", bytes: total * 0.48 }), 202));
       },
     );
-    await section();
+    await openPlace(page, "semantic");
     await page.getByRole("button", { name: t("docset.model_download") }).waitFor();
     await shot(page, "53-documents-model-missing");
     await page.getByRole("button", { name: t("docset.model_download") }).click();
@@ -5255,14 +5180,7 @@ const scenes = {
     await shot(page, "76-catalyst-memory", { memory: await box(memory) });
   },
   async "78-ontology-wizard"(page) {
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
-    await page.locator(".crylist").waitFor();
+    await openStorage(page);
     await page
       .locator(".cryrow__item")
       .first()
@@ -5722,8 +5640,7 @@ const scenes = {
   // 70. «Имя» в профиле пишет имя человека в службу (PATCH /identity): им подписана история его записи; в конце
   // сцены имя возвращается прежним, чтобы другие сцены видели образец как есть
   async "70-profile-name"(page) {
-    await open(page, "/ui/");
-    await openSettings(page);
+    await openPlace(page, "profile");
     const field = page
       .locator(".setwin")
       .getByRole("textbox", { name: t("settings.displayName"), exact: true });
@@ -5731,7 +5648,7 @@ const scenes = {
     const before = await field.inputValue();
     await field.fill("Анна Белова");
     await field.press("Enter");
-    await page.locator(".setwin .settings__about").getByText("Анна Белова").waitFor();
+    await page.locator(".setwin .setvalue").getByText("Анна Белова").waitFor();
     await shot(page, "70-profile-name");
     // a record of the person: «Записал» and the line under it show the new name
     const { items } = await (await page.request.get(`${base}/api/v1/records?author=mine&limit=1`)).json();
@@ -5740,11 +5657,11 @@ const scenes = {
       const line = page.locator(".props").getByText("Анна Белова").first();
       await line.waitFor();
       await shot(page, "70-profile-name-record", { line: await box(line) });
-      await openSettings(page);
+      await openPlace(page, "profile");
     }
     await field.fill(before);
     await field.press("Enter");
-    await page.locator(".setwin .settings__about").getByText(before).waitFor();
+    await page.locator(".setwin .setvalue").getByText(before).waitFor();
   },
   // 75. импорт в выбранный кристалл (POST /bundles/import с crystal): заметка Markdown, выбор кристалла, пробный
   // импорт и итог с именем кристалла
@@ -5753,13 +5670,7 @@ const scenes = {
     const target = Object.keys(made)[0];
     const note = join(mkdtempSync(join(tmpdir(), "amemo-import-")), "Обход мачты.md");
     writeFileSync(note, "# Обход мачты\n\nРастяжки подтянуты после ветра, крепления целы.\n");
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     // «Импорт и экспорт» opens under one line of the crystals section
     await page.getByRole("button", { name: t("settings.s_bundles") }).click();
     await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
@@ -5801,13 +5712,7 @@ const scenes = {
         await route.fulfill({ response, json: body });
       },
     );
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
     await page.locator("#migr-path").fill(vault);
     await page.locator("#migr-path").press("Enter");
@@ -5831,13 +5736,7 @@ const scenes = {
     const folder = mkdtempSync(join(tmpdir(), "amemo-project-"));
     mkdirSync(join(folder, ".git"));
     const made = await ensureCrystals(page);
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     const block = page.locator(".crystals-set__projects");
     await block.waitFor();
     await block.getByRole("button", { name: t("crystals.project_bind") }).click();
@@ -5882,13 +5781,7 @@ const scenes = {
       };
     }, vault);
     await ensureCrystals(page);
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("settings.s_storage") })
-      .first()
-      .click();
+    await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
     const browse = page
       .locator(".migr__tile")
@@ -5905,10 +5798,8 @@ const scenes = {
   },
   // 105–106. «Люди» (net-4): раздел настроек со своей строкой и «Знакомы», страница человека по нажатию на строку
   async "105-people"(page) {
-    await open(page, "/ui/");
-    await openSettings(page);
+    await openPlace(page, "profile/people");
     const win = page.locator(".setwin");
-    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
     const people = win.locator(".people");
     await people.waitFor();
     await page.waitForTimeout(300);
@@ -5957,7 +5848,6 @@ const scenes = {
         return route.fulfill({ response: got, json: { ...body, card: null } });
       },
     );
-    await open(page, "/ui/");
     await openStorage(page);
     await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
@@ -5983,10 +5873,8 @@ const scenes = {
         return route.fulfill({ response: got, json: { ...body, me: null } });
       },
     );
-    await open(page, "/ui/");
-    await openSettings(page);
+    await openPlace(page, "profile/people");
     const win = page.locator(".setwin");
-    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
     const here = win.locator(".people__nothere");
     await here.waitFor();
     await page.waitForTimeout(300);
@@ -6003,7 +5891,6 @@ const scenes = {
         return json(route, { brought, count: 1240 });
       },
     );
-    await open(page, "/ui/");
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
@@ -6019,8 +5906,7 @@ const scenes = {
   // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
   async "80-key-profile"(page) {
     await withDoor(page);
-    await open(page, "/ui/");
-    await openSettings(page);
+    await openPlace(page, "profile");
     const win = page.locator(".setwin");
     const row = win.locator(".settings__row", { hasText: t("identity.key") });
     await row.waitFor();
@@ -6038,8 +5924,7 @@ const scenes = {
     await page.addInitScript(() => {
       window.showSaveFilePicker = async () => ({ createWritable: async () => new WritableStream() });
     });
-    await open(page, "/ui/");
-    await openSettings(page);
+    await openPlace(page, "profile");
     const win = page.locator(".setwin");
     const row = win.locator(".settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
@@ -6062,8 +5947,7 @@ const scenes = {
   },
   async "82-key-words"(page) {
     await withDoor(page);
-    await open(page, "/ui/");
-    await openSettings(page);
+    await openPlace(page, "profile");
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
@@ -6079,8 +5963,7 @@ const scenes = {
   },
   async "83-key-enter"(page) {
     await withDoor(page);
-    await open(page, "/ui/");
-    await openSettings(page);
+    await openPlace(page, "profile");
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
@@ -6809,14 +6692,7 @@ async function labCrystal(page) {
 }
 
 async function openKinds(page, name) {
-  await open(page, "/ui/");
-  await openSettings(page);
-  await page
-    .locator(".setview__sec")
-    .filter({ hasText: t("settings.s_storage") })
-    .first()
-    .click();
-  await page.locator(".crylist").waitFor();
+  await openStorage(page);
   const row = name
     ? page.locator(".cryrow__item").filter({ hasText: name })
     : page.locator(".cryrow__item").first();
@@ -7248,6 +7124,7 @@ const literature = await literatureScenes({
   base,
   t,
   open,
+  openPlace,
   shot,
   phone,
   theme,

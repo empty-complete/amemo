@@ -1236,6 +1236,6 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
     if stale:
         return Found(agent, project, "warn", f"{detail}; skills from another version: {', '.join(stale)} — {again}")
     if agent in platforms.SERVER_AGENTS:
-        return Found(agent, project, "ok", f"{detail}. Verify on the «Connections» screen")
+        return Found(agent, project, "ok", f"{detail}. Verify in amemo, Settings → Apps")
     check = ("claude" if agent == "claude-code" else agent) + " mcp list"
     return Found(agent, project, "ok", f"{detail}. Verify with {check}")

@@ -1,7 +1,8 @@
-// Settings section «Теги» (spec 2026-12-21-amemo-tag-management-design): every tag by name with its record count, a
-// plain filter, and a pencil that renames the tag in its row. A name that another tag already has is a merge: the
-// service names that tag (409 tag_exists) and the person confirms it. Rows are the crystal rows of «Кристаллы».
-import { Spinner } from "@heroui/react";
+// «Атомы › Теги» (spec 2026-12-21-amemo-tag-management-design): every tag by name with its record count, a plain filter,
+// and «Переименовать», which turns the row of the tag into a field. A name that another tag already has is a merge: the
+// service names that tag (409 tag_exists) and the person confirms it. In the last cell — the list of references of the
+// records with the tag.
+import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { RegionState } from "../../ui/RegionState";
 import { rememberCrystal } from "../crystals/choice";
 import { useReferenceWindow } from "../references/open";
 import { knownSpelling } from "../write/tagPool";
+import { Item } from "./Row";
 import { settingsWindow } from "./store";
 import { TagMergeDialog } from "./TagMergeDialog";
 import { followRename, renamed } from "./tagState";
@@ -45,11 +47,11 @@ export function TagsSection() {
   const [failure, setFailure] = useState("");
   const [merge, setMerge] = useState<Merge | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const pencils = useRef(new Map<string, HTMLButtonElement | null>());
+  const buttons = useRef(new Map<string, HTMLButtonElement | null>());
   const references = useReferenceWindow();
   const search = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  // where the focus goes once the list has the new names and no dialog holds it: a tag's pencil, or the search (null)
+  // where the focus goes once the list has the new names and no dialog holds it: a tag's button, or the search (null)
   const [focusTo, setFocusTo] = useState<string | null | undefined>(undefined);
 
   const collator = useMemo(
@@ -81,10 +83,10 @@ export function TagsSection() {
 
   useEffect(() => {
     if (focusTo === undefined || busy || merge) return;
-    // after the merge dialog is gone: the pencil of the tag (once the list brings its row), or the search field
-    const pencil = focusTo ? pencils.current.get(focusTo) : null;
-    if (focusTo && !pencil && list.isFetching) return;
-    (pencil || search.current)?.focus();
+    // after the merge dialog is gone: the button of the tag (once the list brings its row), or the search field
+    const button = focusTo ? buttons.current.get(focusTo) : null;
+    if (focusTo && !button && list.isFetching) return;
+    (button || search.current)?.focus();
     setFocusTo(undefined);
   }, [focusTo, busy, merge, list.isFetching]);
   const focus = (tag: string | null) => setFocusTo(tag);
@@ -160,7 +162,7 @@ export function TagsSection() {
       save();
     }
   };
-  // on the whole edit row (field, check, cross): Esc cancels the edit only, the settings window stays open; while
+  // on the whole edit row (field, button, cross): Esc cancels the edit only, the settings window stays open; while
   // the request runs it does nothing
   const onEscape = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
@@ -204,94 +206,94 @@ export function TagsSection() {
       ) : found.length === 0 ? (
         <p className="crystals-set__intro">{t("tags.no_match")}</p>
       ) : (
-        <ul className="crylist" aria-label={t("tags.title")}>
+        <ul className="setlist" aria-label={t("tags.title")}>
           {found.slice(0, SHOWN).map((x) =>
             edit?.tag === x.tag ? (
-              <li key={x.tag} className="cryrow__item">
+              <li key={x.tag}>
                 {/* biome-ignore lint/a11y/noStaticElementInteractions: Esc of the field and its two buttons */}
-                <div className="cryrow cryrow--edit" onKeyDown={onEscape}>
-                  <Icon name="hash" />
-                  <input
-                    ref={field}
-                    className="cryrow__field"
-                    aria-label={t("tags.new_name", { tag: x.tag })}
-                    aria-invalid={error ? true : undefined}
-                    aria-describedby={error ? "tag-name-error" : undefined}
-                    maxLength={MAX_NAME}
-                    // read-only, not disabled, while the request runs: the focus stays in the field
-                    readOnly={busy}
-                    aria-busy={busy || undefined}
-                    // biome-ignore lint/a11y/noAutofocus: the field opens on the person's own click on the pencil
-                    autoFocus
-                    onFocus={(e) => e.currentTarget.select()}
-                    value={edit.name}
-                    onChange={(e) => {
-                      setFailure("");
-                      setEdit({ ...edit, name: e.target.value });
-                    }}
-                    onKeyDown={onEnter}
-                  />
-                  {busy ? (
-                    // the check turns into a spinner while the records are rewritten
-                    <span className="iconbtn tags-set__busy" role="img" aria-label={t("region.loading")}>
-                      <Spinner size="sm" />
-                    </span>
-                  ) : (
-                    <IconButton
-                      icon="check"
-                      tipOnFocus
-                      label={t("crystals.save")}
-                      isDisabled={!canSave}
-                      onPress={save}
+                <div className="setitem" onKeyDown={onEscape}>
+                  <span className="setitem__text">
+                    <input
+                      ref={field}
+                      className="fld"
+                      aria-label={t("tags.new_name", { tag: x.tag })}
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? "tag-name-error" : undefined}
+                      maxLength={MAX_NAME}
+                      // read-only, not disabled, while the request runs: the focus stays in the field
+                      readOnly={busy}
+                      aria-busy={busy || undefined}
+                      // biome-ignore lint/a11y/noAutofocus: the field opens on the person's own click on the button
+                      autoFocus
+                      onFocus={(e) => e.currentTarget.select()}
+                      value={edit.name}
+                      onChange={(e) => {
+                        setFailure("");
+                        setEdit({ ...edit, name: e.target.value });
+                      }}
+                      onKeyDown={onEnter}
                     />
-                  )}
-                  <IconButton
-                    icon="cross"
-                    tipOnFocus
-                    label={t("crystals.cancel")}
-                    isDisabled={busy}
-                    onPress={close}
-                  />
-                </div>
-                {error && (
-                  <p id="tag-name-error" className="cryrow__error" role="alert">
-                    {error}
-                  </p>
-                )}
-              </li>
-            ) : (
-              <li key={x.tag} className="cryrow__item">
-                <div className="cryrow">
-                  <span className="cryrow__main">
-                    <span className="cryrow__name" title={`#${x.tag}`}>
-                      #{x.tag}
-                    </span>
-                  </span>
-                  <span className="cryrow__acts">
-                    <span className="cryrow__count">{t("records.count", { count: x.count })}</span>
-                    <IconButton
-                      icon="text"
-                      label={`${t("refs.do.list")}: #${x.tag}`}
-                      onPress={() => references.open({ tag: x.tag })}
-                    />
-                    {editable && (
-                      <IconButton
-                        icon="pencil"
-                        label={t("tags.rename", { tag: x.tag })}
-                        ref={(el) => {
-                          pencils.current.set(x.tag, el);
-                        }}
-                        isDisabled={busy}
-                        onPress={() => {
-                          setFailure("");
-                          setOutcome(null);
-                          setEdit({ tag: x.tag, name: x.tag });
-                        }}
-                      />
+                    {error && (
+                      <small id="tag-name-error" className="fielderr" role="alert">
+                        {error}
+                      </small>
                     )}
                   </span>
+                  <span className="setitem__act">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      isPending={busy}
+                      isDisabled={!busy && !canSave}
+                      onPress={save}
+                    >
+                      {t("crystals.save")}
+                    </Button>
+                  </span>
+                  <span className="setitem__menu">
+                    <IconButton
+                      icon="cross"
+                      tipOnFocus
+                      label={t("crystals.cancel")}
+                      isDisabled={busy}
+                      onPress={close}
+                    />
+                  </span>
                 </div>
               </li>
+            ) : (
+              <Item
+                key={x.tag}
+                name={`#${x.tag}`}
+                state={t("records.count", { count: x.count })}
+                action={
+                  editable && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={t("tags.rename", { tag: x.tag })}
+                      ref={(el) => {
+                        buttons.current.set(x.tag, el);
+                      }}
+                      isDisabled={busy}
+                      onPress={() => {
+                        setFailure("");
+                        setOutcome(null);
+                        setEdit({ tag: x.tag, name: x.tag });
+                      }}
+                    >
+                      {t("crystals.rename")}
+                    </Button>
+                  )
+                }
+                menu={
+                  <IconButton
+                    icon="text"
+                    label={`${t("refs.do.list")}: #${x.tag}`}
+                    onPress={() => references.open({ tag: x.tag })}
+                  />
+                }
+              />
             ),
           )}
         </ul>

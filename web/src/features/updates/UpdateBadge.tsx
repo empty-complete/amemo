@@ -1,5 +1,5 @@
-import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { settingsWindow } from "../settings/store";
 import { useUpdates } from "./updates";
 // the chip and the banner live in the shell, not in the lazy settings part that imports updates.css too
 import "./updates.css";
@@ -12,13 +12,14 @@ export function UpdateBadge() {
   const waits = s.state === "ready" || s.state === "restarting";
   if (!waits && s.state !== "failed" && !s.rolled_back) return null;
   return (
-    <Link
-      to="/settings"
+    <button
+      type="button"
       className="updchip"
       data-kind={waits ? "ready" : "failed"}
       title={t("updates.badge_details")}
+      onClick={() => settingsWindow.open("updates")}
     >
       {t(waits ? `updates.state_${s.state}` : "updates.state_failed")}
-    </Link>
+    </button>
   );
 }

@@ -222,7 +222,7 @@ def next_step(r: dict) -> str | None:
     if reason == "backend_disabled" or (reason == "no_active_model" and r["backend"] == "none"):
         if r.get("backend_source") == "file":
             return ("semantic search is switched off in Settings (backend = \"none\" in amemo.toml). Switch it on in "
-                    "Settings, «Документы и поиск», or run amemo embed enable")
+                    "Settings → General («Настройки → Общие»), or run amemo embed enable")
         return "AMEMO_BACKEND=none disables semantic search. To enable it, unset AMEMO_BACKEND and run amemo embed enable"
     if reason == "backend_unknown" or r["backend"] != "fastembed":
         return f"AMEMO_BACKEND {r['backend']!r}: use fastembed or none"

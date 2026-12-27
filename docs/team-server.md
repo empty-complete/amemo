@@ -303,10 +303,10 @@ A backup of the member's own amemo does not contain the key (`amemo backup creat
 
 ### People of the crystals
 
-Each member's own amemo has Settings → «Люди» ("People"): the people who wrote in the cloud crystals of this computer
-(«Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared here). The
-search reads the name, «Имя у меня» and «О себе» of all of them; the command «Люди» opens the section. A press on an
-author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides them from
+Each member's own amemo has Settings → Profile → «Люди» ("People"): the people who wrote in the cloud crystals of
+this computer («Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared
+here). The search reads the name, «Имя у меня» and «О себе» of all of them; the command «Люди» opens the page. A press on
+an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides them from
 the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of it stays
 on that computer: records, the names at them and signatures do not change, nothing goes to the server, and models, AI
 tokens and the server page never see these names or numbers. Text written by AI carries a small «AI» bubble at the
@@ -459,7 +459,7 @@ docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 
 The service applies database migrations when it starts. The image does not update itself. The new release tag is the
 newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
-`up` starts the new one. Settings → Version and updates (Настройки → Версия и обновления) and `amemo update` on the
+`up` starts the new one. Settings → General → Version (Настройки → Общие → Версия) and `amemo update` on the
 server name these commands with the version they found. An older version refuses the updated database: to go back, check out
 the old tag, build it and follow "Restoring a backup" with the backup made before the update. Records written since
 are lost, and each member needs a new device invitation. The versions of the dependencies are fixed for each release

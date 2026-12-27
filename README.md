@@ -148,10 +148,10 @@ other records.
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
   of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
-  → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
+  → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
 - **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
   **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
-- **Search.** Settings → Documents and search: semantic search and scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
+- **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
 
@@ -159,7 +159,7 @@ other records.
 
 The **Documents** section is in the left column. Press **Add** or **Folder** (in a browser, paste the path of a file or
 a folder and press **Add**): the file stays where it lies, and amemo keeps its card, place, fingerprint and quotes. A
-copy of a file appears only after **Keep copy**; Settings → Documents and search counts and removes copies. A backup
+copy of a file appears only after **Keep copy**; Settings → Documents counts and removes copies. A backup
 with files: Settings → Crystals → **About this crystal** → **Technical details**, tick **With files** and press
 **Back up**.
 
@@ -171,12 +171,12 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
   it; the quotes stay. amemo knows a moved file by its fingerprint and says **Not found** when it cannot find it.
 - **Reference list.** Choose documents, press **List**, then **Copy** or **For LaTeX**. Elsevier comes first; beside
   it are Elsevier author–date, APA 7, IEEE, Vancouver, Chicago 18 and three GOST styles. Your own CSL styles are in
-  Settings → **Styles**: **From file**, **More styles**, **Restore defaults**.
+  Settings → Documents → **Bibliography**: **From file**, **More styles**, **Restore defaults**.
 - **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote and Zotero;
   from **More** it saves every card.
-- **Zotero if you want it.** Turn it on in Settings → Zotero, tick collections or **Whole library** and press
-  **Read**: amemo reads the library through Zotero's local API and changes nothing in it. The Zotero icon of the
-  chosen documents adds them to Zotero.
+- **Zotero if you want it.** Turn it on in Settings → Documents → Bibliography, tick collections or **Whole library**
+  and press **Read**: amemo reads the library through Zotero's local API and changes nothing in it. The Zotero icon of
+  the chosen documents adds them to Zotero.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-dark.png">
@@ -193,7 +193,7 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
   id of its own yet. Then the first computer asks **Is “Laptop” yours?** — compare the code on both and answer **Yes**.
 - **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
-- **Directory of people.** Settings → **People**: who wrote in the cloud crystals of this computer. **My name for
+- **Directory of people.** Settings → Profile → **People**: who wrote in the cloud crystals of this computer. **My name for
   them**, **Remove** and **Same person as…** stay with you. Your card (name and **About**) is signed by your key, and
   others see it only after **Show**. Cards of others travel between crystals only after **Turn on**.
 
@@ -225,7 +225,7 @@ rejects.
 
 ## Agents
 
-Settings → Connections shows the programs on this computer: how each one is connected, when it last called amemo,
+Settings → Apps shows the programs on this computer: how each one is connected, when it last called amemo,
 and one action (**Connect**, **Fix**, **Update the plugin**, **Make the plugin file** or **Check**). **Connect all**
 connects the programs found. From a terminal: `amemo connect`, `amemo connect all`.
 
@@ -244,13 +244,13 @@ An agent writes as a model, never as you, and its records go through the checks.
 first and to record its findings at the end.
 
 **Cloud chats.** Claude and ChatGPT in the browser and on the phone cannot see programs on your computer; they need an
-address on the internet. **Allow access** in Connections → Cloud chats gets one through your [Tailscale](https://tailscale.com/)
-account; your own HTTPS address works too. **Add to Claude** opens Claude with the name and the address filled in;
-**Open ChatGPT** copies the address and opens the page to paste it into; for another chat press **Connect a chat** and
-copy the address. When the chat asks for access, allow it in Connections and type the code from amemo on the sign-in
-page. A chat you allow reads and writes in every crystal that is open to AI; you can let it only read or untick
-crystals, then or later. Access is off by default. A chat works while the computer is on and amemo is running. ChatGPT
-has not been tried on a real account yet.
+address on the internet. **Allow access** in Settings → Apps → Cloud chats gets one through your
+[Tailscale](https://tailscale.com/) account; your own HTTPS address works too. **Add to Claude** opens Claude with the
+name and the address filled in; **Open ChatGPT** copies the address and opens the page to paste it into; for another
+chat press **Connect a chat** and copy the address. When the chat asks for access, allow it in Settings → Apps and type
+the code from amemo on the sign-in page. A chat you allow reads and writes in every crystal that is open to AI; you can
+let it only read or untick crystals, then or later. Access is off by default. A chat works while the computer is on and
+amemo is running. ChatGPT has not been tried on a real account yet.
 
 **Access key.** An app that cannot sign in uses a key. You name the app, choose **Read and write** or **Read only** and
 tick the crystals; amemo shows the key once and keeps only its hash. You can change the rights later or delete the key.

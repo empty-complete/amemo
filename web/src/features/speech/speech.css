@@ -47,48 +47,10 @@
 .dictation__notice {
   max-width: 27em;
 }
-.speech-settings {
+.speech__line {
+  margin: 0;
+  padding: var(--s-xs) 0;
   font-size: var(--t-label);
-  display: grid;
-  gap: 0.85rem;
-}
-.speech-settings p {
-  margin: 0;
-}
-.speech-settings__language,
-.speech-settings__custom,
-.speech-settings__models li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-.speech-settings__models {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.speech-settings__models li {
-  padding: 0.5rem 0;
-  border-top: 1px solid var(--border);
-}
-.speech-settings__models small {
-  display: block;
-}
-.speech-settings__custom label {
-  display: grid;
-  gap: 0.3rem;
-  flex: 1;
-  min-width: min(100%, 14rem);
-}
-.speech-settings__custom input {
-  width: 100%;
-}
-.speech-settings__name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-3xs);
 }
 .dictation__micwrap {
   position: relative;

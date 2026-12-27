@@ -49,7 +49,7 @@
   "features": {
     "title": "Features",
     "lead": "What amemo can do right after installation.",
-    "search": "Semantic search",
+    "search": "Search by meaning",
     "searchNote": "Always installed, a ~250 MB model.",
     "ocr": "Recognise scans",
     "ocrNote": "Quotes from PDFs without a text layer. Tick the languages.",
@@ -80,7 +80,7 @@
       "download": "Downloading the program and model",
       "database": "Database",
       "store": "File store",
-      "search": "Semantic search",
+      "search": "Search by meaning",
       "ocr": "Scan recognition",
       "agents": "Connecting programs"
     },

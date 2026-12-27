@@ -83,7 +83,7 @@ const SECONDS = {
   "09-record-note": 4,
   "10-nav-tree": 7,
   "11-nav-rail": 4,
-  "12-settings": 20,
+  "12-settings": 28,
   "13-base": 5,
   "14-keeper-chat": 5,
   "14b-catalyst": 23,
