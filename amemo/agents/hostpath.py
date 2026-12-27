@@ -41,6 +41,15 @@ def wsl_distros() -> list[str]:
     return names
 
 
+def own_path(path: str | None) -> str | None:
+    """PATH без папок Windows: внутри WSL в нём есть /mnt/c/…, и программа Windows сошла бы за программу Linux."""
+    from .. import places
+
+    if not path or places.this_side() != "wsl":
+        return path
+    return os.pathsep.join(p for p in path.split(os.pathsep) if _MNT.fullmatch(p.rstrip("/")) is None)
+
+
 SERVICE_DISTROS = ("docker-desktop", "rancher-desktop", "podman-machine")   # системы контейнеров: программ там нет
 
 

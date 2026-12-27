@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Mapping
 
 from ..portable import WINDOWS, home
-from . import platforms
+from . import hostpath, platforms
 from .platforms import CODEX_STARTUP, HOOK_TIMEOUT, SERVER, SKILLS, Layout
 
 BACKUP = ".amemo-backup"
@@ -65,7 +65,17 @@ _MD_BEGIN, _MD_END = "<!-- amemo:begin", "<!-- amemo:end -->"
 
 
 class InstallError(ValueError):
-    """Установку нельзя сделать без порчи чужого: битый файл, чужой сервер amemo вне блока, нет папки проекта."""
+    """Установку нельзя сделать без порчи чужого: битый файл, чужой сервер amemo вне блока, нет папки проекта.
+
+    code — причина для экрана «Приложения»: unreadable (файл настроек не читается или повреждён блок amemo), by_hand
+    (файл с комментариями), other_entry (amemo там описал человек), changed (файл сменился под рукой), unclear (не
+    сказать, какой файл читает программа)."""
+    code = "unreadable"
+
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
 
 
 class AgentCommandError(RuntimeError):
@@ -249,6 +259,7 @@ def _read(path: Path) -> str | None:
 
 class ManualEntry(InstallError):
     """Файл с комментариями (JSONC): amemo его не правит — человек вставляет запись сам (paste — её текст)."""
+    code = "by_hand"
 
     def __init__(self, message: str, paste: str = "") -> None:
         super().__init__(message)
@@ -300,6 +311,16 @@ def _load_json(path: Path, text: str | None) -> dict:
     if not isinstance(data, dict):
         raise InstallError(f"{path}: a JSON object at the top level is required")
     return data
+
+
+def read_loose(path: Path) -> dict:
+    """Объект JSON файла только для чтения: комментарии не мешают."""
+    text = _read(path)
+    try:
+        data = json.loads(_without_comments(text)) if text and text.strip() else {}
+    except ValueError as e:
+        raise InstallError(f"{path}: not JSON ({e})") from None
+    return data if isinstance(data, dict) else {}
 
 
 def _dump_json(data: dict, like: str | None = None) -> str:
@@ -406,7 +427,7 @@ def _apply(change: Change) -> None:
     now = _read(change.path)
     if now != change.before:              # someone wrote the file after the plan read it: do not overwrite that
         raise InstallError(f"{change.path}: the file changed while amemo was preparing its edit — nothing was "
-                           f"written; try again")
+                           f"written; try again", code="changed")
     if change.before is not None and change.after is not None:
         backup(change.path)               # удаление своего (навык, созданный файл) копии не требует
     if change.after is None:
@@ -680,14 +701,16 @@ def put_toml(path: Path, text: str | None, entry: dict, *, replace: bool = False
         theirs = "".join((text or "")[a:b] for a, b in spans).strip()
         raise InstallError(f"{path}: the server mcp_servers.{SERVER} is already described outside the block "
                            f"{_TOML_BEGIN} … {_TOML_END}. Found:\n{theirs}\namemo writes:\n{toml_body(entry).strip()}\n"
-                           f"Run amemo install codex --replace to replace it, or remove it yourself")
+                           f"Run amemo install codex --replace to replace it, or remove it yourself",
+                           code="other_entry")
     if spans:
         text = _strip_outside(text or "", spans)
     current = _parse_toml(path, text)
     has_block = bool(_block_re(_TOML_BEGIN, _TOML_END).search(text or ""))
     if not has_block and SERVER in (current.get("mcp_servers") or {}):
         raise InstallError(f"{path}: the server mcp_servers.{SERVER} is described inline or with dotted keys outside the "
-                           f"block {_TOML_BEGIN} … {_TOML_END} — remove it or set amemo up yourself")
+                           f"block {_TOML_BEGIN} … {_TOML_END} — remove it or set amemo up yourself",
+                           code="other_entry")
     new = put_block(text, _TOML_BEGIN, _TOML_END, toml_body(entry),
                     " — managed by amemo install; removed by amemo uninstall")
     parsed = _parse_toml(path, new)
@@ -754,7 +777,7 @@ def _add_command(claude: str, entry: dict) -> list[str]:
 
 
 def _claude(env: Mapping[str, str]) -> str | None:
-    return shutil.which("claude", path=env.get("PATH"))
+    return shutil.which("claude", path=hostpath.own_path(env.get("PATH")))
 
 
 def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, remove: bool = False,
@@ -769,7 +792,7 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
     try:
         lay: Layout = platforms.layout(agent, env, project)
     except ValueError as e:
-        raise InstallError(str(e)) from None
+        raise InstallError(str(e), code="unclear") from None
     report = Report(agent, lay.format, project, dry_run, notes=list(lay.notes) if not remove else [],
                     remove=remove)
     if project is not None:
@@ -798,7 +821,7 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
                 raise InstallError(f"{lay.servers_json}: it already has an amemo entry that amemo did not write. "
                                    f"Found:\n{json.dumps(current, ensure_ascii=False, indent=2)}\namemo writes:\n"
                                    f"{json.dumps(server, ensure_ascii=False, indent=2)}\nRun with --replace to replace "
-                                   f"it, or keep your own")
+                                   f"it, or keep your own", code="other_entry")
             report.stamped.append(source)
         change = _json_change(lay.servers_json, drop_mcp if remove else (lambda d: put_mcp(d, server)), mode,
                               removing=remove, seed=seed)
