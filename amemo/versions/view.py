@@ -877,7 +877,8 @@ _REVISIONS = ("FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id 
 
 
 def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
-    """The revisions of these records that the call may read; a body written before 0029 in the form of today."""
+    """The revisions of these records that the call may read; a body written before 0029 in the form of today, with the
+    mark old_form."""
     rows = [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload",
                       "person", "together", "changeset", "of_program"), r))
             for r in conn.execute(
@@ -885,7 +886,9 @@ def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
                 f"r.review_state, r.payload, cs.person, r.together, cs.id, {_of_program_sql()} {_REVISIONS}"
                 f"{visibility.revision_sql('r')} ORDER BY r.atom_id, r.n", (list(atoms),))]
     for r in rows:
-        r["payload"] = legacy_entities.as_atom_payload(r["payload"])
+        stored = r["payload"]
+        r["payload"] = legacy_entities.as_atom_payload(stored)
+        r["old_form"] = r["payload"] != stored
     return rows
 
 
@@ -1278,6 +1281,9 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
             next(x for x in lines if x["id"] == line)["head"] = str(r["id"])
         current = heads.get(r["atom"]) == r["id"]
         waiting = found is not None and found["open"] and r["review_state"] == "pending"
+        # «Вернуть» writes an exact copy, and a text in the form before 0029 cannot be written any more: not offered
+        older = not current and r["review_state"] in ("none", "accepted") and r["atom"] in live_atoms \
+            and not r["old_form"]
         if not person:
             can = []
         elif waiting:
@@ -1287,8 +1293,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         elif team:
             # on the server's own page: proposals are answered above, and a person who decides there (a member or an
             # administrator, not a reader) may return the record to an older accepted revision (svc2-3, decision 16)
-            can = ["restore"] if decides and not current and r["review_state"] in ("none", "accepted") \
-                and r["atom"] in live_atoms else []
+            can = ["restore"] if decides and older else []
         elif is_own:
             # my current dot offers sending whenever the strip's can.send would (also after «Оставить мою»)
             can = (["send"] if send_ok else []) if current else ["take"]
@@ -1297,8 +1302,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         else:
             can = ["take", "merge"] if has_own else ["own"]
             # an older accepted revision of a cloud record is written again through /submit with restore_revision
-            if not current and r["review_state"] in ("none", "accepted") and r["id"] not in lost \
-                    and _may_write(remote) and r["atom"] in live_atoms:
+            if older and r["id"] not in lost and _may_write(remote):
                 can.append("restore")
         nodes.append({"id": str(r["id"]), "wire": str(r["wire"]), "code": names[r["wire"]], "line": line, "n": r["n"],
                       "parents": [str(p) for p in parents_of[r["id"]]], "at": r["recorded_at"].isoformat(),

@@ -129,7 +129,8 @@ def test_a_text_before_0029_compares_opens_and_comes_back_in_the_form_of_today(p
 
 def test_restoring_a_cloud_text_before_0029_is_refused_because_it_must_be_an_exact_copy(pg, migrations_before):
     """«Вернуть» in a cloud crystal writes the very bytes of the chosen revision, compared by content_hash, so an old
-    body is not converted there: the form of today is not that copy. Such rows are rare; nothing is written."""
+    body is not converted there: the form of today is not that copy. Such rows are rare; nothing is written, and the
+    button is not offered."""
     with migrations_before(FIRST):
         db.migrate(pg)
         v.base(pg)
@@ -140,3 +141,5 @@ def test_restoring_a_cloud_text_before_0029_is_refused_because_it_must_be_an_exa
     with pytest.raises(records.RecordError, match="exact copy"):
         records.commit(pg, [records.Item("atom", body, rid, restore_revision=1)], agent=v.OWNER)
     assert pg.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (rid,)).fetchone() == (3,)
+    nodes = view.graph(pg, f"atm:{rid}", agent=v.OWNER, team=True)["nodes"]
+    assert {n["n"]: n["can"] for n in nodes} == {1: [], 2: ["restore"], 3: []}
