@@ -12,7 +12,8 @@
 - divergence — открытый пункт расхождения, первая строка журнала которого после отметки;
 - question_closed — действующая связь answers от решения к вопросу, первая строка журнала которой после отметки.
 Автор события — человек пакета (changeset.person) или, у статуса, человек агента status_log. Свои события (тот же
-uid — и модели человека пишут с его uid) не показываются; автор неизвестен (агент программы) — показывается.
+uid — и модели человека пишут с его uid) не показываются. Автор неизвестен: на сервере — показывается, в своём amemo —
+это программа самого человека или запись до 0031, то есть своё.
 Только записи, которые сейчас в этом кристалле; подпись — текущей ревизии. Тема — полнотекстовый отбор по
 search_document, без журнала поиска.
 
@@ -82,27 +83,28 @@ def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
         "SELECT 'created', a.id, a.kind, cs.person, cs.agent, r.recorded_at FROM atom_revision r "
         "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
         f"WHERE r.n = 1 AND a.crystal = %(crystal)s{kinds} AND {_since(mode, 'r.id', 'r.recorded_at')}{where_topic}"
-        f" AND {_others('cs.person')}",
+        f" AND {_others(mode, 'cs.person')}",
         "SELECT 'superseded', a.id, a.kind, p.uid, s.agent, s.changed_at FROM status_log s "
         "JOIN atom a ON a.id = s.record_id LEFT JOIN person p ON p.agent = s.agent "
         "WHERE s.status = 'superseded' AND a.crystal = %(crystal)s AND a.status = 'superseded' "
-        f"AND {_touched(mode, 'a.id', 's', 's.changed_at')}{where_topic} AND {_others('p.uid')}",
+        f"AND {_touched(mode, 'a.id', 's', 's.changed_at')}{where_topic} AND {_others(mode, 'p.uid')}",
         "SELECT 'divergence', a.id, a.kind, cs.person, cs.agent, i.created_at FROM review_item i "
         "JOIN atom a ON a.id = i.record_id LEFT JOIN changeset cs ON cs.id = i.changeset_id "
         "WHERE i.reason = 'divergence' AND i.state IN ('queued', 'claimed') AND a.crystal = %(crystal)s "
-        f"AND {_since(mode, 'i.id', 'i.created_at')}{where_topic} AND {_others('cs.person')}",
+        f"AND {_since(mode, 'i.id', 'i.created_at')}{where_topic} AND {_others(mode, 'cs.person')}",
         "SELECT 'question_closed', a.id, a.kind, cs.person, cs.agent, l.created_at FROM link l "
         "JOIN atom a ON a.id = l.dst_atom JOIN atom d ON d.id = l.src_atom JOIN changeset cs ON cs.id = l.changeset_id "
         "WHERE l.rel = 'answers' AND l.retired_at IS NULL AND a.kind = 'question' AND d.kind = 'decision' "
         f"AND a.crystal = %(crystal)s AND {_since(mode, 'l.id', 'l.created_at')}{where_topic} "
-        f"AND {visibility.sql('d')} AND {_others('cs.person')}",
+        f"AND {visibility.sql('d')} AND {_others(mode, 'cs.person')}",
     ]
 
 
-def _others(uid: str) -> str:
+def _others(mode: str, uid: str) -> str:
     """Не свои события: автор uid — не человек этого вызова (и не его модели: они пишут с его uid). Автор
-    неизвестен (агент программы) — событие видно; человека нет — видно всё."""
-    return f"(%(person)s::uuid IS NULL OR {uid} IS DISTINCT FROM %(person)s::uuid)"
+    неизвестен (агент программы) — на сервере событие видно, в своём amemo оно своё; человека нет — видно всё."""
+    unknown = f" AND {uid} IS NOT NULL" if mode == "time" else ""
+    return f"(%(person)s::uuid IS NULL OR ({uid} IS DISTINCT FROM %(person)s::uuid{unknown}))"
 
 
 def _union(queries: list[str]) -> str:
