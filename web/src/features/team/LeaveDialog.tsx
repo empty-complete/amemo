@@ -86,6 +86,8 @@ export function LeaveDialog({
       await remoteApi.sync(crystal.id, { action: "now" });
       refreshTeam(qc);
       const left = (await plan.refetch()).data?.unsent_count;
+      // the question of disconnecting comes next: its numbers were read before the exchange too
+      if (homeward) await leaving.refetch();
       if (left) setFailure(t("team.off_not_sent", { count: left }));
     });
 

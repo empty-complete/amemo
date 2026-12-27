@@ -444,6 +444,32 @@ test("the own records of the copy: bringing them home is a question of its own b
   server.events.removeListener("request:start", seen);
 });
 
+test("what «Отправить» sent before the question of the own records is not counted again after it", async () => {
+  const user = userEvent.setup();
+  connectTeam({ unsent: 1 });
+  team.home = 3;
+  team.records = [{ ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null }];
+  server.use(
+    http.post("/api/v1/crystals/:id/sync", () => {
+      team.records = []; // the server took it
+      return undefined;
+    }),
+  );
+  await renderWithApp(<CrystalsSection />);
+  const row = await teamRow();
+  await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Отключить" }));
+  const home = await screen.findByRole("dialog", { name: HOME });
+  await user.click(await within(home).findByRole("button", { name: ru.team.off_send }));
+  await waitFor(() => expect(within(home).queryByText(ru.team.off_unsent)).toBeNull());
+  const stay = within(home).getByRole("button", { name: ru.team.home_stay });
+  await waitFor(() => expect(stay).toBeEnabled());
+  await user.click(stay);
+  const left = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
+  expect(line(left, ru.team.disconnect_own)).toHaveTextContent("3");
+  expect(within(left).queryByText(ru.team.disconnect_unsent)).toBeNull();
+});
+
 // --- records ---
 
 test("a record not accepted: the server's reason and the three actions", async () => {
