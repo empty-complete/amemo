@@ -1,7 +1,8 @@
 // The addresses of «Люди» in the own service (net-4): only the person of their own app reaches them.
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
-import { shownId } from "../settings/identity/api";
+import { shownId, withWindow } from "../settings/identity/api";
+import type { PassCardProps } from "./PassCard";
 
 export type PersonRow = components["schemas"]["PersonRow"];
 export type PeopleList = components["schemas"]["PeopleList"];
@@ -76,6 +77,15 @@ export const ownCard = {
   queryFn: async () => data(await api.GET("/people/me")),
 };
 
+/** The own card as PassCard draws it: the signed one, else the words that still wait for «Готово». */
+export function ownFace(own: OwnCard, name: string): PassCardProps {
+  const { id, draft, card } = own;
+  if (card && !card.gone)
+    return { ...card, name: card.name ?? name, id, issued: card.at, verified: !!card.verified };
+  const { about = card?.about, site = card?.site, link = card?.link } = draft;
+  return { name, about, site, link, id, draft: true };
+}
+
 /** site, link and was stay as they are when the body does not carry them. */
 export async function keepDraft(body: {
   about: string;
@@ -85,6 +95,16 @@ export async function keepDraft(body: {
   was?: string[];
 }) {
   return data(await api.PUT("/people/me", { body }));
+}
+/** «Готово»: the card is signed and stays on this computer; the first signature makes the key. */
+export async function signCard(opener?: KeyOpener) {
+  return withWindow("card", async (win) =>
+    data(await api.POST("/people/me/sign", { body: { window: win, ...(opener ? { opener } : {}) } })),
+  );
+}
+/** The person goes on from the first step without a key: it cannot be made here, or not today. */
+export async function goOn() {
+  return data(await api.POST("/people/me/step"));
 }
 export async function showCard(opener?: KeyOpener) {
   return data(await api.POST("/people/me/show", { body: opener ? { opener } : {} }));

@@ -1,0 +1,22 @@
+// «Сайт» and «Ссылка» of a Pass Card are written by strangers. A press opens only a site over https or a letter, and
+// the person sees the address itself; everything else is plain text. Nothing is loaded from there.
+
+/** Where a press on this text leads; null — it stays text. */
+export function addressOf(text: string | null | undefined): string | null {
+  const said = (text ?? "").trim();
+  if (!said || /\s/.test(said)) return null;
+  const mail = said.replace(/^mailto:/i, "");
+  if (/^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}$/i.test(mail)) return `mailto:${mail}`;
+  const secure = /^https:\/\//i.test(said);
+  // «example.org/anna» is a site; «http:», «javascript:», «tg:» and any other scheme are not opened
+  if (!secure && /^[a-z][a-z\d+.-]*:/i.test(said)) return null;
+  let url: URL;
+  try {
+    url = new URL(secure ? said : `https://${said}`);
+  } catch {
+    return null;
+  }
+  // a name before @ would show one site and open another; a number or a bare word is no site
+  if (url.username || url.password || !/\.([a-z]{2,}|xn--[a-z\d-]+)$/i.test(url.hostname)) return null;
+  return url.href;
+}
