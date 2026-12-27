@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from amemo import api, authorship, check, db, link_review, objects, records, review
+from amemo import api, authorship, check, db, link_review, objects, records, review, review_batch
+from amemo.catalyst import done
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from amemo.maintenance import progress, runs, verify
@@ -120,6 +121,47 @@ def test_verdicts_wait_for_the_run_and_then_apply(kb, store, docs):
         "uncertain", "Это значение для района II или для всех районов?")
     assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s",
                       (bad.records[0]["record_id"],)).fetchone()[0] == 1
+
+
+def test_a_portion_is_taken_back_and_a_record_changed_since_is_left_and_named(kb, store, docs):
+    ok, bad, unsure, mine = (send(kb, store, docs, n) for n in range(4))
+    p = verifier(kb, 4)
+    verify.queue(kb, principal=p)
+    for s, outcome in ((ok, "confirmed"), (bad, "refuted"), (unsure, "doubt"), (mine, "confirmed")):
+        verify.record(kb, principal=p, item=semantic(s), outcome=outcome, confidence=0.95,
+                      reason="Сравнил с источником.", place=PLACE)
+    finish(kb, p)
+    [(portion, agent)] = kb.execute("SELECT id, agent FROM review_batch WHERE run_id = %s", (p.run_id,)).fetchall()
+    assert agent == KEEPER
+    assert dict(kb.execute("SELECT review_item_id::text, status_before || ' ' || status_after FROM review_batch_item "
+                           "WHERE batch_id = %s", (portion,)).fetchall()) == {
+        semantic(ok): "draft auto_verified", semantic(bad): "draft needs_review", semantic(unsure): "draft draft",
+        semantic(mine): "draft auto_verified"}
+    records.set_status(kb, "atom", mine.records[0]["record_id"], "verified", agent="person:ann")
+    out = review_batch.undo(kb, portion, agent="person:ann")
+    assert out["skipped"] == [{"item": semantic(mine), "ref": f"atm:{mine.records[0]['record_id']}",
+                               "code": "changed_since"}]
+    assert {i["item"] for i in out["undone"]} == {semantic(ok), semantic(bad), semantic(unsure)}
+    assert [status(kb, s) for s in (ok, bad, unsure, mine)] == ["draft", "draft", "draft", "verified"]
+    # вопрос об опровергнутой снят, а сами записи спрошены заново молча: сами собой они снова не сравниваются
+    assert kb.execute("SELECT reason, count(*) FROM review_item WHERE state = 'queued' GROUP BY 1").fetchall() == [
+        ("semantic", 3)]
+    assert verify.open_count(kb) == 0
+
+
+def test_a_record_of_a_portion_goes_back_whole_from_what_catalyst_did(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    warn = person_item(kb, s)
+    p = verifier(kb, 2)
+    verify.queue(kb, principal=p)
+    for item in (semantic(s), warn):
+        verify.record(kb, principal=p, item=item, outcome="confirmed", confidence=0.95,
+                      reason="Источник даёт то же давление.", place=PLACE)
+    finish(kb, p)
+    [group] = done.view(kb)["days"][0]["groups"]
+    assert (group["group"], group["n"], status(kb, s)) == ("compared", 2, "auto_verified")
+    assert done.undo(kb, agent="person:ann", key=group["rows"][0]["key"]) == {"undone": 1, "skipped": []}
+    assert status(kb, s) == "draft" and done.view(kb) == {"days": []}
 
 
 def test_an_unfinished_run_changes_nothing(kb, store, docs):

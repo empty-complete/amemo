@@ -6,7 +6,8 @@ amemo_verify_queue: самые старые пункты с дорожки catal
 catalyst_verdict в состоянии staged. Сам агент ничего не решает, а вопросов человеку не касается.
 
 seal() зовёт бегун, когда запуск закрыт и наблюдённая модель записана. Запуск done: вердикты применяются через
-review.resolve от model:keeper с моделью, запуском и местом источника. Запуск не done (тайм-аут, обрыв): всё void,
+review.resolve от model:keeper с моделью, запуском и местом источника; порция запоминается (review_batch с run_id),
+и человек отменяет её, как групповое решение (review_batch.undo). Запуск не done (тайм-аут, обрыв): всё void,
 захваченные пункты возвращаются в очередь.
 
 Список выданных запуску пунктов лежит в maintenance_run.scan_cursor (JSON), число разобранных — scan_seen: это и есть
@@ -369,14 +370,15 @@ def _seal(conn, run_id, *, drop: bool = False):
         return counts  # Old batches did not identify their individual leases. A person can reclaim them.
     staged = conn.execute(
         "SELECT v.id, v.review_item_id, v.kind, v.outcome, v.confidence, v.reason, v.place, ri.claimed_until, "
-        "ri.claimed_by, ri.state FROM catalyst_verdict v "
+        "ri.claimed_by, ri.state, a.id, a.status FROM catalyst_verdict v "
         "JOIN review_item ri ON ri.id=v.review_item_id AND ri.atom_revision_id=v.revision_id "
         "JOIN atom a ON a.id=ri.record_id "
         f"WHERE v.run_id=%s AND v.state='staged' AND {review.visible_item()} AND {access.references_sql('v.reason')} "
         f"AND {access.references_sql('v.place')} ORDER BY a.id, v.id FOR NO KEY UPDATE OF a, ri, v", (run_id,)).fetchall()
     if state == "done" and not drop:
         model = observed if source == "observed" and observed else requested
-        for vid, item_id, kind, outcome, confidence, reason, place, until, holder, item_state in staged:
+        portion, stands = None, {}                    # порция для «Вернуть» и статус записи после её прежних вердиктов
+        for vid, item_id, kind, outcome, confidence, reason, place, until, holder, item_state, record_id, was in staged:
             if str(item_id) not in leases or kind != "verdict":     # совет запуска прежней версии уже не нужен
                 continue
             if holder != KEEPER or not until or until.isoformat() != leases[str(item_id)]:
@@ -403,6 +405,15 @@ def _seal(conn, run_id, *, drop: bool = False):
                 continue
             conn.execute("UPDATE catalyst_verdict SET state = 'applied', decided_at = now(), verification_id = %s "
                          "WHERE id = %s", (out["verification_id"], vid))
+            if portion is None:
+                portion = uuid7()
+                conn.execute("INSERT INTO review_batch (id, agent, run_id) VALUES (%s, %s, %s)",
+                             (portion, KEEPER, run_id))
+            conn.execute("INSERT INTO review_batch_item (batch_id, review_item_id, verification_id, record_id, "
+                         "status_before, status_after) VALUES (%s, %s, %s, %s, %s, %s)",
+                         (portion, item_id, out["verification_id"], record_id, stands.get(record_id, was),
+                          out["status"]))
+            stands[record_id] = out["status"]
             asked = [q for q in out["queued"] if q["reason"] == "semantic_doubt"]
             for doubt in asked:
                 # опровержение — только совет человеку: «отклонить», не уверен (группой не принимается), с причиной,
