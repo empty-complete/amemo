@@ -1,0 +1,10 @@
+/* FilterField: the field of chips, under it the day of «С даты…» while it is asked */
+.filterfield {
+  display: grid;
+  gap: var(--s-2xs);
+  width: 100%;
+  min-width: 0;
+}
+.filterfield__day {
+  justify-self: start;
+}

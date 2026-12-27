@@ -4,7 +4,6 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter, VERSIONS_ROWS, type VersionsRow } from "../../api/queries";
-import type { components } from "../../api/schema";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
@@ -15,17 +14,7 @@ import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { kindChoice, kindCode } from "./kindChoice";
 import "../palette/palette.css";
 import { useKindVocab } from "../crystals/kindVocab";
-
-type Status = components["schemas"]["Status"];
-const STATUSES: Status[] = [
-  "verified",
-  "auto_verified",
-  "needs_review",
-  "draft",
-  "rejected",
-  "deprecated",
-  "superseded",
-];
+import { STATUSES, type Status } from "./useFilterOptions";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
 const oneAuthor = (f: RecordFilter) =>
