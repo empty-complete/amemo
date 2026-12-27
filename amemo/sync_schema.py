@@ -148,7 +148,9 @@ COLUMNS: dict[str, dict[str, str]] = {
                                        "changed_at")},
     "folder": {"path": SYNCED, "created_at": SYNCED, "created_by": LOCAL},
     "changeset": {"id": SYNCED, "agent": SYNCED, "person": SYNCED, "reason": SYNCED, "state": SYNCED,
-                  "check_report": SYNCED, "created_at": SYNCED, "activity": LOCAL},
+                  "check_report": SYNCED, "created_at": SYNCED, "activity": LOCAL,
+                  # the format of check_report (0082): each base computes it from the report it holds
+                  "report_format": DERIVED},
     "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL, "named_by": LOCAL},
     "review_item": {c: SYNCED for c in ("id", "target", "record_id", "atom_revision_id", "reason", "state",
                                         "changeset_id", "details", "created_at", "created_by", "claimed_by",

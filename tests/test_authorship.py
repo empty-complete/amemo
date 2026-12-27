@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import api, authorship, bundle, db, ids, records
+from amemo import api, authorship, bundle, db, identity, ids, records
 from amemo.catalyst import credits
 from amemo.records import Item
 
@@ -542,3 +542,37 @@ def test_reimport_with_history_of_present_records_keeps_the_original_author(pg, 
     assert pg.execute("SELECT count(*) FROM import_history").fetchone()[0] > 0
     assert authorship.origins(pg, [thing, obs]) == {thing: OTHER, obs: OTHER}
     assert {item["ref"] for item in api.record_list(pg, author="mine", owner=OTHER)["items"]} == {thing, obs}
+
+
+# --- the format of a report in a column of its own (0082) ---
+
+def test_the_kind_of_a_package_is_asked_of_its_column_and_not_of_the_report():
+    """A check report takes hundreds of kilobytes: opened for each record of a page, it was the time of the page."""
+    asked = (authorship.renamed_sql("c"), authorship.origin_sql("atom", "a.id"),
+             authorship.origin_person_sql("atom", "a.id"), credits.writer_sql("a.id"))
+    assert all("report_format" in sql and "check_report->>" not in sql for sql in asked)
+
+
+def test_the_writer_and_the_person_of_every_way_a_text_is_written(kb):
+    uids = {agent: str(identity.ensure(kb, agent)) for agent in (OWNER, OTHER)}
+    plain, edited, renamed = (write(kb, text, OWNER) for text in ("Своя", "Правленая", "С тегом"))
+    edit(kb, edited, "Правленая другим", OTHER)
+    records.commit(kb, [Item("atom", note("С тегом").payload | {"tags": ["b"]}, uuid.UUID(renamed[4:]))], agent=OTHER,
+                   check_report=authorship.tag_report("a", "b"))
+    marked = ids.uuid7()
+    report = authorship.import_report(FOREIGN_BASE, {f"atm:{marked}": OTHER}, {f"atm:{marked}": uids[OTHER]})
+    records.commit(kb, [Item("atom", note("Из подборки").payload, marked)], agent=OWNER, keep_ids=True,
+                   check_report=report)
+    brought = write(kb, "Своя, правку принесла подборка", OWNER)
+    records.commit(kb, [Item("atom", note("Правка из подборки").payload, uuid.UUID(brought[4:]))], agent=OWNER,
+                   check_report=authorship.import_report(FOREIGN_BASE, {}))
+    old = _legacy_import(kb, entity=False)[1]["atom"]
+    unknown = migrated(kb, "Перенесённая")
+    expected = {plain: OWNER, edited: OTHER, renamed: OTHER, f"atm:{marked}": OTHER, brought: None, old: None,
+                unknown: None}
+    found = credits.current(kb, expected)
+    assert {ref: credit["writer"] for ref, credit in found.items()} == expected
+    assert {ref: (credit["person"] or {}).get("uid") for ref, credit in found.items()} == {
+        ref: uids.get(writer) for ref, writer in expected.items()}
+    assert authorship.text_head(kb, renamed[4:])[1:] == (1, OWNER)       # the text is looked for through a rename
+    assert authorship.text_head(kb, edited[4:])[1:] == (2, OTHER)

@@ -53,16 +53,11 @@ def tag_report(source: str, target: str) -> dict:
     return {"format": TAG_REPORT, "from": source, "to": target}
 
 
-# The report of a rename holds two tag names. The check report of a package describes each of its records and may take
-# hundreds of kilobytes: unpacked for every record of a list only to see that it is no rename, it cost most of the time.
-RENAME_BYTES = 8000
-
-
 def renamed_sql(changeset: str) -> str:
-    """SQL condition: a tag rename (tag_report) wrote the changeset. A stored report of more than RENAME_BYTES is none
-    and is not unpacked (pg_column_size reads the stored size)."""
-    return (f"CASE WHEN pg_column_size({changeset}.check_report) > {RENAME_BYTES} THEN false "
-            f"ELSE coalesce({changeset}.check_report->>'format', '') = '{TAG_REPORT}' END")
+    """SQL condition: a tag rename (tag_report) wrote the changeset. The format of a report has a column of its own,
+    report_format (0082): the check report of a package describes each of its records and may take hundreds of
+    kilobytes, so a question about the kind of a package never opens it."""
+    return f"(coalesce({changeset}.report_format, '') = '{TAG_REPORT}')"
 
 
 def _text_revision(record: str, n: str, column: str) -> str:
@@ -118,7 +113,7 @@ def origin_sql(table: str, record: str) -> str:
                "ORDER BY o_h.recorded_at LIMIT 1)")
     return (
         "(SELECT CASE "
-        f"WHEN o_cs.check_report->>'format' = '{IMPORT_REPORT}' "
+        f"WHEN o_cs.report_format = '{IMPORT_REPORT}' "
         f"THEN coalesce(o_cs.check_report->'authors'->>('atm:' || o_r1.{table}_id::text), "
         f"o_cs.check_report->'authors'->>('ent:' || o_r1.{table}_id::text)) "
         f"WHEN {_legacy_import(table)} THEN {history} "
@@ -134,7 +129,7 @@ def origin_person_sql(table: str, record: str) -> str:
     table = _table(table)
     return (
         "(SELECT CASE "
-        f"WHEN o_cs.check_report->>'format' = '{IMPORT_REPORT}' "
+        f"WHEN o_cs.report_format = '{IMPORT_REPORT}' "
         f"THEN (o_cs.check_report->'author_persons'->>('atm:' || o_r1.{table}_id::text))::uuid "
         f"WHEN {_legacy_import(table)} THEN NULL "
         "WHEN o_act.kind = 'migration' THEN NULL "
@@ -150,7 +145,8 @@ def _table(table: str) -> str:
 
 
 def _legacy_import(table: str, *, cs="o_cs", revision="o_r1") -> str:
-    """Condition «the revision-1 changeset is an import before the amem.import/1 mark» (origin_sql, point 2)."""
+    """Condition «the revision-1 changeset is an import before the amem.import/1 mark» (origin_sql, point 2). The first
+    part is worded as the index atom_revision_old_import (0082): only so is it answered from there."""
     return (f"{cs}.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
             "WHERE l_a.n = 1 AND l_a.payload->'provenance' ? 'origin_base') "
             f"OR {cs}.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
