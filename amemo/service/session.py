@@ -89,7 +89,8 @@ INSPECT = "/api/v1/bundles/inspect"
 # routes that take a file as application/octet-stream: a dropped file, a reference list for the import
 BYTES_ROUTES = (("POST", "/api/v1/documents/add"), ("POST", "/api/v1/references/import/inspect"),
                 ("POST", "/api/v1/references/import"))
-UPLOADS = {INSPECT: "bundle upload", "/api/v1/objects": "file upload"}    # POST multipart с Origin
+UPLOADS = {INSPECT: "bundle upload", "/api/v1/objects": "file upload",
+           "/api/v1/chat/files": "chat upload"}    # POST multipart с Origin
 PUBLIC = frozenset({"/health"})          # без входа и в общей службе: проверка живости для compose и мониторинга
 UI_PUBLIC = ("/", "/ui")                 # статика интерфейса без входа и в общей службе; API за ней — по токену
 # подборки по токену только для чтения: экспорт, его счёт и проверка загрузки ничего не пишут в базу, импорт — пробный

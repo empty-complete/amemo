@@ -4788,6 +4788,39 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/files:
+    post:
+      operationId: uploadChatFile
+      summary: Stage one local file for a question. Only the signed-in person, with Origin.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201": { description: Local upload, content: { application/json: { schema: { $ref: "#/components/schemas/ChatUpload" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/files/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getChatFile
+      summary: Read the original bytes of an own attachment.
+      responses:
+        "200": { description: Original file, content: { "*/*": { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteChatFile
+      summary: Remove an own upload before it is sent.
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/agents:
     get:
       operationId: getChatAgents
@@ -12686,6 +12719,29 @@ components:
               aliases: { type: array, items: { type: string }, description: "Aliases that point to this model now (Claude Code: opus, fable, default, …)" }
               efforts: { type: array, items: { type: string }, description: "Effort levels the model accepts; empty — the model has no effort setting here" }
               default_effort: { type: [string, "null"], description: "The client's default level when the client names it (Codex)" }
+    ChatUpload:
+      type: object
+      required: [id, kind, name, type, size, pages]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [text, image] }
+        name: { type: string }
+        type: { type: string }
+        size: { type: integer }
+        pages: { type: integer }
+    ChatAttachment:
+      type: object
+      required: [id, kind]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [text, image] }
+        name: { type: string }
+        type: { type: string }
+        size: { type: integer }
+        pages: { type: integer }
+        read: { type: integer }
+        total: { type: integer }
+        missing: { type: boolean }
     ChatAgents:
       type: object
       required: [agents, enabled, paused, independent_review, activity]

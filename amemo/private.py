@@ -37,6 +37,15 @@ def strip(text: str) -> str:
     """Текст без частей в <private>…</private>; остальное — как было, пробелы вокруг не сжимаются."""
     if not isinstance(text, str):
         raise TypeError(f"private.strip: a string is required, got {type(text).__name__}")
+    return _strip(text, False)
+
+
+def strip_pages(pages: list[str]) -> list[str]:
+    """Незакрытая метка переходит на следующую страницу. Номера страниц сохраняются."""
+    return _strip("\f".join(p.replace("\f", "\n") for p in pages), True).split("\f")
+
+
+def _strip(text: str, pages: bool) -> str:
     kept, depth, start = [], 0, 0
     for tag in _TAG.finditer(text):
         closing = tag.group(1) == "/"
@@ -44,15 +53,20 @@ def strip(text: str) -> str:
             if closing:
                 continue                      # закрывающая без открывающей — часть текста
             kept.append(text[start:tag.start()])
+            start = tag.start()
             depth = 1
         elif closing:
             depth -= 1
             if depth == 0:
+                if pages:
+                    kept.append("\f" * text.count("\f", start, tag.end()))
                 start = tag.end()
         else:
             depth += 1
     if depth == 0:
         kept.append(text[start:])
+    elif pages:
+        kept.append("\f" * text.count("\f", start))
     return "".join(kept)
 
 

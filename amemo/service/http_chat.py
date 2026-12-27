@@ -3,20 +3,23 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
+import uuid
+from urllib.parse import quote
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .. import api, derived
 from ..catalyst import limits, scope, spending
-from ..agents import accounts, chat, chat_followups, providers, usage
+from ..agents import accounts, chat, chat_files, chat_followups, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
 from .app import API, connection, provider
-from .http_v1 import _body, _call
+from .http_v1 import FILE_HEADERS, _Upload, _body, _boundary, _call, _receive
 
 
 def _owner(request):
@@ -85,6 +88,53 @@ async def agents(request: Request) -> JSONResponse:
                                        runner=getattr(request.app.state, "schedule_runner", None))
         return chat.connections(conn, env, login=login, activity=activity)
     return await _operate(request, change)
+
+
+async def upload(request: Request) -> JSONResponse:
+    session.person_only(request, "chat attachments")
+    _owner(request)
+    login, root = _login(request), request.app.state.catalyst_registry.chat_files
+    boundary = _boundary(request, "chat", chat_files.LIMIT)
+    folder = root / str(uuid.uuid4())
+
+    def prepare(conn):
+        chat_files.sweep(conn, root)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700)
+
+    try:
+        await _call(request, prepare)
+        incoming = _Upload(folder / "data", what="chat", hint="one field file is required", limit=chat_files.LIMIT)
+        await _receive(request, boundary, incoming)
+        meta = await run_in_threadpool(chat_files.save, folder, login, incoming.filename)
+        return JSONResponse(meta, status_code=201, headers={"Cache-Control": "no-store"})
+    except BaseException as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(exc, chat.ChatError):
+            raise problems.Problem(exc.status, exc.code, str(exc), **exc.extra) from None
+        if isinstance(exc, OSError):
+            raise problems.Problem(503, "upload_failed", "the upload could not be saved") from None
+        raise
+
+
+async def file_item(request: Request) -> Response:
+    session.person_only(request, "chat attachments")
+    _owner(request)
+    login, root = _login(request), request.app.state.catalyst_registry.chat_files
+    key = request.path_params["id"]
+    try:
+        if request.method == "DELETE":
+            await _call(request, lambda c: chat_files.remove(c, root, login, key))
+            return Response(status_code=204)
+        meta, raw = await run_in_threadpool(chat_files.download, root, login, key)
+    except chat.ChatError as exc:
+        raise problems.Problem(exc.status, exc.code, str(exc)) from None
+    except OSError:
+        raise problems.Problem(503, "file_gone", "the file is unavailable") from None
+    how = "inline" if meta["kind"] == "image" or meta["type"] == "application/pdf" else "attachment"
+    return Response(raw, media_type=meta["type"], headers={
+        **FILE_HEADERS, "Cache-Control": "private, no-store",
+        "Content-Disposition": f"{how}; filename*=UTF-8''{quote(meta['name'], safe='')}"})
 
 
 async def conversation(request: Request) -> JSONResponse:
@@ -281,7 +331,9 @@ async def provider_login(request: Request) -> JSONResponse:
     return JSONResponse(out)
 
 
-ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
+ROUTES = [Route(API + "/chat/files", upload, methods=["POST"]),
+          Route(API + "/chat/files/{id:uuid}", file_item, methods=["GET", "DELETE"]),
+          Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers", provider_list, methods=["GET"]),
           Route(API + "/chat/usage", provider_usage, methods=["GET"]),
           Route(API + "/chat/providers/{provider}/models", provider_models, methods=["GET"]),
