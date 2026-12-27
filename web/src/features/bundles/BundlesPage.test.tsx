@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
@@ -65,6 +65,26 @@ test("по умолчанию — подборка amemo без файлов («
   expect(screen.queryByText("Отчёт для чтения")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
   expect(await screen.findByText(/заметок · \d+ объектов · \d+ файлов/)).toBeInTheDocument();
+});
+
+test("без статусов сказано, что войдёт; «Изменённые с» — с полуночи этого места", async () => {
+  const user = userEvent.setup();
+  let sent: { selection?: { statuses?: string[]; since?: string } } = {};
+  server.use(
+    http.post("/api/v1/bundles/export", async ({ request }) => {
+      sent = (await request.json()) as typeof sent;
+      return HttpResponse.error();
+    }),
+  );
+  await renderWithApp(<ExportForm />, "/bundles");
+  const statuses = within(await screen.findByRole("group", { name: "Статусы" }));
+  expect(statuses.queryByText("Все, кроме отклонённых")).toBeNull();
+  for (const box of statuses.getAllByRole("checkbox", { checked: true })) await user.click(box);
+  expect(statuses.getByText("Все, кроме отклонённых")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Изменённые с"), "2026-12-05");
+  await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
+  await screen.findByRole("alert");
+  expect(sent.selection).toMatchObject({ statuses: [], since: new Date(2026, 11, 5).toISOString() });
 });
 
 test("files left out of the bundle are named under the numbers", async () => {

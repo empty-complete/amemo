@@ -1,3 +1,5 @@
+import bundlesEn from "../features/bundles/i18n/en.json";
+import bundlesRu from "../features/bundles/i18n/ru.json";
 import dialogueEn from "../features/chat/dialogue-i18n/en.json";
 import dialogueRu from "../features/chat/dialogue-i18n/ru.json";
 import chatEn from "../features/chat/i18n/en.json";
@@ -48,6 +50,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(liveEn).sort()).toEqual(flat(liveRu).sort());
   expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
   expect(flat(connectionsEn).sort()).toEqual(flat(connectionsRu).sort());
+  expect(flat(bundlesEn).sort()).toEqual(flat(bundlesRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -63,6 +66,7 @@ test("ru и en имеют одинаковые ключи", () => {
     zoteroEn,
     refsEn,
     connectionsEn,
+    bundlesEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });
