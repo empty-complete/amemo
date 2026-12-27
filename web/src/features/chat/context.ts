@@ -1,6 +1,6 @@
 import { auth } from "../../api/auth";
 import type { components } from "../../api/schema";
-import { selectedWords, WIKI, wikiParts } from "../../ui/textMarks";
+import { selectedWords, WIKI, wikiParts, writtenWords } from "../../ui/textMarks";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
@@ -46,32 +46,42 @@ export function selectionRange(text: string, from: number, to: number) {
   return { start, end: start + Array.from(quote).length, quote };
 }
 
-const hide = (hidden: string) => " ".repeat(hidden.length);
-/** The stored text with spaces for what the page does not show: addresses of links, the marks of lists, tasks and
+/** Stands for a letter the page does not show; it may come between two letters of one word. */
+const HIDDEN = "\ue000";
+const hide = (words: string) => HIDDEN.repeat(words.length);
+/** The stored text without what the page does not show: addresses of links, the marks of headings, lists, tasks and
  * callouts, the line under the head of a table. Every letter keeps its place. */
 const withoutHidden = (text: string) =>
   text
-    .replace(WIKI, (_all, inside: string) => {
+    .replace(WIKI, (all, inside: string) => {
       const { from, till } = wikiParts(inside);
-      return `  ${hide(inside.slice(0, from))}${inside.slice(from, till)}${hide(inside.slice(till))}  `;
+      return hide(all.slice(0, from + 2)) + inside.slice(from, till) + hide(all.slice(till + 2));
     })
     .replace(/(?<=\])\([^()\n]*\)|!(?=\[)/g, hide)
     .replace(/^[ \t>|:-]+$/gm, hide)
-    .replace(/^(?:[ \t>]|(?:[-+*]|\d+[.)])[ \t]|\[[ xX]\][ \t]|\[![^[\]\n]+\][+-]?)+/gm, hide);
+    .replace(/^(?:[ \t>]|(?:#{1,6}|[-+*]|\d+[.)])[ \t]|\[[ xX]\][ \t]|\[![^[\]\n]+\][+-]?)+/gm, hide);
 
-/** Where drawn words stand in the stored text: signs of Markdown and spaces between the letters are passed over. */
-function storedPlaces(text: string, quote: string) {
+/** Where drawn words stand in the stored text. Signs of Markdown are passed over everywhere; spaces, lines and the
+ * bars of a table only between two words: the cells «1» and «5» are not «15». */
+function storedPlaces(text: string, words: string) {
   const shown = withoutHidden(text);
-  const words = quote.replace(/\s+/g, "");
-  const first = words.charAt(0);
+  const drawn = words.replace(/\s+/g, " ");
+  const first = drawn.charAt(0);
   const found: [number, number][] = [];
   for (let from = shown.indexOf(first); first && from >= 0; from = shown.indexOf(first, from + 1)) {
     let at = from;
     let n = 0;
-    for (; n < words.length && at < shown.length; at++)
-      if (shown[at] === words[n]) n++;
-      else if (!/[\s*_~=`#>|[\]\\]/.test(shown.charAt(at))) break;
-    if (n === words.length) found.push([from, at]);
+    let apart = false;
+    for (; n < drawn.length && at < shown.length; at++) {
+      const sign = shown.charAt(at);
+      const between = drawn[n] === " ";
+      if (between ? apart && sign === drawn[n + 1] : sign === drawn[n]) {
+        n += between ? 2 : 1;
+        apart = false;
+      } else if (between && /[\s|]/.test(sign)) apart = true;
+      else if (sign !== HIDDEN && !"*_~=`[]\\".includes(sign)) break;
+    }
+    if (n === drawn.length) found.push([from, at]);
   }
   return found;
 }
@@ -89,7 +99,14 @@ export function renderedRange(root: HTMLElement, text: string, selection: Select
     prefix.setEnd(range.startContainer, range.startOffset);
     from = prefix.toString().length;
   } else {
-    const [place, another] = storedPlaces(text, quote);
+    const words = quote.trim();
+    // twice on the page, be it in code or in an address: which of them is meant is not known
+    const page = writtenWords(root.cloneNode(true) as HTMLElement);
+    if (page.indexOf(words) !== page.lastIndexOf(words)) return null;
+    const places = storedPlaces(text, words);
+    // once on the page and twice in the text: «1*5» is not «15», its sign is drawn
+    const exact = places.filter(([start, end]) => text.slice(start, end) === words);
+    const [place, another] = exact.length ? exact : places;
     if (another) return null;
     if (place) return selectionRange(text, ...place);
     from = text.indexOf(quote);

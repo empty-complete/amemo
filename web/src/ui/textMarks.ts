@@ -64,9 +64,10 @@ export function parseCallout(line: string) {
   return { look: known?.look ?? ("note" as const), fold, lead, title, mark: line.length - title.length };
 }
 
-/** Написанные слова нарисованного куска: слово выноски без заголовка (data-drawn) страница добавила сама. */
+/** Написанные слова нарисованного куска: слово выноски без заголовка (data-drawn) и вторую, невидимую копию формулы
+ * страница добавила сама. */
 export function writtenWords(piece: DocumentFragment | HTMLElement) {
-  for (const word of piece.querySelectorAll("[data-drawn]")) word.remove();
+  for (const added of piece.querySelectorAll("[data-drawn], .katex-mathml")) added.remove();
   return piece.textContent ?? "";
 }
 

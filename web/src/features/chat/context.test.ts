@@ -92,6 +92,23 @@ it("finds the place of drawn words in the stored text", async () => {
   expect(await drawnOver("**5** м и `5` м", "5")).toBeNull();
 });
 
+it("gives a place only to the very words that were selected", async () => {
+  // two cells are two words, one cell is one
+  const table = "| Что | До | После |\n|---|---|---|\n| 1 | 5 | 15 |";
+  expect(await drawnOver(table, "15")).toBe("15");
+  expect(await drawnOver(table, "1", "5")).toBe("1 | 5");
+  expect(await drawnOver("**Болты** 1*5 и 15", "15")).toBe("15");
+  // what is not shown may stand between two letters, and the marks of a heading between two lines
+  const link = "[карта](https://example.org/a), лист 2";
+  expect(await drawnOver(link, "карта", "лист 2")).toBe(link.slice(1));
+  expect(await drawnOver("Трос\n\n## Мостик 2", "Трос", "Мостик 2")).toBe("Трос\n\n## Мостик 2");
+  // code and the address of a picture without words are shown: the same words stand there too
+  expect(await drawnOver("`rows[i](name)` берёт name", "name")).toBeNull();
+  expect(await drawnOver("![](https://example.org/b.png) и b.png", "b.png")).toBeNull();
+  // a formula stands on the page twice, once for the eye
+  expect(await drawnOver("Пролёт $L$ велик", "L")).toBe("L");
+});
+
 it("treats email and closed formulas as text", () => {
   expect(mentionAt("ann@example.com")).toBeNull();
   expect(mentionAt("$x$ = 2")).toBeNull();
