@@ -70,9 +70,9 @@ dev = ["pytest>=8", "pytest-xdist==3.9.0",  # CI: pytest -n 2 --dist loadfile (.
        "httpx2>=2.0",                    # клиент starlette.testclient
        "openapi-spec-validator>=0.8.4"]  # тест: контракт HTTP v1 — верный OpenAPI 3.1 (его ставит и linkml)
 embed = ["fastembed>=0.9.1,<0.10"]
-web = ["amemo-web==0.1.0a18",     # статика веб-UI, web/python; служба отдаёт по /ui. Версия — та же, что у amemo
+web = ["amemo-web==0.1.0a19",     # статика веб-UI, web/python; служба отдаёт по /ui. Версия — та же, что у amemo
        # публичный адрес для облачных чатов одной кнопкой (gate/, колёса под платформу; tools/gate.py)
-       "amemo-gate==0.1.0a18"]   # колеса под платформу нет — pip берёт колесо без файла помощника (только свой адрес)
+       "amemo-gate==0.1.0a19"]   # колеса под платформу нет — pip берёт колесо без файла помощника (только свой адрес)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

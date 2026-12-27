@@ -3,7 +3,7 @@ amemo/service/gate.sha256.json before it runs it."""
 from importlib import resources
 from pathlib import Path
 
-__version__ = "0.1.0a18"
+__version__ = "0.1.0a19"
 
 
 def binary() -> Path | None:

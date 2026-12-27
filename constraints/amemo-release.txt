@@ -1,4 +1,4 @@
-# amemo 0.1.0a18: versions and hashes of every third-party dependency of amemo[web,embed]
+# amemo 0.1.0a19: versions and hashes of every third-party dependency of amemo[web,embed]
 # (Python 3.12, Linux and Windows). Made at release time by python tools/release.py constraints
 # (uv pip compile --universal --generate-hashes); read by tools/pinned.py in the release target of the
 # Dockerfile and in tools/runtime.py. Attached to the release as amemo-constraints-<version>.txt.
