@@ -263,9 +263,9 @@ shows the key once and keeps only its hash. You can delete the key. After you re
 sign-in stops working and has to be made again.
 
 **What an app may do.** **Crystals** in the «…» menu of an app, a chat or a key sets **Read and write**, **Read** or
-**None** for all your own crystals, for all cloud ones, and for any crystal apart. **Agents** in the row of a crystal shows
-the same from the other side. A change works at once, without a new sign-in. A chat or a key does not see a crystal you
-make later until you open it there.
+**No access** for all your own crystals, for all cloud ones, and for any crystal apart. **Agents** in the row of a crystal
+shows the same from the other side. A change works at once, without a new sign-in. A chat or a key does not see a crystal
+you make later until you open it there.
 
 MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md).
 
