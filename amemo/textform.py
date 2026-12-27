@@ -16,10 +16,10 @@ from . import lang
 FIELDS = ("body", "description")                    # поля текста записи
 # В таблице перед чертой бывает обратная косая черта (web/src/ui/textMarks.ts). Код и формулы пропускаем целиком.
 _WIKI = re.compile(
-    r"(?m)^[ \t>]*(?:(?:[-*+]|\d+[.)]) +)?(?:(?P<fence>`{3,}|~{3,})[^\n]*"
-    r"[\s\S]*?(?:^[ \t>]*(?P=fence)[`~]*[ \t]*\r?$|\Z)|\$\$[\s\S]*?(?:\$\$|\Z))"
-    r"|(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)"
-    r"|\$\$[^\n]*?\$\$|\$(?!\s)(?:\\\$|[^$\n])+(?<!\s)\$(?!\d)"
+    r"(?m)^[ \t>]*(?:(?:[-*+]|\d+[.)]) +)?(?:(?P<fence>`{3,}(?![^\n]*`)|~{3,})[^\n]*"
+    r"[\s\S]*?(?:^[ \t>]*(?P=fence)[`~]*[ \t]*\r?$|\Z)|\$\$[\s\S]*?(?:\$\$[ \t]*\r?$|\Z))"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?:[^\n]|\n(?![ \t]*\r?\n))*?(?<!`)(?P=ticks)(?!`)"
+    r"|\$\$[^\n]*?\$\$|\$(?![\s$])(?:\\\$|[^$\n]|\n(?![ \t]*\r?\n))+(?<![\\\s])\$(?!\d)"
     r"|\\[\\`$\[]|!?\[[^\[\]\n]*\]\([^)\n]*\)"
     r"|\[\[(?P<to>[^\[\]\n|]+?)(?:\\?\|(?P<words>[^\[\]\n]*))?\]\]")
 LETTER = "A-Za-zА-Яа-яЁё"
@@ -75,7 +75,8 @@ def links(payload: dict):
                 to = m["to"].split("#", 1)[0].strip()
                 if to.startswith(("atm:", "ent:", "@")):
                     start = m.start("to") + len(m["to"]) - len(m["to"].lstrip())
-                    yield field, slot, start, to, (m["words"] or "").replace(r"\|", "|").strip()
+                    words = (m["words"] or "").replace(r"\|", "|").strip()
+                    yield field, slot, start, to, _nfc(words)
 
 
 def _near(units: list[str]) -> str:

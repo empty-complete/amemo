@@ -329,7 +329,6 @@ class _Level1:
             self.schema(f"{item.label}: record_id", ["record_id"], str(e))
             return
         t = item.target
-        from .. import visibility
         # облачный вызов: запись вне выдачи — «нет такой записи», как несуществующая (повтор ревью NEW-1)
         seen = visibility.sql(t) if t == "atom" else "TRUE"
         home_column = "crystal" if self.scoped else "NULL::uuid"
@@ -390,13 +389,11 @@ class _Level1:
         by_uuid = bool(UUID7.fullmatch(rest))
         by = "id" if by_uuid else "key"
         if by == "key" and self.scoped:
-            from .. import records
             try:
                 _, resolved = records.resolve(self.conn, ref, self.selected)
             except RecordError:
                 return None
             by, rest = "id", resolved
-        from .. import visibility
         home_column = "crystal" if self.scoped else "NULL::uuid"
         # A cloud edit can carry over an existing hidden UUID. Never resolve a
         # hidden label or use this exception to select the record being edited.
@@ -488,37 +485,47 @@ class _Level1:
         """Только добавленные ссылки, в том числе в тексте карточки и у Каталиста."""
         kept = Counter((ref, words) for _, _, _, ref, words in textform.links(before or {}))
         added = []
-        for field, slot, at, ref, words in textform.links(item.payload):
+        for key, slot, at, ref, words in textform.links(item.payload):
             if kept[ref, words]:
                 kept[ref, words] -= 1
                 continue
-            where = f"{item.label}: {field}.{slot}"
             if ref.startswith("@"):
-                if self.resolve(ref, where, "atom") is None:
-                    continue
-                item.text_refs.setdefault((field, slot), []).append((at, ref))
-                # Ссылка на правку в той же пачке не открывает ранее скрытую запись.
-                rid = self.items[self.names[ref]].record_id
-                if rid is None:
-                    continue
-                ref = f"atm:{rid}"
-            added.append((where, ref))
+                item.text_refs.setdefault((key, slot), []).append((at, ref))
+            added.append((f"{item.label}: {key}.{slot}", ref))
         if not added:
             return
         # Не preserving: разрешение сохранить старую ссылку в about не даёт права упомянуть её в новом тексте.
-        with _link_reader(self.conn, item.crystal):
-            asked = set()
-            for _, ref in added:
+        with _link_reader(self.conn, item.crystal) as allowed:
+            targets = {}
+            seen = set()
+            for ref in {ref for _, ref in added}:
+                if ref.startswith("@"):
+                    node = self.node(ref)
+                    if node is None or node.target != "atom":
+                        continue
+                    other = self.items[node.identity[1]]
+                    if not other.ok or other.crystal not in allowed or \
+                            (other.payload.get("scope") or {}).get("visibility") == "private":
+                        continue
+                    if other.record_id is None:
+                        if visibility.current_atoms() is None:
+                            seen.add(ref)
+                    else:
+                        targets[ref] = f"atm:{other.record_id}"
+                    continue
                 try:
                     records.parse_ref(ref)
                 except RecordError:
                     continue
-                asked.add(ref)
-            ids = records.resolve_many(self.conn, sorted(asked))
-            seen = {rid for rid, in self.conn.execute(
-                "SELECT atom_id FROM atom_current WHERE atom_id = ANY(%s::uuid[])", (list(ids.values()),))}
+                targets[ref] = ref
+            if targets:
+                ids = records.resolve_many(self.conn, sorted(set(targets.values())))
+                current = {rid for rid, in self.conn.execute(
+                    f"SELECT a.id FROM atom a JOIN {records.present_sql('a.id')} c ON true "
+                    f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}", (list(ids.values()),))}
+                seen.update(ref for ref, addr in targets.items() if ids.get(addr) in current)
             for where, ref in added:
-                if ids.get(ref) not in seen:
+                if ref not in seen:
                     msg = f"No such record {ref}. Use amemo_search or leave plain words."
                     self.add("violation", "ref_unknown", where, msg, ref=ref, skill=writing.SKILL)
 

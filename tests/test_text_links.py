@@ -3,7 +3,8 @@ import unicodedata
 
 import pytest
 
-from amemo import canon, check, crystals, identity, outgoing, records, search, sync_ids, textform, verbatim, visibility
+from amemo import canon, check, crystals, identity, outgoing, records, search, sync_ids, team, textform, verbatim
+from amemo import visibility
 from amemo.catalyst import scope
 from amemo.check import Proposal, level1
 from amemo.check.report import Report
@@ -26,11 +27,11 @@ def note(root, text):
     return {"kind": "note", "label": {"en": "Service plan"}, "body": {"en": text}, "about": [ref(root)]}
 
 
-def judge(kb, payload, *, agent=BOT, rid=None, outside=True, tidy=False):
+def judge(kb, payload, *, agent=BOT, rid=None, outside=True, tidy=False, crystal=None):
     report = Report()
     proposal = Proposal("atom", {"summary_plain": {"en": "Service"}, "basis": "assumed", **payload}, rid,
                         base_revision=1 if rid else None)
-    level1.check(kb, [proposal], [], report, agent=agent, outside=outside, tidy=tidy)
+    level1.check(kb, [proposal], [], report, agent=agent, outside=outside, tidy=tidy, crystal=crystal)
     return report
 
 
@@ -56,6 +57,18 @@ def test_an_unreadable_link_gets_the_same_refusal_as_a_missing_one(kb):
             assert any(i.code == "ref_unknown" and i.where.endswith("body.en") for i in report.violations())
 
 
+def test_a_program_on_either_side_of_a_cloud_crystal_can_only_link_inside_it(kb):
+    lab = cloud_crystal(kb)
+    mine = thing(kb, "North Hall")
+    there = twin(kb, mine, lab)
+    for root, other, crystal in [(there, mine, lab), (mine, there, None)]:
+        if crystal is None:
+            team.init(kb)
+        for rid in (root, other):
+            report = judge(kb, note(root, f"[[{ref(rid)}]]"), crystal=crystal)
+            assert any(i.code == "ref_unknown" for i in report.violations()) == (rid == other)
+
+
 def test_only_new_links_of_a_program_are_checked(kb):
     root = thing(kb, "North Hall")
     missing = f"[[atm:{uuid7()}]]"
@@ -67,6 +80,9 @@ def test_only_new_links_of_a_program_are_checked(kb):
         assert all(i.code != "ref_unknown" for i in report.issues)
     added = judge(kb, note(root, f"{missing} and {missing}"), rid=rid)
     assert [i.code for i in added.violations()] == ["ref_unknown"]
+    kept = note(root, "[[@gate|Cafe\u0301]]")
+    retained = judge(kb, {**kept, "body": {"en": "[[@gate|Cafe\u0301]] stays."}}, rid=write(kb, kept))
+    assert not retained.has_violations()
     link_in_text = f"[[atm:{uuid7()}|https://example.org/part]]"
     assert [i.code for i in judge(kb, note(root, link_in_text)).violations()] == ["ref_unknown"]
     card = {**old, "kind": "document", "bib": {"type": "document"}}
@@ -85,6 +101,7 @@ def test_search_and_vectors_read_the_words_of_the_link_in_both_languages():
 
 def test_link_scanner_keeps_plain_mentions_code_and_formulas():
     literal = ("@gate `[[@gate|G-4]]` ``[[@gate|`]]`` $[[@gate|G-4]]$\n"
+               "```[[@gate|G-4]]``` and $x +\n[[@gate|G-4]]$\n"
                "~~~md\n[[@gate|G-4]]\n~~~\n```\n[[@gate|G-4]]\n```\n$$\n[[@gate|G-4]]\n$$")
     text = literal + "\n\nCheck [[ @gate |G-4]]."
     assert list(textform.links({"body": {"en": text}})) == [("body", "en", text.rindex("@gate"), "@gate", "G-4")]
@@ -121,6 +138,10 @@ def test_batch_link_in_the_stored_text_hash_exact_copy_and_undo(kb, store, docs)
 def test_missing_batch_link_is_refused_only_to_a_program(kb, store, docs):
     payload = {"kind": "note", "label": {"en": "Service"}, "summary_plain": {"en": "Inspect the gate."},
                "body": {"en": "[[@gate|G-4]]"}, "basis": "assumed"}
+    private = {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}, "scope": {"visibility": "private"}}
+    report = Report()
+    level1.check(kb, [Proposal("atom", payload), Proposal("atom", private)], [], report, agent=BOT, outside=True)
+    assert any(i.code == "ref_unknown" and i.details["ref"] == "@gate" for i in report.violations())
     for who, received in [(BOT, False), (PERSON, False), (BOT, True)]:
         done = check.submit(kb, store, docs, [Proposal("atom", payload)], agent=who, outside=True, received=received)
         if who == BOT and not received:

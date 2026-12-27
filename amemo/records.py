@@ -418,15 +418,15 @@ def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], 
     body = {**payload}
     for path in canon.ref_fields(target):
         _replace(conn, body, path.split("."), refs, "", crystal)
-    for (field, slot), links in (text_refs or {}).items():
-        text = payload[field][slot]
+    for (key, slot), links in (text_refs or {}).items():
+        text = payload[key][slot]
         parts, last = [], 0
         for at, ref in links:
             if at < last or not text.startswith(ref, at):
-                raise RecordError(f"{field}.{slot}: the text changed after checking {ref}")
+                raise RecordError(f"{key}.{slot}: the text changed after checking {ref}")
             parts.extend((text[last:at], resolve_ref(conn, ref, refs, crystal)))
             last = at + len(ref)
-        body[field] = {**body[field], slot: "".join(parts) + text[last:]}
+        body[key] = {**body[key], slot: "".join(parts) + text[last:]}
     return body
 
 
