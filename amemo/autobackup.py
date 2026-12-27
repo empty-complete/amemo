@@ -1075,7 +1075,8 @@ def holds(version: dict, inventories: dict[str, dict], paths: dict[str, str]) ->
         rel = layout_path(ocfl_id(key))
         found = inventories.get(rel) or {"manifest": {}, "versions": {}}
         state = (found["versions"].get(f"v{n}") or {}).get("state") or {}
-        if list(state) == [sha] and any(paths.get(f"{rel}/{path}") == sha for path in found["manifest"].get(sha, [])[:1]):
+        content = found["manifest"].get(sha, [])[:1]
+        if list(state) == [sha] and any(paths.get(f"{rel}/{path}") == sha for path in content):
             return True
     return False
 

@@ -851,8 +851,9 @@ def test_what_the_near_half_says_when_it_cannot_be_read(pgdb, tmp_path, docs, mo
     settings.dsn = "postgresql://test:test@127.0.0.1:1/none"
     assert said() == ("failed", "database", None)
     settings.dsn = src
-    [copy] = [p for p in (tmp_path / "objects").rglob("*") if p.is_file() and p.read_bytes() == (docs / PDF).read_bytes()]
-    copy.unlink()
+    data = (docs / PDF).read_bytes()
+    [kept_copy] = [p for p in (tmp_path / "objects").rglob("*") if p.is_file() and p.read_bytes() == data]
+    kept_copy.unlink()
     assert said() == ("failed", "store", "СП 99.pdf")                    # restore would refuse such a copy
     assert not lists(chosen)
 
