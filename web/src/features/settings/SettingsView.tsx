@@ -12,6 +12,7 @@ import {
   above,
   addressOf,
   allows,
+  answers,
   found,
   HOME,
   type Need,
@@ -194,7 +195,6 @@ function Found({
   onOpen: (spot: Spot) => void;
 }) {
   const { t } = useTranslation();
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const path = (x: Setting) => {
     const to = resolve(x.at);
     return [placeOf(to.section).title, pageOf(to)?.title, x.label]
@@ -203,10 +203,7 @@ function Found({
   };
   const rows = SETTINGS.filter((x) => found(met, x))
     .map((x) => ({ ...x, path: path(x) }))
-    .filter((x) => {
-      const text = `${x.path} ${x.words ?? ""}`.toLowerCase();
-      return words.every((w) => text.includes(w));
-    });
+    .filter((x) => answers(query, `${x.path} ${x.words ?? ""}`));
   return (
     <section className="settings__group" aria-label={t("settings.search")}>
       {!rows.length && (

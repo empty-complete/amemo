@@ -197,11 +197,18 @@ export const SETTINGS: readonly Setting[] = [
   { id: "person-card", at: "profile", label: "settings.card", words: "pass card", needs: ["own"] },
   { id: "computers", at: "profile", label: "identity.computers", words: "devices ноутбук", needs: ["own"] },
   { id: "people", at: "profile/people", words: "знакомы контакты contacts", needs: ["own"] },
-  { id: "about", at: "profile", label: "settings.who", words: "выйти служба sign out service" },
+  {
+    id: "about",
+    at: "profile",
+    label: "settings.who",
+    words: "выйти служба о службе sign out about the service",
+  },
   {
     id: "crystals",
     at: "storage",
-    words: "хранилище storage создать переименовать влить удалить create rename merge delete облачный cloud",
+    words:
+      "хранилище storage создать переименовать влить в другой кристалл удалить облачный " +
+      "create rename merge into another crystal delete cloud",
   },
   {
     id: "projects",
@@ -209,7 +216,12 @@ export const SETTINGS: readonly Setting[] = [
     label: "crystals.projects_title",
     words: "папки проектов привязать project folders bind .amemo.toml git",
   },
-  { id: "base", at: "storage", label: "nav.base", words: "служебные сведения копии technical details backup" },
+  {
+    id: "base",
+    at: "storage",
+    label: "nav.base",
+    words: "служебные сведения копии technical details backup",
+  },
   {
     id: "bundles",
     at: "storage",
@@ -254,15 +266,15 @@ export const SETTINGS: readonly Setting[] = [
     id: "connections",
     at: "apps",
     words:
-      "подключения connections подключить connect облачные чаты cloud chats адрес address " +
+      "подключения connections подключить всё connect all облачные чаты cloud chats адрес address " +
       "mcp плагин plugin коннектор connector токен token claude codex chatgpt cursor gemini kimi",
   },
   {
     id: "keeper",
     at: "keeper",
     words:
-      "провайдер модель усилие проверять фоновая работа расходы память " +
-      "provider model effort check background work costs memory",
+      "провайдер модель усилие проверять другой моделью фоновая работа расходы память " +
+      "provider model effort check with another model background work costs memory",
   },
   {
     id: "usage",
@@ -289,18 +301,33 @@ export const SETTINGS: readonly Setting[] = [
     id: "semantic",
     at: "semantic",
     label: "docset.search",
-    words: "документы и поиск смысловой поиск модель documents and search semantic search model",
+    words: "документы и поиск смысловой поиск модель поиска documents and search semantic search model",
     needs: ["documents"],
   },
-  { id: "dictation", at: "general/dictation", words: "голос речь микрофон voice speech microphone whisper" },
+  {
+    id: "dictation",
+    at: "general/dictation",
+    words:
+      "голос речь микрофон язык речи модель модели распознавания речи hugging face " +
+      "voice speech microphone spoken language transcription models whisper",
+  },
   { id: "keys", at: "general/keys", words: "горячие клавиши hotkeys shortcuts" },
   {
     id: "version",
     at: "updates",
     label: "updates.row",
-    words: "версия и обновления обновить автоматически релиз version and updates update automatically release",
+    words:
+      "версия и обновления обновить обновлять автоматически релиз " +
+      "version and updates update automatically release",
   },
 ];
+
+/** The rule of the search: every word of the query stands somewhere in the text, in any order. */
+export const answers = (query: string, text: string): boolean =>
+  query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.toLowerCase().includes(word));
 
 /** A setting is found only where its place is open to the person. */
 export const found = (met: ReadonlySet<Need>, setting: Setting): boolean =>

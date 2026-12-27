@@ -1,5 +1,5 @@
 import type { components } from "../../api/schema";
-import { found, HOME, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
+import { answers, found, HOME, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
 import { CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
 
 type Session = components["schemas"]["Session"];
@@ -67,6 +67,22 @@ test("every setting stands in a place that opens, and every address it names is 
     // an address nobody knows would silently lead to «Профиль»
     if (setting.at !== "profile") expect(resolve(setting.at), setting.id).not.toEqual(HOME);
   }
+});
+
+// the names on the buttons and in the rows behind «›», and the names of a19: a place alone does not show them
+test.each([
+  ["about", "О службе", "About the service"],
+  ["crystals", "Влить в другой кристалл", "Merge into another crystal"],
+  ["connections", "Подключить всё", "Connect all"],
+  ["keeper", "Проверять другой моделью", "Check with another model"],
+  ["semantic", "Модель поиска", "Search model"],
+  ["dictation", "Модели распознавания речи", "Transcription models"],
+  ["dictation", "Язык речи", "Spoken language"],
+  ["version", "Обновлять автоматически", "Update automatically"],
+] as const)("the search finds %s by «%s» and «%s»", (id, ru, en) => {
+  const words = SETTINGS.find((x) => x.id === id)?.words ?? "";
+  expect([answers(ru, words), answers(en, words)]).toEqual([true, true]);
+  expect(answers(`${ru} нет`, words)).toBe(false);
 });
 
 test("what a team server refuses is not found either", () => {
