@@ -1,6 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { newId } from "../../mocks/db";
+import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import type { Summary } from "./listRows";
@@ -28,7 +30,7 @@ test("tags and partial rows stay available across a failed page, counts wait for
       const cursor = q.get("cursor");
       pages.push(cursor ?? "first");
       if (!cursor) return HttpResponse.json({ items: [row("vera")], total: 2, next_cursor: "more" });
-      if (pages.length === 2) return HttpResponse.error();
+      if (pages.length === 2) return problem(503, "unavailable");
       return HttpResponse.json({ items: [{ ...row("lev"), tags: ["лес", "поле"] }], total: 2 });
     }),
   );
@@ -59,7 +61,8 @@ test("writer names use the visible row or one lookup, and closing stops the next
       const q = new URL(request.url).searchParams;
       if (q.has("author")) {
         calls.push(`${q.get("author")} ${q.get("limit")}`);
-        return HttpResponse.json({ items: [{ ...row("lev"), person: { name: "Лев" } }] });
+        const person = { uid: newId("obj"), name: "Лев" };
+        return HttpResponse.json({ items: [{ ...row("lev"), person }] });
       }
       calls.push(q.get("cursor") ?? "first");
       if (!q.has("cursor")) return HttpResponse.json({ items: [row("anya")], next_cursor: "next" });

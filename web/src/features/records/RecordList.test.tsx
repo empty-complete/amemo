@@ -4,7 +4,8 @@ import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { api, data } from "../../api/client";
 import type { RecordFilter } from "../../api/queries";
-import { db } from "../../mocks/db";
+import { db, newId } from "../../mocks/db";
+import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
@@ -30,11 +31,23 @@ test("active records alone, no status word on an ordinary row", async () => {
 test("a value replaces its kind and only a missing quote carries the warning", async () => {
   const first = db.records[0];
   if (!first) throw new Error("нет образцов");
-  Object.assign(first, { value: { text: "25", unit: "m" } });
+  Object.assign(first, { value: { value_text: "25", unit: "m" } });
   server.use(
     http.get("/api/v1/review/queue", () =>
       HttpResponse.json({
-        items: [{ ref: first.ref, reason: "source_changed", details: { issues: ["quote_not_found"] } }],
+        items: [
+          {
+            id: newId("obj"),
+            ref: first.ref,
+            state: "queued",
+            created_at: first.recorded_at,
+            reason: "source_changed",
+            details: { issues: ["quote_not_found"] },
+          },
+        ],
+        next_cursor: null,
+        counts: { total: 1, person: 1, model: 0 },
+        facets: { docs: [], about: [] },
       }),
     ),
   );
@@ -419,22 +432,46 @@ test("clearing the selection also clears the starting row for Shift-click", asyn
   expect(rows.filter((row) => (row as HTMLInputElement).checked)).toEqual([rows[3]]);
 });
 
+function tagView(ref: string, payload: object, revision = 1) {
+  const view = db.views[ref] ?? Object.values(db.views)[0];
+  if (!view) throw new Error("нет образцов");
+  return HttpResponse.json({ ...view, ref, revision, payload });
+}
+
+function submitted(id: string, refs: string[]) {
+  const records = refs.map((ref) => ({ ref, record_id: ref.slice(4), target: "atom" }));
+  return HttpResponse.json({ changeset_id: id, complete: true, records, queued: [], report: {} });
+}
+
+function reverted(id: string) {
+  return HttpResponse.json({
+    changeset_id: newId("obj"),
+    reverted: id,
+    retired: [],
+    restored: [],
+    declined: [],
+    skipped: [],
+    links: 0,
+  });
+}
+
 test("Tag keeps the body, existing tags and base revision, then Undo restores the tick", async () => {
   const user = userEvent.setup();
   const first = db.records[0];
   if (!first) throw new Error("нет образцов");
   const payload = { kind: "note", tags: ["лист"], body: { ru: "Текст" } };
+  const batch = newId("obj");
   const submit = vi.fn();
   const undo = vi.fn();
   server.use(
-    http.get("/api/v1/records/:ref", () => HttpResponse.json({ revision: 3, payload })),
+    http.get("/api/v1/records/:ref", () => tagView(first.ref, payload, 3)),
     http.post("/api/v1/submit", async ({ request }) => {
       submit(await request.json());
-      return HttpResponse.json({ changeset_id: "batch", records: [{ ref: first.ref }] });
+      return submitted(batch, [first.ref]);
     }),
     http.post("/api/v1/changesets/:id/revert", ({ params }) => {
       undo(params.id);
-      return HttpResponse.json({ skipped: [] });
+      return reverted(String(params.id));
     }),
   );
   await renderWithApp(<FilterHarness />);
@@ -457,7 +494,7 @@ test("Tag keeps the body, existing tags and base revision, then Undo restores th
   });
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByText("Выбрано 1")).toBeInTheDocument();
-  expect(undo).toHaveBeenCalledWith("batch");
+  expect(undo).toHaveBeenCalledWith(batch);
 });
 
 test("Tag submits one packet per crystal, counts a refusal and undoes both successful packets", async () => {
@@ -469,20 +506,22 @@ test("Tag submits one packet per crystal, counts a refusal and undoes both succe
   db.crystals.push({ id: other, name: "Папирус", main: false, created_at: "2026-12-01T10:00:00Z" });
   db.placement[b.ref] = other;
   db.placement[c.ref] = TEAM;
+  const own = newId("obj");
+  const cloud = newId("obj");
   const packets: string[][] = [];
   const undone: string[] = [];
   server.use(
-    http.get("/api/v1/records/:ref", () => HttpResponse.json({ revision: 1, payload: { kind: "note" } })),
+    http.get("/api/v1/records/:ref", ({ params }) => tagView(String(params.ref), { kind: "note" })),
     http.post("/api/v1/submit", async ({ request }) => {
       const { proposals } = (await request.json()) as { proposals: { record_id: string }[] };
       const refs = proposals.map((p) => `atm:${p.record_id}`);
       packets.push(refs);
-      if (refs.includes(b.ref)) return HttpResponse.json({}, { status: 409 });
-      return HttpResponse.json({ changeset_id: refs.includes(c.ref) ? "cloud" : "own", records: proposals });
+      if (refs.includes(b.ref)) return problem(409, "version_conflict");
+      return submitted(refs.includes(c.ref) ? cloud : own, refs);
     }),
     http.post("/api/v1/changesets/:id/revert", ({ params }) => {
       undone.push(String(params.id));
-      return HttpResponse.json({ skipped: [] });
+      return reverted(String(params.id));
     }),
   );
   await renderWithApp(<FilterHarness />);
@@ -497,7 +536,7 @@ test("Tag submits one packet per crystal, counts a refusal and undoes both succe
   expect(packets).toEqual([[a.ref, d.ref], [b.ref], [c.ref]]);
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByText("Выбрано 4")).toBeVisible();
-  expect(undone).toEqual(["own", "cloud"]);
+  expect(undone).toEqual([own, cloud]);
 });
 
 test("put away reports the skipped part, rolls back only done and restores the ticks", async () => {
