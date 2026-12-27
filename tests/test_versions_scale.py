@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, crystals, db, embed, folders, recipes, records, review, search
+from amemo import api, crystals, db, embed, find, folders, recipes, records, review, search
 from amemo.catalyst import credits
 from amemo.check import Proposal, level1, level4
 from amemo.check.report import Report
@@ -29,6 +29,10 @@ LIMIT = 1.3
 # (2.53 s on the slow runner)
 FIRST_LIMIT = 3.0
 FIRST = "summary, first (finds the pairs)"
+# the search window asks at every letter; above this the titles need an index
+FIND_LIMIT = 0.3
+FIND = "search window"
+WINDOW = 10_000
 PERSON = "person:ann"
 INITIALS = "АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭ"                # 25: with a second one, 625 people of one surname
 
@@ -68,6 +72,39 @@ def timed(name: str, call, times: dict):
         best = took if best is None else min(best, took)
     times[name] = best
     return out
+
+
+def plan(kb, monkeypatch, name: str, call, having: str = "") -> None:
+    """Print how PostgreSQL ran the longest statement of a call, of those that hold the text having."""
+    asked, plain = [], kb.execute
+    with monkeypatch.context() as watched:
+        watched.setattr(kb, "execute", lambda q, *args, **kw: (asked.append((q, args)), plain(q, *args, **kw))[1])
+        call()
+    query, args = max((one for one in asked if having in str(one[0])), key=lambda one: len(str(one[0])))
+    print(f"\nplan of {name}:")
+    for (line,) in kb.execute("EXPLAIN (ANALYZE, BUFFERS) " + query, *args).fetchall():
+        print(f"  {line[:160]}")
+
+
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
+def test_the_search_window_answers_a_letter_in_time(scale_kb, monkeypatch):
+    """GET /find at 10 000 records: a title, one letter, words that stand only in the text of every record, a word of
+    no record (every step runs), a filter. The plans of the titles and of the words are printed: an index is made only
+    when they show the need."""
+    kb, times = scale_kb, {}
+    many(kb, [note(i) for i in range(WINDOW)], check_report=package_report())
+    kb.execute("ANALYZE")                      # a living base has its statistics from autovacuum
+    for name, asked in (("a title", {"q": "Запись 12"}), ("one letter", {"q": "з"}), ("words", {"q": "порядок обх"}),
+                        ("nothing", {"q": "насосная"}), ("a filter", {"q": "обх", "tag": ["t7"]}),
+                        ("a filter alone", {"tag": ["t7"]})):
+        found = timed(name, lambda: find.find(kb, **asked), times)
+        assert bool(found["records"]["items"]) == (name != "nothing"), name
+    plan(kb, monkeypatch, "the titles", lambda: find.find(kb, "Запись 12"), "search_code")
+    plan(kb, monkeypatch, "the words", lambda: find.find(kb, "порядок обх"), "ts_rank_cd")
+    print(f"\nsearch window at {WINDOW} records (seconds):")
+    for name, took in times.items():
+        print(f"  {name}: {took:.3f}")
+    assert max(times.values()) < FIND_LIMIT, times
 
 
 @pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
@@ -116,16 +153,6 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
                 parts[name] = parts.get(name, 0.0) + time.perf_counter() - t0
         monkeypatch.setattr(owner, name, call)
 
-    def explained(name, call):                 # how PostgreSQL ran the longest statement of a call
-        asked, plain = [], kb.execute
-        with monkeypatch.context() as watched:
-            watched.setattr(kb, "execute", lambda q, *args, **kw: (asked.append((q, args)), plain(q, *args, **kw))[1])
-            call()
-        query, args = max(asked, key=lambda one: len(str(one[0])))
-        print(f"\nplan of {name}:")
-        for (line,) in kb.execute("EXPLAIN (ANALYZE, BUFFERS) " + query, *args).fetchall():
-            print(f"  {line[:160]}")
-
     def proposed(body):                        # a new record as the check of a package sees it
         batch = level1.check(kb, [Proposal("atom", body)], [], Report())
         assert batch.items[0].ok
@@ -151,7 +178,8 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     graph = timed("map", lambda: api.graph(kb), times)
     assert graph["nodes"]
     page = timed("list of all crystals", lambda: api.record_list(kb, limit=50), times)
-    explained("who wrote the records of a page", lambda: credits.current(kb, [r["ref"] for r in page["items"]]))
+    plan(kb, monkeypatch, "who wrote the records of a page",
+         lambda: credits.current(kb, [r["ref"] for r in page["items"]]))
     # who wrote a text is asked of every record of the base here: printed, not bounded
     found = timed("  list, the filter «Агенты»",
                   lambda: api.record_list(kb, author="agents", owner=PERSON, limit=50), times)
@@ -164,7 +192,7 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     # the own one are one record
     counted = timed("count of an export", lambda: api.bundle_count(kb, selection={}, private=True), times)
     assert counted == {"records": 2 * N + 2 * EQUAL, "outdated": 0, "private": 0}
-    explained("the count of an export", lambda: api.bundle_count(kb, selection={}, private=True))
+    plan(kb, monkeypatch, "the count of an export", lambda: api.bundle_count(kb, selection={}, private=True))
     counted = timed("count of an export, one tag", lambda: api.bundle_count(kb, selection={"tags": ["t7"]}), times)
     assert counted["records"] == 2 * N // 50
     two = ["mine", "agents"]                                      # printed, as the filter «Агенты» above
@@ -179,6 +207,11 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     found = timed("suggestions whose newest matches are cloud rows", lambda: api.suggest(kb, q="Запись 2"), times)
     own = {f"atm:{m}" for m in mine}
     assert found and all(s["ref"] in own for s in found)
+    # the same window over the whole base, versions folded; the tags are read by the query of GET /tags, printed only
+    for q in ("запись", "Запись 1234", "порядок обх"):
+        shown = timed(f"{FIND}: {q}", lambda: find.find(kb, q, groups=["records"]), times)["records"]["items"]
+        assert shown and len({item["ref"] for item in shown}) == len(shown)
+    timed(f"  {FIND}: tags", lambda: find.find(kb, "t1", groups=["tags"]), times)
     # slow before round 4 already, at the same size (probe of f5fd0a81: 1.5 s and 239 s): printed, not bounded here;
     # the fold of versions adds no pass over the base to them
     for name, call in (("role summary", lambda: api.graph_roles(kb, owner=PERSON)),
@@ -221,7 +254,7 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
                        "LIMIT 2000").fetchall()
     embed._write_embeddings(kb, model, texts, [fake.vector(t[3]) for t in texts])
     kb.execute("UPDATE embedding_model SET active = true WHERE id = %s", (model[0],))
-    explained(f"the check by meaning, {len(texts)} vectors", lambda: search._vector(
+    plan(kb, monkeypatch, f"the check by meaning, {len(texts)} vectors", lambda: search._vector(
         kb, fake.vector("Запись об обходе"), model[0], target="atom", kind="note", statuses=level4.LIVE, cards=False))
     # the update 0082 falls on the first start: the table of the packages is written anew and an index is built
     size = kb.execute("SELECT pg_size_pretty(pg_total_relation_size('changeset'))").fetchone()[0]
@@ -234,7 +267,8 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
-    slow = {k: v for k, v in times.items() if v > (FIRST_LIMIT if k == FIRST else LIMIT) and not k.startswith(" ")}
+    slow = {k: v for k, v in times.items() if not k.startswith(" ")
+            and v > (FIRST_LIMIT if k == FIRST else FIND_LIMIT if k.startswith(FIND) else LIMIT)}
     assert not slow, slow
 
 
