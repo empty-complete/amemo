@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
+import { MAIN_CRYSTAL } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
@@ -10,6 +11,7 @@ import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import { ownerKey, visible } from "../chat/context";
 import { liveStream } from "../live/stream";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
@@ -841,6 +843,32 @@ test("words in description are the text of the record, and a save puts them into
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ body: { ru: words }, summary_plain: { ru: "Отвес мачты М-2" } });
   expect(sent[0]).not.toHaveProperty("description");
+});
+
+test("the chat is offered both texts of a record, each from the field it stands in", async () => {
+  const payload = {
+    kind: "note",
+    label: { ru: "Отвес мачты" },
+    body: { ru: "Замерили в июне." },
+    description: { ru: "Считали по нормам." },
+    basis: "author",
+  };
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...views[N1], payload, crystal: { id: MAIN_CRYSTAL, name: "Основной" } }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  const offered = () =>
+    visible(ownerKey(session.base, session.agent)).map((e) =>
+      e.kind === "source" ? [e.source.field, e.source.quote] : [e.kind],
+    );
+  await waitFor(() =>
+    expect(offered()).toEqual([
+      ["body", "Замерили в июне."],
+      ["description", "Считали по нормам."],
+    ]),
+  );
 });
 
 const DRAFT = draftKey("edit", N1);

@@ -10,7 +10,7 @@ import type { components } from "../../api/schema";
 import { creditName, formatDate } from "../../ui/format";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { langOf, pickText, slotOf } from "../../ui/lang";
+import { type Lang, langOf, pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import {
@@ -727,25 +727,23 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const summary = summaryOf(p, lang);
   const body = textOf(p, lang);
   const scopeKey = ownerKey(session.data?.base, session.data?.agent);
-  const field: Source["field"] =
-    (["body", "description", "summary_plain"] as const).find((x) => pickText(p[x], lang)) ?? "label";
-  const slot = slotOf(p[field], lang);
-  const text = pickText(p[field], lang);
+  // what stands for the whole record in the chat: its text, a piece for each field that holds a part of it, else its
+  // summary, else its title (as orchestrator.whole of the service)
+  const whole = useMemo(() => {
+    const text: { field: Source["field"]; slot: Lang | null; text: string }[] = wholePieces(p, lang);
+    const other = (["summary_plain", "label"] as const).find((x) => pickText(p[x], lang));
+    return text.length || !other
+      ? text
+      : [{ field: other, slot: slotOf(p[other], lang), text: pickText(p[other], lang) }];
+  }, [p, lang]);
   const [picked, setPicked] = useState<{ key: string; entry: Entry } | null>(null);
-  const contextKey = JSON.stringify([view.ref, view.revision, editing, text, slot, scopeKey]);
+  const contextKey = JSON.stringify([view.ref, view.revision, editing, whole, scopeKey]);
   const noteSource = useMemo(
     () =>
-      slot && view.crystal
-        ? {
-            atom: uuid,
-            crystal: view.crystal.id,
-            number: view.revision,
-            revision: view.revision_id,
-            field,
-            language: slot,
-          }
+      view.crystal
+        ? { atom: uuid, crystal: view.crystal.id, number: view.revision, revision: view.revision_id }
         : null,
-    [uuid, view.crystal, view.revision, view.revision_id, field, slot],
+    [uuid, view.crystal, view.revision, view.revision_id],
   );
   const pick = useCallback(
     (place: TextPlace | null, unsaved: string) => {
@@ -777,27 +775,28 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const noteEntries = useMemo<Entry[]>(() => {
     if (!session.data?.owner || !noteSource) return [];
     if (picked?.key === contextKey) return [picked.entry];
-    // as much as a selection by hand may hold (the service takes the same for a whole record)
-    const quote = Array.from(text).slice(0, WHOLE_RECORD).join("");
-    return !quote
-      ? []
-      : queued
-        ? [{ kind: "draft", quote }]
-        : [
+    // as much of a field as a selection by hand may hold (the service takes the same for a whole record)
+    const start = (text: string) => Array.from(text).slice(0, WHOLE_RECORD).join("");
+    if (queued) {
+      const quote = start(whole.map((x) => x.text).join("\n\n"));
+      return quote ? [{ kind: "draft", quote }] : [];
+    }
+    return whole.flatMap(({ field, slot, text }): Entry[] => {
+      const quote = start(text);
+      const place = { start: 0, end: Array.from(quote).length, quote };
+      return slot
+        ? [
             {
               kind: "source",
               wholeAtom: true,
               passive: true,
               title: label || undefined,
-              source: {
-                ...noteSource,
-                start: 0,
-                end: Array.from(quote).length,
-                quote,
-              },
+              source: { ...noteSource, field, language: slot, ...place },
             },
-          ];
-  }, [session.data?.owner, noteSource, picked, contextKey, text, queued, label]);
+          ]
+        : [];
+    });
+  }, [session.data?.owner, noteSource, picked, contextKey, whole, queued, label]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
   const exposure = askOwn && (
