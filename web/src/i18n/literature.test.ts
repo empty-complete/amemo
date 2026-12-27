@@ -1,5 +1,6 @@
 // The texts of the literature work (spec 2026-12-24-amemo-literature-design, chapters 3 and 12; plan, rule 3.3):
-// П2.9 — a button label is at most two words, no «агент» / "agent", no «бета» / "beta", every key in both languages;
+// П2.9 — a button label is at most two words, no «бета» / "beta", every key in both languages (a program is
+// «агент» / "agent", never AI: glossary.json);
 // П3.3 — «Ключ» / "key" never names the cite label (on screen it is «Метка» / "Cite label"; «Ключ» is only the
 // person's own key); П2.7 — every button label (a key under a `do` section) is pressed in at least one test of web/e2e.
 import en from "./en.json";
@@ -104,8 +105,8 @@ test("П2.9: a button label is at most two words", () => {
   expect(long).toEqual([]);
 });
 
-test("П2.9: no «агент» / agent and no «бета» / beta", () => {
-  const banned = /(?<!\p{L})(агент|agent|бета|beta)/iu;
+test("П2.9: no «бета» / beta", () => {
+  const banned = /(?<!\p{L})(бета|beta)/iu;
   const hits = texts.flatMap((t) =>
     all(t)
       .filter((s) => banned.test(s))

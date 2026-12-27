@@ -10,12 +10,13 @@ function Shown() {
   return <span data-testid="open">{usePersonPage() ?? ""}</span>;
 }
 
-test("a text of an agent: the bubble holds only the model, a screen reader hears «Анна, агент»", async () => {
+test("a text of an agent: the bubble says «агент», its tooltip and the screen reader name the model", async () => {
   const { container } = await renderWithApp(
     <Author name="Анна" agent="model:claude-code" model="claude-opus-5-6" effort="xhigh" lang="ru" />,
   );
   expect(container.querySelector(".author__ai")?.getAttribute("title")).toBe("Opus 5.6 XHigh");
-  expect(container.textContent).not.toMatch(/Claude Code|агент|agent/i);
+  expect(container.querySelector(".author__ai")?.textContent).toBe("агент");
+  expect(container.textContent).not.toMatch(/Claude Code/i);
   expect(container.querySelector(".sr-only")?.textContent).toBe(", агент, Opus 5.6 XHigh");
 });
 

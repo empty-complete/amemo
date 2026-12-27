@@ -1,5 +1,5 @@
 // The one way an author is shown: the name; an agent's work gets a small raised «агент» bubble at the right of the name
-// (the same letters in Russian and English); its tooltip is only the model with its effort («Opus 5.6 XHigh»), and an
+// (“agent” in English); its tooltip is only the model with its effort («Opus 5.6 XHigh»), and an
 // unknown model gives no tooltip — never the program's name; screen readers hear «Анна, агент» (and the model when it is
 // known). A model with no known person is named by its model, else by its client, with the same bubble. The Catalyst
 // keeps its outline mark and its name, without the bubble. Plain text (tooltips, aria, search) uses agentName in
