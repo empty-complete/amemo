@@ -36,7 +36,9 @@ test("the client carries X-Amemo-Door to each address that wants it, and to no o
     params: { path },
     body: { uid: path.id, to: "K", window: "w1" },
   });
+  await api.GET("/crystals/{id}/about/owner", { params: { path, query: { uid: path.id } } });
+  await api.GET("/crystals/{id}/about", { params: { path } });
   await api.POST("/people/me/show", { body: {} });
   const doors = fetch.mock.calls.map(([request]) => (request as Request).headers.get("X-Amemo-Door"));
-  expect(doors).toEqual(["door-value", "door-value", "door-value", "door-value", null]);
+  expect(doors).toEqual([...Array(5).fill("door-value"), null, null]);
 });

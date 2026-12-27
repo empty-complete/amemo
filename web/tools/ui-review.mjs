@@ -185,7 +185,7 @@ async function open(page, path, settle = 1200) {
 }
 
 /** The addresses that want the door, as DOORS of src/api/client.ts. */
-const DOORS = /^\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/moved$)/;
+const DOORS = /^\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/(moved|owner)$)/;
 
 /** The requests that need the private key carry the door of the keys folder, as in the desktop app: the state
  * folder of each service comes in REVIEW_STATES («address=folder …»), and the service makes the file at the first

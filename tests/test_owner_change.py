@@ -216,13 +216,21 @@ def test_a_new_member_meets_the_present_owner_and_the_address_left_by_the_former
 
 # --- the addresses of the own service ---
 
-def test_the_change_is_signed_only_in_a_window_of_its_own(start, kb):
+def test_the_change_is_signed_only_in_a_window_of_its_own(start, kb, monkeypatch):
     person, at = start(person=True), f"{V1}/crystals/{uuid.uuid4()}/about/owner"
     contracted = "/crystals/{id}/about/owner"
-    uid = str(uuid.uuid4())
+    uid, to = str(uuid.uuid4()), _key().id
+    monkeypatch.setattr(api, "crystal_owner_to", lambda *args, **more: {"to": to})
+
+    def ask():
+        return contract.check(person.get(at, params={"uid": uid}), contracted, "get")["to"]
     # no key on this computer: nothing to sign, and no server is asked
-    assert contract.check(person.get(at, params={"uid": uid}), contracted, "get") == {"to": None}
-    body = {"uid": uid, "to": _key().id, "window": window(person, "moved")}
+    assert ask() is None
+    assert person.post(f"{V1}/identity/make").status_code == 200
+    assert ask() == to
+    body = {"uid": uid, "to": to, "window": window(person, "moved")}
     problem(person.post(at, json=body), 403, "window", contracted, "post")
+    # a plain browser without the code would only be refused, so the change goes without a signature
     del person.headers["X-Amemo-Door"]
     problem(person.post(at, json=body), 403, "door", contracted, "post")
+    assert ask() is None

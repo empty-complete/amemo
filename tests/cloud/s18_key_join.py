@@ -124,7 +124,7 @@ def _road(world, server, second):
             wait(f"{m.key} remembers the first owner", lambda m=m: followed(m) == first, timeout=60)
         alex.request("PATCH", f"/api/v1/crystals/{crystal}/team/members/{anna.uid}", {"role": "admin"})
         alex.exchange()
-        to = alex.get(f"{about}/owner", uid=anna.uid)["to"]
+        to = alex.request("GET", f"{about}/owner", params={"uid": anna.uid}, extra=_door(alex))["to"]
         check(to == document["id"], "the hand-over is not for the id of Anna's key", to)
         page = alex.request("POST", f"{about}/owner", {"uid": anna.uid, "to": to, "window": _window(alex, "owner")},
                             extra=_door(alex))

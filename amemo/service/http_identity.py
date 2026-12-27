@@ -47,6 +47,15 @@ def _person(request: Request, what: str, *, door: bool = True) -> None:
         raise problems.Problem(403, "door", f"{what} is done only in the amemo app of this computer's user")
 
 
+def signs(request: Request, what: str) -> bool:
+    """Подпишет ли служба ключом по просьбе этой страницы: условия _person ответом, а не отказом (a20)."""
+    try:
+        _person(request, what)
+    except problems.Problem:
+        return False
+    return True
+
+
 def _door_ok(request: Request) -> bool:
     """Заголовок X-Amemo-Door совпал со значением двери (keyfile.door)."""
     settings = request.app.state.settings

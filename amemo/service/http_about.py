@@ -221,14 +221,16 @@ async def crystal_moved_sign(request: Request) -> JSONResponse:
 
 async def crystal_owner_to(request: Request) -> JSONResponse:
     """GET /crystals/{id}/about/owner?uid=…: the id «Назначить владельцем» signs for, or null — the change goes
-    without a signature: the key of this computer is not the owner's or does not open."""
+    without a signature: the key of this computer is not the owner's or does not open, or this page may not use it (a
+    plain browser without the code: http_identity.signs), where the POST would only be refused."""
     from .. import api, keyfile
+    from . import http_identity
     session.person_only(request, PERSON)
     cid, uid = request.path_params["id"], request.query_params.get("uid")
     agent, state = request.state.agent, request.app.state.settings.state
 
     def run(conn):
-        if keyfile.peek(state)["state"] not in ("open", "locked"):
+        if keyfile.peek(state)["state"] not in ("open", "locked") or not http_identity.signs(request, PERSON):
             return {"to": None}
         return api.crystal_owner_to(conn, cid, uid, agent=agent)
     return JSONResponse(await _about_call(request, run), headers={"Cache-Control": "no-store"})

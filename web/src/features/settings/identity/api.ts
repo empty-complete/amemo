@@ -51,12 +51,13 @@ export async function withWindow<T>(
   });
 }
 
-// keys-4: in a plain browser the first 403 door asks for the code once (DoorCode, mounted in the Profile)
-let askDoor: (() => Promise<string | null>) | null = null;
+// keys-4: in a plain browser the first 403 door asks for the code once (DoorCode, mounted in the Profile and on
+// «О кристалле»); of two mounted ones the later asks, and when it is gone, the earlier
+let askers: (() => Promise<string | null>)[] = [];
 export function onDoor(ask: () => Promise<string | null>): () => void {
-  askDoor = ask;
+  askers = [...askers, ask];
   return () => {
-    if (askDoor === ask) askDoor = null;
+    askers = askers.filter((one) => one !== ask);
   };
 }
 
@@ -65,6 +66,7 @@ export async function withDoor<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {
+    const askDoor = askers.at(-1);
     if (!(e instanceof ApiError) || e.code !== "door" || !askDoor) throw e;
     setDoorCode(null);
     const code = (await askDoor())?.trim();

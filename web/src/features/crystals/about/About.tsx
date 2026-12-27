@@ -14,6 +14,7 @@ import { Check } from "../../../ui/Check";
 import { Unfold } from "../../../ui/Fold";
 import { dayText } from "../../../ui/format";
 import { RegionState } from "../../../ui/RegionState";
+import { DoorCode } from "../../settings/identity/DoorCode";
 import { NeighbourAsk } from "../../team/Asks";
 import { roleName } from "../../team/words";
 import { FarRecent, FarTopic } from "../far/FarTopic";
@@ -143,6 +144,8 @@ export function About({ crystal }: { crystal: string }) {
       {admin && page.owner?.id === kept.data?.owner_id && (
         <MovedSign crystal={crystal} owner={page.owner?.id} />
       )}
+      {/* a plain browser: «Подписать» of either form asks for the code of this computer once */}
+      {admin && <DoorCode />}
     </section>
   );
 }
