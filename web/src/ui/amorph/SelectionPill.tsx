@@ -25,12 +25,15 @@ export function SelectionPill({ selected, className }: { selected: string | null
       }
       const b = box.getBoundingClientRect();
       const r = item.getBoundingClientRect();
-      const x = r.left - b.left + box.scrollLeft - box.clientLeft;
-      const y = r.top - b.top + box.scrollTop - box.clientTop;
+      // окно, которое открывается с уменьшением, даёт и уменьшенные прямоугольники: капсула меряется без него
+      const drawn = box.offsetWidth ? b.width / box.offsetWidth : 1;
+      const scale = Math.abs(drawn - 1) > 0.005 ? drawn : 1;
+      const x = (r.left - b.left) / scale + box.scrollLeft - box.clientLeft;
+      const y = (r.top - b.top) / scale + box.scrollTop - box.clientTop;
       pill.hidden = false;
       pill.style.transform = `translate(${x}px, ${y}px)`;
-      pill.style.width = `${r.width}px`;
-      pill.style.height = `${r.height}px`;
+      pill.style.width = `${r.width / scale}px`;
+      pill.style.height = `${r.height / scale}px`;
       // переход включается после первого положения: при появлении капсула не едет из угла
       if (pill.dataset.ready == null) requestAnimationFrame(() => (pill.dataset.ready = ""));
     };
