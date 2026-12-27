@@ -6579,7 +6579,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code */
+        /** Sign-ins of cloud chats that wait for the person's decision; the confirm code comes only with the approval */
         get: operations["listCloudSignIns"];
         put?: never;
         post?: never;
@@ -6598,7 +6598,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person */
+        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person */
         post: operations["decideCloudSignIn"];
         delete?: never;
         options?: never;
@@ -6637,7 +6637,8 @@ export interface paths {
         delete: operations["revokeCloudGrant"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person */
+        patch: operations["changeCloudGrant"];
         trace?: never;
     };
     "/records/{ref}/versions": {
@@ -8210,7 +8211,6 @@ export interface components {
             name_unverified: boolean;
             /** @description The host of the client's metadata document; null for a registered client */
             client_host: string | null;
-            write_requested: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -8803,10 +8803,15 @@ export interface components {
             amemo_version: string;
             last_seen: string | null;
             actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check" | "disconnect")[];
-            /** @enum {string|null} */
-            reason: "needs_cloud" | "no_mcp" | null;
+            /**
+             * @description Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready
+             * @enum {string|null}
+             */
+            reason: "needs_cloud" | "address_wait" | "no_mcp" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
             paste: string | null;
+            /** @description A connected cloud chat: true — reads and writes, false — only reads; null for every other row */
+            write: boolean | null;
             /** @description two descriptions of amemo: the person's and amemo's, shown before a replace */
             conflict: null | {
                 theirs: string;
@@ -25625,7 +25630,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         requests: components["schemas"]["CloudSignIn"][];
-                        /** @description The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records */
+                        /** @description The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records */
                         crystals: {
                             id: string;
                             name: string;
@@ -25653,7 +25658,7 @@ export interface operations {
                     /** @enum {string} */
                     decision: "approve" | "deny";
                     write?: boolean;
-                    /** @description The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals */
+                    /** @description The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed */
                     crystals?: string[];
                 };
             };
@@ -25719,6 +25724,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeCloudGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true — read and write; false — read only */
+                    write?: boolean;
+                    /** @description The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals */
+                    crystals?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudGrant"];
+                };
             };
             default: components["responses"]["Problem"];
         };

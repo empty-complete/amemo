@@ -4,12 +4,15 @@
 StdioRuntime, как у `amemo mcp`; /mcp службы — сырым JSON-RPC через starlette.testclient (Host, Origin, токены, агент)
 и клиентом SDK поверх ASGI (две сессии — две задачи); `python -m amemo.cli mcp` — подпроцессом.
 """
+import base64
 import contextlib
 import json
 import logging
 import os
 import re
+import struct
 import sys
+import tomllib
 from pathlib import Path
 
 import anyio
@@ -191,6 +194,25 @@ def test_bad_arguments_and_unknown_tool_answer_problem(env, kb):
                 assert body["code"] == "bad_request" and body["status"] == 400, body
                 assert word in body["detail"] and result.content[0].text.startswith("bad_request:")
     sync(main)
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_server_names_itself_amemo_with_a_small_png(mode):
+    """Имя и значок для панели в чате: PNG 64–128 px прямо в ответе, без ссылки и SVG; файл едет в пакете."""
+    async def main():
+        async with Client(mcp.build(None), mode=mode) as client:      # no call is made, so no runtime is needed
+            return client.server_info
+    info = anyio.run(main)
+    assert info.name == info.title == "amemo" and info.website_url.startswith("https://")
+    [icon] = info.icons
+    kind, _, body = icon.src.partition(",")
+    raw = base64.b64decode(body, validate=True)
+    assert kind == "data:image/png;base64" and icon.mime_type == "image/png"
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) < 2048       # serverInfo is repeated in every answer
+    width, height = struct.unpack(">II", raw[16:24])
+    assert width == height and 64 <= width <= 128 and icon.sizes == [f"{width}x{height}"]
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "service/icon.png" in project["tool"]["setuptools"]["package-data"]["amemo"]
 
 
 def test_building_server_leaves_root_logger_alone(dsn, tmp_path):

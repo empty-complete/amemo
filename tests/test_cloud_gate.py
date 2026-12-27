@@ -479,7 +479,8 @@ def test_cloud_rows_follow_the_helper_not_an_old_check(svc, tmp_path):
     body = svc.get(API).json()
     assert body["state"] != "on", body
     rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
-    assert rows["claude-web"]["state"] == "unavailable"
+    # access is open and only its address is not ready: the row does not ask to open it
+    assert rows["claude-web"]["state"] == "unavailable" and rows["claude-web"]["reason"] == "address_wait"
 
 
 def test_restart_brings_back_only_a_helper_address(svc, tmp_path):
@@ -883,16 +884,26 @@ def test_cloud_chat_rows_follow_the_real_access():
                 {"id": "kimi-chat", "state": "unavailable", "reason": "no_mcp", "way": None, "last_seen": None}]
 
     assert connections.with_cloud(rows(), False, []) == rows()
-    grants = [{"redirect_host": "claude.ai", "last_used_at": "2026-12-20T10:00:00+00:00"},
-              {"redirect_host": "claude.ai", "last_used_at": None}]
+    waits = {r["id"]: r["reason"] for r in connections.with_cloud(rows(), False, [], enabled=True)}
+    assert waits["claude-web"] == "address_wait" and waits["kimi-chat"] == "no_mcp"
+    grants = [{"redirect_host": "claude.ai", "write": False, "last_used_at": "2026-12-20T10:00:00+00:00"},
+              {"redirect_host": "claude.ai", "write": True, "last_used_at": None}]
     by = {r["id"]: r for r in connections.with_cloud(rows(), True, grants)}
     assert by["claude-web"]["state"] == "connected" and by["claude-web"]["last_seen"] == "2026-12-20T10:00:00+00:00"
+    assert by["claude-web"]["write"] is True                    # one of its two accesses writes
+    assert connections.with_cloud(rows(), True, grants[:1])[1]["write"] is False
     assert by["chatgpt"]["state"] == "not_connected" and by["chatgpt"]["reason"] is None
     assert by["alice"]["state"] == "not_connected"
     assert by["kimi-chat"]["state"] == "unavailable" and by["kimi-chat"]["reason"] == "no_mcp"
 
 
-def test_connections_screen_shows_cloud_rows_on(svc):
+def test_connections_screen_shows_cloud_rows_on(svc, monkeypatch):
     svc.open_()
     rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
     assert rows["chatgpt"]["state"] == "not_connected" and rows["claude-web"]["state"] == "not_connected"
+    # the answer of a press («Подключить», «Отключить») says the same: it replaces the rows on the screen
+    monkeypatch.setattr(connections, "disconnect", lambda program, env, state_dir:
+                        connections.Result(program, ok=True, changed=False))
+    done = svc.post("/api/v1/connections/disconnect", json={"program": "cursor"}).json()
+    after = {r["id"]: r for r in done["programs"]}
+    assert after["chatgpt"]["state"] == "not_connected" and after["claude-web"]["state"] == "not_connected"

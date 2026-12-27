@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { detailKey } from "./api";
+import { claudeLink, detailKey } from "./api";
 import { CloudSection } from "./CloudSection";
 
 const off = {
@@ -86,6 +86,70 @@ test("готово: адрес для чата с копированием и «
   expect(screen.getByRole("button", { name: "Скопировать" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
   expect(screen.getByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
+});
+
+/** Доступ открыт, адрес готов; нажатия, открывающие окно входа, посчитаны. */
+function ready() {
+  const now = {
+    ...off,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+    window_until: null as string | null,
+  };
+  const seen = { waits: 0 };
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(now)),
+    http.post("/api/v1/cloud-access/window", () => {
+      seen.waits += 1;
+      now.window_until = new Date(Date.now() + 600_000).toISOString();
+      return HttpResponse.json(now);
+    }),
+  );
+  return seen;
+}
+
+test("«Добавить в Claude»: в ссылке только имя и адрес, и то же нажатие открывает окно входа", async () => {
+  const seen = ready();
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  await renderWithApp(<CloudSection />);
+  const add = await screen.findByRole("button", { name: "Добавить в Claude" });
+  await waitFor(() => expect(add).toBeEnabled());
+  expect(opened).not.toHaveBeenCalled();
+  await user.click(add);
+  expect(opened).toHaveBeenCalledWith(
+    "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=amemo" +
+      "&connectorUrl=https%3A%2F%2Famemo.tail0.ts.net%2Fmcp",
+    "_blank",
+    "noopener,noreferrer",
+  );
+  expect(await screen.findByText(/Теперь начните вход в чате/)).toBeInTheDocument();
+  expect(seen.waits).toBe(1);
+  // a browser does not tell whether the page opened: its link stays, until another chat is connected
+  expect(screen.getByText(claudeLink("https://amemo.tail0.ts.net/mcp"))).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Подключить чат" }));
+  await waitFor(() => expect(seen.waits).toBe(2));
+  expect(screen.queryByText(claudeLink("https://amemo.tail0.ts.net/mcp"))).toBeNull();
+  opened.mockRestore();
+});
+
+test("«Открыть ChatGPT»: адрес скопирован, страница открыта, сказано, куда его вставить", async () => {
+  const seen = ready();
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await renderWithApp(<CloudSection />);
+  const go = await screen.findByRole("button", { name: "Открыть ChatGPT" });
+  await waitFor(() => expect(go).toBeEnabled());
+  await user.click(go);
+  expect(await screen.findByText(/имя amemo, адрес — в «Server URL»/)).toBeInTheDocument();
+  expect(write).toHaveBeenCalledWith("https://amemo.tail0.ts.net/mcp");
+  expect(opened).toHaveBeenCalledWith("https://chatgpt.com/plugins", "_blank", "noopener,noreferrer");
+  await waitFor(() => expect(seen.waits).toBe(1));
+  opened.mockRestore();
+  write.mockRestore();
 });
 
 test("готово, но с этого компьютера адрес не проверить: спокойная заметка, не тревога", async () => {
@@ -182,7 +246,7 @@ test("включено: раздел перечитывает доступ — �
     },
   ];
   body = { ...on, grants: 1 };
-  expect(await screen.findByText("chatgpt.com", {}, { timeout: 6000 })).toBeInTheDocument();
+  expect(await screen.findByText("ChatGPT (chatgpt.com)", {}, { timeout: 6000 })).toBeInTheDocument();
   // the address is lost: the section says so
   body = {
     ...on,
@@ -283,43 +347,3 @@ test("фокус не возвращается к переключателю, е
   await screen.findByText(/Проверяем адрес из интернета/, {}, { timeout: 6000 });
   expect(own).toHaveFocus();
 }, 15_000);
-
-test("вход чата ждёт решения: кристалл на сервере назван облачным, не командным", async () => {
-  const soon = new Date(Date.now() + 8 * 60_000).toISOString();
-  status({
-    enabled: true,
-    state: "on",
-    address: "https://amemo.tail0.ts.net",
-    connector_url: "https://amemo.tail0.ts.net/mcp",
-  });
-  server.use(
-    http.get("/api/v1/cloud-access/requests", () =>
-      HttpResponse.json({
-        requests: [
-          {
-            id: "01900000-0000-7000-8000-0000000000bb",
-            redirect_host: "claude.ai",
-            client_name: "Claude",
-            known: true,
-            name_unverified: false,
-            client_host: null,
-            write_requested: false,
-            created_at: new Date().toISOString(),
-            expires_at: soon,
-            age_seconds: 20,
-            approved: false,
-          },
-        ],
-        crystals: [
-          { id: "01900000-0000-7000-8000-0000000000aa", name: "Основной", main: true, team: false },
-          { id: "01900000-0000-7000-8000-0000000000cc", name: "Метеостанция", main: false, team: true },
-        ],
-      }),
-    ),
-  );
-  await renderWithApp(<CloudSection />);
-  expect(
-    await screen.findByText("Облачный кристалл: в нём могут быть записи других людей."),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(/Командный/)).toBeNull();
-});

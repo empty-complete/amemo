@@ -1,14 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
+import { useState } from "react";
 import { q } from "../../api/queries";
 import en from "../../i18n/en.json";
 import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { settingsWindow, useSettingsWindow } from "../settings/store";
+import { claudeLink } from "../cloud/api";
+import { CLOUD_CHATS, settingsWindow, useSettingsWindow } from "../settings/store";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard } from "./ConnectionWizard";
 import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
@@ -32,6 +34,18 @@ async function skipPrograms(user: ReturnType<typeof userEvent.setup>) {
 /** Which settings section is asked to open. */
 function SettingsTarget() {
   return <output data-testid="settings">{useSettingsWindow() ?? ""}</output>;
+}
+
+/** The wizard until it closes, then the section it leads to: as the shell and the settings window show them. */
+function WizardThenSection() {
+  const [open, setOpen] = useState(true);
+  const section = useSettingsWindow();
+  return (
+    <>
+      {open && <ConnectionWizard onClose={() => setOpen(false)} />}
+      {section === CLOUD_CHATS && <ConnectionsSection />}
+    </>
+  );
 }
 
 /** The shell loads the session elsewhere; the gate only reads it. */
@@ -343,6 +357,7 @@ test("знаки, главное действие и список для мас�
     reason: null,
     conflict: null,
     paste: null,
+    write: null,
   };
   expect(mainAction({ ...row, actions: ["connect", "check"] })).toBe("connect");
   expect(mainAction({ ...row, actions: ["check", "fix"] })).toBe("fix");
@@ -514,6 +529,7 @@ test("мастер не называет подключённой програм
     reason: null,
     conflict: null,
     paste: null,
+    write: null,
   };
   resetConnections({
     programs: [
@@ -618,11 +634,84 @@ test("мастер, адрес готов: «Подключить чат» об�
   );
   await skipPrograms(user);
   await user.click(await screen.findByRole("button", { name: /Подключить чат/ }));
-  expect(await screen.findByText(/Окно открыто до/)).toBeInTheDocument();
+  expect(await screen.findByText(/Теперь начните вход в чате/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Открыть «Облачные чаты»" }));
   expect(closed).toBe(true);
   expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");
   settingsWindow.close();
+});
+
+test("мастер, последний шаг: «Добавить в Claude» — страница, окно входа и «Облачные чаты»", async () => {
+  const ready = {
+    ...cloudOff,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  let waits = 0;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(ready)),
+    http.post("/api/v1/cloud-access/window", () => {
+      waits += 1;
+      return HttpResponse.json({ ...ready, window_until: new Date(Date.now() + 600_000).toISOString() });
+    }),
+  );
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  let closed = false;
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <ConnectionWizard onClose={() => (closed = true)} />
+      <SettingsTarget />
+    </>,
+  );
+  await skipPrograms(user);
+  await user.click(await screen.findByRole("button", { name: "Дальше" }));
+  await user.click(await screen.findByRole("button", { name: "Добавить в Claude" }));
+  expect(opened).toHaveBeenCalledWith(
+    claudeLink("https://amemo.tail0.ts.net/mcp"),
+    "_blank",
+    "noopener,noreferrer",
+  );
+  await waitFor(() => expect(closed).toBe(true));
+  expect(waits).toBe(1);
+  expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");
+  settingsWindow.close();
+  opened.mockRestore();
+});
+
+test("мастер, последний шаг: браузер не открыл Claude — ссылка ждёт в «Облачных чатах»", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/window", () => {
+      state = { ...state, window_until: new Date(Date.now() + 600_000).toISOString() };
+      return HttpResponse.json(state);
+    }),
+  );
+  const link = claudeLink("https://amemo.tail0.ts.net/mcp");
+  const invoke = vi.fn().mockRejectedValue(new Error("no browser"));
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<WizardThenSection />);
+    await skipPrograms(user);
+    await user.click(await screen.findByRole("button", { name: "Дальше" }));
+    await user.click(await screen.findByRole("button", { name: "Добавить в Claude" }));
+    expect(await screen.findByText(link)).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("open_link", { url: link });
+    expect(await screen.findByRole("button", { name: "Скопировать ссылку" })).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+    settingsWindow.close();
+  }
 });
 
 test("мастер: «Пропустить» во время входа, начатого «Принять» в этом мастере, закрывает доступ", async () => {
@@ -750,35 +839,122 @@ test("мастер, доступ открыт и адрес готов: Escape �
   expect(stopped).toBe(false);
 });
 
+const chatRow = (over: Partial<ConnectionRow> = {}): ConnectionRow => ({
+  id: "chatgpt",
+  name: "ChatGPT",
+  kind: "cloud",
+  installed: true,
+  state: "not_connected",
+  way: "address",
+  problems: [],
+  detail: null,
+  plugin_version: null,
+  plugin_api: null,
+  amemo_version: "0.1.0.dev0",
+  last_seen: null,
+  actions: [],
+  reason: null,
+  conflict: null,
+  paste: null,
+  write: null,
+  ...over,
+});
+
 test("строка облачного чата при открытом доступе: «Доступ открыт»", async () => {
-  resetConnections({
-    programs: [
-      {
-        problems: [],
-        detail: null,
-        plugin_version: null,
-        plugin_api: null,
-        amemo_version: "0.1.0.dev0",
-        last_seen: null,
-        actions: [],
-        reason: null,
-        way: "address",
-        conflict: null,
-        paste: null,
-        id: "chatgpt",
-        name: "ChatGPT",
-        kind: "cloud",
-        installed: true,
-        state: "not_connected",
-      } as ConnectionRow,
-    ],
-  });
+  resetConnections({ programs: [chatRow()] });
   server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
   await renderWithApp(<ConnectionsSection />);
   expect(await screen.findByText("Доступ открыт")).toBeInTheDocument();
   // the way «Адрес» is not printed: the address stands right above
   expect(screen.queryByText("Адрес")).toBeNull();
 });
+
+test("строки облачных чатов: что чат может; без доступа «Подключить чат» ведёт к кнопке блока", async () => {
+  resetConnections({
+    programs: [
+      chatRow(),
+      chatRow({ id: "claude-web", name: "Claude (claude.ai)", state: "connected", write: true }),
+      chatRow({ id: "alice", name: "Алиса AI", state: "connected", write: false }),
+    ],
+  });
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({
+        ...cloudOff,
+        enabled: true,
+        state: "on",
+        address: "https://amemo.tail0.ts.net",
+        connector_url: "https://amemo.tail0.ts.net/mcp",
+        grants: 2,
+      }),
+    ),
+  );
+  await renderWithApp(<ConnectionsSection />);
+  const list = await screen.findByRole("list", { name: "Облачные чаты" });
+  const row = (name: string) => within(list).getByText(name).closest("li") as HTMLElement;
+  expect(within(row("Claude (claude.ai)")).getByText("Подключено: читает и пишет.")).toBeInTheDocument();
+  expect(within(row("Алиса AI")).getByText("Подключено: только читает.")).toBeInTheDocument();
+  // only the chat without an access offers to connect it
+  const go = within(list).getByRole("button", { name: "Подключить чат" });
+  expect(row("ChatGPT")).toContainElement(go);
+  await waitFor(() => expect(document.querySelector("[data-chat]")).toBeEnabled());
+  await userEvent.setup().click(go);
+  expect(document.activeElement).toHaveAttribute("data-chat", "chatgpt");
+});
+
+const kept = { state: "unavailable", way: null } as const;
+for (const [name, was, cloud, now, before, after] of [
+  [
+    "доступ открыли, адреса ещё нет",
+    chatRow({ ...kept, reason: "needs_cloud" }),
+    { state: "starting" },
+    chatRow({ ...kept, reason: "address_wait" }),
+    "Нужен доступ из облака.",
+    "Адрес ещё не готов.",
+  ],
+  [
+    "адрес стал готов",
+    chatRow({ ...kept, reason: "address_wait" }),
+    { state: "on" },
+    chatRow(),
+    "Адрес ещё не готов.",
+    "Доступ открыт",
+  ],
+  [
+    "чат подключили",
+    chatRow(),
+    { state: "on", grants: 1 },
+    chatRow({ state: "connected", write: true }),
+    "Доступ открыт",
+    "Подключено: читает и пишет.",
+  ],
+] as const) {
+  test(`строки, прочитанные до перемены доступа, перечитываются: ${name}`, async () => {
+    let row: ConnectionRow = was;
+    server.use(
+      http.get("/api/v1/connections", () => {
+        const programs = [row];
+        row = now;
+        return HttpResponse.json({
+          amemo_version: "0.1.0.dev0",
+          plugin_api: 2,
+          min_plugin_api: 2,
+          wizard_due: false,
+          autostart: null,
+          checked_at: "2026-12-15T10:00:00+03:00",
+          programs,
+        });
+      }),
+      http.get("/api/v1/cloud-access", async () => {
+        await delay(150); // the rows are here first
+        return HttpResponse.json({ ...cloudOff, enabled: true, ...cloud });
+      }),
+    );
+    await renderWithApp(<ConnectionsSection />);
+    expect(await screen.findByText(before)).toBeInTheDocument();
+    expect(await screen.findByText(after)).toBeInTheDocument();
+  });
+}
 
 test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
   expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close the access in Connections.");

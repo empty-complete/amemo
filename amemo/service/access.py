@@ -371,7 +371,8 @@ HTTP: dict[tuple[str, str], Rule] = {
         ("POST", "/oauth/revoke"), ("GET", f"{V}/cloud-access"), ("POST", f"{V}/cloud-access/start"),
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
-        ("GET", f"{V}/cloud-access/grants"), ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
+        ("GET", f"{V}/cloud-access/grants"), ("PATCH", f"{V}/cloud-access/grants/{{id}}"),
+        ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
 }
 
 # Что интерфейс прячет на сервере команды: имя возможности → маршрут таблицы HTTP, который её даёт. Session.off — те
@@ -511,8 +512,9 @@ def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
     if need is None:
         return Refusal(403, "off_for_cloud", f"the tool {name} is not available to cloud chats")
     if need == CLOUD_WRITE and not write:
-        return Refusal(403, "insufficient_scope", f"the tool {name} writes: this cloud chat has read-only access; "
-                       "the person can reconnect it with write access")
+        return Refusal(403, "insufficient_scope", f"the tool {name} writes, and this cloud chat only reads. The person "
+                       "allows it in amemo, without a new sign-in: Settings → Connections, the switch «Read and write» "
+                       "at this chat («Настройки → Подключения», «Чтение и запись»)")
     return None
 
 

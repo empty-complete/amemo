@@ -46,20 +46,27 @@ def _program(body: dict, *, allow_all: bool = False) -> str:
     return program
 
 
-async def get_connections(request: Request) -> JSONResponse:
-    _reader(request)
-    state_dir = request.app.state.settings.state
-    data = await run_in_threadpool(connections.summary, connections.environment(), state_dir)
-    cloud = getattr(request.app.state, "cloud", None)
-    if cloud is not None:                       # облачные чаты — по настоящему доступу из облака и выданному доступу
+async def _summary(request: Request, env) -> dict:
+    """Строки программ для каждого ответа раздела, и после подключения или отключения тоже: строки облачных чатов —
+    по настоящему доступу из облака и выданному доступу, иначе ответ действия вернул бы им «нужен доступ»."""
+    app = request.app
+    data = await run_in_threadpool(connections.summary, env, app.state.settings.state)
+    cloud = getattr(app.state, "cloud", None)
+    if cloud is not None:
         def grants():
             from .. import oauth
-            with request.app.state.pool.connection() as conn:
+            with app.state.pool.connection() as conn:
                 return oauth.grants(conn)
         from . import http_cloud
-        on = http_cloud.state_of(request.app, cloud)["state"] == "on"   # то же состояние, что у раздела «Облачные чаты»
-        connections.with_cloud(data["programs"], on, await run_in_threadpool(grants) if on else [])
-    return JSONResponse(data, headers=NO_STORE)
+        state = http_cloud.state_of(app, cloud)["state"]          # то же состояние, что у раздела «Облачные чаты»
+        given = await run_in_threadpool(grants) if state == "on" else []
+        connections.with_cloud(data["programs"], state == "on", given, enabled=state != "off")
+    return data
+
+
+async def get_connections(request: Request) -> JSONResponse:
+    _reader(request)
+    return JSONResponse(await _summary(request, connections.environment()), headers=NO_STORE)
 
 
 async def post_connect(request: Request) -> JSONResponse:
@@ -80,8 +87,7 @@ async def post_connect(request: Request) -> JSONResponse:
     else:
         results = [await run_in_threadpool(lambda: connections.connect(program, env, replace=replace,
                                                                        state_dir=state_dir, shown=shown))]
-    data = await run_in_threadpool(connections.summary, env, state_dir)
-    return JSONResponse({"results": [r.to_json() for r in results], **data}, headers=NO_STORE)
+    return JSONResponse({"results": [r.to_json() for r in results], **await _summary(request, env)}, headers=NO_STORE)
 
 
 async def post_disconnect(request: Request) -> JSONResponse:
@@ -90,8 +96,7 @@ async def post_disconnect(request: Request) -> JSONResponse:
     program = _program(await _body(request))
     env, state_dir = connections.environment(), request.app.state.settings.state
     result = await run_in_threadpool(connections.disconnect, program, env, state_dir)
-    data = await run_in_threadpool(connections.summary, env, state_dir)
-    return JSONResponse({"results": [result.to_json()], **data}, headers=NO_STORE)
+    return JSONResponse({"results": [result.to_json()], **await _summary(request, env)}, headers=NO_STORE)
 
 
 async def post_check(request: Request) -> JSONResponse:

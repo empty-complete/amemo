@@ -138,10 +138,7 @@ approves in the amemo app on the computer: «Настройки → Облачн
 name, the redirect host, where it came from, the scopes and the same short code. Approve (read, or read and write)
 or deny — person-only (`POST /api/v1/cloud-access/requests/{id}`).
 
-Grant scope is read or read-and-write over **all crystals** of this amemo. Limiting a grant to chosen crystals
-(spec 3.1: «какие кристаллы», default the main crystal) is **not done**: the read tools have no per-request crystal
-filter to enforce it, and a filter only on search would be a false promise. It needs a crystal-visibility layer in
-the api and stays open.
+Grant scope is read or read-and-write over the crystals the person leaves ticked (sections 8 and 11).
 
 Tokens: random 256-bit secrets with prefixes `amo_` (access), `amor_` (refresh), `amoc_` (code), `amow_`
 (waiting page); only sha256 in the database. Access token: 1 hour. Refresh token: 30 days, rotates on every use. Code: 5 minutes, single use.
@@ -153,8 +150,9 @@ writing as a local agent name. Records go through the same check and queue as an
 
 ### 2.4 Scopes and the MCP tool layer
 
-`amemo.read` (default) and `amemo.write`. The decision is made in `mcp._Server.call_tool` before any tool runs
-(`access.cloud_tool_refusal`), and `can_write` is false for a read-only grant as a second line.
+`amemo.read` and `amemo.write`; the challenge of a 401 names both (section 11). The decision is made in
+`mcp._Server.call_tool` before any tool runs (`access.cloud_tool_refusal`), and `can_write` is false for a read-only
+grant as a second line.
 
 | Tool | Cloud access |
 |---|---|
@@ -204,7 +202,7 @@ are on. Both themes, phone width, HeroUI.
   poll `GET`. They come with the Tailscale helper (next PR); with a manual address the states are `off`, `on`,
   `error`.
 - Also: `PUT …/address`, `POST …/check`, `GET …/requests`, `POST …/requests/{id}`, `GET …/grants`,
-  `DELETE …/grants/{id}`.
+  `PATCH …/grants/{id}` (writing and crystals), `DELETE …/grants/{id}`.
 
 ## 3. Tasks
 
@@ -278,8 +276,8 @@ local amemo. Own plan section and own security review.
 - **Known limit, unchanged:** any program running as the person on this computer can get the person's cookie
   with one request (session.py docstring). Such a program could approve its own sign-in if it can also read the
   sign-in page. An OS-level confirmation would close it; it is not built.
-- **Crystals (P1-1).** A grant names its crystals (`oauth_grant.crystals`); the consent row lists them with the
-  main one ticked and team crystals marked «в нём записи других людей». Every cloud MCP call goes through
+- **Crystals (P1-1).** A grant names its crystals (`oauth_grant.crystals`); the consent row lists them all
+  ticked (section 11) and team crystals marked «в нём записи других людей». Every cloud MCP call goes through
   `amemo/cloud_scope.py`: arguments may name only granted crystals and records; answers lose every element that
   names a record outside the grant or a private record, mentions in text become `atm:hidden`, and an answer that
   still names something outside is refused (`outside_grant`). Cloud tools are an explicit list
@@ -387,3 +385,21 @@ Rule for new code: a function that a cloud tool can reach and that takes an id o
 up through `visibility.sql`; anything else it reads about other records must reach the caller only through
 `cloud_scope.clean`. The canary test (`test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records`) checks both
 for every tool in `CLOUD_TOOLS`, reads and writes.
+
+## 11. After the first real sign-in (a20)
+
+The first real chat, claude.ai on a19, could only read the main crystal, and nothing could change that. The owner's
+decision of 27 December: by default every crystal, reading and writing, still with one press of the person.
+
+- **The person decides, not the client.** The 401 challenge named only `amemo.read`, so Claude asked only for it and
+  the app hid writing. The challenge names both scopes, and the grant is what the person chose even when the client
+  asked for less (RFC 6749, 3.3): every token answer names the scope given. `write_requested` is gone from the API. A
+  refresh ignores the scope it asks for and answers with the scope of the grant.
+- **Every crystal is ticked** and «Читать и писать» is the main button. The approval must name the crystals: an empty
+  or missing list is refused. A grant is a fixed list, so a crystal made later is added by the person. A crystal
+  closed to AI (`amemo/catalyst/scope.py`) stays closed inside any grant.
+- **Rights change in place.** `PATCH /api/v1/cloud-access/grants/{id}` (person-only) sets writing, the crystals or
+  both. The grant is read on every request, so open sessions follow at once.
+- **One press to connect.** «Добавить в Claude» opens the page of Claude with the name and the address
+  (<https://claude.com/docs/connectors/building/directory-vs-custom>) and the 10-minute window together. ChatGPT has no
+  such link: its page opens and the address is copied.

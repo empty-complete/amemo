@@ -10,8 +10,8 @@ import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
-import { detailKey } from "../cloud/api";
-import { LinkFallback, useOpenLink } from "../cloud/OpenLink";
+import { claudeLink, detailKey } from "../cloud/api";
+import { LinkFallback, useChatPage, useOpenLink } from "../cloud/OpenLink";
 import { ProfileConsent } from "../keeper/ProfileConsent";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import {
@@ -48,6 +48,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const stop = useCloudStop();
   const chat = useCloudWindow();
   const link = useOpenLink();
+  const page = useChatPage();
   const { copy, message } = useCopy(t("connections.copy_failed"));
   const programs = toConnect(list.data?.programs ?? []);
   const decide = toDecide(list.data?.programs ?? []);
@@ -90,6 +91,12 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     onClose();
     settingsWindow.open(CLOUD_CHATS);
   };
+  // «Добавить в Claude» at the last step: the page of Claude and the ten minutes for its sign-in in one press,
+  // then the place where its request will wait, and the link itself if the page did not open
+  const addToClaude = (url: string) => {
+    page.open(claudeLink(url)); // first: a browser opens a page only inside the press itself
+    chat.mutate(undefined, { onSuccess: toSignIns });
+  };
   const s = cloud.data;
   // decided by the state, not by the address field: the service keeps a remembered address while the helper starts
   // again or asks to sign in (recheck F1). Only «starting» with the checking detail means the helper gave this
@@ -117,6 +124,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const connected = results.filter((r) => r.ok && !r.left);
   // access for cloud chats is on (opened here or before): the summary says so, never «nothing was changed»
   const cloudOpened = !!s?.enabled;
+  const claude = list.data?.programs.find((p) => p.id === "claude-web");
+  const addClaude = s?.state === "on" && claude?.state !== "connected" ? s.connector_url : null;
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} isDismissable className="modal-overlay">
       <Modal className="modal connwiz">
@@ -245,9 +254,9 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
                 <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
               )}
-              {start.error && (
+              {(start.error || chat.error) && (
                 <p className="conn__error" role="alert">
-                  {errorText(start.error, t("region.offline"))}
+                  {errorText(start.error || chat.error, t("region.offline"))}
                 </p>
               )}
               <div className="connwiz__actions">
@@ -257,7 +266,10 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                       variant="ghost"
                       isPending={chat.isPending}
                       isDisabled={!!s.window_until}
-                      onPress={() => chat.mutate()}
+                      onPress={() => {
+                        page.forget();
+                        chat.mutate();
+                      }}
                     >
                       <Icon name={s.window_until ? "check" : "plus"} />
                       {t("cloud.connect")}
@@ -372,8 +384,19 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   {t("connections.failed", { detail: r.error ?? "" })}
                 </p>
               ))}
+              {chat.error && (
+                <p className="conn__error" role="alert">
+                  {errorText(chat.error, t("region.offline"))}
+                </p>
+              )}
               <ProfileConsent />
               <div className="connwiz__actions">
+                {addClaude && (
+                  <Button variant="outline" isPending={chat.isPending} onPress={() => addToClaude(addClaude)}>
+                    <Icon name="external" />
+                    {t("cloud.add_claude")}
+                  </Button>
+                )}
                 <Button autoFocus isDisabled={cloud.isPending} onPress={finish}>
                   {t("connections.wizard.close")}
                 </Button>

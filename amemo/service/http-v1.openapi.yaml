@@ -6823,7 +6823,7 @@ paths:
     get:
       tags: [cloud]
       operationId: listCloudSignIns
-      summary: "Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code"
+      summary: "Sign-ins of cloud chats that wait for the person's decision; the confirm code comes only with the approval"
       responses:
         "200":
           description: OK
@@ -6836,7 +6836,7 @@ paths:
                   requests: { type: array, items: { $ref: "#/components/schemas/CloudSignIn" } }
                   crystals:
                     type: array
-                    description: "The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records"
+                    description: "The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records"
                     items:
                       type: object
                       required: [id, name, main, team]
@@ -6851,7 +6851,7 @@ paths:
     post:
       tags: [cloud]
       operationId: decideCloudSignIn
-      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person"
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -6864,7 +6864,7 @@ paths:
               properties:
                 decision: { type: string, enum: [approve, deny] }
                 write: { type: boolean }
-                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals" }
+                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed" }
       responses:
         "200":
           description: OK
@@ -6899,6 +6899,25 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
+    patch:
+      tags: [cloud]
+      operationId: changeCloudGrant
+      summary: "Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                write: { type: boolean, description: "true — read and write; false — read only" }
+                crystals: { type: array, items: { type: string }, description: "The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudGrant" } } } }
+        default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [cloud]
       operationId: revokeCloudGrant
@@ -8695,7 +8714,7 @@ components:
         cloud_port: { type: [integer, "null"], description: "The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened" }
     CloudSignIn:
       type: object
-      required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at, age_seconds, approved]
+      required: [id, redirect_host, client_name, known, name_unverified, client_host, created_at, expires_at, age_seconds, approved]
       properties:
         id: { type: string }
         redirect_host: { type: string, description: "Where the code goes after approval: the identity of the client" }
@@ -8703,7 +8722,6 @@ components:
         known: { type: boolean, description: "redirect_host is a client amemo knows (claude.ai, chatgpt.com)" }
         name_unverified: { type: boolean, description: "The name looks like a known client, but redirect_host is not its host" }
         client_host: { type: [string, "null"], description: "The host of the client's metadata document; null for a registered client" }
-        write_requested: { type: boolean }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         age_seconds: { type: integer, description: "Only a request younger than 120 s can be approved" }
@@ -9198,7 +9216,7 @@ components:
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
     ConnectionRow:
       type: object
-      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste]
+      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste, write]
       properties:
         id: { type: string }
         name: { type: string }
@@ -9213,8 +9231,9 @@ components:
         amemo_version: { type: string }
         last_seen: { type: [string, "null"] }
         actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check, disconnect] } }
-        reason: { type: [string, "null"], enum: [needs_cloud, no_mcp, null] }
+        reason: { type: [string, "null"], enum: [needs_cloud, address_wait, no_mcp, null], description: "Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready" }
         paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
+        write: { type: [boolean, "null"], description: "A connected cloud chat: true — reads and writes, false — only reads; null for every other row" }
         conflict:
           description: "two descriptions of amemo: the person's and amemo's, shown before a replace"
           oneOf:
