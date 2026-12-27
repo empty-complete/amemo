@@ -70,7 +70,8 @@ export interface FoundBackup {
 
 /** Почему копию не берут: none — в папке нет бэкапа, several — в ней папки нескольких компьютеров, check — копия
  * не целая, newer — её сделала более новая amemo, away — папки нет, full_here — нет места, taken — в папке
- * данных уже есть записи. Те же слова — в desktop/src-tauri/src/backup.rs и amemo/cli/first_restore.py. */
+ * данных уже есть кристалл: записи, папки или Pass Card. Те же слова — в desktop/src-tauri/src/backup.rs и
+ * amemo/cli/first_restore.py. */
 export const REFUSALS = ["none", "several", "check", "newer", "away", "full_here", "taken"] as const;
 export type Refusal = (typeof REFUSALS)[number];
 

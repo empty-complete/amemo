@@ -97,7 +97,7 @@ test("the person can change their mind about the backup", async () => {
 
 test.each([
   ["none", "No backup in this folder"],
-  ["taken", "There are records here already"],
+  ["taken", "There is a crystal here already"],
 ])("a backup that is not taken says why in its place, and the step goes on: %s", async (why, words) => {
   const { asked } = await open("data", `backup=${why}`);
   await press("Restore from a backup");

@@ -28,7 +28,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from .. import autobackup, backup, card_step, localpg, portable
+from .. import autobackup, backup, card_step, folders, localpg, portable
 from ..ocfl_store import INNER_DEPOSIT
 from ..settings import PERSON, Settings
 from .errors import ENV, CliError
@@ -36,9 +36,16 @@ from .errors import ENV, CliError
 RESTORED = "amemo_restore"
 PLAN = "plan.json"
 SETUP_LOCK = 0x616D656D0000000C              # pg_advisory_lock of a setup, in the base postgres: «amemo» + 12
-# what a person can lose with a base; amemo setup alone leaves these empty
-MINE = ("atom", "object", "object_held", "changeset", "task", "crystal_log", "agent_chat_turn", "remote",
-        "keeper_account")
+# what a person can lose with a base: table → which of its rows. amemo setup alone leaves none of them; a bare note for
+# everybody who has a name is made by itself (people.refresh)
+MINE: dict[str, sql.Composable] = {
+    **dict.fromkeys(("atom", "object", "object_held", "changeset", "task", "crystal_log", "agent_chat_turn", "remote",
+                     "keeper_account", "person_key", "people_card"), sql.SQL("true")),
+    "person": sql.SQL("name <> substr(agent, 8)"),           # not the name of person:ann by default
+    "people_note": sql.SQL("num_nonnulls(label, one, apart, removed_at, draft) > 0"),
+    "folder": sql.SQL("path <> ALL ({})").format(sql.Literal(list(folders.DEFAULTS))),
+    "bib_style": sql.SQL("origin = 'added'"),
+}
 DUMP_GROWS = 4                               # a base against its compressed dump, as in desktop/src-tauri/src/backup.rs
 BARE = {"0=ocfl_1.1", "ocfl_layout.json", "extensions", INNER_DEPOSIT}          # a store root without one file
 
@@ -157,14 +164,15 @@ def _free(settings: Settings) -> None:
     """Nothing of a person is lost with the base and the store that are here, or the copy is refused."""
     root = Path(settings.data)
     if (root.exists() and {p.name for p in root.iterdir()} - BARE) or not _empty(settings.dsn):
-        raise Refused("taken", f"{root.parent}: there are records here already, a backup is not restored over them")
+        raise Refused("taken", f"{root.parent}: there is a crystal here already, a backup is not restored over it")
 
 
 def _empty(dsn: str) -> bool:
     with _connect(dsn) as conn:
-        for table in MINE:
-            if conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is not None and conn.execute(
-                    sql.SQL("SELECT EXISTS (SELECT 1 FROM {})").format(sql.Identifier(table))).fetchone()[0]:
+        for table, mine in MINE.items():
+            here = conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is not None
+            if here and conn.execute(sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE {})").format(
+                    sql.Identifier(table), mine)).fetchone()[0]:
                 return False
     return True
 

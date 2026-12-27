@@ -1,5 +1,6 @@
 """The first launch that begins with a backup (amemo/cli/first_restore.py): what a cut leaves is put in order, and why a
-copy is not taken — with a false cluster. The round trip with a real one is in test_local_setup.py."""
+copy is not taken — with a false cluster; what of a person a base may hold — with a test base. The round trip with a
+real cluster is in test_local_setup.py."""
 import errno
 import json
 from pathlib import Path
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from amemo import card_step, settings
+from amemo import card_step, db, folders, identity, people, settings
 from amemo.backup import BackupError
 from amemo.cli import first_restore
 from amemo.cli.commands import local
@@ -90,6 +91,25 @@ def test_a_restore_does_not_drop_a_base_it_has_not_looked_at(here, monkeypatch):
     with pytest.raises(CliError, match="the database empty") as refused:
         first_restore.run(here.data, "", here.loaded(), here.config)
     assert refused.value.code == "restore_base" and here.left.is_dir()
+
+
+def test_what_a_person_can_lose_with_a_base(pg, dsn, tmp_path):
+    """A base without records is not empty yet: a name, a folder, the text of the card, the signed Pass Card."""
+    db.prepare(pg)
+    uid = identity.show(pg, "person:ann")["uid"]
+    people.refresh(pg)                                                   # a bare note for everybody with a name
+    assert first_restore._empty(dsn)
+    identity.rename(pg, "person:ann", "Анна Петрова")
+    assert not first_restore._empty(dsn)
+    identity.rename(pg, "person:ann", "ann")
+    for before, after in (("Проекты", "Дела"), ("Дела", "Проекты")):
+        folders.rename(pg, before, after, agent="person:ann")
+        assert first_restore._empty(dsn) is (after == "Проекты")
+    people.save_draft(pg, uid, {"about": "Инженер"})
+    assert not first_restore._empty(dsn)
+    people.sign(pg, tmp_path / "state", uid, "ann")
+    pg.execute("DELETE FROM people_note")                                # and the key and the card alone
+    assert not first_restore._empty(dsn)
 
 
 @pytest.mark.parametrize("moved", [False, True])
