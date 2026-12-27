@@ -31,7 +31,18 @@ export function saveDraft(key: string, d: Draft) {
   }
 }
 
-export function dropDraft(key: string) {
+/** The draft as it lies in the browser: what dropDraft compares. */
+export function draftMark(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** mark: only the draft that was sent (draftMark); a newer text typed under the same key meanwhile stays. */
+export function dropDraft(key: string, mark?: string | null) {
+  if (mark !== undefined && draftMark(key) !== mark) return;
   try {
     window.localStorage.removeItem(key);
   } catch {

@@ -496,8 +496,8 @@ test("«Записать» after another hid the record: that part is not joined
   expect(await screen.findByRole("region", CONFLICT)).toBeInTheDocument();
 });
 
-/** The title is changed and saved, and the editor opens again within the time to undo: the second text is begun from
- * the first save. The service keeps the revisions; previews and sent: what it was asked. */
+/** The title is changed and saved, and the pencil is pressed again within the time to undo: the first save goes out,
+ * and the second text is begun from it. The service keeps the revisions; previews and sent: what it was asked. */
 async function editTwice(second: string) {
   window.localStorage.clear(); // the draft of another test
   const user = userEvent.setup();
@@ -552,13 +552,14 @@ async function editTwice(second: string) {
   await write("Крепление мачты с опечаткай");
   await user.click(screen.getByRole("button", { name: "Записать" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  expect(seen.sent).toEqual([]);
   await write(second);
+  expect(seen.sent).toHaveLength(1);
   return { ...seen, press: () => user.click(screen.getByRole("button", { name: "Записать" })) };
 }
 
 test("a second edit begun from one's own save goes over it, joined with nothing (read-20 live-0)", async () => {
   const seen = await editTwice("Крепление мачты");
-  expect(seen.sent).toEqual([]); // the first save still waits for its time to undo: «Записать» sends it first
   await seen.press();
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
   flushAll();
@@ -570,8 +571,6 @@ test("a second edit begun from one's own save goes over it, joined with nothing 
 
 test("another's save after one's own is joined from one's own (read-20 live-0)", async () => {
   const seen = await editTwice("Крепление мачты");
-  flushAll();
-  await waitFor(() => expect(seen.sent).toHaveLength(1));
   // one's own save is no news in the open editor
   expect(screen.queryByText(/^Запись изменилась/)).toBeNull();
   seen.revisions.push({ ...seen.revisions[1], body: { ru: THEIRS } });
@@ -582,6 +581,30 @@ test("another's save after one's own is joined from one's own (read-20 live-0)",
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(2));
   expect(seen.sent[1]).toMatchObject({ base_revision: 3 });
+});
+
+test("the pencil after a refused save opens the refused text, and what is typed there is kept (read-21 live-1)", async () => {
+  window.localStorage.clear(); // the draft of another test
+  const user = userEvent.setup();
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[N1], revision_id: REV1 })),
+    http.post("/api/v1/submit", () => problem(500, "the service is ill")),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  const pencil = () => screen.getByRole("button", { name: /^Править,/ });
+  const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await user.clear(await title());
+  await user.type(await title(), "Крепление мачты");
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await user.click(pencil()); // the save goes out now, and the service refuses it
+  expect(await title()).toHaveValue("Крепление мачты");
+  await user.type(await title(), " и отвес");
+  await user.click(pencil());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await user.click(pencil());
+  expect(await title()).toHaveValue("Крепление мачты и отвес");
 });
 
 test("«Выйти без записи» while «Записать» waits for an answer: nothing is sent (read-20 live-3)", async () => {

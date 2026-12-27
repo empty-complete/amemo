@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type RefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
   Heading,
@@ -23,7 +23,7 @@ import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
-import { dropDraft, holdSignIn, saveDraft } from "./drafts";
+import { draftMark, dropDraft, holdSignIn, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { fetchMentions, useMentionKind } from "./mentionKind";
@@ -60,9 +60,8 @@ const refsOf = (value: unknown): string[] =>
         .filter((r): r is string => typeof r === "string")
     : [];
 
-/** What a save goes out with after another may have written: the joined text, the revision it goes over, and the draft
- * begun from that revision when the text in the editor already holds it. */
-export type CaughtUp = Partial<Pick<Proposal, "payload" | "base_revision">> & { draft?: Draft };
+/** What a save goes out with after another may have written: the joined text and the revision it goes over. */
+export type CaughtUp = Partial<Pick<Proposal, "payload" | "base_revision">>;
 
 export interface RecordEditorProps {
   initial: Draft;
@@ -92,8 +91,10 @@ export interface RecordEditorProps {
   /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
   /** Another may have written the stored record since the text here began: the text joined with theirs and the revision
-   * it is joined with, {} to send it as it is, null when the person has to choose or left (nothing is sent then). */
+   * it is joined with, {} to send it as it is, null when the person has to choose (nothing is sent then). */
   catchUp?: (payload: Record<string, unknown>, draft: Draft) => Promise<CaughtUp | null>;
+  /** The editor puts here whether «Записать» still waits for an answer: the pencil does not close it then. */
+  waits?: RefObject<(() => boolean) | null>;
 }
 
 /** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
@@ -426,6 +427,19 @@ export function RecordEditor(p: RecordEditorProps) {
   };
 
   const saving = useRef(false);
+  // «Выйти без записи» while «Записать» still waits for an answer: nothing is sent (read-20 live-3). An editor left in
+  // another way sends its text, but the screen is no longer its own (read-21 live-4)
+  const dropped = useRef(false);
+  const onScreen = useRef(true);
+  const waits = p.waits;
+  useEffect(() => {
+    onScreen.current = true;
+    if (waits) waits.current = () => saving.current;
+    return () => {
+      onScreen.current = false;
+      if (waits) waits.current = null;
+    };
+  }, [waits]);
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
   // the text is compared with a revision another wrote: what is typed now would not be in the result
@@ -504,6 +518,7 @@ export function RecordEditor(p: RecordEditorProps) {
       saving.current = false;
       setBusy(false);
     }
+    if (dropped.current) return;
     if (tags) draft = { ...draft, values: { ...draft.values, tags } };
     // the record picked for this [[label]] first (Draft.wiki), then the known labels and the lookup by name
     const picked = draft.wiki ?? {};
@@ -545,14 +560,10 @@ export function RecordEditor(p: RecordEditorProps) {
       saving.current = false;
       setBusy(false);
       setJoining(false);
-      if (!joined) return; // the merge step is on the screen, with this draft
-      const { draft: begun, ...over } = joined;
-      going = { ...proposal, ...over };
-      if (begun) {
-        draft = begun;
-        saveDraft(p.draftKey, begun);
-      }
+      if (!joined || dropped.current) return; // null: the merge step is on the screen, with this draft
+      going = { ...proposal, ...joined };
     }
+    const mark = draftMark(p.draftKey);
     submit(
       { proposals: [going], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
       {
@@ -562,7 +573,7 @@ export function RecordEditor(p: RecordEditorProps) {
         about,
         family: tpl?.family === "source" ? "source" : "work",
         folder: p.folder,
-        onDone: () => dropDraft(p.draftKey),
+        onDone: () => dropDraft(p.draftKey, mark),
         onIssues: (list, message) => {
           const f = issuesToFields(list, tpl);
           if (!list.length) f.other.push(message);
@@ -571,7 +582,7 @@ export function RecordEditor(p: RecordEditorProps) {
       },
     );
     dirty.current = false;
-    p.onQueued();
+    if (onScreen.current) p.onQueued();
   };
 
   const cancel = () => {
@@ -805,6 +816,7 @@ export function RecordEditor(p: RecordEditorProps) {
                 variant="ghost"
                 onPress={() => {
                   setAsking(false);
+                  dropped.current = true;
                   dropDraft(p.draftKey);
                   p.onCancel();
                 }}

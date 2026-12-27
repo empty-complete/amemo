@@ -49,7 +49,7 @@ import {
 } from "../write/proposal";
 import { type CaughtUp, RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
-import { landSaves, madeOver, type Pending, savesOf, usePending } from "../write/submitQueue";
+import { landing, landSaves, usePending } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
 import { Body, type WikiTarget } from "./Body";
 import { type Content, RecordContent } from "./Content";
@@ -404,7 +404,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const kindCode = String((view.payload as { kind?: string }).kind ?? "");
   const tpl = templates.data?.find((x) => x.code === kindCode);
   const editKey = draftKey("edit", view.ref);
-  const draft = editing ? (rejected?.draft ?? loadDraft(editKey)) : null;
+  // the newest text first: a refused save opens with its own draft, and what is typed after it is only in the browser
+  const draft = editing ? (loadDraft(editKey) ?? rejected?.draft ?? null) : null;
   // who edits («Сейчас»): a cloud record kept in full on the own amemo, or any record on the server page; the pencil
   // tells the others the id of the record, never its text
   const serverPage = !!session.data?.role;
@@ -428,17 +429,49 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
   const [editorGen, setEditorGen] = useState(0);
-  // the person's own saves that had not landed when the editor opened: the text in it was begun from them (read-20
-  // live-0). left: «Выйти без записи» while «Записать» still waits for an answer (live-3)
-  const begunFrom = useRef<Pending[]>([]);
-  const left = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the revision when the editor opened, not every later one
   useEffect(() => {
     setFrom(editing ? fromOf(saved, view.payload) : null);
     setMergeNow(false);
-    begunFrom.current = editing ? savesOf(uuid) : [];
-    if (editing) left.current = false;
   }, [editing]);
+  // The editor opens on what is written: one's own save that still waits (its time to undo, or the answer) goes out
+  // first, and the record is read again. So a second edit is never begun beside the first one, where it would be
+  // joined with it as with another person's text (read-20 live-0, read-21 live-0 … live-3, 5)
+  const [opening, setOpening] = useState<{ n: number | null } | null>(null);
+  const pressed = useRef(0);
+  const closeEditor = () => {
+    pressed.current += 1;
+    setOpening(null);
+    setRejected(null);
+    setEditing(false);
+  };
+  const openEditor = async () => {
+    pressed.current += 1;
+    const mine = pressed.current;
+    if (!landing(uuid)) return setEditing(true);
+    setNote("");
+    setOpening({ n: null });
+    await landSaves(uuid);
+    const now = await qc
+      .fetchQuery({ ...q.record(view.ref), staleTime: 0, retry: false, networkMode: "always" })
+      .catch(() => null);
+    if (pressed.current !== mine) return;
+    setOpening(now && { n: now.revision });
+    if (!now) setNote(t("region.offline"));
+  };
+  useEffect(() => {
+    // the page shows the answer a moment after it came
+    if (opening?.n == null || saved.revision < opening.n) return;
+    setOpening(null);
+    setEditing(true);
+  }, [opening, saved.revision]);
+  const saveWaits = useRef<(() => boolean) | null>(null);
+  const toggle = useRef(() => {});
+  toggle.current = () => {
+    if (!editing && !opening) void openEditor();
+    // «Записать» was pressed and its answer is on the way: the text goes out, and nothing new is begun beside it
+    else if (!saveWaits.current?.()) closeEditor();
+  };
   // «Вместе»: in the open editor of a person, on a server that offers it; the first text goes out on «Вместе». In
   // reading: a shared text left on this computer, and «Вместе» as the pencil and the question in one press
   const bodySlot = from?.slot ?? slotOf(view.payload.body as never, lang) ?? langOf(lang);
@@ -476,11 +509,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       !editing && session.data?.agent.startsWith("person:")
         ? (view.payload as Record<string, unknown>)
         : undefined,
-    onOpen: person && !blocked ? () => setEditing(true) : undefined,
+    onOpen: person && !blocked ? () => void openEditor() : undefined,
   });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
-  const ownSave = (over: number) => begunFrom.current.map((p) => madeOver(p, uuid, over)).find(Boolean);
-  const anotherSaved = changedMeanwhile && saved.revision_id !== ownSave(startRev);
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
   // again: the refusal itself asks for the comparison
   const conflict =
@@ -490,21 +521,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // «Записать» over a revision another wrote meanwhile (spec «Правка по-старому рядом»): three texts are joined, and
   // without a disputed place the result goes out in the same press, over exactly the revision it was joined with. A
   // disputed place opens the comparison. Any doubt (no answer, the record moved again): the text goes as it is, and
-  // the check of its revision decides, so nothing another person wrote is ever replaced. The person's own save the
-  // text was begun from is no other text: the new one goes over it, and a third text is joined from there
+  // the check of its revision decides, so nothing another person wrote is ever replaced
   type Joined = { go: CaughtUp } | { ask: Draft };
   const join = async (payload: Record<string, unknown>, typed: Draft, start: From): Promise<Joined> => {
-    await landSaves(uuid);
     const record = { ...q.record(view.ref), staleTime: 0, retry: false, networkMode: "always" as const };
     const now = await qc.fetchQuery(record);
     if (now.revision === start.n) return { go: {} };
-    const began = ownSave(start.n) ?? start.id;
-    if (now.revision_id === began)
-      return { go: { base_revision: now.revision, draft: { ...typed, revision: now.revision } } };
     const joined = data(
       await api.POST("/records/{ref}/versions/draft/preview", {
         params: { path: { ref: view.ref } },
-        body: { base_revision: began, payload },
+        body: { base_revision: start.id, payload },
       }),
     );
     if (joined.heads.other !== now.revision_id) return { go: {} };
@@ -515,14 +541,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   };
   const catchUp = async (payload: Record<string, unknown>, typed: Draft) => {
     if (!from?.id || typed.revision !== from.n) return {};
+    const mine = pressed.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Joined>((done) => {
       timer = setTimeout(() => done({ go: {} }), CATCH_UP_MS);
     });
     const found = await Promise.race([join(payload, typed, from).catch((): Joined => ({ go: {} })), late]);
     clearTimeout(timer);
-    if (left.current) return null;
     if ("go" in found) return found.go;
+    if (pressed.current !== mine) return null; // left meanwhile: no comparison over what is on the screen now
     setRejected({ draft: found.ask, issues: { fields: {}, sources: {}, other: [] } });
     setMergeNow(true);
     return null;
@@ -532,7 +559,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.code === "KeyE") {
         e.preventDefault();
-        if (!blocked) setEditing((x) => !x);
+        if (!blocked) toggle.current();
       }
     };
     // захват: Ctrl+E переключает чтение и правку и тогда, когда фокус в тексте редактора
@@ -654,7 +681,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   aria-label={t("edit.edit")}
                   aria-pressed={editing}
                   isDisabled={blocked && !editing}
-                  onPress={() => setEditing((e) => !e)}
+                  isPending={!!opening}
+                  onPress={() => toggle.current()}
                 >
                   <Icon name="pencil" />
                 </Button>
@@ -802,7 +830,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           view={view}
           label={pickText(p.label, lang) || view.ref}
           team={team}
-          onEdit={() => setEditing(true)}
+          onEdit={() => void openEditor()}
           onVersions={openVersions}
           live={
             <>
@@ -827,7 +855,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 />
               )}
               {/* a shared text takes the other's save in by itself */}
-              {anotherSaved && !conflict && !together.showing && (
+              {changedMeanwhile && !conflict && !together.showing && (
                 <ChangedLine name={creditName(view.credit, t)} onMerge={() => setMergeNow(true)} />
               )}
             </>
@@ -875,8 +903,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 }}
                 discard={() => {
                   dropDraft(editKey);
-                  setRejected(null);
-                  setEditing(false);
+                  closeEditor();
                 }}
               />
             ) : (
@@ -904,21 +931,17 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 draftKey={editKey}
                 together={SHOWN && liveCrystal ? together : undefined}
                 catchUp={catchUp}
+                waits={saveWaits}
                 issues={rejected?.issues}
-                onQueued={() => {
-                  setRejected(null);
-                  setEditing(false);
-                }}
-                onCancel={() => {
-                  left.current = true;
-                  setRejected(null);
-                  setEditing(false);
-                }}
+                onQueued={closeEditor}
+                onCancel={closeEditor}
                 onRejected={(draft, issues) => {
                   if (issues.stale) {
                     void qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
                     setMergeNow(true);
                   }
+                  pressed.current += 1;
+                  setOpening(null);
                   setRejected({ draft, issues });
                   setEditing(true);
                 }}

@@ -35,8 +35,6 @@ export interface Pending {
   timer: ReturnType<typeof setTimeout> | null;
   onDone?: (r: Submitted) => void;
   onIssues?: (issues: CheckIssue[], message: string) => void;
-  /** What the service answered: the batch is written. */
-  result?: Submitted;
 }
 
 let items: Pending[] = [];
@@ -117,9 +115,7 @@ async function deliver(p: Pending, keepalive: boolean) {
       keepalive,
     });
     if (!res.ok) throw await problemFromResponse(res);
-    const r = (await res.json()) as Submitted;
-    p.result = r;
-    p.onDone?.(r);
+    p.onDone?.((await res.json()) as Submitted);
   } catch (e) {
     mapBus.retract(p.id);
     fail(p, e instanceof ApiError ? e.issues : [], e);
@@ -201,10 +197,8 @@ if (typeof window !== "undefined") {
 const saves = (p: Pending, recordId: string) =>
   !p.apply && !p.run && p.body.proposals.some((x) => x.record_id === recordId);
 
-/** The saves of a record that wait for their time to undo or for an answer. */
-export function savesOf(recordId: string): Pending[] {
-  return [...underWay.keys(), ...items].filter((p) => saves(p, recordId));
-}
+/** A save of this record waits for its time to undo or for an answer. */
+export const landing = (recordId: string) => [...underWay.keys(), ...items].some((p) => saves(p, recordId));
 
 /** Send what waits for this record now; resolves when each of its saves has an answer. */
 export async function landSaves(recordId: string) {
@@ -213,13 +207,6 @@ export async function landSaves(recordId: string) {
     void send(p);
   }
   await Promise.all([...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going));
-}
-
-/** The revision a save made of this record over revision `over`; undefined until it is written. */
-export function madeOver(p: Pending, recordId: string, over: number): string | undefined {
-  if (!p.body.proposals.some((x) => x.record_id === recordId && x.base_revision === over)) return undefined;
-  const made = (p.result?.records ?? []) as { record_id?: string; revision_id?: string }[];
-  return made.find((r) => r.record_id === recordId)?.revision_id;
 }
 
 const subscribe = (fn: () => void) => {
