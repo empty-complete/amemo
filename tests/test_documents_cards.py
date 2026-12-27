@@ -3,9 +3,10 @@ import pymupdf
 import pytest
 
 import contract
-from amemo import cards_fill, check, document_list, objects, page_text, places, visibility
+from amemo import api, cards_fill, check, crystals, document_list, objects, page_text, places, visibility
+from amemo.catalyst import destinations, scope
 from amemo.check import Proposal
-from test_service_write import MD, PERSON, V1, batch, fact, post_submit
+from test_service_write import MD, MODEL, PERSON, V1, batch, fact, post_submit
 
 pytest_plugins = ["test_service_write"]
 
@@ -78,6 +79,19 @@ def test_a_file_an_agent_quotes_has_a_card_at_once_and_an_old_one_still_waits(st
     first = {"path": old, "selectors": [{"type": "heading", "value": "Старый"}], "quote": "Анкер ставят в бетон."}
     assert post_submit(agent, batch(fact("@b", label="Анкер ставят в бетон", sources=[first]))).status_code == 200
     assert cards_count(kb) == 1 and rows(kb, store)["no_card"] == 1             # an old file waits for «Создать» (П4.9)
+
+
+def test_an_agent_that_may_not_write_to_the_main_crystal_leaves_no_card_there(kb, store, docs):
+    """The record went into the inbox of agents, and the card of its file into the crystal closed for them."""
+    destinations.ensure(kb, PERSON)
+    scope.update(kb, PERSON, {"version": scope.settings(kb, PERSON)["version"], "crystal": str(crystals.main_id(kb)),
+                              "mode": "read", "priority": "auto"})
+    asked = batch(fact())["proposals"]
+    with scope.operation(kb, PERSON, service=True):
+        inbox = destinations.for_submit(kb, asked, None, external=True, owner=PERSON)
+        api.submit(kb, store, docs, agent=MODEL, proposals=asked, crystal=str(inbox))
+    assert kb.execute("SELECT crystal FROM atom WHERE kind = 'fact'").fetchall() == [(inbox,)]
+    assert cards_count(kb) == 0 and rows(kb, store)["no_card"] == 1             # «Создать» of the person makes it
 
 
 def test_the_filter_not_found_gives_the_files_the_list_marks_so(kb, store, docs, tmp_path, monkeypatch):

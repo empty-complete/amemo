@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, check, document_list, objects, records, visibility
+from . import cards, check, crystals, document_list, objects, records, visibility
 from .catalyst.dispatch import Refused
 from .check import Proposal
 from .ids import uuid7
@@ -193,9 +193,13 @@ def without_card(conn, limit: int, *, after: uuid.UUID = uuid.UUID(int=0), only:
 def quoted(conn, store, paths: list[str], since: datetime, *, agent: str) -> list[uuid.UUID]:
     """Файл папки документов, который запись или отметка впервые привела в amemo (paths — пути, как их назвали; since —
     время до этого): карточка — сразу, как у добавленного файла (П5.1), и число «без карточки» не растёт само. Старый
-    файл карточки от новой цитаты не получает (П4.9). Файл облачного кристалла — тоже: карточку делает его автор. В
-    сеть ничего не уходит; сбой пишется в журнал: запись уже принята, «Создать» сделает карточку потом."""
+    файл карточки от новой цитаты не получает (П4.9). Файл облачного кристалла — тоже: карточку делает его автор.
+    Карточка ложится в основной кристалл: вызов, которому туда писать нельзя, её не делает. В сеть ничего не уходит;
+    сбой пишется в журнал: запись уже принята, «Создать» сделает карточку потом."""
     if not paths or objects.TEAM_OBJECTS.get() is not None or objects._team_server(conn):
+        return []
+    allowed = visibility.current()
+    if allowed is not None and (visibility.current_atoms() is not None or crystals.main_id(conn) not in allowed):
         return []
     made: list[uuid.UUID] = []
     try:
