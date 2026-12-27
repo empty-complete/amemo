@@ -1329,7 +1329,8 @@ def retry_closing(conn, remote, transport) -> None:
             done = False
         if done:
             rest = [c for c in closing if c != remote.crystal]
-            conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s", (rest, key))
+            # a row of the same key under another id was never revoked: it stays without the mark (read-22 service-0)
+            conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s AND closing IS NOT NULL", (rest, key))
 
 
 def vouch(conn, state, uid: uuid.UUID, key: Any, secret: bytes, transports: dict | None = None) -> dict:

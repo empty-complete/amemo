@@ -7,6 +7,7 @@ first computer signed it.
 One server in this process and two bases; person_keys.HOME is one for the process, so each step names its computer."""
 import json
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -219,8 +220,23 @@ def test_an_id_declined_there_speaks_against_as_one_never_shown(home):
     laptop.conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'barred', "
                         "'server')", (home.uid, laptop.crystal, new))
     assert person_keys.still_own(laptop.conn, home.uid, home.id, new) == [str(laptop.crystal)]
-    laptop.conn.execute("UPDATE person_key SET state = 'bound' WHERE id = %s", (new,))
+    laptop.conn.execute("UPDATE person_key SET state = 'waiting' WHERE id = %s", (new,))
     assert person_keys.still_own(laptop.conn, home.uid, home.id, new) == []
+
+
+def test_a_late_closing_leaves_the_row_under_the_new_id_as_it_is(home, monkeypatch):
+    """read-22 service-0: a crystal was away at «Отозвать», and the same laptop stands under the new id by now: the
+    closing that comes through late belongs to the former row, and the laptop is still asked about."""
+    new, laptop = keys.derive(bytes([82]) * 16, "identity").id(), keys.derive(bytes([83]) * 32, "computer").id()
+    conn, crystal = home.work.conn, home.work.crystal
+    conn.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s), (%s, %s, %s, NULL)",
+                 (home.id, laptop, home.uid, [crystal], new, laptop, home.uid))
+    monkeypatch.setattr(person_keys, "_close_there", lambda *a: True)
+    person_keys.retry_closing(conn, SimpleNamespace(crystal=crystal), None)
+    rows = conn.execute("SELECT id, closing FROM computer_key WHERE key = %s", (laptop,)).fetchall()
+    assert dict(rows) == {home.id: [], new: None}
+    shown = person_keys.computers(conn, home.at(home.work), home.uid, new)["computers"]
+    assert [c["state"] for c in shown if c["key"] == laptop] == ["ask"]
 
 
 def test_no_key_is_made_by_itself_while_another_crystal_asks(home):
