@@ -1,0 +1,92 @@
+// The record N1 in a service that keeps what it takes, and writes one key once as the real one does: for the tests of
+// what is typed over a stored record (features/write/land.ts).
+import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
+import { ASIDE, EDIT, keysOf, loadDraft, onTexts } from "../features/write/drafts";
+import views from "../mocks/fixtures/records-b.json";
+import { problem } from "../mocks/handlers-b";
+import { server } from "../mocks/node";
+
+export const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
+export const ID = N1.slice(4);
+export const REASON = "Укажите единицу измерения";
+export const revisionId = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000f000${n}`;
+
+export interface Service {
+  /** The texts of the record; another person adds one here. */
+  revisions: Record<string, unknown>[];
+  /** What came, in order: whole, and its proposals. */
+  packets: { client_key: string }[];
+  sent: { base_revision?: number; payload: Record<string, unknown> }[];
+  /** What it answers. lost: it writes, and the answer does not come; away: nothing gets to it. */
+  answers: "ok" | "refused" | "lost" | "away" | "signin";
+  /** The record is not read again before this. */
+  slow: Promise<void> | null;
+  /** How often it was read after a save. */
+  read: number;
+}
+
+/** more: what else its page says; first: the revisions it has at the start. */
+export function typedService(
+  more: object = {},
+  first: Record<string, unknown>[] = [views[N1].payload],
+): Service {
+  const revisions = [...first];
+  const seen: Service = { revisions, packets: [], sent: [], answers: "ok", slow: null, read: 0 };
+  const written = new Map<string, number>();
+  const at = (n: number) => ({
+    ...views[N1],
+    ...more,
+    revision: n,
+    revision_id: revisionId(n),
+    payload: revisions[n - 1],
+  });
+  server.use(
+    http.get("/api/v1/records/:ref", async ({ request }) => {
+      if (seen.sent.length) seen.read += 1;
+      if (seen.sent.length && seen.slow) await seen.slow;
+      const asked = Number(new URL(request.url).searchParams.get("revision"));
+      return HttpResponse.json(at(asked || revisions.length));
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const packet = (await request.json()) as { client_key: string; proposals: Service["sent"] };
+      const { client_key, proposals } = packet;
+      seen.packets.push(packet);
+      seen.sent.push(...proposals);
+      if (seen.answers === "away") return problem(503, "away");
+      if (seen.answers === "signin") return problem(401, "sign in");
+      if (seen.answers === "refused") {
+        const issue = { code: "template", severity: "violation", message: REASON, ref: "@a", path: "" };
+        return HttpResponse.json(
+          { type: "about:blank", title: "refused", status: 422, code: "check_rejected", issues: [issue] },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        );
+      }
+      const n = written.get(client_key) ?? revisions.push(...proposals.map((x) => x.payload));
+      written.set(client_key, n);
+      if (seen.answers === "lost") return problem(504, "late");
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref: N1, record_id: ID, revision_id: revisionId(n), review_state: "none" }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  return seen;
+}
+
+/** The answer: how often a title typed over a record was neither in this browser nor in the record, from now on. */
+export function watchWords(seen: Service, title: string): () => number {
+  let lost = 0;
+  const there = () =>
+    [EDIT, ASIDE].some((place) => keysOf(place).some((key) => loadDraft(key)?.label.includes(title))) ||
+    seen.revisions.some((x) => JSON.stringify(x.label)?.includes(title));
+  // a deed is over before the next one can come between: not in the middle of it
+  const look = () => {
+    if (!there()) lost += 1;
+  };
+  onTestFinished(onTexts(() => queueMicrotask(look)));
+  return () => lost + (there() ? 0 : 1);
+}

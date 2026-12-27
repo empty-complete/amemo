@@ -4,20 +4,30 @@
 import { issueText } from "../../api/issues";
 import { i18n } from "../../app/i18n";
 import { same } from "../live/fields";
-import { draftMark, dropDraft, loadDraft, newDraftId, saveDraft } from "./drafts";
-import { type CheckIssue, type Draft, fromPayload, NEW_REF, type Template, toProposal } from "./proposal";
+import { ASIDE, draftMark, dropDraft, EDIT, loadDraft, newDraftId, saveDraft } from "./drafts";
+import { HAND } from "./hands";
+import {
+  type CheckIssue,
+  type Draft,
+  type FieldIssues,
+  fromPayload,
+  NEW_REF,
+  type Template,
+  toProposal,
+} from "./proposal";
 import { withSource } from "./source";
+import type { Batch } from "./submitQueue";
 
 export type SessionState =
   /** Letters come; without an open editor: the window was closed over them. */
   | "typing"
-  /** The editor is gone, the text is on its way to the service. */
+  /** The editor is gone, the text is on its way to the service, and stays so while there is no answer. */
   | "ended"
   /** The service has it; the page may still show the record as it was. */
   | "written"
   /** Left in a crystal that others see: nothing was sent. */
   | "held"
-  /** The service did not take it, or gave no answer. */
+  /** The service did not take it. */
   | "refused"
   /** Another changed the same place: the person compares. */
   | "apart"
@@ -26,7 +36,7 @@ export type SessionState =
 
 export interface Session {
   id: string;
-  /** Who types: the text of another person is neither shown nor sent (authorOf). */
+  /** Who types: the text of another person is neither shown nor sent (drafts.authorOf). */
   by: string;
   /** The crystal of the record. */
   crystal: string | null;
@@ -36,8 +46,17 @@ export interface Session {
   began: number;
   at: number;
   state: SessionState;
-  /** refused: the words after «Не сохранилось:»; none when there was no answer. */
+  /** Grows with each letter: a newer text of the same session is told by it. */
+  n?: number;
+  /** The window it is typed in, or was sent from (hands.ts). */
+  hand?: string;
+  /** What went out while its answer is not known: the very same goes again under its key, before later letters. */
+  sent?: { key: string; body: Batch };
+  /** Nobody answered: how many times, and when the last one was. */
+  silent?: { times: number; at: number };
+  /** refused: the words after «Не сохранилось:», and what is wrong at which field. */
   why?: string;
+  issues?: FieldIssues;
   /** written: the revision the service made, and the number it was written over. */
   written?: string;
   over?: number;
@@ -49,34 +68,50 @@ export interface Session {
 /** What the page of the record knows about a text typed on it. */
 export type SessionOf = Pick<Session, "by" | "crystal" | "base">;
 
-/** On a page of a server the storage and the login. On the own amemo there is one person, and the name may change. */
-export const authorOf = (session: { base: unknown; agent: unknown; role?: unknown }) =>
-  session.role ? JSON.stringify([session.base, session.agent]) : "";
-
 /** A letter was typed: the session goes on. One already written, or of another person, is over: a new one begins. */
 export function touch(was: Session | undefined, of: SessionOf, state: SessionState = "typing"): Session {
   const at = Date.now();
   const goes = was && was.by === of.by && was.state !== "written" ? was : null;
-  return { id: goes?.id ?? newDraftId(), ...of, began: goes?.began ?? at, at, state };
+  const n = (goes?.n ?? 0) + 1;
+  return {
+    id: goes?.id ?? newDraftId(),
+    ...of,
+    began: goes?.began ?? at,
+    at,
+    state,
+    n,
+    hand: HAND,
+    sent: goes?.sent,
+  };
 }
 
-/** What became of the text left under this mark (drafts.draftMark). Its new mark, or null: a newer text lies there now,
- * and stays as it is. */
-export function mark(
-  key: string,
-  was: string | null,
-  now: Partial<Session>,
-  words: Partial<Draft> = {},
-): string | null {
+/** The key the service knows this text by: a text sent twice under it is written once. */
+export const keyOf = (s: Session) => `edit:${s.id}:${s.n ?? 0}`;
+
+/** Notes what became of a text: of that very one, up to its last letter. False: a newer text lies there, or it is typed
+ * in another window by now, and stays as it is. */
+export function note(key: string, was: Session, now: Partial<Session>, words: Partial<Draft> = {}): boolean {
   const draft = loadDraft(key);
-  if (!draft?.session || draftMark(key) !== was) return null;
+  if (!draft?.session || !sameText(draft.session, was)) return false;
   saveDraft(key, { ...draft, ...words, session: { ...draft.session, ...now } });
-  return draftMark(key);
+  return true;
 }
 
-const EDIT = "amemo.draft:edit:";
-/** Texts that no record shows and nothing sends. */
-const ASIDE = "amemo.aside:";
+/** No letter came, and no other window has taken it. */
+export const sameText = (a: Session, b: Session) => a.id === b.id && a.n === b.n && a.hand === b.hand;
+
+/** The editor opens on this text: from now on it is typed in this window, and nothing sends it by itself. */
+export function takeUp(key: string) {
+  const draft = loadDraft(key);
+  const s = draft?.session;
+  if (!draft || !s || s.state === "written" || s.state === "shared") return;
+  const state = s.state === "ended" ? "typing" : s.state;
+  if (s.hand !== HAND || s.state !== state)
+    saveDraft(key, { ...draft, session: { ...s, state, hand: HAND, silent: undefined } });
+}
+
+/** The key of a text put aside. */
+export const asideOf = (key: string, id: string) => `${ASIDE}${key.replace(EDIT, "")}:${id}`;
 
 /** «Отменить» and ✕: the text goes from the record, not from this computer. The answer brings it back; false: a newer
  * one was typed there since, and this one stays aside. */
@@ -87,7 +122,7 @@ export function setAside(
 ): (() => boolean) | null {
   const draft = loadDraft(key);
   if (!draft || draftMark(key) !== was) return null;
-  const aside = `${ASIDE}${key.replace(EDIT, "")}:${draft.session?.id ?? newDraftId()}`;
+  const aside = asideOf(key, draft.session?.id ?? newDraftId());
   dropDraft(key, was);
   saveDraft(aside, { ...draft, kept: { as, at: Date.now() } });
   return () => {
@@ -189,6 +224,12 @@ export const notSaved = (title: string, why: string) =>
     ? i18n.t("session.failed_title", { title: cut(title), why: capital(sentence(why)) })
     : i18n.t("session.refused", { why: small(sentence(why)) });
 
+/** What a window that is gone left typed is saved: one by its name, several by their number. */
+export const keptWords = (titles: string[]) =>
+  titles.length === 1 && titles[0]?.trim()
+    ? i18n.t("session.kept_title", { title: cut(titles[0]) })
+    : i18n.t("session.kept", { n: titles.length });
+
 /** What the toast of a save says. seen: the crystal others see the text in; here: its record is on the screen. */
 export function savedWords(title: string, { seen, here }: { seen?: string | null; here: boolean }): string {
   if (seen) return i18n.t("session.saved_seen", { crystal: seen });
@@ -197,17 +238,34 @@ export function savedWords(title: string, { seen, here }: { seen?: string | null
     : i18n.t("session.saved_title", { title: cut(title) });
 }
 
-/** What of a waiting text needs a word on the page of its record. changed: the record is another by now; old: the same,
- * for a text that is not shown over it. */
-export type Waits = "saving" | "held" | "refused" | "changed" | "closed" | "typed" | "old";
+/** What of a waiting text needs a word on the page of its record. offline, signin, failed: nobody answered, and it goes
+ * again by itself. changed: the record is another by now; old: the same, for a text that is not shown over it. full:
+ * the browser did not take it, and it goes with the window. */
+export type Waits =
+  | "saving"
+  | "offline"
+  | "signin"
+  | "failed"
+  | "held"
+  | "refused"
+  | "changed"
+  | "closed"
+  | "typed"
+  | "old"
+  | "full";
+
+/** What the one button of a line does: go sends the text as it is, open opens its editor or the comparison. */
+export type Act = "go" | "open" | "signin" | "own" | "copy";
 
 export interface SessionWords {
   /** The key of the sentence. */
   text: string;
-  /** The one button: it opens the editor with the text, or the comparison. */
-  act: "session.go_on" | "session.compare" | null;
+  /** The key of the word on the button, and what it does. */
+  act: { word: string; does: Act } | null;
   /** The round «!»: something is not as the person left it. */
   sign: boolean;
+  /** ✕ «Убрать мой текст»: not for a text that goes by itself. */
+  drop: boolean;
 }
 
 /** What the page knows beside the text itself. */
@@ -219,13 +277,19 @@ export interface Around {
   news: boolean;
   /** The person may not write into the crystal any more. */
   closed: boolean;
+  /** It is typed in a window that is open: in another one, or on a tab of amemo behind this one. */
+  lives: boolean;
+  /** Why nobody answers, when that is known. */
+  lost: "offline" | "signin" | null;
+  /** It lies in this window alone. */
+  full: boolean;
 }
 
 /** Whether the page shows this text in the place of the stored one, and what its line says (null: no line). */
 export function standing(
   draft: Draft,
   saved: { revision: number; revision_id?: string | null },
-  { way, slow, news, closed }: Around,
+  { way, slow, news, closed, lives, lost, full }: Around,
 ): { shown: boolean; waits: Waits | null } {
   const s = draft.session;
   if (s?.state === "shared") return { shown: false, waits: null };
@@ -234,32 +298,54 @@ export function standing(
   // a text of 0.1.0a19 has no time: over a newer record it would hide what another wrote since
   const shown = !!s || !moved;
   const say = (waits: Waits | null) => ({ shown, waits });
-  if (way) return say(slow ? "saving" : null);
-  if (!news) return say(null);
+  const silent = s?.state === "ended" && !!s.silent;
+  if (way) return say(slow || silent ? "saving" : null);
+  if (lives || !(news || silent)) return say(null);
   if (!shown) return say("old");
   if (closed) return say("closed");
+  if (silent && !full) return say(lost ?? "failed");
   // an «Исходник» that cannot be read is mended first: there is nothing to compare yet
-  if ((moved && asRead(draft)) || s?.state === "apart") return say("changed");
-  if (s?.state === "held" || s?.state === "refused") return say(s.state);
-  return say("typed");
+  if (((moved && asRead(draft)) || s?.state === "apart") && !silent) return say("changed");
+  if (s?.state === "refused") return say("refused");
+  if (full) return say("full");
+  return say(s?.state === "held" ? "held" : "typed");
 }
 
-/** One line and one button for each state (✕ beside the button: «Убрать мой текст»). */
-export function sessionLine(waits: Waits, why?: string): SessionWords {
+/** One line and one button for each state. seen: others see the crystal, and what is written there is sent to them.
+ * server: a page of a server, where nobody has a crystal of their own. */
+export function sessionLine(waits: Waits, why?: string, at = { seen: false, server: false }): SessionWords {
+  const save = { word: at.seen ? "session.send" : "session.save", does: "go" } as const;
+  const again = { word: "session.again", does: "go" } as const;
+  const compare = { word: "session.compare", does: "open" } as const;
   switch (waits) {
     case "saving":
-      return { text: "session.saving", act: null, sign: false };
+      return { text: "session.saving", act: null, sign: false, drop: false };
+    case "offline":
+      return { text: "session.offline", act: again, sign: false, drop: false };
+    case "signin": {
+      const act = { word: "session.sign_in", does: "signin" } as const;
+      return { text: "session.signin", act, sign: false, drop: false };
+    }
+    case "failed":
+      return { text: "session.failed", act: again, sign: true, drop: false };
+    case "full":
+      return { text: "session.full", act: save, sign: true, drop: false };
     case "held":
-      return { text: "session.held", act: "session.go_on", sign: false };
-    case "refused":
-      return { text: why ? "session.refused" : "session.failed", act: "session.go_on", sign: true };
+      return { text: "session.held", act: save, sign: false, drop: true };
+    case "refused": {
+      const act = { word: "session.fix", does: "open" } as const;
+      return { text: why ? "session.refused" : "session.failed", act, sign: true, drop: true };
+    }
     case "changed":
-      return { text: "session.changed", act: "session.compare", sign: true };
-    case "closed":
-      return { text: "session.closed", act: null, sign: true };
+      return { text: "session.changed", act: compare, sign: true, drop: true };
+    case "closed": {
+      const own = { word: "session.own", does: "own" } as const;
+      const copy = { word: "session.copy", does: "copy" } as const;
+      return { text: "session.closed", act: at.server ? copy : own, sign: true, drop: true };
+    }
     case "typed":
-      return { text: "session.typed", act: "session.go_on", sign: false };
+      return { text: "session.typed", act: save, sign: false, drop: true };
     case "old":
-      return { text: "session.old", act: "session.compare", sign: false };
+      return { text: "session.old", act: compare, sign: false, drop: true };
   }
 }

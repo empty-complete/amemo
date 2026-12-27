@@ -1,0 +1,157 @@
+// The way of a typed text to the service without its page (land.ts): at every moment the words are in this browser or
+// in the record, and the record gets them once.
+import { QueryClient } from "@tanstack/react-query";
+import { auth } from "../../api/auth";
+import { q } from "../../api/queries";
+import views from "../../mocks/fixtures/records-b.json";
+import me from "../../mocks/fixtures/session.json";
+import templates from "../../mocks/fixtures/templates.json";
+import { ID, N1, revisionId, type Service, typedService, watchWords } from "../../test/typedService";
+import { authorOf, draftKey, loadDraft, saveDraft } from "./drafts";
+import { HAND, livingHands } from "./hands";
+import { type Fate, landText, nextTry, tryAgain } from "./land";
+import { type Draft, fromPayload, type Template } from "./proposal";
+import { type Session, type SessionState, touch } from "./session";
+import { flushAll, resetQueue, wayOf } from "./submitQueue";
+
+const KEY = draftKey("edit", N1);
+const TYPED = "Крепление мачты";
+const of = { by: "", crystal: null, base: { id: revisionId(1), n: 1 } };
+const note = (templates as Template[]).find((x) => x.code === "note");
+
+/** A new title over the first revision; its editor is gone. */
+function lay(more: Partial<Session> = {}, state: SessionState = "ended") {
+  const text: Draft = { ...fromPayload(views[N1].payload, note, "atom"), revision: 1, label: TYPED };
+  saveDraft(KEY, { ...text, session: { ...touch(undefined, of, state), ...more } });
+}
+/** What the pages know of the person and the crystals. */
+function known(who: object = me, updatedAt?: number) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(q.session().queryKey, who as never, { updatedAt });
+  qc.setQueryData(q.crystals().queryKey, { crystals: [] } as never);
+  return qc;
+}
+const gone = () => vi.waitFor(() => expect(loadDraft(KEY)).toBeNull());
+
+afterEach(() => {
+  resetQueue();
+  auth.clear();
+  window.localStorage.clear();
+});
+
+test.each<[Service["answers"], Fate, SessionState]>([
+  ["ok", "written", "written"],
+  ["refused", "kept", "refused"],
+  ["lost", "silent", "ended"],
+  ["away", "silent", "ended"],
+  ["signin", "silent", "ended"],
+])("the answer is «%s»: the text is %s, and its words are always somewhere", async (answers, fate, state) => {
+  const seen = typedService();
+  seen.answers = answers;
+  // the record is read again only after the answer was noted
+  let read: () => void = () => {};
+  seen.slow = new Promise<void>((done) => {
+    read = done;
+  });
+  lay();
+  const lost = watchWords(seen, TYPED);
+  expect(await landText(known(), KEY, {}, true)).toBe(fate);
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state } });
+  read();
+  if (fate === "written") await gone();
+  expect(lost()).toBe(0);
+});
+
+test("the answer was lost: the very same goes again under its key, and is written once", async () => {
+  const seen = typedService();
+  seen.answers = "lost";
+  lay();
+  const qc = known();
+  await landText(qc, KEY, {}, true);
+  seen.answers = "ok";
+  tryAgain(qc, "", true);
+  await gone();
+  expect(seen.packets).toHaveLength(2);
+  expect(seen.packets[1]).toEqual(seen.packets[0]);
+  expect(seen.revisions).toHaveLength(2);
+});
+
+test("letters typed after a packet nobody answered go over it, not beside it", async () => {
+  const seen = typedService();
+  seen.answers = "lost";
+  lay();
+  const qc = known();
+  await landText(qc, KEY, {}, true);
+  const left = loadDraft(KEY) as Draft;
+  saveDraft(KEY, { ...left, label: `${TYPED} М-2`, session: touch(left.session, of, "ended") });
+  seen.answers = "ok";
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+  expect(seen.packets[1]).toEqual(seen.packets[0]); // whether it was written is asked first
+  expect(seen.sent.map((x) => x.base_revision)).toEqual([1, 1, 2]);
+  expect(seen.revisions.map((x) => x.label)).toEqual([
+    views[N1].payload.label,
+    { ru: TYPED },
+    { ru: `${TYPED} М-2` },
+  ]);
+});
+
+test("a text another window took meanwhile is not sent by this one", async () => {
+  const seen = typedService();
+  lay();
+  void landText(known(), KEY);
+  await vi.waitFor(() => expect(wayOf(ID)).toBe("waits"));
+  const left = loadDraft(KEY) as Draft;
+  const session = { ...touch(left.session, of), hand: "another" };
+  window.localStorage.setItem(KEY, JSON.stringify({ ...left, label: `${TYPED} М-2`, session }));
+  window.dispatchEvent(new StorageEvent("storage", { key: KEY }));
+  flushAll();
+  expect(seen.sent).toEqual([]);
+  expect(loadDraft(KEY)?.label).toBe(`${TYPED} М-2`);
+});
+
+test("after a sign-in a text goes only for the one who typed it", async () => {
+  const seen = typedService();
+  const person = (agent: string) => ({ ...me, agent, role: "member" });
+  const [anna, boris] = [person("person:anna"), person("person:boris")];
+  const by = authorOf(anna);
+  lay({ by, silent: { times: 1, at: 1 } });
+  const qc = known(anna, 1);
+  // signed in anew, and the service has not said yet who it is
+  auth.set("token", false);
+  expect(await landText(qc, KEY, {}, true)).toBe("silent");
+  qc.setQueryData(q.session().queryKey, boris as never);
+  expect(nextTry(authorOf(boris))).toBeNull();
+  expect(await landText(qc, KEY, {}, true)).toBe("gone");
+  expect(seen.sent).toEqual([]);
+  expect(loadDraft(KEY)?.label).toBe(TYPED);
+  qc.setQueryData(q.session().queryKey, anna as never);
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+});
+
+test("a text nobody answered goes again after 5 s, 30 s and then each 2 min; no other one does", () => {
+  const next = (more: Partial<Session>, state?: SessionState) => {
+    lay(more, state);
+    return nextTry("");
+  };
+  const at = 1000;
+  expect(next({ silent: { times: 1, at } })).toBe(6_000);
+  expect(next({ silent: { times: 2, at } })).toBe(31_000);
+  expect(next({ silent: { times: 9, at } })).toBe(121_000);
+  expect(next({ silent: { times: 1, at }, hand: "another" })).toBeNull();
+  expect(next({})).toBeNull();
+  expect(next({}, "held")).toBeNull();
+});
+
+test("a text is left alone while the window that types it is there", async () => {
+  // a page over plain http has no locks: two minutes without a letter say that the window is gone
+  let lives = await livingHands();
+  expect(lives({ hand: HAND, at: 0 })).toBe(true);
+  expect(lives({ hand: "another", at: Date.now() - 60_000 })).toBe(true);
+  expect(lives({ hand: "another", at: Date.now() - 180_000 })).toBe(false);
+  const query = async () => ({ held: [{ name: "amemo.hand:another" }] });
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { query } });
+  lives = await livingHands();
+  Reflect.deleteProperty(navigator, "locks");
+  expect(lives({ hand: "another", at: 0 })).toBe(true);
+  expect(lives({ hand: "a closed one", at: Date.now() })).toBe(false);
+});

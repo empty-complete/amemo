@@ -47,6 +47,10 @@ export interface Pending {
   revert?: () => Promise<void>;
   /** Идущее apply: «Отменить» ждёт его, чтобы обратное действие не обогнало прямое. */
   applying?: Promise<boolean>;
+  /** Nobody is to undo it: it goes at once and has no line. */
+  now?: boolean;
+  /** It is typed in another window by now: it does not go. */
+  taken?: () => boolean;
   /** Stops its time. */
   stop: () => void;
   /** It goes out now: from here on the service may have it. */
@@ -229,7 +233,7 @@ async function deliver(p: Pending, keepalive: boolean): Promise<Submitted | null
 
 /** The time of a line is over: its packet goes out, or it had only to be read. */
 function over(p: Pending) {
-  if (p.apply) drop(p.id);
+  if (p.apply || p.taken?.()) drop(p.id);
   else void send(p);
 }
 
@@ -247,6 +251,10 @@ export function enqueue(p: Omit<Pending, "id" | "stop">, node?: Omit<MapNode, "i
     items.push(item);
     early();
     emit();
+    return id;
+  }
+  if (item.now) {
+    void send(item);
     return id;
   }
   item.stop = clock(UNDO_MS, () => over(item));
@@ -284,13 +292,12 @@ export function hush(ref: string) {
 
 /** A text of this record ended, and make puts it into the queue (enqueue: the id; undefined: nothing to send). Until
  * then the record is landing too: whatever waits for its saves waits for this one. there: false once the queue was
- * emptied, or the text taken back. asks: letters sent before are asked about first. now: nobody is to undo it. */
+ * emptied, or the text taken back. asks: letters sent before are asked about first. */
 export function lands(
   recordId: string,
   make: (there: () => boolean, asks: (on: boolean) => void) => Promise<string | undefined>,
-  now = false,
 ) {
-  const text: Coming = { record: recordId, now: now ? "send" : null, asks: false };
+  const text: Coming = { record: recordId, now: null, asks: false };
   const made = async () => {
     const id = await make(
       () => coming.has(text),
@@ -350,7 +357,7 @@ export function undo(id: string) {
 export function flushAll() {
   for (const text of coming.keys()) text.now = "leave";
   // обратимые действия уже выполнены — отправлять нечего
-  for (const p of items.filter((x) => !x.apply)) void send(p, true);
+  for (const p of items.filter((x) => !x.apply && !x.taken?.())) void send(p, true);
 }
 
 if (typeof window !== "undefined") {

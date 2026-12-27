@@ -4,8 +4,16 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { Draft } from "./proposal";
 
 const PREFIX = "amemo.draft:";
+/** The texts typed over stored records, and those of new ones. */
+export const EDIT = `${PREFIX}edit:`;
+export const NEW = `${PREFIX}new:`;
+/** Texts that no record shows and nothing sends (session.setAside). */
+export const ASIDE = "amemo.aside:";
 
 export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}${mode}:${id ?? "none"}`;
+/** The record of a text typed over it, or put aside from it. */
+export const refOf = (key: string) =>
+  key.replace(/^amemo\.(draft:edit|aside):/, "").match(/^\w+:[^:]+/)?.[0] ?? "";
 
 /** A new record with a draft of its own («В запись», a second text for one place): /new?draft=<id> opens it. */
 const OWN = draftKey("new", "quote:");
@@ -13,6 +21,10 @@ export const ownDraftKey = (id: string) => `${OWN}${id}`;
 /** Such an id as routes/new.tsx lets in; crypto.randomUUID is not there on a server page over plain http. */
 export const newDraftId = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(16).padStart(8, "0")).join("");
+
+/** On a page of a server the storage and the login. On the own amemo there is one person, and the name may change. */
+export const authorOf = (session: { base: unknown; agent: unknown; role?: unknown }) =>
+  session.role ? JSON.stringify([session.base, session.agent]) : "";
 
 /** The key of this person's text over a stored record. Two people of one browser do not write over each other: where the
  * place holds the text of another, the own one has a key of its own (by: Session.by). */
@@ -40,9 +52,10 @@ const subs = new Set<() => void>();
 const emit = () => {
   for (const s of subs) s();
 };
-const subscribe = (fn: () => void) => {
+/** Calls fn after each change of the texts of this browser; the answer ends it. */
+export const onTexts = (fn: () => void) => {
   const elsewhere = (e: StorageEvent) => {
-    if (e.key === null || e.key.startsWith(PREFIX)) fn();
+    if (e.key === null || e.key.startsWith(PREFIX) || e.key.startsWith(ASIDE)) fn();
   };
   subs.add(fn);
   window.addEventListener("storage", elsewhere);
@@ -65,7 +78,7 @@ export const loadDraft = (key: string): Draft | null => parse(draftMark(key));
 /** The draft under a key as it is now, with its mark (draftMark); null: nothing is asked for. */
 export function useDraft(key: string | null): { draft: Draft | null; mark: string | null } {
   const mark = useSyncExternalStore(
-    subscribe,
+    onTexts,
     () => (key ? draftMark(key) : null),
     () => null,
   );
@@ -80,7 +93,7 @@ export function useWaiting(key: string | null): boolean {
     const left = key ? loadDraft(key) : null;
     return !!left && left.session?.state !== "shared";
   };
-  return useSyncExternalStore(subscribe, waits, () => false);
+  return useSyncExternalStore(onTexts, waits, () => false);
 }
 
 export function saveDraft(key: string, d: Draft) {
@@ -101,16 +114,52 @@ export function saveBeside(key: string, d: Draft): string {
   return id;
 }
 
-/** The drafts put aside from this key by saveBeside: nothing else in the interface would show them. */
-export function draftsBeside(key: string): { id: string; draft: Draft }[] {
+/** The keys of the texts under a prefix, in the browser and in this window. */
+export function keysOf(prefix: string): string[] {
   let stored: string[] = [];
   try {
     stored = Object.keys(window.localStorage);
   } catch {
     // хранилище недоступно — только черновики этого окна
   }
-  const own = [...new Set([...stored, ...held.keys()])].filter((k) => k.startsWith(OWN));
-  return own.sort().flatMap((k) => {
+  return [...new Set([...stored, ...held.keys()])].filter((k) => k.startsWith(prefix)).sort();
+}
+
+/** The browser did not take this text: it lies in this window alone. */
+export const useInWindow = (key: string | null) =>
+  useSyncExternalStore(
+    onTexts,
+    () => !!key && held.has(key),
+    () => false,
+  );
+
+/** Texts in an open editor of this window, and those of new records on their way, by key: nobody looks for them. */
+const inUse = new Map<string, number>();
+/** The answer ends it. */
+export function holdKey(key: string): () => void {
+  const add = (n: number) => {
+    inUse.set(key, (inUse.get(key) ?? 0) + n);
+    emit();
+  };
+  add(1);
+  let on = true;
+  return () => {
+    if (on) add(-1);
+    on = false;
+  };
+}
+export const keyInUse = (key: string) => !!inUse.get(key);
+
+/** The texts that no session tells of: those over records left in 0.1.0a19, and those of new records. */
+export const oldTexts = (): string[] =>
+  [...keysOf(EDIT), ...keysOf(NEW)].filter((key) => {
+    const left = loadDraft(key);
+    return !!left && !left.session && (key.startsWith(EDIT) || hasText(left));
+  });
+
+/** The drafts put aside from this key by saveBeside: nothing else in the interface would show them. */
+export function draftsBeside(key: string): { id: string; draft: Draft }[] {
+  return keysOf(OWN).flatMap((k) => {
     const draft = loadDraft(k);
     return draft?.beside === key ? [{ id: k.slice(OWN.length), draft }] : [];
   });
