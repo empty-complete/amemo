@@ -182,7 +182,7 @@ test("включено: раздел перечитывает доступ — �
     },
   ];
   body = { ...on, grants: 1 };
-  expect(await screen.findByText("chatgpt.com", {}, { timeout: 6000 })).toBeInTheDocument();
+  expect(await screen.findByText("ChatGPT (chatgpt.com)", {}, { timeout: 6000 })).toBeInTheDocument();
   // the address is lost: the section says so
   body = {
     ...on,

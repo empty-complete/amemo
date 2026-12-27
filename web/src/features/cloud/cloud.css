@@ -156,6 +156,21 @@
   flex-basis: 100%;
   margin: 0;
 }
+/* a granted chat: the switch and the crystals stand under its name, each at the full width */
+.cloud-item__wide {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.cloud-item__given {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-md);
+}
+.cloud-item__given > .uifold {
+  min-width: 0;
+}
 /* одна кнопка «Открыть доступ облачным чатам», шаги входа и разрешения, свёрнутый «Свой адрес» */
 /* «Подключить чат»: the button, then its hint at the column's full width (no narrow column beside it on a phone) */
 .cloud-set__connect {

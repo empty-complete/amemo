@@ -15,7 +15,6 @@ import { Switch } from "../settings/Row";
 import {
   type CloudAccess,
   type CloudCrystal,
-  type CloudGrant,
   type CloudSignIn,
   checkCloud,
   cloudAccess,
@@ -24,14 +23,14 @@ import {
   decideSignIn,
   detailKey,
   openCloudWindow,
-  revokeGrant,
   setCloudAddress,
   startCloud,
   stopCloud,
 } from "./api";
+import { Grants } from "./Grants";
 import { LinkFallback, useOpenLink } from "./OpenLink";
+import { ChatClaims, ChatTitle, CrystalChecks } from "./parts";
 import "./cloud.css";
-import { Check } from "../../ui/Check";
 
 const POLL = 3000; // мс: новый вход из чата появляется сам, пока раздел открыт и доступ включён
 
@@ -359,7 +358,7 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
     return (
       <li className="cloud-item cloud-item--ask">
         <span className="cloud-item__main">
-          <span className="cloud-item__title">{r.redirect_host}</span>
+          <ChatTitle who={r} />
           <small className="muted">{t("cloud.type_code")}</small>
         </span>
         <span className="sr-only">{t("cloud.code_label")}</span>
@@ -370,33 +369,18 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
   return (
     <li className="cloud-item cloud-item--ask">
       <span className="cloud-item__main">
-        <span className="cloud-item__title">
-          {!r.known && <Icon name="warn" />}
-          {r.redirect_host}
-        </span>
+        <ChatTitle who={r} />
         <small className="muted">
-          {t("cloud.calls_itself", { name: r.client_name })}
-          {r.name_unverified && <strong className="cloud-item__warn"> {t("cloud.unverified")}</strong>}
-          {!r.known && ` · ${t("cloud.unknown_host")}`} · {t("cloud.age", { seconds: r.age_seconds })}
+          <ChatClaims who={r} />
+          {t("cloud.age", { seconds: r.age_seconds })}
         </small>
       </span>
-      <fieldset className="cloud-item__crystals">
-        <legend className="cloud-item__code-label">{t("cloud.crystals_prompt")}</legend>
-        {crystals.map((c) => (
-          <Check
-            key={c.id}
-            className="cloud-item__crystal"
-            checked={chosen.includes(c.id)}
-            disabled={busy}
-            onChange={(on) => setOff((was) => ticked(was, c.id, on))}
-          >
-            <span>
-              {c.name}
-              {c.team && <small className="muted cloud-item__team">{t("cloud.team_crystal")}</small>}
-            </span>
-          </Check>
-        ))}
-      </fieldset>
+      <CrystalChecks
+        crystals={crystals}
+        chosen={chosen}
+        disabled={busy}
+        onChange={(id, on) => setOff((was) => ticked(was, id, on))}
+      />
       {stale && <p className="muted">{t("cloud.too_old")}</p>}
       <span className="cloud-item__acts">
         <Button
@@ -460,56 +444,5 @@ function ConnectWindow({
         </small>
       )}
     </div>
-  );
-}
-
-function Grants({
-  items,
-  crystals,
-  person,
-}: {
-  items: CloudGrant[];
-  crystals: CloudCrystal[];
-  person: boolean;
-}) {
-  const { t, i18n } = useTranslation();
-  const client = useQueryClient();
-  const revoke = useMutation({
-    mutationFn: revokeGrant,
-    onSettled: () => client.invalidateQueries({ queryKey: ["cloud-access"] }),
-  });
-  if (!items.length) return null;
-  const day = (iso: string) => new Date(iso).toLocaleDateString(i18n.language);
-  return (
-    <section className="cloud-set__group" aria-label={t("cloud.granted")}>
-      <h3 className="cloud-set__name">{t("cloud.granted")}</h3>
-      <ul className="cloud-list">
-        {items.map((g) => (
-          <li key={g.id} className="cloud-item">
-            <span className="cloud-item__main">
-              <span className="cloud-item__title">
-                {!g.known && <Icon name="warn" />}
-                {g.redirect_host}
-              </span>
-              <small className="muted">
-                {t("cloud.calls_itself", { name: g.client_name })}
-                {g.name_unverified && <strong className="cloud-item__warn"> {t("cloud.unverified")}</strong>}{" "}
-                · {g.write ? t("cloud.scope_write") : t("cloud.scope_read")} ·{" "}
-                {g.crystals.map((id) => crystals.find((c) => c.id === id)?.name ?? id).join(", ")} ·{" "}
-                {t("cloud.since", { day: day(g.created_at) })} ·{" "}
-                {g.last_used_at ? t("cloud.used", { day: day(g.last_used_at) }) : t("cloud.never_used")}
-              </small>
-            </span>
-            <IconButton
-              icon="trash"
-              label={t("cloud.revoke")}
-              isDisabled={!person || revoke.isPending}
-              onPress={() => revoke.mutate(g.id)}
-            />
-          </li>
-        ))}
-      </ul>
-      {revoke.error && <p role="alert">{errorText(revoke.error, t("cloud.offline"))}</p>}
-    </section>
   );
 }

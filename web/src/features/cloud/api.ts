@@ -9,6 +9,16 @@ export type CloudAccess = components["schemas"]["CloudAccess"];
 export type CloudSignIn = components["schemas"]["CloudSignIn"];
 export type CloudGrant = components["schemas"]["CloudGrant"];
 export type CloudCrystal = { id: string; name: string; main: boolean; team: boolean };
+/** Права выданного доступа; неназванное остаётся как было. */
+export type GrantRights = { write?: boolean; crystals?: string[] };
+
+/** Имя чата по адресу, куда уходит вход (как oauth.KNOWN_HOSTS): имени, которым чат назвал себя, не верим. */
+const CHATS: Record<string, string> = {
+  "claude.ai": "Claude",
+  "claude.com": "Claude",
+  "chatgpt.com": "ChatGPT",
+};
+export const chatName = (host: string): string => CHATS[host] ?? host;
 
 /** null — доступа из облака у этой службы нет (сервер команды, общая служба): раздел это говорит. */
 export const cloudAccess = queryOptions({
@@ -49,6 +59,8 @@ export const decideSignIn = async (
       body: { decision, write, ...(decision === "approve" ? { crystals } : {}) },
     }),
   );
+export const changeGrant = async (id: string, to: GrantRights) =>
+  data(await api.PATCH("/cloud-access/grants/{id}", { params: { path: { id } }, body: to }));
 export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
 }
