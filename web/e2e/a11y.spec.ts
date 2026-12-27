@@ -58,7 +58,12 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
   [
     "правка записи",
     `./atom/${N1}`,
-    async (p) => p.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click(),
+    async (p) => {
+      await p.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
+      // the marks of the line with the cursor are on the screen: their colours are checked too
+      const text = "## Глава\n\n> Цитата\n\n- **важное**, `код` и [карта](https://example.org)";
+      await p.getByRole("textbox", { name: "Текст записи" }).fill(text);
+    },
   ],
   [
     "служебные сведения",
