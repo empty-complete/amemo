@@ -207,6 +207,11 @@ def form(path: str | os.PathLike, *, side: str | None = None, distro: str | None
     return Form("posix", text, text)
 
 
+def shown(host: str, value: str) -> str:
+    """Путь места, каким его знает человек: D:\\Книги\\paper.pdf, /home/…, без имени дистрибутива WSL."""
+    return value.replace("/", "\\") if host == "win" else value.partition(":")[2] if host == "wsl" else value
+
+
 _DRIVE_REMOTE = 4                   # GetDriveTypeW: a drive letter mapped to a share of another machine
 
 

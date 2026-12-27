@@ -378,6 +378,30 @@ def _uuid(value) -> uuid.UUID | None:
         return None
 
 
+def _lies(conn, store, object_id: uuid.UUID, digest: str | None) -> dict:
+    """Файл на странице карточки: path — «Лежит: D:\\Книги\\paper.pdf», место последнего взгляда, иначе последнее
+    известное; scan — «Это скан, текста нет». Путь — только на экран человека: агенту его не отдаёт document_tool."""
+    from . import scans
+
+    out: dict = {}
+    place = next(iter(places.live(conn, digest)), None) if digest else None
+    if place is not None:
+        out["path"] = places.shown(place.host, place.value)
+    elif store is not None and store.docs is not None:
+        row = conn.execute("SELECT path FROM object_path WHERE object_id = %s ORDER BY added_at DESC, path LIMIT 1",
+                           (object_id,)).fetchone()
+        if row is not None:
+            file = Path(store.docs) / row[0]
+            try:
+                at = places.form(file)
+                out["path"] = places.shown(at.host, at.value)
+            except (OSError, ValueError):
+                out["path"] = str(file)
+    if scans.count(conn, object_id):
+        out["scan"] = True
+    return out
+
+
 def card(conn, store, oid) -> dict | None:
     """Карточка по id или None — тогда адрес ищет файл (раздел 3.4 плана). Состояние файлов — чтением мест. unread —
     у карточки есть вложение Zotero, файл которого amemo ещё не читал («В Zotero», «Открыть» на карточке)."""
@@ -410,7 +434,8 @@ def card(conn, store, oid) -> dict | None:
         object_id, kind, name, n, size, digest, pages = got
         state = (objects.file_state(conn, store, object_id, n) if kind == "file" else None) if store else None
         files.append({"object": str(object_id), "version": n, "name": name, "kind": kind, "size": size,
-                      "pages": pages, "digest": digest, "state": state})
+                      "pages": pages, "digest": digest, "state": state,
+                      **(_lies(conn, store, object_id, digest) if kind == "file" else {})})
     lang = cards.language(payload["bib"])
     label = payload.get("label") or {}
     records = conn.execute(
