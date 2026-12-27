@@ -133,10 +133,7 @@ for (const locale of ["en", "ru"] as const) {
   });
 }
 
-test("zoomed desktop header keeps search, Write and window controls reachable", async ({
-  page,
-  isMobile,
-}) => {
+test("zoomed desktop header keeps its controls reachable", async ({ page, isMobile }) => {
   test.skip(isMobile, "Desktop window");
   // 750 physical pixels at 200% zoom give the webview 375 CSS pixels.
   await page.setViewportSize({ width: 375, height: 450 });

@@ -4782,6 +4782,7 @@ const scenes = {
       ...s,
       paused: false,
       state: mode === "pass" ? "running" : "idle",
+      last_run: { finished_at: at(0) },
       runs: mode === "pass" ? [{ role: "linker", state: "running" }] : [],
     }));
     await answer("maintenance/progress", () => ({

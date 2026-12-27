@@ -558,7 +558,8 @@ export default ({
       ]) {
         await cloud(page, { team: { ...team, ...over } });
         await open(page, "/ui/");
-        await page.locator(".sbar").getByRole("button", { name: label, exact: true }).waitFor();
+        await page.locator(".sbar__trouble").click();
+        await page.locator(".small").getByRole("heading", { name: label, exact: true }).waitFor();
         await shot(page, name);
       }
     },
