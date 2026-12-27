@@ -82,7 +82,7 @@
     "clarity_info": "Catalyst proposes fixes for typos. A fix applies after review.",
     "last": "Last pass",
     "never": "No passes",
-    "run_now": "Run now",
+    "run_now": "Run",
     "resources": "Job limits",
     "resource_tariff_stale": "Update amemo: API prices were last checked {{checked}}",
     "resource_enabled": "Catalyst takes new jobs",

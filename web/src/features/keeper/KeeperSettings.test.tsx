@@ -28,6 +28,14 @@ function serve() {
       status.state = status.paused ? "paused" : status.enabled ? "idle" : "off";
       return HttpResponse.json(status);
     }),
+    http.post("/api/v1/maintenance/stop", () => {
+      calls.push({ path: "/maintenance/stop", body: null });
+      return HttpResponse.json(status);
+    }),
+    http.post("/api/v1/maintenance/run", () => {
+      calls.push({ path: "/maintenance/run", body: null });
+      return HttpResponse.json(status, { status: 202 });
+    }),
     http.put("/api/v1/chat/agents", async ({ request }) => {
       const body = await request.clone().json();
       calls.push({ path: "/chat/agents", body });
@@ -295,6 +303,18 @@ test("фоновая работа, пауза и опечатки — перек
   expect(await screen.findByText("Ждёт следующего прохода")).toBeInTheDocument();
   await user.click(screen.getByRole("switch", { name: "Пауза" }));
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { paused: true } }));
+  await screen.findByText("На паузе");
+  const run = screen.getByRole("button", { name: "Запустить" });
+  await waitFor(() => expect(run).toBeEnabled());
+  await user.click(run);
+  await waitFor(() =>
+    expect(calls.slice(-4)).toEqual([
+      { path: "/maintenance", body: { paused: true } },
+      { path: "/maintenance/stop", body: null },
+      { path: "/maintenance", body: { paused: false } },
+      { path: "/maintenance/run", body: null },
+    ]),
+  );
   expect(screen.getByRole("switch", { name: "Исправлять опечатки" })).not.toBeChecked();
   expect(screen.queryByText(/Cowork|облачн/)).toBeNull();
 });
