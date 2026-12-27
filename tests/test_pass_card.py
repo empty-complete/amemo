@@ -2,7 +2,7 @@
 могла бы уйти, и пометка первого шага. Правила самой визитки — test_people_cards.py."""
 import json
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -401,6 +401,28 @@ def test_signing_asks_for_the_key_once_and_leaves_a_shown_card_alone(kb, me):
     assert people.hidden(kb) == [] and refused(lambda: people.sign(kb, None, me, "Анна", OPEN)) == "shown"
 
 
+def test_a_card_whose_crystal_is_gone_is_changed_without_one(kb, me):
+    """Показать её негде, и «Показать» отвечает no_crystal: новые данные подписываются и ждут здесь, как у непоказанной.
+    Пока визитка стоит хоть где-то — нет."""
+    lab, kitchen = _remote(kb), _remote(kb, "kitchen")
+    people.save_draft(kb, me, {"about": "раз", "where": [lab, kitchen]})
+    people.show(kb, None, me, "Анна", OPEN)
+    people.save_draft(kb, me, {"about": "два"})
+    kb.execute("DELETE FROM remote WHERE id = %s", (lab,))
+    with pytest.raises(people.PeopleError, match="shown"):
+        people.sign(kb, None, me, "Анна", OPEN)
+    kb.execute("DELETE FROM remote WHERE id = %s", (kitchen,))
+    assert _text(people.sign(kb, None, me, "Анна", OPEN)["card"]) == ("два", None, None) and people.hidden(kb) == [ID]
+
+
+def test_a_card_in_the_last_month_of_its_year_is_signed_anew_with_the_same_text(kb, me):
+    remote = _remote(kb)
+    people.save_draft(kb, me, {"about": "раз", "where": [remote]})
+    days = [TODAY + timedelta(days=n) for n in (0, 330, 340)]
+    signed = [people.show(kb, None, me, "Анна", OPEN, today=day)["card"]["at"] for day in days]
+    assert signed == [days[0].isoformat(), days[0].isoformat(), days[2].isoformat()]
+
+
 @pytest.mark.parametrize("why", ["absent", "missing", "other base"])
 def test_a_card_is_not_signed_where_the_key_is_not(kb, tmp_path, why):
     """Ключ на другом компьютере, файла нет, файл другой базы: пароль тут ничего не откроет, второй ключ не делается,
@@ -463,6 +485,26 @@ def test_the_signature_is_checked_again_for_the_page_of_one_person(start, kb):
     kb.execute("UPDATE people_card SET sig = set_byte(sig, 9, get_byte(sig, 9) # 1)")
     assert [right for _, right in seals()] == [False, False]
     assert '"sig"' not in person.get(f"{V1}/people").text
+
+
+def test_the_list_says_from_what_id_a_portrait_is_drawn(start, kb):
+    """Портрет в списке — из id визитки, которая стоит: нет её или она убрана — null."""
+    import contract
+    from test_keyfile import window
+    from test_service_write import V1
+    person, boris = start(person=True), keys.derive(bytes([44]) * 16, "identity")
+    _keep(kb, boris, name="Борис")
+
+    def portraits() -> tuple:
+        listed = contract.check(person.get(f"{V1}/people"), "/people", "get")
+        page = contract.check(person.get(f"{V1}/people/{listed['me']['who']}"), "/people/{who}", "get")
+        assert page["portrait"] == listed["me"]["portrait"]
+        return listed["me"]["portrait"], [row["portrait"] for row in listed["not_met"]]
+    assert person.put(f"{V1}/people/me", json={"about": "Лаборатория"}).status_code == 200
+    assert portraits() == (None, [boris.id()])
+    own = person.post(f"{V1}/people/me/sign", json={"window": window(person, "card")}).json()["id"]
+    assert portraits() == (own, [boris.id()])
+    assert person.post(f"{V1}/people/me/remove").status_code == 200 and portraits()[0] is None
 
 
 # --- первый шаг: пройден, пора или здесь не сделать ---

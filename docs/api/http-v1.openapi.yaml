@@ -2185,7 +2185,7 @@ paths:
     post:
       tags: [session]
       operationId: signOwnCard
-      summary: "«Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that is shown already — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server"
+      summary: "«Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key, except in the last month of the year a card is taken for. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that stands in a crystal of this computer — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server"
       requestBody:
         required: true
         content:
@@ -10101,10 +10101,11 @@ components:
 
     PersonRow:
       type: object
-      description: "One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…»"
+      description: "One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…»; portrait — the id the portrait of the Pass Card is drawn from, null without a card that stands"
       required: [who, name, num, label, met, removed, also]
       properties:
         who: { type: string }
+        portrait: { type: [string, "null"] }
         name: { type: [string, "null"] }
         num: { type: [integer, "null"] }
         label: { type: [string, "null"] }

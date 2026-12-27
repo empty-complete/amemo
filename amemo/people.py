@@ -438,6 +438,11 @@ def _with_cards(everyone: list[dict], met: dict) -> dict:
     return met
 
 
+def _portrait(card: dict | None) -> str | None:
+    """id, из которого рисуется портрет: только у визитки, которая стоит. Здесь лежат лишь проверенные."""
+    return card["id"] if card and not card["gone"] else None
+
+
 def _row(group: list[dict], met: dict) -> dict:
     """Одна строка: имя позднего (новейшее), «Знакомы» — всех вместе; прежние — в `also`."""
     main = group[-1]
@@ -448,7 +453,7 @@ def _row(group: list[dict], met: dict) -> dict:
                 seen.add((m["crystal"], m["host"]))
                 places.append(m)
     return {**_shown(main), "met": places, "removed": all(p["removed"] for p in group),
-            "also": [_shown(p) for p in group[:-1]]}
+            "also": [_shown(p) for p in group[:-1]], "portrait": _portrait(main.get("card"))}
 
 
 def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, group: str | None = None,
@@ -539,7 +544,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
             "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met, me),
             "same_id": _same_id(conn, uid, everyone), "signed": _signed(conn, uid),
-            "card": {**_card_view(card), **_sealed(conn, card["id"])} if card else None,
+            "card": {**_card_view(card), **_sealed(conn, card["id"])} if card else None, "portrait": _portrait(card),
             "claim": None if p["who"] == me else _claim(conn, p, everyone, met, [i["id"] for i in ids]),
             "claims": _claims_on(conn, [i["id"] for i in ids], p)}
 
@@ -821,6 +826,7 @@ CARD_MAX = 16384                         # байт всей оболочки
 NAME_MAX, ABOUT_MAX, ABOUT_LINES = 80, 500, 10
 EPOCH = date(2026, 1, 1)
 YEAR = 365
+RENEW = 30                               # дней до конца года, когда и тот же текст подписывается заново
 
 
 def card_day(n: int) -> date:
@@ -1314,18 +1320,28 @@ def _stands(conn, kid: str | None) -> bool:
         (kid,)).fetchone() is not None
 
 
+def _placed(conn, kid: str | None) -> bool:
+    """Своя визитка стоит в кристалле этой базы: показана отсюда (want) или её назвал сервер (n), а показал другой свой
+    компьютер. Кристалл отключили и убрали — строки нет."""
+    return conn.execute("SELECT 1 FROM people_there WHERE id = %s AND (want OR n IS NOT NULL) LIMIT 1",
+                        (kid,)).fetchone() is not None
+
+
 def _was(conn, kid: str | None, draft: dict) -> list[str]:
     """Прежние id новой версии. A former id proven by both cards stays in it, also on a computer whose draft does not
     know it."""
     return [*dict.fromkeys([*draft.get("was", []), *(_own_former(conn, kid) if kid else [])])][-WAS_MAX:]
 
 
-def _same_card(conn, kid: str | None, name: str | None, text: dict, was: list[str], *, denies: bool = False) -> bool:
-    """Подписанная своя визитка уже говорит это: ключ не нужен."""
+def _same_card(conn, kid: str | None, name: str | None, text: dict, was: list[str], *, today: date,
+               denies: bool = False) -> bool:
+    """Подписанная своя визитка уже говорит это: ключ не нужен. В последний месяц своего года (aged) она уже не та же:
+    тот же текст подписывается заново, иначе другие перестали бы её получать."""
     held = conn.execute("SELECT signed FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone "
                         "AND name = %s AND coalesce(about, '') = %s AND coalesce(was, '{}') = %s "
-                        "AND (denies OR NOT %s)",
-                        (kid, (name or "").strip(), text["about"], was, denies)).fetchone() if kid else None
+                        "AND (denies OR NOT %s) AND at > %s",
+                        (kid, (name or "").strip(), text["about"], was, denies,
+                         today - timedelta(days=YEAR - RENEW))).fetchone() if kid else None
     return held is not None and more(held[0]) == {f: text[f].strip() or None for f in MORE}
 
 
@@ -1358,18 +1374,19 @@ def sign(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
          today: date | None = None) -> dict:
     """«Готово» без «Показать»: своя визитка подписана черновиком и лежит только здесь (HIDDEN). Кристаллов не
     спрашивает и не отмечает, наружу не уходит ничего. Тот же текст второй раз не подписывается. Показанную меняет
-    только show: новая версия, о которой серверы не знают, разошлась бы с той, что у людей."""
+    только show: новая версия, о которой серверы не знают, разошлась бы с той, что у людей. Показанная там, где кристалла
+    здесь уже нет (_placed), меняется и так: показать её негде, а данные человек меняет когда угодно."""
     today = today or _utc_today()
     kid = _own_id(conn)
 
     def not_shown(kid: str | None) -> None:
-        if _stands(conn, kid) and kid not in hidden(conn):
+        if _stands(conn, kid) and kid not in hidden(conn) and _placed(conn, kid):
             raise PeopleError("the card is shown: change it with show", code="shown", status=409)
 
     not_shown(kid)
     draft = _draft(conn, uid)
     was, text = _was(conn, kid, draft), _draft_text(conn, kid, draft)
-    if not _same_card(conn, kid, name, text, was):
+    if not _same_card(conn, kid, name, text, was, today=today):
         pair, envelope, fields = _new_version(conn, state, uid, name, opener, text, was, today=today)
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('amemo.people_seq'))")
@@ -1398,7 +1415,7 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
         _no_key_elsewhere(conn, uid)
     kid = _own_id(conn)
     was, text = _was(conn, kid, draft), _draft_text(conn, kid, {} if denies else draft)
-    same = _same_card(conn, kid, name, text, was, denies=denies)
+    same = _same_card(conn, kid, name, text, was, today=today, denies=denies)
     if not same:
         pair, envelope, fields = _new_version(conn, state, uid, name, opener, text, was, today=today, denies=denies)
         kid = fields["id"]
