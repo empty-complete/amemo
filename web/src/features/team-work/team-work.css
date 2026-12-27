@@ -118,18 +118,9 @@
   gap: var(--am-space-16);
   max-width: 44rem;
 }
-/* in a window its foot stays in sight: a row of a grid would hold it */
-.modal__in .tw-form {
-  display: flex;
-  flex-direction: column;
-}
 .tw-form__field {
   display: grid;
   gap: var(--am-space-4);
-}
-.tw-form__field > label,
-.tw-form__legend {
-  font-weight: 500;
 }
 .tw-form__help {
   color: var(--muted);
@@ -155,28 +146,29 @@
   background: var(--am-surface-container-high);
   overflow-wrap: anywhere;
 }
+/* the rows of ui/Radios without the circle: a press on one is the choice */
 .tw-form__options {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: var(--am-space-4);
-  border-radius: var(--am-radius-12);
-  background: var(--am-surface-container);
-  list-style: none;
+  overflow: clip;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
 }
-.tw-form__options button {
-  width: 100%;
-  padding: var(--am-space-8);
-  border: 0;
-  border-radius: var(--am-radius-8);
-  background: none;
-  color: var(--foreground);
-  font: inherit;
-  text-align: left;
+.tw-form__options > [role="option"] {
+  display: grid;
+  align-content: center;
+  min-height: 56px;
+  padding: var(--s-xs) var(--s-sm);
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
-.tw-form__options button:is(:hover, :focus-visible) {
-  background: var(--am-surface-container-highest);
+.tw-form__options > [role="option"] + [role="option"] {
+  border-top: 1px solid var(--separator);
+}
+.tw-form__options > [role="option"]:is(:hover, [data-active]) {
+  background: var(--surface-secondary);
+}
+.tw-form__options > .tw-form__help {
+  margin: 0;
+  padding: var(--s-sm);
 }
 .tw-form__foot {
   display: flex;
@@ -237,12 +229,4 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--t-label);
-}
-.tw-form__options [role="option"] {
-  padding: var(--am-space-8);
-  border-radius: var(--am-radius-8);
-  cursor: pointer;
-}
-.tw-form__options [role="option"]:is(:hover, [data-active]) {
-  background: var(--am-surface-container-highest);
 }

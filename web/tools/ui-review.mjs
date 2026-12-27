@@ -5738,7 +5738,7 @@ const scenes = {
     await page.getByRole("menuitem", { name: t("teamwork.answer.new") }).waitFor();
     await shot(page, "68-question-answer-menu");
     await page.getByRole("menuitem", { name: t("teamwork.answer.pick") }).click();
-    const dialog = page.getByRole("dialog", { name: t("teamwork.answer.pick") });
+    const dialog = page.getByRole("dialog", { name: t("teamwork.answer.which") });
     await dialog.waitFor();
     await dialog.getByRole("combobox").fill("Мачту");
     await dialog.getByRole("option").first().waitFor();
