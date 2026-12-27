@@ -211,23 +211,34 @@ def test_model_confirms_semantic_with_high_confidence(kb, store, docs):
     assert log == ("auto_verified", MODEL, "review:semantic")
 
 
-@pytest.mark.parametrize("outcome,confidence", [("confirmed", 0.5), ("partial", 0.9), ("refuted", 0.9),
-                                                ("uncertain", 0.9)])
-def test_model_doubt_goes_to_person(kb, store, docs, outcome, confidence):
+@pytest.mark.parametrize("outcome,confidence,stored", [
+    ("confirmed", 0.5, "uncertain"), ("refuted", 0.5, "uncertain"), ("partial", 0.9, "partial"),
+    ("uncertain", 0.9, "uncertain")])
+def test_a_models_doubt_asks_nobody(kb, store, docs, outcome, confidence, stored):
+    """«Не решено» — не вопрос человеку: запись остаётся черновиком, вердикт виден в её истории."""
     s = send(kb, store, docs, wind())
     rec = s.records[0]
     out = review.resolve(kb, queued(s, "semantic"), outcome, confidence=confidence, agent=MODEL)
+    assert out["status"] == "draft" and out["queued"] == []
+    assert open_items(kb, rec["record_id"]) == []
+    assert verification(kb, queued(s, "semantic"))[1:3] == (stored, confidence)
+
+
+def test_a_models_refutation_asks_the_person(kb, store, docs):
+    s = send(kb, store, docs, wind())
+    rec = s.records[0]
+    out = review.resolve(kb, queued(s, "semantic"), "refuted", confidence=0.9, agent=MODEL)
     assert out["status"] == "needs_review" and status(kb, rec["record_id"]) == "needs_review"
     [doubt] = out["queued"]
     assert doubt["reason"] == "semantic_doubt" and doubt["record_id"] == rec["record_id"]
-    assert open_items(kb, rec["record_id"]) == [("semantic_doubt", rec["revision_id"])]
+    assert review.lane(kb, doubt["id"]) == "person"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (doubt["id"],)).fetchone()[0]
-    assert details["outcome"] == outcome and details["confidence"] == confidence
+    assert details["outcome"] == "refuted" and details["confidence"] == 0.9
 
 
-@pytest.mark.parametrize("confidence,expected", [(0.8, "auto_verified"), (0.79, "needs_review")])
+@pytest.mark.parametrize("confidence,expected", [(0.8, "auto_verified"), (0.79, "draft")])
 def test_semantic_threshold_is_inclusive(kb, store, docs, confidence, expected):
-    """Порог SEMANTIC_MIN_CONFIDENCE = 0,8 включается: ровно 0,8 — подтверждение, чуть меньше — сомнение."""
+    """Порог SEMANTIC_MIN_CONFIDENCE = 0,8 включается: ровно 0,8 — подтверждение, чуть меньше — не решено."""
     s = send(kb, store, docs, wind())
     out = review.resolve(kb, queued(s, "semantic"), "confirmed", confidence=confidence, agent=MODEL)
     assert out["status"] == expected
@@ -438,13 +449,13 @@ def test_person_decision_keeps_source_changed_open(kb, store, docs):
     assert open_items(kb, rec["record_id"]) == [("source_changed", rec["revision_id"])]
 
 
-def test_model_verdict_without_status_change_when_status_moved(kb, store, docs):
+def test_a_models_verdict_never_changes_the_status_a_person_gave(kb, store, docs):
     s = send(kb, store, docs, wind())
     rec = s.records[0]
     records.set_status(kb, "atom", rec["record_id"], "verified", agent=PERSON)
     out = review.resolve(kb, queued(s, "semantic"), "refuted", confidence=0.9, agent=MODEL)
-    assert out["status"] == "verified" and out["queued"] == []
-    assert status(kb, rec["record_id"]) == "verified"
+    assert out["status"] == "verified" and [q["reason"] for q in out["queued"]] == ["semantic_doubt"]
+    assert status(kb, rec["record_id"]) == "verified"                   # вопрос человеку, а не решение за него
     assert verification(kb, queued(s, "semantic"))[:2] == ("llm_judge", "refuted")
     assert state(kb, queued(s, "semantic")) == "done"
 
@@ -535,6 +546,7 @@ def test_retired_record_item_is_closed_on_claim(kb, store, docs):
 
 def test_auto_verified_atom_may_go_to_audit(kb, store, docs, monkeypatch):
     s = send(kb, store, docs, wind())
+    kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")     # выборка — дело второй модели
     monkeypatch.setattr(review, "AUDIT_RATE", 1.0)
     out = review.resolve(kb, queued(s, "semantic"), "confirmed", confidence=0.95, agent=MODEL)
     assert out["status"] == "auto_verified"
