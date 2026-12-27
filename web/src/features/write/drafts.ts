@@ -1,4 +1,5 @@
-// Черновики записи в localStorage: только удобство одного браузера; хранилище может быть недоступно.
+// Черновики записи в localStorage: только удобство одного браузера; хранилище может быть недоступно или полно, тогда
+// текст живёт в этом окне до его закрытия.
 import type { Draft } from "./proposal";
 
 const PREFIX = "amemo.draft:";
@@ -21,9 +22,12 @@ export function holdSignIn(dirty: () => boolean): () => void {
 }
 export const editorUnsaved = () => [...unsaved].some((dirty) => dirty());
 
+/** Drafts the browser did not take, by key: newer than what may still lie in the storage under the same key. */
+const held = new Map<string, string>();
+
 export function loadDraft(key: string): Draft | null {
   try {
-    const v = window.localStorage.getItem(key);
+    const v = draftMark(key);
     return v ? (JSON.parse(v) as Draft) : null;
   } catch {
     return null;
@@ -31,10 +35,12 @@ export function loadDraft(key: string): Draft | null {
 }
 
 export function saveDraft(key: string, d: Draft) {
+  const text = JSON.stringify(d);
   try {
-    window.localStorage.setItem(key, JSON.stringify(d));
+    window.localStorage.setItem(key, text);
+    held.delete(key);
   } catch {
-    // хранилище недоступно — черновик живёт до закрытия окна
+    held.set(key, text);
   }
 }
 
@@ -47,20 +53,23 @@ export function saveBeside(key: string, d: Draft): string {
 
 /** The drafts put aside from this key by saveBeside: nothing else in the interface would show them. */
 export function draftsBeside(key: string): { id: string; draft: Draft }[] {
-  let own: string[] = [];
+  let stored: string[] = [];
   try {
-    own = Object.keys(window.localStorage).filter((k) => k.startsWith(OWN));
+    stored = Object.keys(window.localStorage);
   } catch {
-    // хранилище недоступно — черновиков нет
+    // хранилище недоступно — только черновики этого окна
   }
+  const own = [...new Set([...stored, ...held.keys()])].filter((k) => k.startsWith(OWN));
   return own.sort().flatMap((k) => {
     const draft = loadDraft(k);
     return draft?.beside === key ? [{ id: k.slice(OWN.length), draft }] : [];
   });
 }
 
-/** The draft as it lies in the browser: what dropDraft compares. */
+/** The draft as it lies in the browser, or in this window: what dropDraft compares. */
 export function draftMark(key: string): string | null {
+  const text = held.get(key);
+  if (text !== undefined) return text;
   try {
     return window.localStorage.getItem(key);
   } catch {
@@ -71,6 +80,7 @@ export function draftMark(key: string): string | null {
 /** mark: only the draft that was sent (draftMark); a newer text typed under the same key meanwhile stays. */
 export function dropDraft(key: string, mark?: string | null) {
   if (mark !== undefined && draftMark(key) !== mark) return;
+  held.delete(key);
   try {
     window.localStorage.removeItem(key);
   } catch {
@@ -161,10 +171,14 @@ function sharedText(raw: string): { name: string; text: string } {
 
 /** Every draft with text in this browser: unsent captures (amemo.capture:*, newest first, the name is the first
  * line), record drafts (amemo.draft:*) and unsent shared texts. A capture already published is not left behind.
- * Nothing is changed. */
+ * A text the browser did not take is listed while its window is open. Nothing is changed. */
 export function leftDrafts(): LeftDraft[] {
   const captures: (LeftDraft & { updated: string })[] = [];
   const records: LeftDraft[] = [];
+  const record = (key: string, { name, text }: { name: string; text: string }) => {
+    if (text) records.push({ key, name, text });
+  };
+  for (const [key, raw] of held) record(key, draftText(raw));
   try {
     const store = window.localStorage;
     for (let i = 0; i < store.length; i++) {
@@ -180,15 +194,11 @@ export function leftDrafts(): LeftDraft[] {
         if (!text || c.delivery === "published") continue;
         captures.push({ key, name: text.split("\n")[0]?.trim() ?? "", text, updated: str(c.updated) });
       } else if (key?.startsWith(PREFIX)) {
-        const { name, text } = draftText(store.getItem(key) ?? "");
-        if (text) records.push({ key, name, text });
-      } else if (key?.startsWith(SHARED)) {
-        const { name, text } = sharedText(store.getItem(key) ?? "");
-        if (text) records.push({ key, name, text });
-      }
+        if (!held.has(key)) record(key, draftText(store.getItem(key) ?? ""));
+      } else if (key?.startsWith(SHARED)) record(key, sharedText(store.getItem(key) ?? ""));
     }
   } catch {
-    // хранилище недоступно — черновиков нет
+    // хранилище недоступно — только черновики этого окна
   }
   captures.sort((a, b) => b.updated.localeCompare(a.updated));
   records.sort((a, b) => a.key.localeCompare(b.key));

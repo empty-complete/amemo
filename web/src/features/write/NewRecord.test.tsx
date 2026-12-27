@@ -54,8 +54,28 @@ async function sentAndBack() {
   return { user, router };
 }
 
+/** The browser takes no drafts: its storage is full, or off, and then it gives none back either. */
+function takesNoDrafts(storage: string) {
+  const { getItem, setItem } = Storage.prototype;
+  const stop = (key: string) => {
+    if (key.startsWith("amemo.draft:")) throw new Error("no storage");
+  };
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+    stop(k);
+    setItem.call(this, k, v);
+  });
+  if (storage === "full") return;
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, k: string) {
+    stop(k);
+    return getItem.call(this, k);
+  });
+}
+
 beforeEach(() => window.localStorage.clear());
-afterEach(resetQueue);
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetQueue();
+});
 
 test("a refused record opens with its reason, and the text typed meanwhile stays", async () => {
   const { user, router } = await sentAndBack();
@@ -84,4 +104,18 @@ test("the reason of a refusal reaches /new that is already open with the same te
   expect(await title()).toHaveValue("Первая запись");
   expect(address.parse(router.state.location.search).draft).toBeUndefined();
   expect(drafts()).toEqual([PLAIN]);
+});
+
+test.each(["full", "off"])("a refusal loses no text in a browser whose storage is %s", async (storage) => {
+  saveDraft(PLAIN, { ...emptyDraft(), label: "Старая запись" });
+  takesNoDrafts(storage);
+  const { router } = await sentAndBack();
+  fireEvent.change(await title(), { target: { value: "Вторая запись" } });
+  act(flushAll);
+  expect(await screen.findByText(REASON)).toBeVisible();
+  expect(await title()).toHaveValue("Первая запись");
+  await act(() => router.navigate({ to: "/" }));
+  await act(() => router.navigate({ to: "/new" }));
+  expect(await title()).toHaveValue("Вторая запись");
+  expect(screen.queryByText(REASON)).toBeNull();
 });
