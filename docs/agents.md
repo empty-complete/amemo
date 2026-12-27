@@ -40,6 +40,11 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
 - **Always a model.** An MCP client writes as `model:…`, and its writes go through the checks. Over stdio the agent
   comes from `--agent model:…` or the agent's environment; over `/mcp` from the `X-Amemo-Agent` header, otherwise from
   the token's model agent, otherwise `AMEMO_MODEL_AGENT` (`model:local`). `person:` is refused.
+- **Rights per crystal.** An agent on this computer reads and writes in your own crystals and only reads cloud ones.
+  A folder bound to a cloud crystal (`.amemo.toml`) and trusted in the app opens that crystal for writing, unless you
+  chose another right for it. A write into a crystal it only reads answers `crystal_read_only`; a crystal closed to it
+  is not shown at all, and nothing says that it exists. A key and a cloud chat keep the crystals you ticked for them.
+  Your own windows and commands are never held by these rights.
 - **Shared service.** With `AMEMO_TOKENS`, `/mcp` needs `Authorization: Bearer <token>` like the API; a read-only token
   can search, and write tools answer `read_only`. A header that disagrees with the token's model agent is refused.
 - **Usefulness.** `amemo_helpful` marks records only from a search of the same session (or, for clients without
@@ -266,10 +271,10 @@ These steps were not tried in a signed-in Claude or ChatGPT account.
 ## Catalyst's background work
 
 **Catalyst's background work (`amemo maintain`).** Catalyst reads new and changed records, proposes links, kinds and
-groups, and looks for duplicates. It works with every crystal where its access is **Read and maintain**. A record
-of a connected cloud crystal it only reads: it can link your record to it, and changes nothing in it. It checks
-every proposal in a separate run. To have another model check them, turn on **Check with another model** in Settings →
-Catalyst and choose the model.
+groups, and looks for duplicates. It works with every crystal where it may **Read and write** (Settings → Catalyst →
+**Crystals**). A cloud crystal it only reads: it can link your record to a record there, and changes nothing in it. It
+checks every proposal in a separate run. To have another model check them, turn on **Check with another model** in
+Settings → Catalyst and choose the model.
 
 Passes run by themselves while the amemo app for Windows is open: after a new record and at least once a day. Without
 the app run `amemo maintain now`, for example from cron. Larger jobs from the chat (`/deep_revision`, `/research`,
