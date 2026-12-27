@@ -44,8 +44,10 @@ const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "q
 
 function statePhrase(row: ConnectionRow, t: (k: string) => string): string {
   if (row.state === "unavailable") return t(`connections.reason.${row.reason ?? "no_mcp"}`);
-  // cloud access is open: the chat connects on its own side with the address and «Подключить чат»
+  // cloud access is open: the chat connects on its own side, by the block above the rows
   if (row.kind === "cloud" && row.state === "not_connected") return t("connections.cloud_ready");
+  if (row.kind === "cloud" && row.state === "connected")
+    return t(row.write ? "connections.cloud_writes" : "connections.cloud_reads");
   return t(`connections.state.${row.state}`);
 }
 
@@ -53,10 +55,13 @@ function ProgramRow({
   row,
   checked,
   result,
+  onChat,
 }: {
   row: ConnectionRow;
   checked?: ConnectionCheck;
   result?: ConnectionResult;
+  /** «Подключить чат» of a cloud chat: go to the block that connects it. */
+  onChat?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const act = useConnectionActions();
@@ -178,6 +183,11 @@ function ProgramRow({
         />
       )}
       <span className="conn__acts">
+        {open && onChat && (
+          <Button size="sm" variant="outline" onPress={() => onChat(row.id)} className="conn__act">
+            {t("cloud.connect")}
+          </Button>
+        )}
         {action && (
           <Button
             size="sm"
@@ -321,10 +331,19 @@ export function ConnectionsSection() {
   // opened from the status-bar cloud icon: the block «Облачные чаты» is at the end of a long list — show it once
   const target = useSettingsWindow();
   const scrolled = useRef(false);
+  const cloudHead = useRef<HTMLHeadingElement>(null);
   const scrollToCloud = (el: HTMLHeadingElement | null) => {
+    cloudHead.current = el;
     if (!el || target !== CLOUD_CHATS || scrolled.current) return;
     scrolled.current = true;
     el.scrollIntoView?.({ block: "start" });
+  };
+  // «Подключить чат» of a row leads to the block above the rows, to the button that connects this very chat
+  const toCloud = (id: string) => {
+    const head = cloudHead.current;
+    const find = (chat: string) => head?.parentElement?.querySelector<HTMLElement>(`[data-chat="${chat}"]`);
+    head?.scrollIntoView?.({ block: "start" });
+    (find(id) ?? find("other"))?.focus({ preventScroll: true });
   };
   if (list.error)
     return (
@@ -402,7 +421,7 @@ export function ConnectionsSection() {
       <CloudSection />
       <ul className="conn__list" aria-label={t("connections.cloud")}>
         {cloud.map((r) => (
-          <ProgramRow key={r.id} row={r} />
+          <ProgramRow key={r.id} row={r} onChat={toCloud} />
         ))}
       </ul>
     </div>

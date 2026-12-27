@@ -98,6 +98,7 @@ class Row:
     reason: str | None = None
     conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
     paste: str | None = None                     # manual_entry: the entry the person adds to the file by hand
+    write: bool | None = None                    # облачный чат с доступом: и пишет (true) или только читает
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -247,21 +248,23 @@ CLOUD_HOSTS = {"chatgpt": ("chatgpt.com", "openai.com"), "claude-web": ("claude.
                "alice": ("yandex.ru", "yandex.com", "yandex.net", "ya.ru")}
 
 
-def with_cloud(programs: list[dict], on: bool, grants: list[dict]) -> list[dict]:
-    """Строки облачных чатов по настоящему доступу из облака (аудит G5): выключен или адрес не проверен —
-    unavailable (needs_cloud); включён — not_connected, пока нет выдачи на имя этого чата, с ней — connected и
-    время последнего обращения. Строки других программ не меняются."""
-    if not on:
-        return programs
+def with_cloud(programs: list[dict], on: bool, grants: list[dict], *, enabled: bool = False) -> list[dict]:
+    """Строки облачных чатов по настоящему доступу из облака (аудит G5): выключен — unavailable (needs_cloud);
+    включён, но адрес ещё не готов (enabled без on) — unavailable (address_wait); готов — not_connected, пока нет
+    выдачи на имя этого чата, с ней — connected, пишет ли он (write) и время последнего обращения. Строки других
+    программ не меняются."""
     for p in programs:
         hosts = CLOUD_HOSTS.get(p["id"])
-        if not hosts:
+        if not hosts or not (on or enabled):
+            continue
+        if not on:
+            p.update(reason="address_wait")
             continue
         mine = [g for g in grants if any(g["redirect_host"] == h or g["redirect_host"].endswith(f".{h}")
                                          for h in hosts)]
         used = [g["last_used_at"] for g in mine if g.get("last_used_at")]
         p.update(state="connected" if mine else "not_connected", reason=None, way="address",
-                 last_seen=max(used) if used else None)
+                 last_seen=max(used) if used else None, write=any(g["write"] for g in mine) if mine else None)
     return programs
 
 

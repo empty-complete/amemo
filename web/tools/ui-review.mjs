@@ -1372,6 +1372,7 @@ function connectionRows() {
     way: null,
     conflict: null,
     paste: null,
+    write: null,
   };
   const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
   return [
@@ -1490,18 +1491,19 @@ function connectionRows() {
   ];
 }
 
-// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off or not ready: «needs cloud»;
-// on: not connected until a grant for that chat's host exists, then connected with the last use
+// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off: «needs cloud»; not ready: the
+// address waits; on: not connected until a grant for that chat's host exists, then connected with its right and last use
 const CLOUD_HOSTS = {
   chatgpt: ["chatgpt.com", "openai.com"],
   "claude-web": ["claude.ai", "claude.com"],
   alice: ["yandex.ru", "yandex.com", "yandex.net", "ya.ru"],
 };
 function withCloud(programs, cloud, grants) {
-  if (cloud?.state !== "on") return programs;
+  if (!cloud?.enabled) return programs;
   return programs.map((p) => {
     const hosts = CLOUD_HOSTS[p.id];
     if (!hosts) return p;
+    if (cloud.state !== "on") return { ...p, reason: "address_wait" };
     const mine = grants.filter((g) => hosts.some((h) => g.host === h || g.host.endsWith(`.${h}`)));
     const used = mine
       .map((g) => g.last_used_at)
@@ -1513,6 +1515,7 @@ function withCloud(programs, cloud, grants) {
       reason: null,
       way: "address",
       last_seen: used.at(-1) ?? null,
+      write: mine.length ? mine.some((g) => g.write) : null,
     };
   });
 }
@@ -2060,7 +2063,7 @@ const scenes = {
         own_address: false,
         cloud_port: 8768,
       },
-      grants: [{ host: "chatgpt.com", last_used_at: now }],
+      grants: [{ host: "chatgpt.com", write: false, last_used_at: now }],
     });
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/cloud-access/requests"),

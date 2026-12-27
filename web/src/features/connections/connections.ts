@@ -25,18 +25,26 @@ export function useCanConnect(local = false): boolean {
   return !!s && !!s.owner && !s.role && (!local || !!s.local);
 }
 
+/** The rows say cloud access is closed while it is open, or the other way round: they were read before the change. */
+const behind = (rows: ConnectionRow[], enabled: boolean) =>
+  rows.some((r) => r.kind === "cloud" && r.reason !== "no_mcp" && (r.reason === "needs_cloud") === enabled);
+
 /** The cloud-chat rows (ChatGPT, claude.ai, Алиса) come from GET /connections, their truth from the cloud access:
- * when access opens, closes, becomes ready or a chat is let in or revoked, the rows are read again at once. */
+ * when access opens, closes, becomes ready or a chat is let in or revoked, the rows are read again at once; also when
+ * the first state seen here does not agree with rows kept from an earlier visit. */
 export function useRowsFollowCloud(
   s: { enabled: boolean; state: string; grants: number } | null | undefined,
 ) {
   const qc = useQueryClient();
   const sign = s ? `${s.enabled}|${s.state}|${s.grants}` : "";
-  const last = useRef(sign);
+  const enabled = !!s?.enabled;
+  const last = useRef("");
   useEffect(() => {
-    if (sign && last.current && sign !== last.current) void qc.invalidateQueries({ queryKey: KEY });
+    if (!sign || sign === last.current) return;
+    const kept = qc.getQueryData<Connections>(KEY)?.programs ?? [];
+    if (last.current || behind(kept, enabled)) void qc.invalidateQueries({ queryKey: KEY });
     last.current = sign;
-  }, [sign, qc]);
+  }, [sign, enabled, qc]);
 }
 
 /** Programs and their state. A service without /connections (404) — undefined, quietly and without retries. */

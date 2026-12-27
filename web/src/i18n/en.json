@@ -2721,6 +2721,7 @@
     },
     "reason": {
       "needs_cloud": "Needs access from the cloud.",
+      "address_wait": "The address is not ready yet.",
       "no_mcp": "Cannot connect yet."
     },
     "problem": {
@@ -2803,7 +2804,9 @@
     "paste_hint": "Add this entry to mcpServers yourself:",
     "no_autostart": "Autostart is off",
     "switch_note": "Updates itself, but gives no hint before a chat is compacted.",
-    "cloud_ready": "Access is open"
+    "cloud_ready": "Access is open",
+    "cloud_writes": "Connected: reads and writes.",
+    "cloud_reads": "Connected: only reads."
   },
   "cloud": {
     "title": "Cloud chats",

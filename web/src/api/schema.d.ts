@@ -8796,10 +8796,15 @@ export interface components {
             amemo_version: string;
             last_seen: string | null;
             actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check" | "disconnect")[];
-            /** @enum {string|null} */
-            reason: "needs_cloud" | "no_mcp" | null;
+            /**
+             * @description Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready
+             * @enum {string|null}
+             */
+            reason: "needs_cloud" | "address_wait" | "no_mcp" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
             paste: string | null;
+            /** @description A connected cloud chat: true — reads and writes, false — only reads; null for every other row */
+            write: boolean | null;
             /** @description two descriptions of amemo: the person's and amemo's, shown before a replace */
             conflict: null | {
                 theirs: string;

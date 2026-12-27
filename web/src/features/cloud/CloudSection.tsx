@@ -309,6 +309,7 @@ function ConnectWindow({
     <div className="cloud-set__connect">
       <Button
         size="sm"
+        data-chat="other"
         isDisabled={!person || open.isPending}
         isPending={open.isPending}
         onPress={() => open.mutate()}
