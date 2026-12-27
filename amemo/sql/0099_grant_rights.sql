@@ -13,6 +13,13 @@ ALTER TABLE oauth_grant
     ADD COLUMN cloud_mode text NOT NULL DEFAULT 'read' CHECK (cloud_mode IN ('deny', 'read', 'service')),
     ADD CONSTRAINT oauth_grant_write CHECK (write_crystals <@ crystals);
 
+-- the same four beside approved_crystals, from «Разрешить» in amemo to the code on the page of the sign-in
+ALTER TABLE oauth_request
+    ADD COLUMN approved_write uuid[],
+    ADD COLUMN approved_named uuid[],
+    ADD COLUMN approved_own   text CHECK (approved_own IN ('deny', 'read', 'service')),
+    ADD COLUMN approved_cloud text CHECK (approved_cloud IN ('deny', 'read', 'service'));
+
 -- What is given already stays, letter by letter: the list and the word, narrowed as until now by a choice for all
 -- programs that names the crystal. The server is asked at every call and is not written down.
 UPDATE oauth_grant g SET
@@ -21,31 +28,39 @@ UPDATE oauth_grant g SET
     write_crystals = CASE WHEN g.scope = 'amemo.read' THEN '{}' ELSE ARRAY(
         SELECT x FROM unnest(g.crystals) x WHERE NOT EXISTS (
             SELECT 1 FROM crystal_right r WHERE r.who = '*' AND r.crystal = x AND r.mode <> 'service')) END;
+-- A sign-in allowed before the update, its code typed after it: it gives what it would have given the minute before.
+UPDATE oauth_request q SET
+    approved_crystals = ARRAY(SELECT x FROM unnest(q.approved_crystals) x WHERE NOT EXISTS (
+        SELECT 1 FROM crystal_right r WHERE r.who = '*' AND r.crystal = x AND r.mode = 'deny')),
+    approved_write = CASE WHEN q.approved_scope = 'amemo.read' THEN '{}' ELSE ARRAY(
+        SELECT x FROM unnest(q.approved_crystals) x WHERE NOT EXISTS (
+            SELECT 1 FROM crystal_right r WHERE r.who = '*' AND r.crystal = x AND r.mode <> 'service')) END,
+    approved_named = '{}'
+WHERE q.decision IS NULL AND q.approved_at IS NOT NULL;
 -- The choice for a group is the widest right the access has in it: a crystal that has less stands apart, and nothing
 -- given is narrowed by the group. A sort without crystals gets the rule.
-WITH given AS (
-    SELECT g.id, amemo_crystal_sort(c.id) AS sort,
-           max(CASE WHEN c.id = ANY (g.write_crystals) THEN 'service' WHEN c.id = ANY (g.crystals) THEN 'read'
+WITH had AS (
+    SELECT id, crystals, write_crystals FROM oauth_grant
+    UNION ALL
+    SELECT id, approved_crystals, approved_write FROM oauth_request WHERE approved_write IS NOT NULL),
+given AS (
+    SELECT h.id, amemo_crystal_sort(c.id) AS sort,
+           max(CASE WHEN c.id = ANY (h.write_crystals) THEN 'service' WHEN c.id = ANY (h.crystals) THEN 'read'
                     ELSE 'deny' END COLLATE "C") AS mode
-    FROM oauth_grant g CROSS JOIN crystal c WHERE c.retired_at IS NULL GROUP BY g.id, amemo_crystal_sort(c.id))
+    FROM had h CROSS JOIN crystal c WHERE c.retired_at IS NULL GROUP BY h.id, amemo_crystal_sort(c.id)),
+waiting AS (
+    UPDATE oauth_request q SET
+        approved_own = coalesce((SELECT n.mode FROM given n WHERE n.id = q.id AND n.sort = 'own'),
+                                CASE WHEN q.approved_scope = 'amemo.read' THEN 'read' ELSE 'service' END),
+        approved_cloud = coalesce((SELECT n.mode FROM given n WHERE n.id = q.id AND n.sort = 'cloud'), 'read')
+    WHERE q.approved_write IS NOT NULL)
 UPDATE oauth_grant g SET
     own_mode = coalesce((SELECT n.mode FROM given n WHERE n.id = g.id AND n.sort = 'own'),
                         CASE WHEN g.scope = 'amemo.read' THEN 'read' ELSE 'service' END),
     cloud_mode = coalesce((SELECT n.mode FROM given n WHERE n.id = g.id AND n.sort = 'cloud'), 'read');
-UPDATE oauth_grant SET scope = 'amemo.read' WHERE write_crystals = '{}';      -- the word of the protocol follows
-
--- the same four beside approved_crystals, from «Разрешить» in amemo to the code on the page of the sign-in
-ALTER TABLE oauth_request
-    ADD COLUMN approved_write uuid[],
-    ADD COLUMN approved_named uuid[],
-    ADD COLUMN approved_own   text CHECK (approved_own IN ('deny', 'read', 'service')),
-    ADD COLUMN approved_cloud text CHECK (approved_cloud IN ('deny', 'read', 'service'));
-UPDATE oauth_request SET
-    approved_write = CASE WHEN approved_scope = 'amemo.read' THEN '{}' ELSE approved_crystals END,
-    approved_named = '{}',
-    approved_own = CASE WHEN approved_scope = 'amemo.read' THEN 'read' ELSE 'service' END,
-    approved_cloud = CASE WHEN approved_scope = 'amemo.read' THEN 'read' ELSE 'service' END
-WHERE decision IS NULL AND approved_at IS NOT NULL;
+-- the word of the protocol follows
+UPDATE oauth_grant SET scope = 'amemo.read' WHERE write_crystals = '{}';
+UPDATE oauth_request SET approved_scope = 'amemo.read' WHERE approved_write = '{}';
 
 -- «grant:<id>»: what was given to the access, and never more than the choice for the sort the crystal has now, unless
 -- it was chosen by name: an own crystal that became a cloud one falls to the choice for cloud ones. An access that was

@@ -262,7 +262,6 @@ def test_the_update_keeps_every_access_as_it_was_the_minute_before(pg, migration
     """0099. Until now: the list of the access, one word for all of it, and a choice for all programs that names the
     crystal. After: the same right in every crystal, letter by letter, and groups that would not change it."""
     names = ("home", "shut", "half", "lab", "far")
-    handle = f"{oauth.HANDLE_PREFIX}waits"
     with migrations_before("0099_grant_rights.sql"):
         db.prepare(pg)
         made = {name: (cloud_crystal if name in ("lab", "far") else own_crystal)(pg, name) for name in names}
@@ -279,13 +278,19 @@ def test_the_update_keeps_every_access_as_it_was_the_minute_before(pg, migration
 
         writes, reads = old("amemo.read amemo.write", *names[:-1]), old("amemo.read", "home", "lab")
         cloud = old("amemo.read amemo.write", "lab")
-        # allowed in amemo, and the code is typed after the update
         pg.execute("INSERT INTO oauth_client (id, kind, name, redirect_uris) VALUES ('client-1', 'dcr', 'Claude', "
                    "ARRAY['https://claude.ai/cb'])")
-        pg.execute("INSERT INTO oauth_request (id, handle_hash, confirm, client, redirect_uri, code_challenge, scope, "
-                   "resource, expires_at, approved_at, approved_scope, approved_crystals) VALUES (%s, %s, 'ABC-DEF', "
-                   "'client-1', 'https://claude.ai/cb', %s, 'amemo.read', 'r', now() + interval '5 minutes', now(), "
-                   "'amemo.read amemo.write', %s)", (uuid7(), oauth.digest(handle), "x" * 43, [made["home"]]))
+
+        def allowed(handle, *given) -> str:
+            """Allowed in amemo, and the code is typed after the update."""
+            pg.execute("INSERT INTO oauth_request (id, handle_hash, confirm, client, redirect_uri, code_challenge, "
+                       "scope, resource, expires_at, approved_at, approved_scope, approved_crystals) VALUES (%s, %s, "
+                       "'ABC-DEF', 'client-1', 'https://claude.ai/cb', %s, 'amemo.read', 'r', "
+                       "now() + interval '5 minutes', now(), 'amemo.read amemo.write', %s)",
+                       (uuid7(), oauth.digest(oauth.HANDLE_PREFIX + handle), "x" * 43, [made[name] for name in given]))
+            return oauth.HANDLE_PREFIX + handle
+
+        waits = allowed("wide", "home", "shut", "half"), allowed("narrow", "half")
     db.migrate(pg)
 
     def have(who):
@@ -294,11 +299,15 @@ def test_the_update_keeps_every_access_as_it_was_the_minute_before(pg, migration
     assert have(writes) == ["service", "deny", "read", "service", "deny"]
     assert have(reads) == ["read", "deny", "deny", "read", "deny"]
     assert have(cloud) == ["deny", "deny", "deny", "service", "deny"]
-    shown = [rights.listing(pg, OWNER, who) for who in (writes, reads, cloud)]
+    signed = [oauth.confirm(pg, handle, "ABC-DEF")["grant"] for handle in waits]
+    wide, narrow = (rights.grant_of(grant)[0] for grant in signed)
+    assert have(wide) == ["service", "deny", "read", "deny", "deny"]          # «shut» and «half» stay as they were
+    assert have(narrow) == ["deny", "deny", "read", "deny", "deny"]
+    assert [pg.execute("SELECT scope FROM oauth_grant WHERE id = %s", (grant,)).fetchone()[0] for grant in signed] == [
+        f"{oauth.READ} {oauth.WRITE}", oauth.READ]
+    shown = [rights.listing(pg, OWNER, who) for who in (writes, reads, cloud, wide, narrow)]
     assert [(page["own"]["mode"], page["cloud"]["mode"]) for page in shown] == [
-        ("service", "service"), ("read", "read"), ("deny", "service")]
-    signed = oauth.confirm(pg, handle, "ABC-DEF")
-    assert signed["state"] == "granted" and have(f"grant:{signed['grant']}") == ["service", *["deny"] * 4]
+        ("service", "service"), ("read", "read"), ("deny", "service"), ("service", "deny"), ("read", "deny")]
 
 
 def test_nothing_is_told_where_no_right_has_changed(pg, migrations_before):
