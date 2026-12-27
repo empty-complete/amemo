@@ -13,7 +13,7 @@ export interface RecordFilter {
   about?: string;
   /** Only records of this crystal (GET /crystals); absent — every crystal. */
   crystal?: string;
-  /** Whose records by current writer; library — all but Catalyst's own notes (the library tree). */
+  /** Whose records by current writer (the library tree: TreeAuthor). */
   author?: TreeAuthor;
   /** Records with another version in a cloud crystal, by its state (the filter «Версии»). */
   versions?: VersionsRow;
@@ -23,8 +23,9 @@ export interface RecordFilter {
 export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
 export const VERSIONS_ROWS: VersionsRow[] = ["newer", "mine_newer", "sets_only", "look", "kept", "equal"];
 
-/** The author filter of the library tree and its lists (AuthorScope of the API). */
-export type TreeAuthor = Scope | "library" | "memory";
+/** The author filter of the library tree and its lists (AuthorScope of the API): library — all but Catalyst's
+ * own notes, which stand in a node of their own, also beside its other records (library,keeper). */
+export type TreeAuthor = Scope | "library" | "memory" | "library,keeper";
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {

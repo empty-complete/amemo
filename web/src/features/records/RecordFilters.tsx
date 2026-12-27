@@ -18,7 +18,11 @@ import { STATUSES, type Status } from "./useFilterOptions";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
 const oneAuthor = (f: RecordFilter) =>
-  f.author === "mine" || f.author === "agents" || f.author === "keeper" ? f.author : undefined;
+  f.author === "library,keeper"
+    ? "keeper"
+    : f.author === "mine" || f.author === "agents" || f.author === "keeper"
+      ? f.author
+      : undefined;
 
 export const hasFilter = (f: RecordFilter) =>
   !!(f.tag?.length || f.kind?.length || f.status?.length || f.about || oneAuthor(f));

@@ -13,7 +13,7 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 
 | Tool | What it does |
 |---|---|
-| `amemo_search(query, kind?, limit?, about?, author?, crystal?)` | Step 1: short hits `{ref, label, kind, status, snippet, author}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; `author` sets whose records: `mine`, `agents`, `keeper` (Catalyst) or `ai`; `crystal` keeps to one crystal; a code with a typo is still found |
+| `amemo_search(query, kind?, limit?, about?, author?, crystal?)` | Step 1: short hits `{ref, label, kind, status, snippet, author}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; `author` sets whose records: `mine`, `agents`, `keeper` (Catalyst), `others` (other people and unknown authors) or a writer's id, several joined by commas; `crystal` keeps to one crystal; a code with a typo is still found |
 | `amemo_similar(query \| ref, limit?, crystal?)` | Similar records, in the same form |
 | `amemo_timeline(ref)` | Step 2: recent events of the record and its neighbours |
 | `amemo_get(refs)` | Step 3: full records with body, sources, status and open items; up to 20 references per call |
@@ -289,5 +289,6 @@ Code process it starts, so a key set for other programs does not move Catalyst t
 key with **Add account**. The key is stored in the amemo database, shown only by its last four characters and left out
 of backups. Work with a key is billed to the API.
 
-Catalyst keeps its own notes in its own crystal. The author filter **Catalyst** shows them, and the switch **Catalyst
-writes its own notes** turns them off.
+Catalyst keeps its own notes in its own crystal. The entry **Catalyst** under the folders of the library shows them,
+and the author filter **Catalyst** of the library shows its other records. The switch **Catalyst writes its own notes**
+turns the notes off.

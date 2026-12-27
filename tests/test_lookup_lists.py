@@ -258,6 +258,7 @@ def test_list_records_about_unknown_is_empty(kb):
     assert lookup.list_records(kb, about=f"ent:{ids.uuid7()}") == empty
     assert lookup.list_records(kb, about=f"obj:{ids.uuid7()}") == empty
     assert lookup.list_records(kb, about=str(ids.uuid7())) == empty
+    assert lookup.list_records(kb, projects=["atm:nope", f"atm:{ids.uuid7()}"]) == empty
     with pytest.raises(RecordError):
         lookup.list_records(kb, about="obj:не-uuid")
 

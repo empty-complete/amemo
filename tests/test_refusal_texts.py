@@ -65,7 +65,7 @@ CODE = re.compile(r"[a-z][a-z0-9_]*")
 # exceptions that carry the code of the answer by themselves, with a status of their own
 CARRY = {"Rejected", "BadRequest", "RecordError", "AboutError", "AskError", "PeopleError", "FarError", "IdentityError",
          "RemoteError", "ListError", "ExchangeError", "PairError", "CardsRefused", "TeamError", "KeysRefused",
-         "MergeError"}
+         "MergeError", "BundleError"}
 # texts that the screen of the feature reads by itself, not through error.code: dictionary, path in it, codes
 READ_BY = (
     # CatalystTexts adds these to error.code with the screens of Catalyst

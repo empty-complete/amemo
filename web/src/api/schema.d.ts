@@ -4521,6 +4521,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bundles/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сколько записей возьмёт экспорт с тем же отбором: без файла и без записи в базу */
+        post: operations["countBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bundles/{id}/download": {
         parameters: {
             query?: never;
@@ -9166,7 +9183,7 @@ export interface components {
             ru?: string;
             en?: string;
         };
-        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
+        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
         Problem: {
             type: string;
             title: string;
@@ -10813,8 +10830,8 @@ export interface components {
         GraphRoles: {
             /** @constant */
             rules: "graph-roles/1";
-            /** @enum {string} */
-            scope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+            /** @description The scope in its written form: one word or several joined by commas in a fixed order (mine,agents) */
+            scope: string;
             /** @description sha256 of the scope's atoms and pairs: the same data — the same snapshot */
             snapshot: string;
             /** @description Semantic link types that make pairs */
@@ -10866,8 +10883,8 @@ export interface components {
         GraphBridgeDetail: {
             /** @constant */
             rules: "graph-roles/1";
-            /** @enum {string} */
-            scope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+            /** @description The scope in its written form: one word or several joined by commas in a fixed order (mine,agents) */
+            scope: string;
             snapshot: string;
             ref: string;
             parts_after_removal: number;
@@ -11823,11 +11840,23 @@ export interface components {
             count: number;
         };
         Selection: {
+            /** @description Кристаллы (GET /crystals): записи любого из них */
+            crystals?: string[];
             tags?: string[];
+            /**
+             * @description any — любой из тегов (так и без поля), all — все сразу
+             * @enum {string}
+             */
+            tags_mode?: "any" | "all";
+            /** @description Один проект; прежнее поле, несколько — projects */
             project?: string | null;
+            /** @description Проекты (atm:…), любой из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope */
+            projects?: string[];
             kinds?: string[];
             entity_classes?: string[];
             refs?: string[];
+            /** @description Чьи записи: значения author (AuthorScope), одно или несколько */
+            authors?: string[];
             statuses?: components["schemas"]["Status"][];
             /** Format: date-time */
             since?: string | null;
@@ -13034,16 +13063,16 @@ export interface components {
         Ref: string;
         /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
         Crystal: string;
-        /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
-        AuthorScope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+        /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+        AuthorScope: string | string[];
         ObjectId: string;
         VersionN: number;
         ItemId: string;
         /** @description Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F */
         FolderPath: string;
         Kind: string[];
-        /** @description all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
-        RoleScope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+        /** @description Whose atoms make the graph: the values of author (AuthorScope), one or several. Applied before counting */
+        RoleScope: string | string[];
         StatusFilter: components["schemas"]["Status"][];
         /**
          * @deprecated
@@ -17640,7 +17669,7 @@ export interface operations {
                 limit?: number;
                 /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
-                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -17710,7 +17739,7 @@ export interface operations {
                 ref?: string;
                 q?: string;
                 limit?: number;
-                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -17738,7 +17767,7 @@ export interface operations {
             query?: {
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
-                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
@@ -17972,9 +18001,11 @@ export interface operations {
                 nested?: boolean;
                 /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
                 about?: string;
+                /** @description Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection */
+                project?: string[];
                 limit?: number;
                 cursor?: string;
-                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -19114,7 +19145,7 @@ export interface operations {
                 /** @description Только обзор: записи со всеми этими тегами и связанные с ними объекты */
                 tag?: string[];
                 kind?: components["parameters"]["Kind"];
-                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Только обзор: папка с вложенными; «-» — без папки */
                 folder?: string;
@@ -19142,7 +19173,7 @@ export interface operations {
     getGraphRoles: {
         parameters: {
             query?: {
-                /** @description all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
+                /** @description Whose atoms make the graph: the values of author (AuthorScope), one or several. Applied before counting */
                 scope?: components["parameters"]["RoleScope"];
                 status?: components["parameters"]["StatusFilter"];
             };
@@ -19171,7 +19202,7 @@ export interface operations {
                 ref: string;
                 /** @description snapshot of the summary; another current snapshot — 409 snapshot_stale */
                 snapshot?: string;
-                /** @description all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
+                /** @description Whose atoms make the graph: the values of author (AuthorScope), one or several. Applied before counting */
                 scope?: components["parameters"]["RoleScope"];
                 status?: components["parameters"]["StatusFilter"];
             };
@@ -21801,6 +21832,11 @@ export interface operations {
                      * @enum {string}
                      */
                     lang?: "ru" | "en";
+                    /**
+                     * @description Оставить дома записи отбора, которые ведут к личным, отклонённым или пропавшим записям, и назвать их в summary.left. Без него — отказ 422 bundle_blocked: blocked — к чему ведут [{ref, why}], records — записи отбора [{ref, label, why}]; why — private, rejected или missing. Пустой отбор — 422 bundle_empty
+                     * @default false
+                     */
+                    leave_out?: boolean;
                 };
             };
         };
@@ -21813,10 +21849,46 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out) */
+                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology; чего в файле нет — missing_files (сколько файлов не найдено), missing_names (первые имена), left (записи, оставленные дома по leave_out, [{ref, label, why}]) и строками — warnings */
                         summary: Record<string, never>;
                         download: string;
                         report?: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    countBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    selection: components["schemas"]["Selection"];
+                    /** @default false */
+                    anthology?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Войдут. Версии одной записи в разных кристаллах — одна запись. Записи, которые придут следом по ссылкам, не считаются: для них нужно читать тела */
+                        records: number;
+                        /** @description Подходят во всём, кроме статуса: deprecated и superseded, которых нет в statuses */
+                        outdated: number;
+                        /** @description Подходят, но личные, а include_private нет. null — спрашивает не владелец базы: личных записей нет ни в одном числе */
+                        private: number | null;
                     };
                 };
             };

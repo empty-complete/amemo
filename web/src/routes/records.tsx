@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { type RecordFilter, VERSIONS_ROWS } from "../api/queries";
-import { useLibraryAuthor } from "../app/shell/folderTree";
+import { treeAuthor, useLibraryAuthor } from "../app/shell/folderTree";
 import { crystalParam } from "../features/crystals/choice";
 import { useKindVocab } from "../features/crystals/kindVocab";
 import { kindLabel, RecordList } from "../features/records/RecordList";
@@ -18,8 +18,11 @@ export const Route = createFileRoute("/records")({
     status: list.optional(),
     about: z.string().optional(),
     crystal: crystalParam,
-    /** Whose records, from the library tree: library, mine, agents or keeper (Catalyst's own notes). */
-    author: z.enum(["library", "mine", "agents", "keeper", "memory"]).optional().catch(undefined),
+    /** Whose records, from the library tree; library,keeper — Catalyst's records without its own notes. */
+    author: z
+      .enum(["library", "mine", "agents", "keeper", "library,keeper", "memory"])
+      .optional()
+      .catch(undefined),
     /** Records with another version in a cloud crystal: «Показать список» of a crystal's summary. */
     versions: z
       .enum(VERSIONS_ROWS as [string, ...string[]])
@@ -44,7 +47,7 @@ function Records() {
     applied.current = author;
     if (own) return;
     navigate({
-      search: (prev) => ({ ...prev, author: author === "all" ? undefined : author }),
+      search: (prev) => ({ ...prev, author: author === "all" ? undefined : treeAuthor(author) }),
       replace: true,
     });
   }, [author, own, navigate]);

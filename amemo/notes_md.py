@@ -113,9 +113,10 @@ def _table(table: dict, lang: str, head: tuple) -> list[str]:
 
 
 def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Selection, agent: str,
-           with_files: bool = True, lang: str = "ru") -> dict:
+           with_files: bool = True, lang: str = "ru", owner: str | None = None, leave_out: bool = False) -> dict:
     """Записать заметки отбора в zip out и вернуть манифест (format, counts). Отбор и его замыкание — как у
-    подборки (bundle.gather): заметка о чём-то тянет за собой и объект. with_files — файлы источников из store."""
+    подборки (bundle.gather): заметка о чём-то тянет за собой и объект. with_files — файлы источников из store.
+    owner, leave_out и то, что ответ говорит сверх записанного манифеста, — как у bundle.export."""
     out = Path(out)
     if out.exists():
         raise bundle.BundleError(f"{out.name}: already exists — notes are written to a new place")
@@ -124,7 +125,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
     lang = lang if lang in DIRS else "ru"
     sources_dir = DIRS[lang]
     head = HEAD[lang]
-    atoms = bundle.gather(conn, selection)
+    atoms, left = bundle.gather(conn, selection, owner=owner, leave_out=leave_out)
     folder_of = _folders(conn, list(atoms))
     names = _Names()
     path_of: dict[uuid.UUID, str] = {}
@@ -238,10 +239,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
             part.unlink(missing_ok=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    if missing:
-        manifest = {**manifest, "warnings": [f"{len(missing)} files are not here and are left out: "
-                                             + ", ".join(missing)]}
-    return manifest
+    return {**manifest, **bundle.told(missing, left)}
 
 
 # --- загрузка: .md или zip хранилища Obsidian (план 12, PR 2) ---

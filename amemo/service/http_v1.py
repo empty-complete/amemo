@@ -274,7 +274,7 @@ def search(request: Request) -> JSONResponse:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
-                            about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
+                            about=_q(request, "about"), author=_many(request, "author"), owner=_owner(request),
                             crystal=_q(request, "crystal"), quiet=quiet)
         _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
     if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
@@ -303,7 +303,7 @@ def similar(request: Request) -> JSONResponse:
     started, ref, q = time.monotonic(), _q(request, "ref"), _q(request, "q")
     with connection(request) as conn:
         result = api.similar(conn, agent=request.state.agent, ref=ref, q=q, limit=_q(request, "limit"),
-                             provider=provider(request), author=_q(request, "author"), owner=_owner(request),
+                             provider=provider(request), author=_many(request, "author"), owner=_owner(request),
                              crystal=_q(request, "crystal"))
     _journal(request, result, ref or q, started)
     return JSONResponse(result)
@@ -318,7 +318,7 @@ async def thought_suggestions(request: Request) -> JSONResponse:
 
 def get_folders(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.folder_tree(conn, crystal=_q(request, "crystal"), author=_q(request, "author"),
+        return JSONResponse(api.folder_tree(conn, crystal=_q(request, "crystal"), author=_many(request, "author"),
                                             owner=_owner(request)))
 
 
@@ -329,8 +329,9 @@ def list_records(request: Request) -> JSONResponse:
                                  status=_many(request, "status"), tag=_many(request, "tag"),
                                  about=_q(request, "about"), limit=_q(request, "limit"),
                                  cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                 author=_q(request, "author"), owner=_owner(request),
-                                 crystal=_q(request, "crystal"), versions=_q(request, "versions"))
+                                 author=_many(request, "author"), owner=_owner(request),
+                                 crystal=_q(request, "crystal"), versions=_q(request, "versions"),
+                                 project=_many(request, "project"))
         _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
         return JSONResponse(result, headers=_deprecated(request))
 
@@ -387,18 +388,19 @@ def get_graph(request: Request) -> JSONResponse:
                                       project=_q(request, "project"), rels=_many(request, "rels"),
                                       status=_many(request, "status"), tag=_many(request, "tag"),
                                       kind=_many(request, "kind"), folder=_q(request, "folder"),
-                                      owner=_owner(request), author=_q(request, "author"), crystal=_q(request, "crystal")))
+                                      owner=_owner(request), author=_many(request, "author"),
+                                      crystal=_q(request, "crystal")))
 
 
 def get_graph_roles(request: Request) -> JSONResponse:
     with _heavy(request, snapshot=True) as conn:
-        return JSONResponse(api.graph_roles(conn, scope=_q(request, "scope"), owner=_owner(request),
+        return JSONResponse(api.graph_roles(conn, scope=_many(request, "scope"), owner=_owner(request),
                                             status=_many(request, "status")))
 
 
 def get_graph_bridge(request: Request) -> JSONResponse:
     with _heavy(request, snapshot=True) as conn:
-        return JSONResponse(api.graph_bridge(conn, _q(request, "ref"), scope=_q(request, "scope"),
+        return JSONResponse(api.graph_bridge(conn, _q(request, "ref"), scope=_many(request, "scope"),
                                              owner=_owner(request), status=_many(request, "status"),
                                              snapshot=_q(request, "snapshot")))
 
@@ -1287,8 +1289,16 @@ async def export_bundle(request: Request) -> JSONResponse:
         conn, state.store, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         selection=body.get("selection"), with_files=body.get("with_files"), with_packs=body.get("with_packs"),
         anthology=body.get("anthology"), title=body.get("title"), notes_format=body.get("format"),
-        notes_lang=body.get("lang"), quota=state.settings.state_quota, crystal=body.get('crystal')))
+        notes_lang=body.get("lang"), quota=state.settings.state_quota, crystal=body.get('crystal'),
+        person=_owner(request), leave_out=body.get("leave_out")))
     return JSONResponse(_bundle_links(made))
+
+
+async def count_bundle(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.bundle_count(
+        conn, selection=body.get("selection"), anthology=body.get("anthology"), person=_owner(request),
+        private=_review_owner(request))))
 
 
 class HeldFile(StreamingResponse):
@@ -1762,6 +1772,7 @@ ROUTES = [
     Route(f"{API}/updates/install", install_update, methods=["POST"]),
     Route(f"{API}/updates/retry", retry_update, methods=["POST"]),
     Route(f"{API}/bundles/export", export_bundle, methods=["POST"]),
+    Route(f"{API}/bundles/count", count_bundle, methods=["POST"]),
     Route(f"{API}/bundles/inspect", inspect_bundle, methods=["POST"]),
     Route(f"{API}/bundles/import", import_bundle, methods=["POST"]),
     Route(f"{API}/bundles/{{id}}/download", download_bundle, methods=["GET"]),

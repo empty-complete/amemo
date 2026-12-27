@@ -325,6 +325,11 @@ def test_records_list_filters_and_about(serve, wind):
     assert [i["ref"] for i in listed(about=f"obj:{oid(wind.pdf)}")["items"]] == [wind.w0]   # цитирует объект
     assert [i["ref"] for i in listed(about=oid(wind.pdf))["items"]] == [wind.w0]
     assert listed(about="ent:no_such")["items"] == []
+    # проект — с тем, что в него входит, и с записями о частях; несколько — любой из них
+    assert {i["ref"] for i in listed(project=wind.sensor)["items"]} == {wind.sensor, wind.w0, wind.gusts}
+    assert listed(project=wind.area)["total"] == 5
+    assert listed(project=[wind.sensor, wind.station], kind="artifact")["total"] == 2
+    assert listed(project="atm:no_such")["items"] == []
 
 
 def test_deprecated_entity_target_lists_object_kinds(serve, wind):

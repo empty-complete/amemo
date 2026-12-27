@@ -2546,6 +2546,7 @@ paths:
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Теги; у записи должны быть все" }
         - { name: nested, in: query, schema: { type: boolean, default: true }, description: "С папкой — и вложенные папки; false — только сама папка" }
         - { name: about, in: query, schema: { type: string }, description: "Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта)" }
+        - { name: project, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
@@ -4800,6 +4801,7 @@ paths:
                   default: bundle
                   description: "bundle — подборка amem.bundle/1 для другой базы; markdown — заметки .md по папкам и файлы источников под исходными именами, как в Obsidian (notes_md)"
                 lang: { type: string, enum: [ru, en], description: "Язык названий и текста заметок Markdown" }
+                leave_out: { type: boolean, default: false, description: "Оставить дома записи отбора, которые ведут к личным, отклонённым или пропавшим записям, и назвать их в summary.left. Без него — отказ 422 bundle_blocked: blocked — к чему ведут [{ref, why}], records — записи отбора [{ref, label, why}]; why — private, rejected или missing. Пустой отбор — 422 bundle_empty" }
       responses:
         "200":
           description: OK
@@ -4810,9 +4812,38 @@ paths:
                 required: [id, summary, download]
                 properties:
                   id: { type: string }
-                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out)" }
+                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology; чего в файле нет — missing_files (сколько файлов не найдено), missing_names (первые имена), left (записи, оставленные дома по leave_out, [{ref, label, why}]) и строками — warnings" }
                   download: { type: string }
                   report: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /bundles/count:
+    post:
+      tags: [bundles]
+      operationId: countBundle
+      summary: "Сколько записей возьмёт экспорт с тем же отбором: без файла и без записи в базу"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [selection]
+              properties:
+                selection: { $ref: "#/components/schemas/Selection" }
+                anthology: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records, outdated, private]
+                properties:
+                  records: { type: integer, description: "Войдут. Версии одной записи в разных кристаллах — одна запись. Записи, которые придут следом по ссылкам, не считаются: для них нужно читать тела" }
+                  outdated: { type: integer, description: "Подходят во всём, кроме статуса: deprecated и superseded, которых нет в statuses" }
+                  private: { type: [integer, "null"], description: "Подходят, но личные, а include_private нет. null — спрашивает не владелец базы: личных записей нет ни в одном числе" }
         default: { $ref: "#/components/responses/Problem" }
 
   /bundles/{id}/download:
@@ -7415,13 +7446,13 @@ components:
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
     Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
-    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, library, memory, mine, agents, keeper, ai], default: all }, description: "Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
+    AuthorScope: { name: author, in: query, schema: { default: all, oneOf: [{ type: string }, { type: array, items: { type: string } }] }, style: form, explode: true, description: "Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     FolderPath: { name: path, in: path, required: true, schema: { type: string }, description: "Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F" }
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
-    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, library, memory, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
+    RoleScope: { name: scope, in: query, schema: { default: all, oneOf: [{ type: string }, { type: array, items: { type: string } }] }, style: form, explode: true, description: "Whose atoms make the graph: the values of author (AuthorScope), one or several. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
     EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
@@ -9578,7 +9609,7 @@ components:
       type: object
       required: [type, title, status]
       additionalProperties: true
-      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…)"
+      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…)"
       properties:
         type: { type: string }
         title: { type: string }
@@ -11071,7 +11102,7 @@ components:
       required: [rules, scope, snapshot, rels, totals, nodes, cyclic_blocks, tight_cores, bridges]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, library, memory, mine, agents, keeper, ai] }
+        scope: { type: string, description: "The scope in its written form: one word or several joined by commas in a fixed order (mine,agents)" }
         snapshot: { type: string, description: "sha256 of the scope's atoms and pairs: the same data — the same snapshot" }
         rels: { type: array, items: { type: string }, description: "Semantic link types that make pairs" }
         totals:
@@ -11133,7 +11164,7 @@ components:
       required: [rules, scope, snapshot, ref, parts_after_removal, groups, criterion, labels]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, library, memory, mine, agents, keeper, ai] }
+        scope: { type: string, description: "The scope in its written form: one word or several joined by commas in a fixed order (mine,agents)" }
         snapshot: { type: string }
         ref: { type: string }
         parts_after_removal: { type: integer }
@@ -12006,11 +12037,15 @@ components:
     Selection:
       type: object
       properties:
+        crystals: { type: array, items: { type: string, format: uuid }, description: "Кристаллы (GET /crystals): записи любого из них" }
         tags: { type: array, items: { type: string } }
-        project: { type: [string, "null"] }
+        tags_mode: { type: string, enum: [any, all], description: "any — любой из тегов (так и без поля), all — все сразу" }
+        project: { type: [string, "null"], description: "Один проект; прежнее поле, несколько — projects" }
+        projects: { type: array, items: { type: string }, description: "Проекты (atm:…), любой из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope" }
         kinds: { type: array, items: { type: string } }
         entity_classes: { type: array, items: { type: string } }
         refs: { type: array, items: { type: string } }
+        authors: { type: array, items: { type: string }, description: "Чьи записи: значения author (AuthorScope), одно или несколько" }
         statuses: { type: array, items: { $ref: "#/components/schemas/Status" } }
         since: { type: [string, "null"], format: date-time }
         include_private: { type: boolean }

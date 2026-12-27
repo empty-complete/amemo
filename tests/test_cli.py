@@ -1023,6 +1023,15 @@ def test_token_rules(run, tmp_path):
     assert code == 2 and "chmod 600" in err
 
 
+def test_the_options_of_export_make_a_selection():
+    from amemo.cli.commands import bundles
+
+    args = cli.parser().parse_args(["export", "b.zip", "--crystal", "c1", "--project", "atm:p", "--project", "atm:q",
+                                    "--author", "mine", "--author", "agents", "--tag", "x", "--tag", "y", "--all-tags"])
+    assert bundles._selection(args) == {"crystals": ["c1"], "projects": ["atm:p", "atm:q"], "tags": ["x", "y"],
+                                        "authors": ["mine", "agents"], "tags_mode": "all"}
+
+
 # --- таблица кодов ---
 
 @pytest.mark.parametrize("exc, code", [
@@ -1041,6 +1050,7 @@ def test_token_rules(run, tmp_path):
     (folders.FolderError("x", code="invalid"), 2),
     (bundle.BundleError("x", code="bundle_key_collision"), 6),
     (bundle.BundleError("x", code="bundle_pack_missing"), 1),
+    (bundle.BundleError("x", code="bundle_empty"), 2),
     (bundle.BundleError("x"), 2),
     (api.StoreUnavailable("x", where="w"), 1),
     (api.QuotaExceeded("x"), 1),

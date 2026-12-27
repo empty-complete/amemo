@@ -49,7 +49,7 @@ from . import attachments, crystals, duplicates, identity, link_review, merges, 
 from . import card_pairs, cards, cloud_file
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
-from .anthology import default_title as default_anthology_title, export as anthology_export
+from .anthology import count as anthology_count, default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
 from .model_v1 import Status
@@ -372,9 +372,12 @@ def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
     return crystal_id
 
 
-def _author(value) -> str:
-    """Scope all / mine / agents / keeper / ai (amemo.authorship); None and an empty string — all."""
-    return _enum(value, "author", authorship.SCOPES, default="all")
+def _author(value, name: str = "author") -> str:
+    """Whose records: the written form of a filter of one or several authors (authorship.check_scope)."""
+    try:
+        return authorship.check_scope(value, name)
+    except ValueError as e:
+        raise BadRequest(str(e)) from None
 
 
 def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[dict]:
@@ -434,8 +437,9 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
     и полнотекстовый канал отвечают и так.
 
-    author — all / mine / agents / keeper / ai: whose records to search, relative to owner (the person of the base); the scope is
-    applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class.
+    author — whose records to search (authorship: one or several authors), relative to owner (the person of the base);
+    the scope is applied inside every channel before ranking, the limit and candidate_count. Each hit has its author
+    class.
     crystal — only records of this crystal (amemo.crystals), the same way; None — every crystal."""
     if _str(q, "q") is None:
         raise BadRequest("q: the text of the query is required")
@@ -608,26 +612,28 @@ def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: s
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
                 cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None,
-                versions=None) -> dict:
-    """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
-    author — all / mine / agents / keeper / ai relative to owner, in the query itself (recent Mine before a search query); every
-    summary has its author class."""
+                versions=None, project=None) -> dict:
+    """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID);
+    project — записи проекта или любого из нескольких (lookup.project_sql, как у отбора подборки).
+    author — one or several authors (authorship) relative to owner, in the query itself (recent Mine before a search
+    query); every summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
         _str(value, name)
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
     for value in tags:
         _str(value, "tag")
+    projects = [_atm(_ref(value, "project")) for value in _codes(project, "project") or ()] or None
     if versions is not None:
         # the row of a summary obeys every other filter of the list: the list, its count and «Выбрать все» agree
         # (flows/F22, show/S14)
         filters = {"folder": folder or None, "kinds": _record_kinds(conn, target, kind),
                    "statuses": _statuses(status), "tag": [t for t in tags if t] or None, "about": about or None,
-                   "nested": _bool(nested, "nested", default=True), "author": _author(author)}
+                   "projects": projects, "nested": _bool(nested, "nested", default=True), "author": _author(author)}
         return _version_list(conn, versions, crystal=crystal, limit=limit, cursor=cursor, owner=owner,
                              filters=filters)
     page = lookup.list_records(conn, folder=folder or None,
                                kinds=_record_kinds(conn, target, kind), statuses=_statuses(status),
-                               tag=[t for t in tags if t] or None, about=about or None,
+                               tag=[t for t in tags if t] or None, about=about or None, projects=projects,
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
                                cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
@@ -1236,9 +1242,9 @@ def _fold_versions(conn: psycopg.Connection, nodes: list[dict], edges: list[dict
 
 
 def graph_roles(conn: psycopg.Connection, *, scope=None, owner: str | None, status=None) -> dict:
-    """GraphRoles: compact summary of atom roles (recipes.graph_roles) in the scope all | mine | agents | keeper | ai relative to owner,
-    with atom labels. Read in the caller's snapshot; witnesses of a bridge — graph_bridge."""
-    scope = _enum(scope, "scope", recipes.ROLE_SCOPES, default="all")
+    """GraphRoles: compact summary of atom roles (recipes.graph_roles) in the scope (authorship: one or several authors)
+    relative to owner, with atom labels. Read in the caller's snapshot; witnesses of a bridge — graph_bridge."""
+    scope = _author(scope, "scope")
     found = recipes.graph_roles(conn, scope=scope, owner=owner, statuses=_statuses(status))
     found.pop("recipe")
     labels = _labels(conn, [node["ref"] for node in found["nodes"]])
@@ -1252,7 +1258,7 @@ def graph_bridge(conn: psycopg.Connection, ref, *, scope=None, owner: str | None
     it names. Missing (404) — ref is outside the scope or not a bridge; graph_roles.SnapshotMismatch (409) — the
     scope changed since the summary with that snapshot."""
     ref = _ref(ref)
-    scope = _enum(scope, "scope", recipes.ROLE_SCOPES, default="all")
+    scope = _author(scope, "scope")
     snapshot = _str(snapshot, "snapshot") or None
     found = recipes.graph_bridge(conn, ref, scope=scope, owner=owner, statuses=_statuses(status), snapshot=snapshot)
     if found is None:
@@ -4265,7 +4271,8 @@ BUNDLE_FILE, REPORT_FILE, META_FILE = "bundle.zip", "report.html", "meta.json"
 UPLOAD_DIR = "bundle"               # распакованная загрузка: inspect и import_ читают её без второй распаковки
 TITLE_MAX = 200                     # знаков в заголовке антологии
 FILENAME_MAX = 100                  # знаков в имени файла для скачивания (без .zip)
-SELECTION_FIELDS = ("tags", "project", "kinds", "entity_classes", "refs", "statuses", "since", "include_private")
+SELECTION_FIELDS = ("crystals", "tags", "tags_mode", "project", "projects", "kinds", "entity_classes", "refs",
+                    "authors", "statuses", "since", "include_private")
 _PART = re.compile(r"\.[0-9a-f-]{36}\.part")       # недокачанная загрузка: .<id>.part
 
 
@@ -4420,7 +4427,7 @@ def bundle_sweep(state: Path) -> int:
     return removed
 
 
-def _selection(value) -> bundle.Selection:
+def _selection(conn: psycopg.Connection, value) -> bundle.Selection:
     """bundle.Selection из тела запроса (схема Selection): {} — вся база; неизвестное поле — BadRequest (опечатка
     в условии иначе тихо выгрузила бы всё)."""
     if value is None:
@@ -4435,14 +4442,18 @@ def _selection(value) -> bundle.Selection:
     if project is not None:
         project = _atm(_ref(project, "selection.project"))
     lists = {name: tuple(_codes(value.get(name), f"selection.{name}") or ())
-             for name in ("tags", "kinds", "entity_classes", "refs")}
+             for name in ("crystals", "tags", "projects", "kinds", "entity_classes", "refs", "authors")}
     for ref in lists["refs"]:
         _ref(ref, "selection.refs")
+    lists["crystals"] = tuple(str(_crystal(conn, crystal)) for crystal in lists["crystals"])
+    lists["projects"] = tuple(_atm(_ref(ref, "selection.projects")) for ref in lists["projects"])
+    _author(lists["authors"], "selection.authors")
     statuses = _codes(value.get("statuses"), "selection.statuses")
     unknown = sorted(set(statuses or ()) - set(STATUSES))
     if unknown:
         raise BadRequest(f"selection.statuses: unknown statuses {', '.join(unknown)}")
     return bundle.Selection(**lists, project=project, statuses=tuple(statuses or bundle.DEFAULT_STATUSES),
+                            tags_mode=_enum(value.get("tags_mode"), "selection.tags_mode", ("any", "all")) or "any",
                             since=_moment(value.get("since"), "selection.since"),
                             include_private=_bool(value.get("include_private"), "selection.include_private",
                                                   default=False))
@@ -4458,17 +4469,21 @@ def _filename(title: str | None, bid: str) -> str:
 
 def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, agent: str, owner: str,
                   selection, with_files=None, with_packs=None, anthology=None, title=None, notes_format=None,
-                  notes_lang=None, quota: int | None = None, crystal=None) -> dict:
+                  notes_lang=None, quota: int | None = None, crystal=None, person: str | None = None,
+                  leave_out=None) -> dict:
     """Подборка в <state>/bundles/<id>: bundle.export по selection или, с anthology, антология (anthology.export,
     title — заголовок отчёта). Ответ — id, summary (counts, packs по именам, with_files, with_packs, selection,
-    created_at) и has_report; ссылки на скачивание и отчёт добавляет служба. Отказ библиотеки — BundleError.
+    created_at, warnings; missing_files, missing_names и left — чего в файле нет, bundle.told) и has_report; ссылки на
+    скачивание и отчёт добавляет служба. Отказ библиотеки — BundleError. owner — чья папка состояния, person — чьи
+    записи «mine» в selection.authors. leave_out — оставить дома записи, которые ведут к личным или отклонённым.
     quota — предел места владельца (байт): подборка сверх него удаляется, QuotaExceeded. notes_format «markdown» —
     заметки .md по папкам и файлы источников под исходными именами (notes_md), notes_lang — их язык."""
-    sel = _selection(selection)
+    sel = _selection(conn, selection)
+    leave_out = _bool(leave_out, "leave_out", default=False)
     fmt = _str(notes_format, "format") or "bundle"
     if crystal is not None:
         crystal = _crystal(conn, crystal)
-        if not crystal or selection or fmt != "bundle" or anthology:
+        if not crystal or selection or fmt != "bundle" or anthology or leave_out:
             raise BadRequest("select one crystal without filters for its full export")
         with_files = True
     if fmt not in ("bundle", "markdown"):
@@ -4494,21 +4509,24 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
     try:
         if fmt == "markdown":
             manifest = notes_md.export(conn, store=store, out=folder / BUNDLE_FILE, selection=sel, agent=agent,
-                                       with_files=files, lang=md_lang) | {"packs": [], "with_packs": False}
+                                       with_files=files, lang=md_lang, owner=person, leave_out=leave_out) \
+                | {"packs": [], "with_packs": False}
         elif is_anthology:
             title = title or default_anthology_title()
             made = anthology_export(conn, store=store, folder=folder / BUNDLE_FILE, agent=agent, selection=sel,
-                                    with_files=files, title=title)
+                                    with_files=files, title=title, owner=person, leave_out=leave_out)
             manifest = made["manifest"]
             (folder / REPORT_FILE).write_text(made["report"], encoding="utf-8")
         else:
             manifest = bundle.export(conn, store=store, folder=folder / BUNDLE_FILE, selection=sel, agent=agent,
-                                     with_files=files, with_packs=packs_, crystal=crystal)
+                                     with_files=files, with_packs=packs_, crystal=crystal, owner=person,
+                                     leave_out=leave_out)
         summary = _jsonable({"format": manifest["format"], "created_at": manifest["created_at"],
                              "counts": manifest["counts"], "packs": [p["name"] for p in manifest["packs"]],
                              "with_files": manifest["with_files"], "with_packs": manifest["with_packs"],
                              "selection": manifest["selection"], "anthology": is_anthology,
-                             **({"warnings": manifest["warnings"]} if manifest.get("warnings") else {})})
+                             **{name: manifest[name] for name in ("warnings", "missing_files", "missing_names", "left")
+                                if manifest.get(name)}})
         _within_quota(state, owner, quota, folder, "bundle export")
         _write_meta(folder, {"owner": owner, "created_at": _now(), "anthology": is_anthology,
                              "filename": _filename(title or ("amemo-notes" if fmt == "markdown" else None), bid)})
@@ -4516,6 +4534,16 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
         _remove(folder)
         raise
     return {"id": bid, "summary": summary, "has_report": is_anthology}
+
+
+def bundle_count(conn: psycopg.Connection, *, selection, anthology=None, person: str | None = None,
+                 private: bool = False) -> dict:
+    """Что взял бы bundle_export по тому же отбору, без файла (bundle.count, anthology.count): records, outdated,
+    private. private=False — спрашивает не владелец базы: о личных записях ответ молчит (null)."""
+    sel = _selection(conn, selection)
+    count = anthology_count if _bool(anthology, "anthology", default=False) else bundle.count
+    found = count(conn, sel, owner=person, private=private)
+    return {**found, "private": found["private"] if private else None}
 
 
 @dataclass(frozen=True)

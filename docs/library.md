@@ -282,12 +282,19 @@ bundle.inspect(Path("out/shared"))        # integrity check, no database needed
 bundle.import_(conn, store, Path("out/shared"), agent="person:boris", trust="keep", dry_run=True)
 ```
 
-**Export.** `Selection` narrows by `tags`, `kinds` (the deprecated `entity_classes` is merged into it), explicit `refs`, `project`,
+**Export.** `Selection` narrows by `crystals`, `tags` (any of them; `tags_mode="all"` — every one), `kinds` (the
+deprecated `entity_classes` is merged into it), explicit `refs`, `projects` (any of them; `project` is the older field
+for one), `authors` (the words and ids of the author filter; `owner` of `export` says whose records `mine` are),
 `statuses` and `since`; a record must match every condition that is set. By default all statuses
 except `rejected` are taken, and private records (`visibility: private`) stay out unless
-`include_private=True`. The selection is then closed over references: records the atoms are about,
+`include_private=True`. A selection that matches nothing is refused with the code `bundle_empty`; `bundle.count(conn,
+selection)` tells the numbers beforehand and writes no file: `records` taken, and `outdated` and `private` ones that
+match but stay out. The selection is then closed over references: records the atoms are about,
 editions of sources, links with both ends in the bundle, object records of every source, and the
-packs that own the codes used. `with_files` adds the files from the object store, `with_history`
+packs that own the codes used. A reference to a private, rejected or missing record would break at the
+receiver, so such an export is refused with the code `bundle_blocked` and the records in `details`;
+`leave_out=True` leaves those records at home instead and names them in `left` of the answer.
+`with_files` adds the files from the object store (the ones not found are counted in `missing_files`), `with_history`
 all revisions instead of the current one, `with_packs` copies of the pack folders. The result is
 built aside and appears under its name only whole.
 

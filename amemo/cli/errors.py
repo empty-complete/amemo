@@ -50,6 +50,9 @@ HINTS = {
     "bundle_pack_missing": "load the missing packs into the database and try again",
     "bundle_key_collision": "record keys of the bundle are already taken in this database: see collisions",
     "bundle_pack_conflict": "own kinds of the bundle differ from own kinds of the database: see collisions",
+    "bundle_empty": "widen the selection: amemo export --help",
+    "bundle_blocked": "leave the records that refer to them at home with --leave-out, or take the private ones with "
+                      "--include-private",
     "semantic_unavailable": "semantic search: amemo embed status (the service turns it on itself; by hand: amemo "
                             "embed enable)",
     "backup": "the PostgreSQL 18 client goes to AMEMO_PG_BIN or PATH; a restore needs an empty database",

@@ -1,5 +1,6 @@
 // Состояние дерева папок на этом устройстве: какие разделы раскрыты и сколько уровней вложенности разрешено.
 import { useSyncExternalStore } from "react";
+import type { TreeAuthor } from "../../api/queries";
 
 const OPEN = "amemo.folders.open";
 const NEW_IN = "amemo.folders.new";
@@ -157,6 +158,10 @@ export const useTreePick = () => useSyncExternalStore(pickSub, () => picked);
 
 /** Whose records the library tree counts and lists (the author choice above it): all, mine, agents or Catalyst's. */
 export type LibraryAuthor = "all" | "mine" | "agents" | "keeper";
+/** What the tree and its lists ask the service for: Catalyst's own notes stand in a node of their own under
+ * the tree, so «Все» and «Каталист» leave them out — else that node would count them a second time. */
+export const treeAuthor = (a: LibraryAuthor): Exclude<TreeAuthor, "all" | "ai"> =>
+  a === "all" ? "library" : a === "keeper" ? "library,keeper" : a;
 const AUTHOR = "amemo.library.author";
 const AUTHORS: readonly LibraryAuthor[] = ["all", "mine", "agents", "keeper"];
 let author: LibraryAuthor = ((a) => (AUTHORS.includes(a) ? a : "all"))(read<LibraryAuthor>(AUTHOR, "all"));

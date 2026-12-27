@@ -24,10 +24,21 @@ def _legacy(field):
             f"THEN NULL ELSE cc.{field} END")
 
 
+def _writer():
+    return f"CASE WHEN cw.revision IS NOT NULL THEN cw.writer ELSE {_legacy('agent')} END"
+
+
 def writer_sql(record, *, revision=False):
     table, key = ("atom_revision", "id") if revision else ("atom_current", "atom_id")
-    return (f"(SELECT CASE WHEN cw.revision IS NOT NULL THEN cw.writer ELSE {_legacy('agent')} END "
-            f"FROM {table} cr{_JOINS} WHERE cr.{key} = {record})")
+    return f"(SELECT {_writer()} FROM {table} cr{_JOINS} WHERE cr.{key} = {record})"
+
+
+def text_sql(record, expression):
+    """SQL: expression over w.writer and w.role of the current text of the record; NULL without a current text.
+    OFFSET 0 keeps w a row of its own: without it PostgreSQL would put the whole search for the writer in every place
+    of expression that names w.writer and run it again there."""
+    return (f"(SELECT {expression} FROM (SELECT {_writer()} AS writer, cw.role FROM atom_current cr{_JOINS} "
+            f"WHERE cr.atom_id = {record} OFFSET 0) w)")
 
 
 def current_writer(conn, ref):
@@ -39,7 +50,7 @@ def _read(conn, ids, current):
         return {}
     table, key = ("atom_current", "atom_id") if current else ("atom_revision", "id")
     rows = conn.execute(
-        f"SELECT cr.{key}, CASE WHEN cw.revision IS NOT NULL THEN cw.writer ELSE {_legacy('agent')} END, "
+        f"SELECT cr.{key}, {_writer()}, "
         "CASE WHEN cw.revision IS NOT NULL AND cq.uid IS NOT NULL THEN cw.person || jsonb_build_object('name', cq.name) "
         "WHEN cw.revision IS NOT NULL THEN cw.person WHEN cp.uid IS NOT NULL THEN "
         "jsonb_build_object('uid', cp.uid, 'name', cp.name) END, cw.role, cw.observed_model, cw.effort, "

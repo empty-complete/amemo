@@ -248,20 +248,45 @@ def _row_filters(rec: str, path: str | None, kinds, statuses, nested: bool, obje
 
 
 def _own_passes(conn, t: Target, path, kinds, statuses, nested: bool, objects_only: bool, tag, about_id,
-                source_id, author, owner, params: dict) -> str:
+                source_id, project: bool, author, owner, params: dict) -> str:
     """The filters of a list on the own row vpo of a cloud row (versions.view.steps_back_sql): the cloud row steps
     back only when its own version would be listed under the same filters, else it is the record's only row."""
     where = _row_filters("vpo", path, kinds, statuses, nested, objects_only)
     authorship.scope_condition(conn, t, "vpo.id", author, owner, where, params)
-    revision = _revision_filters(t, tag, about_id, source_id, r="vpr")
+    revision = _revision_filters(t, tag, about_id, source_id, project, r="vpr")
     if revision:
         where.append(f"EXISTS (SELECT 1 FROM {t}_revision vpr WHERE vpr.{t}_id = vpo.id AND {_shown(t, 'vpr')} "
                      f"AND {' AND '.join(revision)})")
     return " AND ".join(where) or "TRUE"
 
 
-def _revision_filters(t: Target, tag, about_id, source_id, r: str = "r", crystal: bool = False) -> list[str]:
-    """Условия фильтра на показанную ревизию r: тег, about и источник на объект-файл."""
+def project_sql(r: str = "r") -> str:
+    """Условие «ревизия r — записи проекта»: сам проект и то, что входит в него по part_of, записи с ним в scope.project
+    и записи о нём или о его частях. Одно на список записей и на отбор подборки (amemo/bundle.py); параметры —
+    project_params. Каждая часть идёт по своему индексу, тела остальных записей не читаются."""
+    return (f"{r}.id IN (SELECT pr.id FROM atom_revision pr WHERE pr.atom_id = ANY(%(project_tree)s::uuid[]) "
+            "UNION ALL SELECT pr.id FROM atom_revision pr "
+            "WHERE pr.payload->'scope'->>'project' = ANY(%(project_refs)s::text[]) "
+            "UNION ALL SELECT pa.revision_id FROM atom_about pa WHERE pa.about_id = ANY(%(project_tree)s::uuid[]))")
+
+
+def project_params(conn: psycopg.Connection, projects: Iterable[uuid.UUID]) -> dict:
+    """Параметры project_sql для записей проектов (подходит любой из них); проект в облачном кристалле — тот же
+    проект: его записи там тоже (versions.view.versions_of)."""
+    from .versions import view as versions_view
+    roots = set(projects)
+    roots |= set(versions_view.versions_of(conn, roots))
+    tree = conn.execute(
+        "WITH RECURSIVE down(id) AS (SELECT unnest(%s::uuid[]) UNION SELECT l.src_atom FROM link l JOIN down d "
+        "ON l.dst_atom = d.id WHERE l.rel = 'part_of' AND l.retired_at IS NULL "
+        f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')}) SELECT id FROM down", (list(roots),)).fetchall()
+    return {"project_tree": [row[0] for row in tree],
+            "project_refs": [f"{prefix}:{root}" for root in roots for prefix in ("atm", "ent")]}
+
+
+def _revision_filters(t: Target, tag, about_id, source_id, project: bool, r: str = "r",
+                      crystal: bool = False) -> list[str]:
+    """Условия фильтра на показанную ревизию r: тег, about, источник на объект-файл и проект."""
     where = []
     if tag:
         where.append(f"{r}.payload->'tags' @> %(tag)s")
@@ -277,6 +302,8 @@ def _revision_filters(t: Target, tag, about_id, source_id, r: str = "r", crystal
                      f"AND m.dst_atom = %(about)s AND m.retired_at IS NULL){versions}))")
     if source_id:
         where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.{t}_revision_id = {r}.id AND so.object_id = %(object)s)")
+    if project:
+        where.append(project_sql(r))
     return where
 
 
@@ -338,12 +365,12 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  about: str | None = None, nested: bool = True, target: Target | None = None,
                  limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
                  owner: str | None = None, crystal: uuid.UUID | None = None, with_credit: bool = False,
-                 ids: Iterable[uuid.UUID] | None = None) -> dict:
+                 ids: Iterable[uuid.UUID] | None = None, projects: Iterable[str] | None = None) -> dict:
     """ids — only these records (the rows of a summary of versions, api._version_list); the other filters add up.
 
     Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
-    author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): writer of the current text, in the query
+    author — one or several authors relative to owner (amemo.authorship): writer of the current text, in the query
     itself, so the page and total count only the records of that scope. crystal — id кристалла (amemo.crystals):
     только его записи, тоже в самом запросе; None — все кристаллы.
 
@@ -355,8 +382,9 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     - statuses — статусы; по умолчанию все, как в дереве папок: иначе счётчики папок и список разошлись бы;
     - tag — тег атома или несколько тегов (у записи должны быть все); about — запись (atm:/ent: с UUID или ключом),
       о которой текущая ревизия атома, либо объект-файл (obj:<UUID> или голый UUID объекта): записи, у чьей текущей
-      ревизии есть источник на него. Неизвестные запись или объект — пустой список, не RecordNotFound.
-    Пустой набор kinds или statuses — без фильтра, как None.
+      ревизии есть источник на него. Неизвестные запись или объект — пустой список, не RecordNotFound;
+    - projects — записи проектов (atm:/ent: с UUID или ключом), любого из них: project_sql, как у отбора подборки.
+    Пустой набор kinds, statuses или projects — без фильтра, как None.
 
     Порядок — recorded_at показанной ревизии по убыванию, затем id; cursor — next_cursor прошлой страницы
     (непрозрачная строка). Пока записи не меняются, страницы идут без пропусков и повторов. Курсор держится за
@@ -378,6 +406,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
         as_target(target)
     kinds = _codes(kinds, "kinds")
     statuses = _codes(statuses, "statuses")
+    projects = _codes(projects, "projects")
     lang = _lang(lang)
     unknown = set(statuses or ()) - set(search._STATUSES)
     if unknown:
@@ -413,15 +442,26 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                 except RecordNotFound:
                     return dict(_EMPTY)
         params |= {"about": about_id, "object": source_id}
-        revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id, crystal=crystal is not None)}
+        if projects:
+            roots = []
+            for ref in projects:
+                try:
+                    roots.append(resolve(conn, ref)[1])
+                except RecordNotFound:
+                    continue
+            if not roots:
+                return dict(_EMPTY)
+            params |= project_params(conn, roots)
+        revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id, bool(projects),
+                                                    crystal=crystal is not None)}
         if ids is not None:
             revision_where["atom"].append("r.atom_id = ANY(%(ids)s::uuid[])")
             params["ids"] = [str(i) for i in ids]
         for t, where in revision_where.items():
             authorship.scope_condition(conn, t, f"r.{t}_id", author, owner, where, params)
         targets = ["atom"]
-        own = {t: _own_passes(conn, t, path, kinds, statuses, nested, objects_only, tag, about_id, source_id, author,
-                              owner, params) for t in targets} if crystal is None else {}
+        own = {t: _own_passes(conn, t, path, kinds, statuses, nested, objects_only, tag, about_id, source_id,
+                              bool(projects), author, owner, params) for t in targets} if crystal is None else {}
         pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only, crystal is not None,
                                                  own.get(t, "TRUE")),
                                 *revision_where[t]], after, lang) for t in targets]

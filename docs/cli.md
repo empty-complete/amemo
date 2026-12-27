@@ -113,7 +113,8 @@ copy on this computer is removed; `--move-to CRYSTAL` takes the records that wer
 backup. `amemo remote list --check` asks each server for the role and the state of the connection.
 
 `amemo search --about atm:…` keeps to a record and its parts; `--author` chooses whose records: `mine`, `agents`,
-`keeper` (Catalyst's own notes) or `ai`.
+`keeper` (Catalyst), `others` (other people and unknown authors) or the id of a writer, such as `person:anna`. Repeat it
+for several authors.
 
 Documents, reference lists, styles and Zotero have no commands: they are in the app and in the MCP tools
 `amemo_references` and `amemo_document` ([agents.md](agents.md)).

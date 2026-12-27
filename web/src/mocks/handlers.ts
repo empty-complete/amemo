@@ -22,10 +22,22 @@ const problem = (status: number, title: string, detail?: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
-/** Фильтры /records, как у службы (И): папка с вложенными, «-» — без папки; статусы и виды — любой из;
- * теги — все сразу. */
+/** Whether a sample record is of one of the projects (atm:…), as the service has it: the project itself, a
+ * record about it or with it in the scope. */
+export function ofProjects(projects: readonly string[]): (r: { ref: string }) => boolean {
+  if (!projects.length) return () => true;
+  return ({ ref }) => {
+    const payload = db.views[ref]?.payload as { about?: string[]; scope?: { project?: string } } | undefined;
+    const names = [ref, payload?.scope?.project, ...(payload?.about ?? [])];
+    return projects.some((project) => names.includes(project));
+  };
+}
+
+/** Фильтры /records, как у службы (И): папка с вложенными, «-» — без папки; статусы, виды и проекты — любой
+ * из; теги — все сразу. */
 export function filterSummaries<
   T extends {
+    ref: string;
     target: string;
     folder?: string | null;
     status: string;
@@ -47,24 +59,47 @@ export function filterSummaries<
   if (status.length) items = items.filter((r) => status.includes(r.status));
   if (kind.length) items = items.filter((r) => kind.includes(r.kind_or_class));
   if (tags.length) items = items.filter((r) => tags.every((t) => r.tags?.includes(t)));
-  return items;
+  return items.filter(ofProjects(url.searchParams.getAll("project").filter(Boolean)));
 }
 
-/** Original-author class of a sample record, as the service gives it: the sample person is the owner. */
-export function mockAuthor(agent: string | undefined): "owner" | "agent" | "keeper" | "unknown" {
+/** Another person of the sample team (team.ts). Every other sample person is the owner. */
+const OTHER_PERSON = "person:boris";
+type Author = "owner" | "agent" | "keeper" | "person" | "unknown";
+const AUTHOR_OF: Record<Author, string> = {
+  owner: "mine",
+  agent: "agents",
+  keeper: "keeper",
+  person: "others",
+  unknown: "others",
+};
+/** What the older words mean in the sample: every note of Catalyst here is its memory. */
+const SAME: Record<string, string[]> = { ai: ["agents", "keeper"], memory: ["keeper"] };
+
+/** Original-author class of a sample record, as the service gives it. */
+export function mockAuthor(agent: string | undefined): Author {
   if (agent === "model:keeper") return "keeper";
+  if (agent === OTHER_PERSON) return "person";
   return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
 }
 
-/** The author scope of a request (author=…), applied before the limit like the service does. */
-function byScope<T extends { author: string }>(items: T[], url: URL): T[] {
-  const scope = url.searchParams.get("author");
-  if (scope === "mine") return items.filter((i) => i.author === "owner");
-  if (scope === "agents") return items.filter((i) => i.author === "agent");
-  if (scope === "keeper" || scope === "memory") return items.filter((i) => i.author === "keeper");
-  if (scope === "ai") return items.filter((i) => i.author === "agent" || i.author === "keeper");
-  if (scope === "library") return items.filter((i) => i.author !== "keeper");
-  return items;
+/** Whether a record is of the chosen authors, as the service has it: authors and writer ids add up, library
+ * beside them leaves out Catalyst's own notes. */
+export function ofAuthors(chosen: readonly string[]): (agent: string | undefined) => boolean {
+  const words = chosen.flatMap((value) => value.split(",")).filter((word) => word && word !== "all");
+  const library = words.includes("library");
+  const who = words.filter((word) => word !== "library").flatMap((word) => SAME[word] ?? [word]);
+  return (agent) => {
+    const author = mockAuthor(agent);
+    if (library && author === "keeper") return false;
+    return !who.length || who.includes(AUTHOR_OF[author]) || (!!agent && who.includes(agent));
+  };
+}
+
+/** The author filter of a request, applied before the limit like the service does. */
+function byScope<T extends { ref: string }>(items: T[], url: URL): T[] {
+  const holds = ofAuthors(url.searchParams.getAll("author"));
+  const writer = new Map(db.records.map((r) => [r.ref, r.agent]));
+  return items.filter((i) => holds(writer.has(i.ref) ? writer.get(i.ref) : "person:sample"));
 }
 
 /** GET /folders like the service: one crystal's folders (empty ones stay with the main crystal), counts by author,
@@ -72,12 +107,7 @@ function byScope<T extends { author: string }>(items: T[], url: URL): T[] {
 function folders(url: URL) {
   const crystal = url.searchParams.get("crystal");
   const inCrystal = (r: { ref: string }) => !crystal || crystalIdOf(r.ref) === crystal;
-  const scoped = new Set(
-    byScope(
-      db.records.map((r) => ({ ref: r.ref, author: mockAuthor(r.agent) })),
-      url,
-    ).map((r) => r.ref),
-  );
+  const scoped = new Set(byScope(db.records, url).map((r) => r.ref));
   const main = !crystal || crystal === MAIN_CRYSTAL;
   const holds = (path: string, r: (typeof db.records)[number]) =>
     r.folder === path || !!r.folder?.startsWith(`${path}/`);
