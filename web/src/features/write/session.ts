@@ -238,7 +238,8 @@ export function standing(
   if (!news) return say(null);
   if (!shown) return say("old");
   if (closed) return say("closed");
-  if (moved || s?.state === "apart") return say("changed");
+  // an «Исходник» that cannot be read is mended first: there is nothing to compare yet
+  if ((moved && asRead(draft)) || s?.state === "apart") return say("changed");
   if (s?.state === "held" || s?.state === "refused") return say(s.state);
   return say("typed");
 }

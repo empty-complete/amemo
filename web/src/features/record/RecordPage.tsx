@@ -64,7 +64,7 @@ import {
 } from "../write/proposal";
 import { type CaughtUp, type Ending, RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
-import { authorOf, touch } from "../write/session";
+import { asRead, authorOf, touch } from "../write/session";
 import { hush, landing, landSaves } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
 import { arriveOwn, takeOwn } from "./arrival";
@@ -500,11 +500,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   });
   const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
+  // the editor opened on an «Исходник» that cannot be read: it stays while that is mended, letter by letter
+  const [mends, setMends] = useState(false);
   const [editorGen, setEditorGen] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the revision when the editor opened, not every later one
   useEffect(() => {
     setFrom(editing ? fromOf(saved) : null);
     setMergeNow(false);
+    setMends(!!draft && !asRead(draft));
   }, [editing]);
   // The editor opens on what is written: one's own save that still waits (its time to undo, or the answer) goes out
   // first, and the record is read again. So a second edit is never begun beside the first one, where it would be
@@ -627,10 +630,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
   // again: the refusal itself asks for the comparison
-  const conflict =
-    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues?.stale)
-      ? draft
-      : null;
+  const compares = mergeNow || !!rejected?.issues?.stale || !(changedMeanwhile || mends);
+  // with what is typed in «Исходник»: nothing else would show it, and «Продолжить» writes over the draft
+  const conflict = draft && draft.revision !== saved.revision && compares ? asRead(draft) : null;
   stays.current = editing && (!!conflict || !templates.data);
   // «Записать» over a revision another wrote meanwhile (spec «Правка по-старому рядом»): three texts are joined, and
   // without a disputed place the result goes out in the same press, over exactly the revision it was joined with. A
@@ -638,6 +640,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // the check of its revision decides, so nothing another person wrote is ever replaced
   type Joined = { go: CaughtUp } | { ask: Draft };
   const join = async (payload: Record<string, unknown>, typed: Draft, start: From): Promise<Joined> => {
+    // begun over an older record than the editor opened with (an «Исходник» mended in it): it is compared now
+    if (typed.revision !== start.n) return { ask: typed };
     const now = await readNow();
     if (now.revision === start.n) return { go: {} };
     const joined = data(
@@ -653,7 +657,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       : { go: {} };
   };
   const catchUp = async (payload: Record<string, unknown>, typed: Draft) => {
-    if (!from?.id || typed.revision !== from.n) return {};
+    if (!from?.id) return {};
     const mine = pressed.current;
     const asIs: Joined = { go: {} };
     const found = await within(
@@ -994,7 +998,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               )}
               {/* a shared text takes the other's save in by itself */}
               {changedMeanwhile && !conflict && !together.showing && (
-                <ChangedLine name={creditName(view.credit, t)} onMerge={() => setMergeNow(true)} />
+                <ChangedLine
+                  name={creditName(view.credit, t)}
+                  onMerge={() => {
+                    if (ending.current?.("compared") !== false) setMergeNow(true);
+                  }}
+                />
               )}
             </>
           }

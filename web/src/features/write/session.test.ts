@@ -34,6 +34,7 @@ const kept = () => Object.keys(window.localStorage).filter((k) => /^amemo\.(draf
 afterEach(() => window.localStorage.clear());
 
 const quiet: Around = { way: null, slow: false, news: true, closed: false };
+const BAD = { source: "---\nkind: [\n---\n" };
 const old = { ...typed("typing"), session: undefined };
 test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>([
   ["on its way: no word", typed("ended"), 1, { way: "waits" }, { shown: true, waits: null }],
@@ -44,6 +45,7 @@ test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>
   ["refused", typed("refused"), 1, {}, { shown: true, waits: "refused" }],
   ["the window was closed over it", typed("typing"), 1, {}, { shown: true, waits: "typed" }],
   ["another wrote meanwhile", typed("typing"), 2, {}, { shown: true, waits: "changed" }],
+  ["its «Исходник» is mended first", typed("refused", BAD), 2, {}, { shown: true, waits: "refused" }],
   ["the access is over", typed("held"), 1, { closed: true }, { shown: true, waits: "closed" }],
   ["it is not certain that it says more", typed("typing"), 2, { news: false }, { shown: true, waits: null }],
   ["a draft of 0.1.0a19", old, 1, {}, { shown: true, waits: "typed" }],
@@ -70,7 +72,7 @@ test("only a change is news: not a space at the end, a line end or a letter type
   const source = sourceOf(d, {}, "ru");
   expect(news(inSource(source))).toBe(false);
   expect(news(inSource(source.replace("Отвес", "Наклон")))).toBe(true);
-  expect(news(inSource("---\nkind: [\n---\n"))).toBe(true);
+  expect(news(inSource(BAD.source))).toBe(true);
 });
 
 test("a text put aside is not lost, and never comes back over a newer one", () => {

@@ -15,8 +15,9 @@ import { renderWithApp } from "../../test/render";
 import { ownerKey, visible } from "../chat/context";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
-import { touch } from "../write/session";
-import { flushAll, landing, resetQueue } from "../write/submitQueue";
+import { type Session, touch } from "../write/session";
+import { sourceOf } from "../write/source";
+import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { RecordPage } from "./RecordPage";
 
@@ -36,7 +37,10 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
+const revisionId = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000f000${n}`;
 interface Service {
+  /** The texts of the record; another person adds one here. */
+  revisions: Record<string, unknown>[];
   sent: { base_revision?: number; payload: Record<string, unknown> }[];
   /** The service takes nothing. */
   refuses: boolean;
@@ -48,13 +52,12 @@ interface Service {
 /** N1 in a service that keeps what it takes; first: the revisions it has at the start. */
 function service(more: object = {}, first: Record<string, unknown>[] = [views[N1].payload]): Service {
   const revisions = [...first];
-  const seen: Service = { sent: [], refuses: false, slow: null, read: 0 };
-  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000f000${n}`;
+  const seen: Service = { revisions, sent: [], refuses: false, slow: null, read: 0 };
   const at = (n: number) => ({
     ...views[N1],
     ...more,
     revision: n,
-    revision_id: id(n),
+    revision_id: revisionId(n),
     payload: revisions[n - 1],
   });
   server.use(
@@ -78,7 +81,9 @@ function service(more: object = {}, first: Record<string, unknown>[] = [views[N1
       return HttpResponse.json({
         changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
         complete: true,
-        records: [{ ref: N1, record_id: ID, revision_id: id(revisions.length), review_state: "none" }],
+        records: [
+          { ref: N1, record_id: ID, revision_id: revisionId(revisions.length), review_state: "none" },
+        ],
         queued: [],
         report: {},
       });
@@ -106,10 +111,10 @@ function Site() {
 type User = ReturnType<typeof userEvent.setup>;
 async function openPage(address = `/atom/${N1}`) {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<Site />, address);
+  const { router, client } = await renderWithApp(<Site />, address);
   const away = () => act(() => router.navigate({ to: "/records" }));
   const back = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 } }));
-  return { user, router, away, back };
+  return { user, client, away, back };
 }
 const pencil = () => screen.findByRole("button", PENCIL);
 const title = () => screen.findByRole("textbox", { name: "Заголовок" });
@@ -271,15 +276,19 @@ test("where others see the crystal Esc keeps the text here, and a press sends it
   await waitFor(() => expect(seen.sent).toHaveLength(1));
 });
 
-/** The source of the open editor with one part of it replaced. */
-async function inSource(user: User, was: string, now: string) {
-  await title();
-  await press(user, "Исходник", document.querySelector<HTMLElement>(".editor__kind") ?? undefined);
-  const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Исходник записи" }));
+const source = () => screen.findByRole("textbox", { name: "Исходник записи" });
+/** One part of the source of the open editor is replaced: by the person, as by typing. */
+async function retype(was: string, now: string) {
+  const view = EditorView.findFromDOM(await source());
   if (!view) throw new Error("Missing CodeMirror editor");
   const from = view.state.doc.toString().indexOf(was);
   const changes = { from, to: from + was.length, insert: now };
   act(() => view.dispatch({ changes, userEvent: "input.type" }));
+}
+async function inSource(user: User, was: string, now: string) {
+  await title();
+  await press(user, "Исходник", document.querySelector<HTMLElement>(".editor__kind") ?? undefined);
+  await retype(was, now);
 }
 
 test("what is typed in «Исходник» is saved by the pencil too; one that cannot be read stays as typed", async () => {
@@ -300,7 +309,7 @@ test("what is typed in «Исходник» is saved by the pencil too; one that
   const why = await line("Не сохранилось: исходник не читается");
   expect(landing(ID)).toBe(false);
   await press(user, "Продолжить", why);
-  expect(await screen.findByRole("textbox", { name: "Исходник записи" })).toHaveTextContent("kind: [");
+  expect(await source()).toHaveTextContent("kind: [");
 });
 
 const note = (templates as Template[]).find((x) => x.code === "note");
@@ -313,6 +322,19 @@ const leave = (changed: Partial<Draft> = {}) =>
     ...changed,
   });
 const HELD = { session: touch(undefined, { by: "", crystal: null, base: null }, "held") };
+/** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
+function leaveSource(was: string, now: string, more: Partial<Session> = {}) {
+  const text = sourceOf(fromPayload(views[N1].payload, note, "atom"), {}, "ru").replace(was, now);
+  leave({ label: OLD, session: { ...HELD.session, state: "typing", source: text, ...more } });
+}
+const BROKEN = "kind: [";
+const THEIRS = { ...views[N1].payload, label: { ru: "Мачта и растяжки" } };
+/** The comparison, with the typed title in it. */
+async function compared() {
+  const region = await screen.findByRole("region", { name: "Сверьте черновик с записью" });
+  expect(within(region).getAllByText(/Крепление/, { selector: "ins" }).length).toBeGreaterThan(0);
+  return region;
+}
 
 test("a draft of 0.1.0a19 is on the page with a line; ✕ puts it away, and «Вернуть» brings it back", async () => {
   const seen = service();
@@ -338,7 +360,49 @@ test("over a newer record such a draft hides nothing: its line opens the compari
   const left = await line("Есть набранный текст");
   expect(heading()).toHaveTextContent("Мачта и растяжки");
   await press(user, "Сверить", left);
-  expect(await screen.findByRole("region", { name: "Сверьте черновик с записью" })).toBeInTheDocument();
+  await compared();
+});
+
+test("a text left in «Исходник» is compared with a newer record, and is there after it", async () => {
+  service({}, [views[N1].payload, views[N1].payload]);
+  leaveSource(`# ${OLD}`, `# ${TYPED}`);
+  const { user } = await openPage();
+  await press(user, "Сверить", await line("Запись изменилась"));
+  await press(user, "Продолжить", await compared());
+  expect(await title()).toHaveValue(TYPED);
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, revision: 2 });
+});
+
+test("an «Исходник» that cannot be read is mended, then compared with the newer record", async () => {
+  const seen = service({}, [views[N1].payload, THEIRS]);
+  leaveSource("kind: note", BROKEN, { state: "refused", why: "исходник не читается" });
+  const { user } = await openPage();
+  await press(user, "Продолжить", await line("Не сохранилось: исходник не читается"));
+  expect(await source()).toHaveTextContent(BROKEN);
+  await retype(BROKEN, "kind: note");
+  await retype(`# ${OLD}`, `# ${TYPED}`);
+  // the page is drawn anew meanwhile: the editor is not taken from under the hand
+  await act(async () => say("atm:other", "Готово", "Вернуть", () => {}));
+  expect(await source()).toBeInTheDocument();
+  await user.click(await pencil());
+  await compared();
+  expect(seen.sent).toEqual([]);
+});
+
+test("«Объединить» over an open «Исходник» takes what is typed there, once it can be read", async () => {
+  const seen = service();
+  const { user, client } = await openPage();
+  await user.click(await pencil());
+  await inSource(user, "kind: note", BROKEN);
+  seen.revisions.push(THEIRS);
+  await act(() => client.invalidateQueries({ queryKey: ["record", N1] }));
+  await press(user, "Объединить");
+  expect(await screen.findByText(/^Шапка не читается/)).toBeInTheDocument();
+  expect(await source()).toHaveTextContent(BROKEN);
+  await retype(BROKEN, "kind: note");
+  await retype(`# ${OLD}`, `# ${TYPED}`);
+  await press(user, "Объединить");
+  await compared();
 });
 
 test("a copy and the talk take the typed text, as words that no revision holds yet", async () => {

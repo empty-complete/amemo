@@ -84,8 +84,9 @@ const refsOf = (value: unknown): string[] =>
 /** What a save goes out with after another may have written: the joined text and the revision it goes over. */
 export type CaughtUp = Partial<Pick<Proposal, "payload" | "base_revision">>;
 
-/** How the text of a stored record ends: a press, leaving its editor in any way, or another deed that has taken it. */
-export type Ending = "press" | "leave" | "taken";
+/** How the text of a stored record ends: a press, leaving its editor in any way, or another deed that has taken it.
+ * compared: it does not end, the comparison is to take the place of the editor. */
+export type Ending = "press" | "leave" | "taken" | "compared";
 /** What the service says of a written record. */
 type Made = { record_id?: string; revision_id?: string; review_state?: string; same?: string };
 /** Any record on the screen says enough: there is no other revision to wait for. */
@@ -97,7 +98,8 @@ export interface EditorSession {
   seen: boolean;
   /** The name of a crystal others see, for the toast of a press. */
   name?: string;
-  /** The editor puts its end here. False: there is a shared text, which the page only closes. */
+  /** The editor puts its end here. False: there is a shared text, which the page only closes; of a comparison: the open
+   * «Исходник» cannot be read, and says so. */
   end: RefObject<((how: Ending) => boolean) | null>;
   /** The comparison, or the forms that load, stand in the place of the editor: its text is not left. */
   stays: RefObject<boolean>;
@@ -835,6 +837,8 @@ export function RecordEditor(p: RecordEditorProps) {
    * still needs is asked after it. */
   const end = (how: Ending): boolean => {
     const { session, draftKey: key } = p;
+    // what is typed in «Исходник» goes into the text first
+    if (how === "compared") return !source || !!fromSource();
     if (!session || (sharedText && how !== "taken")) return false;
     if (ended.current) return true;
     // a half-typed tag becomes a tag
