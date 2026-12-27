@@ -118,7 +118,7 @@
   gap: var(--s-xs);
   height: 32px;
   padding: 0 var(--s-sm);
-  border-radius: 999px;
+  border-radius: var(--radius);
   color: var(--foreground);
   text-decoration: none;
   font-size: var(--t-label);
@@ -141,7 +141,7 @@
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--foreground);
   cursor: pointer;

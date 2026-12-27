@@ -42,6 +42,10 @@ body {
   --toggle-button-bg-selected-pressed: color-mix(in oklab, var(--foreground) 26%, var(--default));
   --toggle-button-fg-selected: var(--foreground);
 }
+/* tabs have the corner of a button, their ground the same corner with its 4 px around them */
+.tabs__list-container {
+  border-radius: calc(var(--radius) + 4px);
+}
 ::selection {
   background: var(--select);
   color: var(--foreground);

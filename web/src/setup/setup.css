@@ -505,7 +505,7 @@ li[data-state="done"] .wz__num-dot {
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--foreground);
   cursor: pointer;

@@ -1,3 +1,25 @@
+/* The filled button. Every button has the corner of --radius (HeroUI's own: styles/heroui.css); a pill is a chip */
+.pillbtn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--s-md);
+  border-radius: var(--radius);
+  background: var(--press);
+  color: var(--press-ink);
+  font-size: var(--t-label);
+  font-weight: 500;
+  text-decoration: none;
+}
+.pillbtn:hover {
+  opacity: 0.9;
+}
+/* a button that cannot be pressed yet does not look like one that can */
+.pillbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .muted {
   color: var(--muted);
   font-size: var(--t-label);
@@ -314,8 +336,8 @@
   display: grid;
 }
 
-/* a pill that opens a menu panel (PillMenu): the crystal switcher and the author filter on every screen; 32 px,
-   round. An active filter is marked like a chosen one; the icon form stands in the side panel's foot. */
+/* a button that opens a menu panel (PillMenu): the crystal switcher and the author filter on every screen; 32 px. An
+   active filter is marked like a chosen one; the icon form stands in the side panel's foot. */
 .crysel {
   display: inline-flex;
   align-self: center;
@@ -330,7 +352,7 @@
   height: 32px;
   padding: 0 var(--s-xs);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface-secondary);
   color: var(--ink-2);
   font: inherit;
@@ -377,7 +399,6 @@
   justify-content: center;
   width: 32px;
   padding: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--muted);
 }

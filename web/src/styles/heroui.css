@@ -26,3 +26,9 @@
 @import "@heroui/styles/themes/default";
 @import "@heroui/styles/utilities";
 @import "@heroui/styles/variants";
+
+/* Одна форма у всех кнопок: угол --radius, как у полей. HeroUI круглит кнопки, переключатели и вкладки своим самым
+ * большим шагом; пилюлей остаётся только плашка (фильтр, источник, выбранный тег). */
+@theme inline {
+  --radius-3xl: var(--radius);
+}

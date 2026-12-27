@@ -41,7 +41,7 @@
   height: 36px;
   padding: 0 var(--s-md);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--press-ink);
   font: inherit;
