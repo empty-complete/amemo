@@ -25,9 +25,9 @@ const Ref = ({ r }: { r: { ref: string; label: string } }) => (
 /** Слова из description под редактором текста: правка их не держит, но видно, что они у записи есть. */
 export function AsideText({ name, text }: { name: string; text: string }) {
   return (
-    <div className="prose">
+    <section className="prose" aria-label={name}>
       <NamedText name={name} text={text} />
-    </div>
+    </section>
   );
 }
 
