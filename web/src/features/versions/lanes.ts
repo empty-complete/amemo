@@ -124,5 +124,5 @@ export function layout(lines: VersionLine[], rows: Row[], maxLanes: number): Lay
 }
 
 /** The pieces of one row for drawing: x of a column and y of the dot, in px. */
-export const GEOM = { gap: 14, pad: 9, dotY: 20, bendTo: 14 } as const;
+export const GEOM = { gap: 14, pad: 7, dotY: 18, bendTo: 14 } as const;
 export const xOf = (col: number) => GEOM.pad + col * GEOM.gap;
