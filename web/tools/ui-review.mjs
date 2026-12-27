@@ -5145,28 +5145,50 @@ const scenes = {
     await page.waitForTimeout(200);
     await shot(page, "70-catalyst-commands-prefix", { hints: await box(hints) });
   },
+  // 71. поиск в сети: карточка со словами, которые уйдут, — «Дополнительно» с пределом в кнопке — после нажатия
+  // 72. отказ стоит под полем, которое его поправит
   async "71-catalyst-research"(page) {
-    const panel = await catalystChat(page);
+    const topic = "обогрев датчика осадков зимой";
+    const items = [];
+    const panel = await catalystChat(page, { items });
+    const answer = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/catalyst/research/offers"),
-      // тема без слов, адреса и источников: настоящий предпросмотр отвечает clarify_scope
-      (route) => route.fulfill(problemJson(400, "clarify_scope")),
+      (route) => {
+        const asked = route.request().postDataJSON();
+        const offer = { id: QUESTION_THREAD, fingerprint: "f1", status: "offered" };
+        return route.fulfill(answer({ ...offer, sources: [], documents: [], ...asked }));
+      },
     );
-    await panel.getByRole("textbox").last().fill("/research обогрев датчика осадков зимой");
-    const offer = panel.getByRole("region", { name: t("research.title") });
-    await offer.waitFor();
-    await shot(page, "71-catalyst-research", { offer: await box(offer) });
-    await offer.getByRole("button", { name: t("research.develop") }).click();
-    await offer.getByRole("button", { name: t("research.preview") }).waitFor();
-    await shot(page, "71-catalyst-research-form", { offer: await box(offer) });
-    // 72. отказ предпросмотра — текст говорит, что уточнить, на языке интерфейса
-    await offer.getByRole("button", { name: t("research.preview") }).click();
-    const alert = offer.getByRole("alert");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/research/decisions"),
+      (route) => {
+        const { job } = dialogueJob(7, "running", [dialogueStep(1, "researcher", "running", null)], null);
+        items.push({ message: topic, job });
+        return route.fulfill(answer({ id: job.id, thread: QUESTION_THREAD, state: "queued", version: 1 }));
+      },
+    );
+    const field = panel.getByRole("textbox").last();
+    const card = panel.getByRole("region", { name: t("dialogue.commands.research") });
+    await field.fill("/research ");
+    await card.getByRole("button", { name: t("research.find") }).click();
+    const alert = card.getByRole("alert");
     await alert.waitFor();
-    const text = await alert.innerText();
-    if (!text.includes(t("dialogue.codes.clarify_scope")))
-      throw new Error(`отказ без русского текста: ${text}`);
     await shot(page, "72-catalyst-refusal", { alert: await box(alert) });
+    await field.fill(`/research ${topic}`);
+    await alert.waitFor({ state: "detached" });
+    await shot(page, "71-catalyst-research", { card: await box(card) });
+    await card.getByRole("button", { name: t("research.more") }).click();
+    await card.getByLabel(t("research.cost")).fill("0.5");
+    const find = card.getByRole("button", { name: new RegExp(`^${t("research.find")}, .*0[,.]50`) });
+    await find.waitFor();
+    await find.scrollIntoViewIfNeeded();
+    await shot(page, "71-catalyst-research-more", { card: await box(card) });
+    await find.click();
+    const turn = panel.locator(".chat-turn").last();
+    await turn.waitFor();
+    await card.waitFor({ state: "detached" });
+    await shot(page, "71-catalyst-research-started", { turn: await box(turn) });
   },
   async "73-catalyst-team"(page) {
     const panel = await catalystChat(page);

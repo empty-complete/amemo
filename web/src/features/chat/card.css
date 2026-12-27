@@ -20,9 +20,19 @@
   padding-block: var(--s-2xs);
   white-space: normal;
 }
+/* a card opened by one of them stands under the others */
+.cat-acts > .cat-card {
+  flex: 1 1 100%;
+  order: 1;
+}
 /* an icon link among them keeps its own size */
 .cat-acts > .iconbtn {
   flex: none;
+}
+/* one field under another, its refusal right below it */
+.cat-card .cat-form {
+  display: grid;
+  gap: var(--s-xs);
 }
 .cat-more .uifold__in {
   display: grid;

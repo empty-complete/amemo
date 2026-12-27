@@ -31,13 +31,14 @@ import {
   mergePinned,
   pendingLaunch,
   previewEntries,
+  researched,
   subscribe,
   updateDraft,
   visible,
   writeDraft,
 } from "./context";
 import { findMentions, mentionAt } from "./mentions";
-import { ResearchOffer } from "./ResearchOffer";
+import { type ResearchHandle, ResearchOffer } from "./ResearchOffer";
 import { RevisionStart } from "./RevisionStart";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
 import { useCatalystSession } from "./session";
@@ -53,6 +54,9 @@ function ontologyRequest(raw: string): Record<string, unknown> | null {
     return null;
   }
 }
+
+/** The question typed after /research or /literature_review. */
+const asked = (text: string) => text.replace(/^\/\w+\s*/, "");
 
 type Selection =
   | components["schemas"]["RevisionPreviewRequest"]
@@ -134,6 +138,10 @@ export function DialogueComposer({
   // the check of the base the person is asked about, with what it was asked for
   const [check, setCheck] = useState<{ selection: Selection; offer: RevisionOffer } | null>(null);
   const revision = revisionCommand(state.text);
+  // /research and /literature_review: a card filled in from the typed words; the arrow presses its button
+  const research = /^\/(research|literature_review)(?:\s|$)/.exec(state.text)?.[1];
+  const researchCard = useRef<ResearchHandle>(null);
+  const read = research ? researched(entries) : entries;
   const session = useCatalystSession();
   /** A request is queued: the draft it was made of is used up, a new thread is bound, and the lists are read again. */
   const started = async (id: string, used: string) => {
@@ -273,7 +281,8 @@ export function DialogueComposer({
     session === false &&
     !commandHints(state.text).length &&
     !revision &&
-    !/^\/(team|research|literature_review)(?:\s|$)/.test(state.text);
+    !research &&
+    !/^\/team(?:\s|$)/.test(state.text);
   const preview =
     send.data &&
     send.data.key === key &&
@@ -302,9 +311,12 @@ export function DialogueComposer({
       {/* everything that stands above the field scrolls on its own: the field and its buttons stay in sight */}
       <div className="chat-preview">
         <ContextChips
-          visible={state.scoped || !!entries.length}
-          entries={entries}
-          change={(next) => updateDraft(key, { scoped: true, explicitEmpty: !next.length, entries: next })}
+          visible={research ? read.length > 0 : state.scoped || !!entries.length}
+          entries={read}
+          change={(next) => {
+            const kept = [...entries.filter((e) => !read.includes(e)), ...next];
+            updateDraft(key, { scoped: true, explicitEmpty: !kept.length, entries: kept });
+          }}
           refresh={() => updateDraft(key, { scoped: true, entries: mergePinned(entries, live) })}
         />
         {token && (
@@ -353,17 +365,16 @@ export function DialogueComposer({
             ))}
           </ul>
         )}
-        {/^\/(research|literature_review)(?:\s|$)/.test(state.text) && (
+        {research && (
           <ResearchOffer
-            key={JSON.stringify([key, entries, state.text])}
+            key={key}
+            ref={researchCard}
+            action={research === "research" ? "develop" : "literature_review"}
             thread={thread}
-            topic={state.text.replace(/^\/\w+\s*/, "")}
-            context={contextPayload(state.text, entries)}
-            onStart={(id) => {
-              updateDraft(key, { text: "", entries: null });
-              onThread(id);
-              void qc.invalidateQueries({ queryKey: threadsKey });
-            }}
+            topic={asked(state.text)}
+            onTopic={(text) => writeDraft(owner, key, `/${research} ${text}`)}
+            context={contextPayload(state.text, read)}
+            onStart={(id, topic) => void started(id, asked(state.text) === topic ? state.text : "")}
           />
         )}
         {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
@@ -408,15 +419,15 @@ export function DialogueComposer({
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
         onSend={() => {
-          if (/^\/(research|literature_review)(?:\s|$)/.test(state.text)) return;
-          if (scoped) send.mutate();
+          if (research) researchCard.current?.find();
+          else if (scoped) send.mutate();
           else if (onLegacy) {
             onLegacy(state.text);
             updateDraft(key, { text: "", entries: null });
           }
         }}
         canSend={
-          !/^\/(research|literature_review)(?:\s|$)/.test(state.text) &&
+          !!research ||
           (scoped
             ? (revision || entries.length > 0 || /^\/team(?:\s|$)/.test(state.text)) &&
               !send.isPending &&

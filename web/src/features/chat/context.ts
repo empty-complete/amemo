@@ -158,6 +158,18 @@ export function titlesOf(nodes: readonly { atom: string; title?: string }[]) {
   return Object.fromEntries(nodes.flatMap((n) => (n.title ? [["atm:" + n.atom, n.title]] : [])));
 }
 
+/** What a research can read: records, files and their links; unsaved text only beside a record. Whole crystals and
+ *  mentioned roles are not read by it, so they are neither shown nor sent. */
+export function researched(entries: readonly Entry[]): readonly Entry[] {
+  const records = entries.some((e) => e.kind === "source");
+  return entries.filter(
+    (e) =>
+      e.kind === "source" ||
+      e.kind === "document" ||
+      (records && (e.kind === "graph" || e.kind === "draft")),
+  );
+}
+
 export function contextPayload(
   text: string,
   entries: readonly Entry[],

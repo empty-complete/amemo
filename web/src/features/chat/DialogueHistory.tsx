@@ -13,11 +13,12 @@ import { Fold } from "../../ui/Fold";
 import { langOf } from "../../ui/lang";
 import { Select } from "../../ui/Select";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
+import { Acts } from "./Card";
 import { launchContext, previewEntries, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
-import { ResearchOffer } from "./ResearchOffer";
+import { ResearchFinding } from "./ResearchOffer";
 import { ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
 
@@ -149,7 +150,9 @@ function FindingCard({
       <Sources items={item.evidence} />
       {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
       {saving && !item.unverified && !item.research && (
-        <ResearchOffer thread={thread} topic={item.claim} finding={{ job, index }} onStart={refresh} />
+        <Acts>
+          <ResearchFinding thread={thread} claim={item.claim} finding={{ job, index }} onStart={refresh} />
+        </Acts>
       )}
       {saving && !item.unverified && !receipt && (
         <Fold summary={t("dialogue.actions")} level={4} className="cat-finding__actions">
@@ -474,10 +477,10 @@ export function DialogueHistory({
                   id={item.job.report}
                   owner={owner}
                   renderResearch={({ report, topic, claim }) => (
-                    <ResearchOffer
+                    <ResearchFinding
                       key={report + topic}
                       thread={thread}
-                      topic={claim}
+                      claim={claim}
                       finding={{ report, topic }}
                       onStart={() => void history.refetch()}
                     />

@@ -22,23 +22,21 @@ test("reopening and comparing revision reports projects both sides after a cryst
   };
   let panel = await open();
   await expect(panel.getByRole("article")).toContainText(labels[1]);
-  const finding = panel
-    .getByRole("article")
-    .getByRole("region", { name: "Исследование", exact: true })
-    .first();
-  const decisions: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/catalyst/research/decisions")) decisions.push(request.url());
-  });
-  await finding.getByRole("button", { name: "Литературный обзор" }).click();
-  await finding.getByRole("spinbutton").fill("0.75");
-  const pending = page.waitForRequest((request) => request.url().endsWith("/catalyst/research/offers"));
-  await finding.getByRole("button", { name: "Предпросмотр" }).click();
-  const body = (await pending).postDataJSON();
+  // a research of a finding: the service makes the offer, its start is held here
+  await page.route("**/api/v1/catalyst/research/decisions", (route) => route.abort());
+  await panel.getByRole("article").getByRole("button", { name: "Искать в сети" }).first().click();
+  const search = panel.getByRole("article").getByRole("region", { name: "Искать в сети" });
+  await search.getByRole("button", { name: "Дополнительно" }).click();
+  await search.getByRole("spinbutton").fill("0.75");
+  const offered = page.waitForResponse((r) => r.url().endsWith("/catalyst/research/offers"));
+  const decided = page.waitForRequest((r) => r.url().endsWith("/catalyst/research/decisions"));
+  await search.getByRole("button", { name: /^Найти, до 0,75\s\$$/ }).click();
+  const offer = await offered;
+  expect(offer.ok()).toBeTruthy();
+  const body = offer.request().postDataJSON();
   expect(body.finding).toEqual({ report: reports[1], topic: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(body).not.toHaveProperty("context");
-  await expect(finding.getByText(/^Не дороже 0,75\s\$$/)).toBeVisible();
-  expect(decisions).toEqual([]);
+  expect((await decided).postDataJSON().decision).toBe("once");
   await page.reload();
   panel = await open();
   const report = panel.getByRole("article");

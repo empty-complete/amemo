@@ -280,7 +280,7 @@ names `amemo/<version>` and carries no e-mail.
 | **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
 | **More styles** → **Download** in Settings → Documents → Bibliography | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
 | **Download** in Settings → General → Dictation | `huggingface.co` and its file hosts `*.huggingface.co`, `*.hf.co`; for a GitHub link `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | the name of the model |
-| `/research` or `/literature_review` in the Catalyst chat → **Allow** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the search words you typed |
+| `/research` or `/literature_review` in the Catalyst chat → **Search** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the words in the field **Words sent to Europe PMC** |
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
 

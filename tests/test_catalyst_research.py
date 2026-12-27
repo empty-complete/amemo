@@ -218,6 +218,21 @@ def test_expiry_skip_and_changed_report_finding(case, pg):
     assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
 
 
+def test_a_press_asks_the_same_question_again_when_its_research_is_over(case, pg):
+    client, request, calls = case
+    press = lambda key: client.post(DECISIONS, json={**decision(client.post(OFFERS, json=request).json(), "once"),
+                                                     "client_key": key})
+    client.post(DECISIONS, json=decision(client.post(OFFERS, json=request).json(), "skip")).raise_for_status()
+    # a skip of last week does not hold back a press of today
+    first = press("first")
+    assert first.status_code == 200, first.text
+    assert press("first").json() == first.json()            # a lost answer: the same job
+    assert press("second").json()["code"] == "already_started"
+    pg.execute("UPDATE catalyst_job SET state='cancelled' WHERE id=%s", (first.json()["id"],))
+    again = press("second")
+    assert again.status_code == 200 and again.json()["id"] != first.json()["id"]
+
+
 @pytest.mark.parametrize("first", ["literature", "critique"])
 def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatch, first):
     from amemo.catalyst import jobs

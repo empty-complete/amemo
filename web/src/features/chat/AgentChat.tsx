@@ -33,7 +33,7 @@ import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
 import { PendingDecisions } from "./PendingDecisions";
 import { Questions } from "./Questions";
-import { ResearchOffer } from "./ResearchOffer";
+import { ResearchFinding } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
 import { citedAll, listed } from "./render";
 import { StatsCard } from "./Stats";
@@ -538,10 +538,10 @@ export function AgentChat({
           <RevisionLibrary
             owner={ownerId}
             renderResearch={({ report, topic, claim }) => (
-              <ResearchOffer
+              <ResearchFinding
                 key={report + topic}
                 thread={null}
-                topic={claim}
+                claim={claim}
                 finding={{ report, topic }}
                 onStart={(id) => {
                   setOpen(id);

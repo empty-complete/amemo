@@ -285,11 +285,11 @@
   },
   "commands": {
     "title": "Commands",
-    "deep_revision": "find contradictions and gaps",
-    "research": "look for sources on the web and propose new records",
-    "literature_review": "a review of the literature on a topic, with sources",
-    "team": "set up your Catalyst team: roles, models and style",
-    "ontology": "crystal schema from your description"
+    "deep_revision": "Find contradictions",
+    "research": "Search the web",
+    "literature_review": "Literature review",
+    "team": "Team",
+    "ontology": "Kinds of records"
   },
   "finding_kind": {
     "contradiction": "Contradiction",
@@ -385,7 +385,7 @@
     "compare": "Comparison",
     "open": "Open question",
     "specialist": "Question to a specialist",
-    "research": "Research",
+    "research": "Web search",
     "literature_review": "Literature review",
     "deep_revision": "Check",
     "team": "Catalyst team",

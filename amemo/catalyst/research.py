@@ -164,8 +164,7 @@ def prepare(conn, registry, owner, login, body):
         fp = jobs.digest(spec)
         offer, status = conn.execute(
             "INSERT INTO catalyst_research_offer(id,owner,login,fingerprint,spec) VALUES (%s,%s,%s,%s,%s) "
-            "ON CONFLICT(owner,login,fingerprint) DO UPDATE SET expires_at=CASE WHEN catalyst_research_offer.status='offered' "
-            "THEN excluded.expires_at ELSE catalyst_research_offer.expires_at END RETURNING id,status",
+            "ON CONFLICT(owner,login,fingerprint) DO UPDATE SET expires_at=excluded.expires_at RETURNING id,status",
             (uuid7(), owner, login, fp, Jsonb(spec)),
         ).fetchone()
         if conn.execute(
@@ -306,13 +305,18 @@ def decide(conn, registry, owner, login, body):
             return {"status": "revoked"}
         selected(conn, registry, owner, login, spec)
         if status == "started":
-            if key != client:
+            if key == client:
+                jobs.inspect(conn, registry, owner, receipt["id"])
+                return receipt
+            job = conn.execute("SELECT state FROM catalyst_job WHERE id=%s", (receipt["id"],)).fetchone()
+            # a new press asks the same question again once its research is over
+            if action != "once" or (job and job[0] not in jobs.TERMINAL):
                 raise Refused("already_started", 409)
-            jobs.inspect(conn, registry, owner, receipt["id"])
-            return receipt
+        # «once» is a press of the person: an earlier skip holds back only what starts by itself
         if (
             not live
-            or conn.execute(
+            or action != "once"
+            and conn.execute(
                 "SELECT 1 FROM catalyst_research_offer WHERE owner=%s AND login=%s AND "
                 "status='skipped' AND spec->>'grounds'=%s",
                 (owner, login, spec["grounds"]),
