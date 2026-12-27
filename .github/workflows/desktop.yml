@@ -275,9 +275,10 @@ jobs:
           # кириллица вне кодовой страницы ANSI раннера (1252): мастер проверяет путь, amemo setup даёт PostgreSQL
           # короткие имена 8.3
           $data = "$env:USERPROFILE\Проверка приложения\amemo-data"
-          # Claude: Claude Code — прямо (команды claude на раннере нет — установщик правит файлы), приложение Claude —
-          # zip плагина в «Загрузках»
-          @{ lang = "ru"; dataDir = $data; docsDir = $null; ocr = @(); agents = @("claude") } | ConvertTo-Json |
+          # «claude» — выбор прежних версий: Claude Code, прямо (команды claude на раннере нет — установщик правит файлы);
+          # приложение Claude — его файлом настроек
+          New-Item -ItemType Directory -Force "$env:APPDATA\Claude" | Out-Null
+          @{ lang = "ru"; dataDir = $data; docsDir = $null; ocr = @(); agents = @("claude", "claude-desktop") } | ConvertTo-Json |
             Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP\choices.json"
           Remove-Item Env:PGPASSWORD, Env:PGUSER, Env:PGROOT, Env:PGBIN, Env:PGDATA -ErrorAction SilentlyContinue
           $env:AMEMO_RELEASE_BASE = "http://127.0.0.1:8790/"
@@ -297,29 +298,16 @@ jobs:
             if ($done[$stage] -ne $expected[$stage]) { throw "шаг ${stage}: $($done[$stage]), ожидалось $($expected[$stage])" }
           }
           if (Test-Path "$env:APP_DIR\downloads") { throw "загрузки не убраны после установки" }
-          # Claude Code — постоянный путь запускателя, а не python этой версии комплекта; плагин — без путей машины:
-          # сервер MCP по адресу службы, хуки — вызовы инструмента amemo_hook
+          # программы получают постоянный путь запускателя, а не python этой версии комплекта; плагина мастер не собирает
           $launcher = "$env:APP_DIR\bin\amemo.exe"
-          $zip = "$env:USERPROFILE\Downloads\amemo-plugin.zip"
-          if (-not (Test-Path $zip)) { throw "нет плагина $zip" }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-          $names = $archive.Entries.FullName
-          $read = { param($name) $r = [IO.StreamReader]::new($archive.GetEntry($name).Open()); $t = $r.ReadToEnd(); $r.Close(); $t | ConvertFrom-Json }
-          $server = (& $read ".mcp.json").mcpServers.amemo
-          $hooks = (& $read "hooks/hooks.json").hooks
-          $archive.Dispose()
-          Write-Output "плагин: $($names -join ', ')"
-          if ($server.type -ne "http" -or $server.url -ne '${AMEMO_URL:-http://127.0.0.1:8767}/mcp' -or $server.command) { throw "сервер MCP плагина: $($server | ConvertTo-Json)" }
-          if ((($hooks.PSObject.Properties.Name | Sort-Object) -join ",") -ne "SessionStart,Stop,UserPromptSubmit") { throw "события хуков плагина: $($hooks | ConvertTo-Json -Depth 6)" }
-          foreach ($event in "SessionStart", "UserPromptSubmit", "Stop") {
-            $hook = $hooks.$event[0].hooks[0]
-            if ($hook.type -ne "mcp_tool" -or $hook.tool -ne "amemo_hook" -or $hook.input.event -ne $event -or $hook.command) { throw "хук ${event} плагина: $($hook | ConvertTo-Json -Depth 6)" }
-          }
           $settings = Get-Content "$env:USERPROFILE\.claude\settings.json" -Raw | ConvertFrom-Json
           if ($settings.hooks.SessionStart[0].hooks[0].command -ne $launcher) { throw "хук Claude Code: $($settings.hooks.SessionStart | ConvertTo-Json -Depth 6)" }
           $mcp = (Get-Content "$env:USERPROFILE\.claude.json" -Raw | ConvertFrom-Json).mcpServers.amemo
           if ($mcp.command -ne $launcher) { throw "сервер MCP Claude Code: $($mcp.command), ожидался $launcher" }
+          $mcp = (Get-Content "$env:APPDATA\Claude\claude_desktop_config.json" -Raw | ConvertFrom-Json).mcpServers.amemo
+          if ($mcp.command -ne $launcher) { throw "сервер MCP приложения Claude: $($mcp.command), ожидался $launcher" }
+          if (Test-Path "$env:USERPROFILE\Downloads\amemo-plugin.zip") { throw "мастер собрал плагин" }
+          if (-not (Get-Content "$env:APP_DIR\state.json" -Raw | ConvertFrom-Json).claude_code) { throw "нет отметки Claude Code в state.json" }
           Write-Output "комплект: $(Get-Content "$env:APP_DIR\runtime\current")"
           # повторная установка («Повторить» в мастере) — с места: ничего не качается заново, setup переиспользует базу
           $again = Start-Process $env:APP_EXE -ArgumentList "--setup-unattended", "`"$env:RUNNER_TEMP\choices.json`"" `
@@ -480,6 +468,8 @@ jobs:
           if ($run.amemo) { throw "после удаления остался автозапуск: $($run.amemo)" }
           $claude = Get-Content "$env:USERPROFILE\.claude.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
           if ($claude.mcpServers.amemo) { throw "после удаления в Claude Code остался сервер amemo" }
+          $claude = Get-Content "$env:APPDATA\Claude\claude_desktop_config.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+          if ($claude.mcpServers.amemo) { throw "после удаления в приложении Claude остался сервер amemo" }
           foreach ($p in $programs.Keys) {
             $servers = (Get-Content $programs[$p] -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).mcpServers
             if ($servers.amemo) { throw "после удаления в $p остался сервер amemo" }

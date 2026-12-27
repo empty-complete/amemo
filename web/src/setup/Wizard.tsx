@@ -10,7 +10,7 @@ import {
   type Lang,
   OCR_LANGS,
   type OcrLang,
-  type PluginInfo,
+  PROGRAMS,
   type Progress,
   STAGES,
   type Stage,
@@ -19,19 +19,8 @@ import { Carousel } from "./Carousel";
 import { left, size } from "./format";
 import { setLang } from "./i18n";
 import { OrcaSetup } from "./OrcaSetup";
-import { PluginHowTo } from "./PluginHowTo";
 
-export const STEPS = [
-  "lang",
-  "data",
-  "docs",
-  "features",
-  "agents",
-  "install",
-  "plugin",
-  "orca",
-  "done",
-] as const;
+export const STEPS = ["lang", "data", "docs", "features", "agents", "install", "orca", "done"] as const;
 export type Step = (typeof STEPS)[number];
 
 type InstallState = "idle" | "running" | "failed" | "done";
@@ -47,7 +36,8 @@ function startStep(bridge: Bridge): Step {
 }
 
 /** Мастер первого запуска (спецификация приложения для Windows, п. 4–5 и 10): язык → папка данных → документы →
- * возможности → подключение → установка → выбранные плагины Claude и Orca → готово. Всё, что касается машины, — через мост (`bridge.ts`). */
+ * возможности → подключение → установка → Orca IDE, если выбрана → готово. Всё, что касается машины, — через мост
+ * (`bridge.ts`). */
 export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Defaults }) {
   const { t, i18n } = useTranslation();
   const [step, setStep] = useState<Step>(() => startStep(bridge));
@@ -57,16 +47,14 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const [docsDir, setDocsDir] = useState<string | null>(defaults.docsDir);
   const [ocrOn, setOcrOn] = useState(false);
   const [ocr, setOcr] = useState<OcrLang[]>(ocrDefault(defaults.lang));
-  const [agents, setAgents] = useState<AgentId[]>(
-    (Object.keys(defaults.agents) as AgentId[]).filter((a) => defaults.agents[a]),
-  );
+  // и те, где amemo уже есть: установка обновит их запись
+  const [agents, setAgents] = useState<AgentId[]>(() => defaults.agents.map((a) => a.id));
   const [progress, setProgress] = useState<Partial<Record<Stage, Progress>>>({});
   const [installState, setInstallState] = useState<InstallState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [shortcut, setShortcut] = useState(true);
   const [autostart, setAutostart] = useState(true);
   const [opening, setOpening] = useState(false);
-  const [plugin, setPlugin] = useState<PluginInfo | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -103,33 +91,12 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
       const selected = choices();
       await bridge.install(selected, (p) => setProgress((all) => ({ ...all, [p.stage]: p })));
       setInstallState("done");
-      if (selected.agents.includes("claude")) {
-        setStep("plugin");
-      } else {
-        setStep(selected.agents.includes("orca") ? "orca" : "done");
-      }
+      setStep(selected.agents.includes("orca") ? "orca" : "done");
     } catch (e) {
       setInstallState("failed");
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [bridge, choices]);
-
-  // шаг «плагин»: сразу и раз в 15 с — загружен ли плагин (тогда же приложение снимает прямую установку)
-  useEffect(() => {
-    if (step !== "plugin") return;
-    let live = true;
-    const poll = () =>
-      bridge.plugin().then(
-        (p) => live && setPlugin(p),
-        () => {},
-      );
-    void poll();
-    const timer = window.setInterval(poll, 15_000);
-    return () => {
-      live = false;
-      window.clearInterval(timer);
-    };
-  }, [bridge, step]);
 
   // установка начинается при входе на шаг (и в снимках, открытых сразу на нём)
   const started = useRef(false);
@@ -140,13 +107,13 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
     }
   }, [step, run]);
 
-  const steps = STEPS.filter((s) => {
-    if (s === "plugin") return agents.includes("claude");
-    if (s === "orca") return agents.includes("orca");
-    return true;
-  });
+  const steps = STEPS.filter((s) => s !== "orca" || agents.includes("orca"));
   const index = steps.indexOf(step);
   const dataOk = !!check && check.ansiSafe && check.free >= check.need;
+  // что вышло с программами: какие не подключились и подключилась ли хоть одна
+  const refused = progress.agents?.left ?? [];
+  const connectedNow =
+    progress.agents?.state === "done" && agents.some((a) => a !== "orca" && !refused.includes(a));
   const canNext =
     (step === "data" && dataOk) ||
     (step === "features" && (!ocrOn || ocr.length > 0)) ||
@@ -291,30 +258,22 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
       </ul>
     );
   } else if (step === "agents") {
-    body = (
+    body = defaults.agents.length > 0 && (
       <ul className="wz__list">
-        {(["claude", "codex", "opencode", "orca"] as const).map((a) => (
-          <li key={a} className="wz__row">
+        {defaults.agents.map(({ id, connected }) => (
+          <li key={id} className="wz__row">
             <input
-              id={`agent-${a}`}
+              id={`agent-${id}`}
               type="checkbox"
-              checked={agents.includes(a)}
+              checked={agents.includes(id)}
+              disabled={connected}
               onChange={(e) =>
-                setAgents((list) => (e.target.checked ? [...list, a] : list.filter((x) => x !== a)))
+                setAgents((list) => (e.target.checked ? [...list, id] : list.filter((x) => x !== id)))
               }
-              aria-describedby={`agent-${a}-note`}
             />
-            <div>
-              <label htmlFor={`agent-${a}`} className="wz__row-title">
-                {t(`agents.${a}`)}{" "}
-                <span className="wz__found" data-found={defaults.agents[a] || undefined}>
-                  {defaults.agents[a] ? t("agents.found") : t("agents.notFound")}
-                </span>
-              </label>
-              <p id={`agent-${a}-note`} className="wz__meta">
-                {t(`agents.${a}Note`)}
-              </p>
-            </div>
+            <label htmlFor={`agent-${id}`} className="wz__row-title">
+              {PROGRAMS[id]} {connected && <span className="wz__found">{t("agents.connected")}</span>}
+            </label>
           </li>
         ))}
       </ul>
@@ -361,67 +320,6 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
         <Carousel lang={lang} />
       </div>
     );
-  } else if (step === "plugin") {
-    const file = plugin?.path.split(/[\\/]/).pop() ?? "amemo-plugin.zip";
-    body = (
-      <div className="wz__plugin">
-        <div>
-          <ol className="wz__list wz__tips">
-            <li className="wz__row wz__row--action">
-              <span className="wz__num-dot" aria-hidden="true">
-                1
-              </span>
-              <p className="wz__tip">
-                <span className="wz__row-title">{t("plugin.open")}</span>
-              </p>
-              <Button variant="outline" onPress={() => void bridge.openClaude()}>
-                {t("plugin.openButton")}
-              </Button>
-            </li>
-            <li className="wz__row">
-              <span className="wz__num-dot" aria-hidden="true">
-                2
-              </span>
-              <p className="wz__tip">
-                <span className="wz__row-title">{t("plugin.menu")}</span>
-                <span className="wz__meta"> — {t("plugin.path")}</span>
-              </p>
-            </li>
-            <li className="wz__row wz__row--action">
-              <span className="wz__num-dot" aria-hidden="true">
-                3
-              </span>
-              <p className="wz__tip">
-                <span className="wz__row-title">{t("plugin.file", { file })}</span>
-                {plugin && <span className="wz__meta wz__path-inline"> — {plugin.path}</span>}
-              </p>
-              <Button
-                variant="outline"
-                isDisabled={!plugin}
-                onPress={() => plugin && void bridge.showFile(plugin.path)}
-              >
-                {t("plugin.show")}
-              </Button>
-            </li>
-          </ol>
-          {plugin &&
-            ("error" in plugin ? (
-              <p className="wz__error" role="alert">
-                {plugin.error}
-              </p>
-            ) : (
-              <p
-                className="wz__meta wz__plugin-state"
-                role="status"
-                data-state={plugin.synced ? "done" : "waiting"}
-              >
-                {plugin.synced ? t("plugin.synced") : t("plugin.waiting")}
-              </p>
-            ))}
-        </div>
-        <PluginHowTo file={file} />
-      </div>
-    );
   } else if (step === "orca") {
     body = <OrcaSetup bridge={bridge} />;
   } else {
@@ -454,6 +352,11 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
             {t("done.autostart")}
           </label>
         </div>
+        {refused.length > 0 && (
+          <p className="wz__note" data-state="warning">
+            {t("done.left", { names: refused.map((a) => PROGRAMS[a]).join(", ") })}
+          </p>
+        )}
       </>
     );
   }
@@ -463,10 +366,10 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
     data: t("data.lead"),
     docs: t("docs.lead"),
     features: t("features.lead"),
-    agents: t("agents.lead"),
+    agents: t(defaults.agents.length ? "agents.lead" : "agents.none"),
     install: t("install.lead"),
-    plugin: t("plugin.lead"),
     orca: t("orca.lead"),
+    done: connectedNow ? t("done.restart") : undefined,
   };
   const title: Record<Step, string> = {
     lang: t("lang.title"),
@@ -475,7 +378,6 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
     features: t("features.title"),
     agents: t("agents.title"),
     install: installState === "failed" ? t("install.failed") : t("install.title"),
-    plugin: t("plugin.title"),
     orca: t("orca.title"),
     done: t("done.title"),
   };
@@ -525,7 +427,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
             )}
           </div>
           <footer className="wz__foot">
-            {index > 0 && step !== "install" && step !== "plugin" && step !== "orca" && step !== "done" && (
+            {index > 0 && step !== "install" && step !== "orca" && step !== "done" && (
               <Button variant="ghost" onPress={back}>
                 {t("nav.back")}
               </Button>

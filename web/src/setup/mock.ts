@@ -1,8 +1,10 @@
 import {
+  type AgentId,
   type Bridge,
   type Choices,
   type DeviceDraft,
   type DeviceEntry,
+  type FoundProgram,
   PAUSED,
   type Progress,
   STAGES,
@@ -19,7 +21,8 @@ const MB = 1024 ** 2;
  * - `fail=<шаг установки>` — шаг завершается ошибкой;
  * - `nonansi=1` — папка данных не открывается программами PostgreSQL (кириллица в английской Windows);
  * - `low=1` — места на томе меньше, чем нужно;
- * - `synced=1` — плагин amemo уже загружен в аккаунт и виден в Claude Code;
+ * - `orca=1` — стоит и Orca IDE; `none=1` — ни одной программы нет;
+ * - `left=1` — Cursor не подключается (установка при этом кончается как обычно);
  * - `start=1` — мастер уже пройден: экран запуска; `start=paused` — фон на паузе; `start=updating` — переход на
  *   комплект новой версии (шаг migrate, снимок — с `freeze=start`); `fail=start` — запуск
  *   завершается ошибкой (один раз), `freeze=start` — запуск не заканчивается (снимок);
@@ -34,6 +37,14 @@ export function mockBridge(params: URLSearchParams): Bridge {
   let picked = 0;
   let failed = false; // ошибка — один раз: «Повторить» проходит
   const deviceDrafts = new Map<string, DeviceDraft>();
+  const found: FoundProgram[] = [
+    { id: "claude-code", connected: true },
+    { id: "claude-desktop", connected: false },
+    { id: "codex", connected: false },
+    { id: "cursor", connected: false },
+  ];
+  const refusing: AgentId[] = ["cursor"];
+  if (params.get("orca") === "1") found.push({ id: "orca", connected: false });
   return {
     inApp: false,
     async defaults() {
@@ -42,7 +53,7 @@ export function mockBridge(params: URLSearchParams): Bridge {
         dataDir:
           params.get("nonansi") === "1" ? "C:\\Users\\Анна\\amemo-data" : "C:\\Users\\anna\\amemo-data",
         docsDir: "C:\\Users\\anna\\Documents",
-        agents: { claude: true, codex: false, opencode: false, orca: params.get("orca") === "1" },
+        agents: params.get("none") === "1" ? [] : found,
         version: "0.1.0a2",
         mode: params.get("start") ? "start" : "setup",
       };
@@ -88,11 +99,9 @@ export function mockBridge(params: URLSearchParams): Bridge {
           onProgress({ stage, state: "failed", message });
           throw new Error(message);
         }
-        onProgress({ stage, state: "done" });
+        const refused = stage === "agents" && params.get("left") === "1";
+        onProgress({ stage, state: "done", ...(refused ? { left: refusing } : {}) });
       }
-    },
-    async plugin() {
-      return { path: "C:\\Users\\anna\\Downloads\\amemo-plugin.zip", synced: params.get("synced") === "1" };
     },
     async installOrca(approval) {
       await wait(250);
@@ -103,8 +112,6 @@ export function mockBridge(params: URLSearchParams): Bridge {
         access: "Runs a local Node.js worker with your user account’s access.",
       };
     },
-    async openClaude() {},
-    async showFile() {},
     async finish() {
       await wait(300);
     },

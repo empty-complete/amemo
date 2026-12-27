@@ -10,7 +10,26 @@ export type Lang = "ru" | "en";
 export const OCR_LANGS = ["rus", "eng"] as const;
 export type OcrLang = (typeof OCR_LANGS)[number];
 
-export type AgentId = "claude" | "codex" | "opencode" | "orca";
+/** Программы, которые подключает мастер, и их имена на экране: места этого компьютера на странице «Приложения»
+ * (amemo/agents/families.py) в её порядке и Orca IDE — у неё свой шаг. */
+export const PROGRAMS = {
+  "claude-code": "Claude Code",
+  "claude-desktop": "Claude",
+  codex: "Codex",
+  cursor: "Cursor",
+  vscode: "VS Code",
+  opencode: "OpenCode",
+  gemini: "Gemini CLI",
+  kimi: "Kimi Code",
+  orca: "Orca IDE",
+} as const;
+export type AgentId = keyof typeof PROGRAMS;
+
+/** Программа, которая стоит на этом компьютере; connected — amemo в ней уже есть. */
+export interface FoundProgram {
+  id: AgentId;
+  connected: boolean;
+}
 
 export type OrcaInstall =
   | { status: "installed" }
@@ -25,8 +44,8 @@ export interface Defaults {
   dataDir: string;
   /** папка, которую стоит предложить для документов (Документы пользователя), или null */
   docsDir: string | null;
-  /** найденные на машине агенты */
-  agents: Record<AgentId, boolean>;
+  /** программы, найденные на машине; остальных мастер не показывает */
+  agents: FoundProgram[];
   /** версия устанавливаемого amemo */
   version: string;
   /** "setup" — мастер; "start" — мастер уже пройден: экран запуска, пока поднимаются база и служба */
@@ -69,11 +88,9 @@ export interface Progress {
   rate?: number;
   /** ошибка шага словами (failed) */
   message?: string;
+  /** agents, done: программы, которые не подключились; установка из-за них не останавливается */
+  left?: AgentId[];
 }
-
-/** Плагин amemo для приложения Claude: zip, который человек загружает сам (Customize → Plugins → Add → Upload
- * plugin), и загружен ли он уже — его видно в Claude Code как amemo@synced. */
-export type PluginInfo = { path: string } & ({ synced: boolean } | { error: string });
 
 /** Фон для экрана запуска: updating — переход на комплект новой версии после обновления приложения. */
 export interface AppStatus {
@@ -125,13 +142,7 @@ export interface Bridge {
   pickFolder(initial: string | null): Promise<string | null>;
   /** установка по выбору; onProgress — каждое изменение шага; ошибка шага — отказ промиса */
   install(choices: Choices, onProgress: (p: Progress) => void): Promise<void>;
-  /** шаг «плагин»: где zip и загружен ли плагин (приложение заодно снимает прямую установку в Claude Code) */
-  plugin(): Promise<PluginInfo>;
   installOrca(approval: string | null): Promise<OrcaInstall>;
-  /** открыть приложение Claude */
-  openClaude(): Promise<void>;
-  /** показать файл в Проводнике */
-  showFile(path: string): Promise<void>;
   /** ярлык, автозапуск и переход в окно amemo */
   finish(options: Finish): Promise<void>;
   /** экран запуска: дождаться базы и службы — окно само перейдёт в amemo. resume — снять паузу. Отказ — текст
@@ -157,8 +168,8 @@ function tauri(): TauriGlobal | undefined {
 }
 
 /** Команды приложения (desktop/src-tauri/src/setup.rs и main.rs): setup_defaults, setup_check_folder,
- * setup_pick_folder, setup_install (события setup://progress), setup_plugin, setup_open_claude, setup_show_file,
- * setup_finish, app_start, app_resume, app_status, app_update, drafts_list, drafts_save. */
+ * setup_pick_folder, setup_install (события setup://progress), setup_orca, setup_finish, app_start, app_resume,
+ * app_status, app_update, drafts_list, drafts_save. */
 function tauriBridge(t: TauriGlobal): Bridge {
   const win = t.window.getCurrentWindow();
   return {
@@ -174,10 +185,7 @@ function tauriBridge(t: TauriGlobal): Bridge {
         stop();
       }
     },
-    plugin: () => t.core.invoke<PluginInfo>("setup_plugin"),
     installOrca: (approval) => t.core.invoke<OrcaInstall>("setup_orca", { approval }),
-    openClaude: () => t.core.invoke("setup_open_claude"),
-    showFile: (path) => t.core.invoke("setup_show_file", { path }),
     finish: (options) => t.core.invoke("setup_finish", { options }),
     start: (resume) => t.core.invoke(resume ? "app_resume" : "app_start"),
     status: () => t.core.invoke<AppStatus>("app_status"),

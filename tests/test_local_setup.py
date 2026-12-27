@@ -313,6 +313,21 @@ def test_setup_never_connects_a_program_twice(run, env, tmp_path, monkeypatch, w
     assert (home / ".cursor" / "mcp.json").read_text(encoding="utf-8") == own
 
 
+def test_the_wizard_offers_the_programs_amemo_connects():
+    """Один список у страницы «Приложения», amemo setup и мастера: в Rust — что искать, на странице — имена."""
+    from amemo.agents import connections, families
+
+    here = [p for _, programs in families.FAMILIES for p in programs if p in connections.AUTO]
+    assert local.AGENTS == tuple(here) and set(here) == set(connections.AUTO)
+    root = Path(__file__).resolve().parent.parent
+    rust = (root / "desktop" / "src-tauri" / "src" / "programs.rs").read_text(encoding="utf-8")
+    listed = re.search(r"pub const PROGRAMS: &\[&str\] =\s*&\[(.+?)\];", rust, re.S).group(1)
+    assert re.findall(r'"([\w-]+)"', listed) == here
+    page = (root / "web" / "src" / "setup" / "bridge.ts").read_text(encoding="utf-8")
+    listed = re.search(r"export const PROGRAMS = \{(.+?)\} as const;", page, re.S).group(1)
+    assert re.findall(r'^\s*"?([\w-]+)"?: "', listed, re.M) == [*here, "orca"]
+
+
 def test_missing_pg_programs(run, tmp_path):
     code, out, err = run("setup", "--pg-bin", str(tmp_path / "нет"), "--data", str(tmp_path / "d"), "--json")
     assert code == 1 and json.loads(out)["code"] == "pg_bin", err
