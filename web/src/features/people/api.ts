@@ -77,6 +77,11 @@ export const ownCard = {
   queryFn: async () => data(await api.GET("/people/me")),
 };
 
+/** The own card that stands: signed here and not removed. */
+export const signedCard = (own: OwnCard) => (own.card && !own.card.gone ? own.card : null);
+/** It is shown in some cloud crystal; otherwise «Видите только вы». */
+export const isShown = (own: OwnCard) => !!signedCard(own) && own.crystals.some((c) => c.want);
+
 /** The own card as PassCard draws it: the signed one, else the words that still wait for «Готово». */
 export function ownFace(own: OwnCard, name: string): PassCardProps {
   const { id, draft, card } = own;
@@ -86,9 +91,9 @@ export function ownFace(own: OwnCard, name: string): PassCardProps {
   return { name, about, site, link, id, draft: true };
 }
 
-/** site, link and was stay as they are when the body does not carry them. */
+/** A line, and was, stay as they are when the body does not carry them. */
 export async function keepDraft(body: {
-  about: string;
+  about?: string;
   site?: string;
   link?: string;
   where: string[];
@@ -112,7 +117,7 @@ export async function showCard(opener?: KeyOpener) {
 export async function removeCard(opener?: KeyOpener) {
   return data(await api.POST("/people/me/remove", opener ? { body: { opener } } : {}));
 }
-/** «Убрать» at «старая визитка»: the card of a former id leaves this one crystal. */
+/** «Убрать» at «Старая карточка»: the card of a former id leaves this one crystal. */
 export async function removeFormer(remote: string) {
   return data(await api.DELETE("/people/me/former", { body: { remote } }));
 }

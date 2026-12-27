@@ -1,4 +1,4 @@
-// «Профиль»: кто я — имя, личный ключ, компьютеры, визитка, люди. Язык и версия — в «Общих».
+// «Профиль»: кто я — Pass Card, имя, личный ключ, компьютеры, люди. Язык и версия — в «Общих».
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,6 +29,7 @@ function Me({ go }: Pick<PageProps, "go">) {
   const mine = !!session?.agent.startsWith("person:") && !!session.local;
   return (
     <>
+      {mine && <Card name={session?.person?.name ?? ""} />}
       <Group>
         <Row
           label={t("settings.displayName")}
@@ -41,11 +42,6 @@ function Me({ go }: Pick<PageProps, "go">) {
           <div className="setblock">
             <Identity />
           </div>
-        )}
-        {mine && (
-          <Row label={t("settings.card")}>
-            <Card name={session?.person?.name ?? ""} />
-          </Row>
         )}
         {!mine && session?.role && (
           <Row label={t("identity.key")}>

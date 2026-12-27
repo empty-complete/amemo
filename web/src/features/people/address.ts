@@ -20,3 +20,9 @@ export function addressOf(text: string | null | undefined): string | null {
   if (url.username || url.password || !/\.([a-z]{2,}|xn--[a-z\d-]+)$/i.test(url.hostname)) return null;
   return url.href;
 }
+
+/** The person typed an address; «http://» is one too, though nobody opens it from a card. */
+export function looksAddress(text: string): boolean {
+  const said = text.trim();
+  return !!addressOf(said.replace(/^http:/i, "https:"));
+}

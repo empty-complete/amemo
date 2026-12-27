@@ -8,10 +8,10 @@ import { shownId } from "../settings/identity/api";
 import { addressOf } from "./address";
 import { DOTS, dotsOf, fieldOf, stripesOf } from "./passField";
 import { usePortrait, useStillPortrait } from "./portrait";
+import { type CardLine, isLong, LINE_MAX } from "./words";
 import "./pass-i18n/load";
 import "./pcard.css";
 
-export type CardLine = "name" | "about" | "site" | "link";
 export interface PassCardProps {
   name: string;
   about?: string | null;
@@ -33,11 +33,6 @@ export interface PassCardProps {
   hang?: boolean;
 }
 
-/** Letters of a line; an older «О себе» may have 500 and several lines: it is read whole and never cut. */
-export const LINE_MAX = 80;
-export const ABOUT_MAX = 500;
-/** An older text that no field of one line holds: it is changed in «Профиль». */
-export const isLong = (about: string) => about.length > LINE_MAX || about.includes("\n");
 const LINES = ["about", "site", "link"] as const;
 /** More than fits on the face in two lines. */
 const FACE_MAX = 60;
@@ -86,7 +81,8 @@ export function PassCard(p: PassCardProps) {
   const toBack = useRef<HTMLButtonElement>(null);
   const toFront = useRef<HTMLButtonElement>(null);
   // a colour means a checked key: without one everybody has the same bare relief
-  const field = useMemo(() => fieldOf(verified || draft ? id : null), [id, verified, draft]);
+  const face = verified || draft ? id : null;
+  const field = useMemo(() => fieldOf(face), [face]);
   const { canvas, press, lively } = usePortrait(field, back);
   const number = shownId(id);
   const stripes = useMemo(() => stripesOf(id), [id]);

@@ -4,6 +4,8 @@ import { HttpResponse, http } from "msw";
 import { db, MADE_ID } from "./db";
 import { cardStep, gate, keyMock, refused, SAMPLE_PASSWORD } from "./keys";
 
+/** What a person writes on the card. */
+type CardText = { about?: string | null; site?: string | null; link?: string | null };
 type Row = {
   who: string;
   name: string;
@@ -14,6 +16,8 @@ type Row = {
   one?: string | null;
   /** «О себе» of the card: the search reads it */
   about?: string;
+  /** the Pass Card of the person that lies here */
+  card?: CardText & { id: string };
 };
 
 const LAB = { crystal: "Лаборатория", host: null };
@@ -28,6 +32,12 @@ function sample(): Row[] {
       label: null,
       met: [LAB],
       removed: false,
+      card: {
+        id: "jo59ymdzRZXDI3FVbCTvmKMjEz8SLV_5UjwF7TlmCts",
+        about: "Метеоролог",
+        site: "anna.example.org",
+        link: "anna@example.org",
+      },
     },
     {
       who: "0193b000-0000-7000-8000-0000000000b2",
@@ -44,6 +54,7 @@ function sample(): Row[] {
       label: null,
       met: [KITCHEN, LAB],
       removed: false,
+      card: { id: "MIWk068p_wGd5qA0PBueQGrRQOAKsOmCIFXuZpIT9LY", about: "Печёт хлеб" },
     },
     {
       who: "0193b000-0000-7000-8000-0000000000b3",
@@ -56,8 +67,6 @@ function sample(): Row[] {
   ];
 }
 
-/** What the person writes on the card. */
-type CardText = { about?: string | null; site?: string | null; link?: string | null };
 type Own = {
   id: string | null;
   draft: { about?: string; site?: string; link?: string; where?: string[]; was?: string[] };
@@ -71,7 +80,7 @@ type Own = {
         verified?: boolean;
       })
     | null;
-  /** former — only the card of a former id lies there: «старая визитка» */
+  /** former — only the card of a former id lies there: «Старая карточка» */
   crystals: { remote: string; crystal: string; want: boolean; result: string | null; former?: boolean }[];
   name_changed: boolean;
   /** the removal is signed already: «Убрать» needs no password */
@@ -135,6 +144,13 @@ function locked(opener?: { password?: string }) {
   return opener.password === SAMPLE_PASSWORD ? null : refused(400, "wrong_password");
 }
 
+/** What stands on the card now leaves the draft. */
+function spend() {
+  const { draft, card } = peopleMock.own;
+  for (const k of ["about", "site", "link"] as const)
+    if ((draft[k]?.trim() ?? "") === (card?.[k] ?? "")) delete draft[k];
+}
+
 /** «Готово» and «Показать» sign the draft: a field it does not carry stays as on the card. The same text is
  * not signed again and needs no key; null — the card is signed. */
 function sign(opener?: { password?: string }) {
@@ -161,6 +177,7 @@ const view = (r: Row) => ({
   label: r.label,
   met: r.met,
   removed: r.removed,
+  portrait: r.card?.id ?? null,
   also: peopleMock.rows
     .filter((x) => x.one && x.one === r.one && x.who !== r.who)
     .map((x) => ({ who: x.who, name: x.name, num: x.num, label: x.label })),
@@ -173,6 +190,7 @@ const me = () => ({
   label: null,
   met: [],
   removed: false,
+  portrait: peopleMock.own.card && !peopleMock.own.card.gone ? db.key.id : null,
   also: [],
 });
 const find = (who: string) => peopleMock.rows.find((r) => r.who === who);
@@ -191,7 +209,7 @@ function page(who: string) {
       ids: id ? [{ id, now: true, by: null }] : [],
       like: null,
       same_id: null,
-      card,
+      card: card && { id: db.key.id ?? undefined, ...card },
       claim: null,
       claims: 0,
     };
@@ -202,10 +220,10 @@ function page(who: string) {
   return {
     ...view(r),
     me: false,
-    ids: [],
+    ids: r.card ? [{ id: r.card.id, now: true, by: r.met[0]?.crystal ?? null }] : [],
     same_id: null,
     signed: { n: 40, all: 52 },
-    card: null,
+    card: r.card ? { name: r.name, about: null, ...r.card, by: null, ...seal() } : null,
     claim: null,
     claims: 0,
     like:
@@ -226,9 +244,9 @@ export const peopleHandlers = [
   http.get("/api/v1/people/me", () => HttpResponse.json(ownView())),
   http.put("/api/v1/people/me", async ({ request }) => {
     const body = (await request.json()) as Own["draft"];
-    // site, link and was stay when the body does not carry them (a window of an older build)
+    // a line and was stay when the body does not carry them
     const kept = { was: [], ...peopleMock.own.draft };
-    peopleMock.own.draft = { ...kept, ...body, about: body.about ?? "", where: body.where ?? [] };
+    peopleMock.own.draft = { ...kept, ...body, where: body.where ?? [] };
     return HttpResponse.json(peopleMock.own.draft);
   }),
   http.post("/api/v1/people/me/sign", async ({ request }) => {
@@ -239,6 +257,7 @@ export const peopleHandlers = [
     if (o.card && !o.card.gone && o.crystals.some((c) => c.want)) return refused(409, "shown");
     const not = sign(body.opener);
     if (not) return not;
+    spend();
     keyMock.windows.delete(body.window ?? "");
     return HttpResponse.json(ownView());
   }),
@@ -254,6 +273,7 @@ export const peopleHandlers = [
     const not = sign(body.opener);
     if (not) return not;
     for (const c of o.crystals) c.want = (o.draft.where ?? []).includes(c.remote);
+    spend();
     return HttpResponse.json(ownView());
   }),
   http.post("/api/v1/people/me/deny", async ({ request }) => {
@@ -299,7 +319,7 @@ export const peopleHandlers = [
     const needle = (asked.get("q") ?? "").toLocaleLowerCase();
     const limit = Number(asked.get("limit") ?? 200);
     const hit = (r: Row) =>
-      `${r.name} ${r.label ?? ""} ${r.about ?? ""}`.toLocaleLowerCase().includes(needle);
+      `${r.name} ${r.label ?? ""} ${r.about ?? r.card?.about ?? ""}`.toLocaleLowerCase().includes(needle);
     const rows = peopleMock.rows;
     const shown = rows.filter(
       (r) =>

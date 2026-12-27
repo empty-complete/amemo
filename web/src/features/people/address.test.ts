@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addressOf } from "./address";
+import { addressOf, looksAddress } from "./address";
 
 test("a press on a card opens a site over https or a letter", () => {
   expect(addressOf("example.org")).toBe("https://example.org/");
@@ -30,4 +30,9 @@ test("everything else that a stranger may write stays text", () => {
     "https://",
   ])
     expect(addressOf(text), String(text)).toBeNull();
+});
+
+test("the field of the card takes http for an address too, and a nickname for none", () => {
+  expect(["example.org", "http://example.org", "anna@example.org"].every(looksAddress)).toBe(true);
+  expect(["@anna", "лаборатория", "javascript:alert(1)"].map(looksAddress)).toEqual([false, false, false]);
 });
