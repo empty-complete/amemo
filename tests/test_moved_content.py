@@ -176,7 +176,7 @@ def test_p6_24_a_file_with_all_quotes_is_offered_and_joins_the_card(start, kb, s
     assert result.state == "approved", result.report["issues"]
     mine.unlink()
     far = tmp_path / "far"
-    pages_of(far / "less.pdf", ["Notes of another day", WIND], ["Another table"])
+    pages_of(far / "less.pdf", ["Notes of another day", WIND], ["Another table with the readings of a warm week"])
     pages_of(far / "s-0018.pdf", ["Downloaded by Bob"], ["Report on the facade", WIND], [ICE])
     find, body = f"{V1}/documents/find", {"paths": [str(far)], "object": added["id"]}
     got = client.post(find, json=body).json()
