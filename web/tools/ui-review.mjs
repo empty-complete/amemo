@@ -2876,15 +2876,15 @@ const scenes = {
       created_at: at(0.8),
       question: "Сколько у меня записей и связей?",
       answer:
-        "Проверки ждут 896 пунктов, больше половины — черновики моделей. Откройте проверку, чтобы разобрать её.",
+        "Вас ждут 34 вопроса, больше половины — где источник говорит другое. Откройте проверку.",
       sources: [],
       statistics: {
         atoms: 1155,
         objects: 279,
         links: 749,
-        review_open: 896,
+        review_open: 34,
         pending_proposals: 7,
-        review_reasons: { semantic_doubt: 586, warning: 163 },
+        review_reasons: { semantic_doubt: 21, edit: 9 },
         review_oldest_days: 34,
       },
       followups: [],

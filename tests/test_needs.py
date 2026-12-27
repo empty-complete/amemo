@@ -9,9 +9,10 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import contract
-from amemo import about, asks, authorship, bundle, db, identity, merges, needs, records, review, sync
+from amemo import about, api, asks, authorship, bundle, db, identity, merges, needs, records, review, sync
 from amemo.catalyst import done
 from amemo.ids import uuid7
+from amemo.maintenance import runs
 from catalyst_support import distinct
 from check_support import CHECK_PACK, value
 from merge_support import OWNER, checked_pair, put
@@ -283,6 +284,28 @@ def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind
     assert twice.value.code == "already_undone"
     assert needs.answer(own(), again["key"], choice)["undo"]                  # and it can be answered anew
     assert [s for s, _ in standing(kb, ids)] == statuses
+
+
+def test_a_record_put_into_the_queue_by_hand_is_a_question_and_a_sample_is_not(own):
+    kb = own().conn
+    record, sampled = (write(kb, body(t), agent=BOT, status="auto_verified") for t in ("Высота опоры", "Шаг опор"))
+    review.enqueue(kb, f"atm:{record}", "audit", agent=PERSON)
+    question(kb, sampled, "audit")                           # of the check, for nobody
+    for _ in range(2):                                       # and it comes back the same
+        [row] = page(own())["items"]
+        assert (row["kind"], row["who"], row["values"]) == ("rule", None, {"kind": None})
+        assert [r["ref"] for r in row["refs"]] == [f"atm:{record}"] and api.base(kb)["review_open"] == 1
+        undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
+        assert page(own())["items"] == [] and head(kb, record)[3] == "verified"
+        assert needs.undo(own(), undo) == {"undone": 1, "skipped": []} and head(kb, record)[3] == "auto_verified"
+
+
+def test_a_departure_from_a_decision_out_of_use_asks_nothing(own):
+    kb = own().conn
+    decision, _ = departure(kb)
+    assert page(own())["count"] == api.base(kb)["review_open"] == 1
+    records.set_status(kb, "atom", decision, "deprecated", agent=PERSON)
+    assert page(own())["count"] == api.base(kb)["review_open"] == 0
 
 
 def test_a_question_that_is_another_one_by_now_is_not_answered(own):
@@ -699,9 +722,23 @@ def needs_clarify(kb, run, record) -> dict:
         "reason": "Remove a repeated word."})
 
 
-def test_a_verdict_that_proved_nothing_closes_its_doubt_when_it_is_taken_back(own, store, docs):
+def test_a_verdict_that_proved_nothing_asks_nobody_and_can_be_taken_back(own, store, docs):
     kb = own().conn
     record = compared(kb, store, docs, 3, "uncertain", 0.3)
-    assert (head(kb, record)[3], open_reasons(kb, record)) == ("needs_review", ["semantic_doubt"])
+    assert (head(kb, record)[3], open_reasons(kb, record), page(own())["items"]) == ("draft", [], [])
     assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="no_proof")["undone"] == 1
     assert (head(kb, record)[3], open_reasons(kb, record)) == ("draft", ["semantic"])
+
+
+def test_a_question_other_than_the_meaning_comes_back_as_itself(own, store, docs):
+    """Catalyst compares warnings, imports and the like too (review.KEEPER_REASONS)."""
+    kb = own().conn
+    made = written(kb, store, docs, distinct(4))
+    record = made.records[0]["record_id"]
+    kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE record_id = %s", (record,))
+    item = question(kb, record, "warning", details={"codes": ["unit"]})
+    run = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    review.resolve(kb, item, "confirmed", agent=KEEPER, confidence=0.95, run_id=run,
+                   place={"source": 0, "quote": "w0 = 0,30 кПа"})
+    assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="compared")["undone"] == 1
+    assert (head(kb, record)[3], open_reasons(kb, record)) == ("draft", ["warning"])

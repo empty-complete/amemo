@@ -1,9 +1,8 @@
 code: decision
-version: 1.1.0
+version: 1.2.0
 target: atom
 applies_to: decision
-description: {ru: "Решение: всегда к человеку — его последствия дороже ошибки проверки."}
-high_risk: [always]
+description: {ru: "Решение: сверяется с источником, как любая запись; верно ли само решение, судит человек."}
 # правило без required — только поле формы «действует с»: строгость проверки решения не меняется
 fields:
   - {path: valid_from}

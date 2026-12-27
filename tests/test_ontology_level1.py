@@ -54,7 +54,7 @@ def test_basis_default_skips_source_but_warns_without_rule(ready, store, docs):
     assert r.state == "approved" and _codes(r) == {"basis_without_rule"}
     [issue] = r.report["issues"]
     assert (issue["level"], issue["severity"], issue["where"]) == (1, "warning", "@t: basis")
-    assert r.records[0]["status"] == "needs_review"
+    assert r.records[0]["status"] == "draft"                    # замечание — не вопрос человеку
     assert [q["reason"] for q in r.queued] == ["warning"]
 
 
@@ -111,12 +111,12 @@ def test_confidence_person_rejected(ready, store, docs):
     assert issue["where"] == "@n: confidence"
 
 
-def test_low_confidence_needs_review_only_with_rule(ready, store, docs, tmp_path, monkeypatch):
+def test_low_confidence_is_a_risk_only_with_a_rule(ready, store, docs, tmp_path, monkeypatch):
     # без правила в шаблоне низкая уверенность ничего не меняет
     r = _submit(ready, store, docs, a("@m", "Масса корпуса 3 кг", "parameter", confidence=0.5, content=mass(),
                                       sources=[source_md(NOTE, "Масса 3 кг.")]), MODEL)
     assert r.records[0]["status"] == "draft"
-    # с правилом high_risk: [low_confidence] — к человеку
+    # с правилом high_risk: [low_confidence] — риск: запись сверят с источником, человека не спрашивают
     extra = pack(tmp_path / "risk", "risk", {"measurement": {
         "code": "measurement", "version": "1.0.0", "target": "atom", "applies_to": "measurement",
         "extends": ["has_label"], "high_risk": ["low_confidence"]}}, kinds=["measurement"])
@@ -125,8 +125,9 @@ def test_low_confidence_needs_review_only_with_rule(ready, store, docs, tmp_path
     activate_library(ready)
     low = _submit(ready, store, docs, a("@m", "Масса корпуса 3 кг", "measurement", confidence=0.5, content=mass(),
                                         sources=[source_md(NOTE, "Масса 3 кг.")]), MODEL)
-    assert low.records[0]["status"] == "needs_review"
+    assert low.records[0]["status"] == "draft"
     assert [q["reason"] for q in low.queued] == ["high_risk"]
+    assert review.lane(ready, low.queued[0]["id"]) == "catalyst"
     assert low.report["records"][0]["risk"] == ["template:measurement:low_confidence"]
     high = _submit(ready, store, docs, a("@w", "Вес опоры стойки 4 кг", "measurement", confidence=0.95,
                                          content=mass(4), sources=[source_md(NOTE, "Масса 4 кг.")]), MODEL)

@@ -141,6 +141,13 @@ test("замечания проверки у пункта — словами, а
   expect(issues).toHaveTextContent("Части чисел текста нет в цитатах");
 });
 
+test("пункт по ссылке открыт в любой вкладке: чей он, решает служба, а не причина", async () => {
+  const item = db.reviewItems.find((i) => i.id === WARN);
+  if (item) item.reason = "semantic";
+  await page(WARN);
+  expect(await screen.findByRole("button", { name: "Подтвердить, Y" })).toBeInTheDocument();
+});
+
 test("по причине: группа со счётчиком и фразой, совет Каталиста у пункта", async () => {
   advise(WARN, true);
   advise(AUDIT, false);

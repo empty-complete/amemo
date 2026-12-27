@@ -24,7 +24,7 @@ def core():
 
 
 def schema_core():
-    """The core version a schema names. A core that changed words alone is named by the release it repeats
+    """The core version a schema names. A core that kept its codes is named by the release it repeats
     (packs.SAME_CODES): its codes are the same, and an amemo of that release opens the schema."""
     version = core().version
     return packs.SAME_CODES.get(("core", version), (version,))[0]

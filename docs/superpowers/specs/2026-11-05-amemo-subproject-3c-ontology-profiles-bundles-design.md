@@ -111,7 +111,7 @@ Basis:
 
 ### 2.2. `confidence` у атома
 
-`AtomPayload.confidence` — число от 0 до 1, уверенность агента-модели в утверждении (распознавание чертежа, извлечение из скана). Человек поле не заполняет: у записи `person:` поле `confidence` — `violation` `confidence_person`. Новое правило риска `HighRiskRule.low_confidence`: записи с `confidence < 0.8` уходят к человеку (`needs_review`, пункт `high_risk`). Порог — константа `check.LOW_CONFIDENCE`; шаблон включает правило строкой `high_risk: [low_confidence]`. Без правила в шаблоне низкая уверенность ничего не меняет — она только хранится и видна в выдаче.
+`AtomPayload.confidence` — число от 0 до 1, уверенность агента-модели в утверждении (распознавание чертежа, извлечение из скана). Человек поле не заполняет: у записи `person:` поле `confidence` — `violation` `confidence_person`. Новое правило риска `HighRiskRule.low_confidence`: записи с `confidence < 0.8` — черновики с пунктом `high_risk` (до 0.1.0a20 — `needs_review`). Порог — константа `check.LOW_CONFIDENCE`; шаблон включает правило строкой `high_risk: [low_confidence]`. Без правила в шаблоне низкая уверенность ничего не меняет — она только хранится и видна в выдаче.
 
 ### 2.3. `skip_if_set` у правила поля
 
@@ -339,7 +339,7 @@ bundle.import_(conn, store, folder, *, agent, trust="keep", dry_run=False) -> Im
 - шаблон с `parameters` и неизвестной величиной, неизвестным `origin`, не-UCUM `default.unit`, повтором `property` или `target: atom` — ошибка с файлом.
 
 Схема и проверка:
-- `basis: author` от `model:` — `violation`; `basis: default` без `derived_from` — `warning`; `confidence` у `person:` — `violation`; `confidence: 0.5` при `high_risk: [low_confidence]` — `needs_review` и пункт `high_risk`; без правила — `draft`;
+- `basis: author` от `model:` — `violation`; `basis: default` без `derived_from` — `warning`; `confidence` у `person:` — `violation`; `confidence: 0.5` при `high_risk: [low_confidence]` — `draft` и пункт `high_risk`; без правила — пункт `semantic`;
 - атом `person:` без источника и с `basis: author` проходит и получает `verified` без пунктов очереди; тот же атом без `basis` — отклонён `has_source`;
 - правка моделью атома человека — `pending`;
 - `gen_schema.py --check` чист; старые примеры `tests/v1_examples` проходят без изменений.

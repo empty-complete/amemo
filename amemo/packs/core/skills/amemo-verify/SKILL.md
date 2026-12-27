@@ -24,8 +24,9 @@ atom, do not look for new sources, do not judge usefulness.
      the claim;
    - `partial` — partly right: part of the claim does not follow from the fragment, or a condition is lost;
    - `uncertain` — the fragment is not enough to decide (cut off, unreadable, wrong page).
-   `confidence` 0–1, honestly; below 0.8 the item goes to a human, which is fine. In `note`, one or two
-   sentences: what matched or where it differs, with a verbatim piece of the fragment.
+   `confidence` 0–1, honestly; below 0.8 the answer counts as not decided and the record stays a draft, which
+   is fine. A person is asked only about a refuted record. In `note`, one or two sentences: what matched or where
+   it differs, with a verbatim piece of the fragment.
 4. Cannot decide an item now — `amemo_review_release`, not a guess.
 5. A model does not review its own records: the server will not hand them out.
 

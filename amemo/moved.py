@@ -18,7 +18,9 @@
   replaced(conn, store, card, files) — «Это он»: у этих потерянных файлов карточки теперь есть другой; их больше не
     ищут и не считают. Неизвестно, у каких, — у первого. Нашёлся сам потерянный файл — отметки нет (_note).
   new_version(conn, store, object_id, file, agent=…) — тот же путь, новые байты: новая версия того же объекта, без
-    копии; тот же текст (same_text) — пунктов нет, иначе source_changed.
+    копии; тот же текст (same_text) — пунктов нет, иначе source_changed у записей, чья цитата в нём не стоит.
+  arrived(conn, store, digest) — байты появились любым путём: записи, написанные раньше файла, сверяются с ним, а
+    вопросы «файл изменился», чьи цитаты стоят в новом тексте, закрываются. Никому не уходит ничего.
   check_all(conn, store, agent=…) — «Проверить файлы»: все места по нажатию; быстрая проверка (размер и время),
     отпечаток заново только у изменившихся. {"not_found": 3, "changed": 1}, и "cut": True, если искали не везде.
   look(conn, store, place, …) — взгляд на одно место, общий для check_all и заботы о документах (amemo/care.py).
@@ -26,6 +28,7 @@
   lost(conn) — последние версии файлов, которые последний взгляд не нашёл: по записанному, без чтения диска."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import time
@@ -39,7 +42,6 @@ import psycopg
 from . import cards, copies, held, lang, lookup, objects, places, review, same_quotes, same_text
 from .doc_jobs import FOLDER_MAX
 from .ids import uuid7
-from .legacy_entities import QUOTE_JOIN
 from .ocfl_store import ObjectStore
 
 log = logging.getLogger(__name__)
@@ -109,6 +111,7 @@ def relocate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID 
             cut.append(True)
         return None
     _note(conn, object_id, n, found, agent)
+    arrived(conn, store, digest)
     return found
 
 
@@ -127,6 +130,7 @@ def _recheck_quietly(conn, store, digest: str, *, agent: str) -> None:
     the check meets; its failure is written to the log."""
     try:
         recheck(conn, store, digest, agent=agent)
+        arrived(conn, store, digest)
     except Exception:                            # noqa: BLE001 — the file is bound; the check waits for the next one
         log.warning("the own check after binding a file failed", exc_info=True)
 
@@ -430,52 +434,43 @@ def accept_work(conn: psycopg.Connection, store: ObjectStore, file: Path, digest
     return got.version.object_id, got.version.n
 
 
-UNCONFIRMED = ("fuzzy", "not_found", "no_file")       # the own check of an import did not confirm the place
-
-
-def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent: str) -> dict:
-    """The own check right after a file is bound («Указать», «Найти»; spec 7.4, П7.7): every source of this digest
-    whose verdict is not ok is judged again against the file (level2.judge_source, as an import does) and its verdict
-    written; an open item imported of a revision none of whose sources stays unconfirmed is closed (done). Failures
-    of one source do not stop the others. {"checked", "closed"}."""
+def _judge(conn: psycopg.Connection, store: ObjectStore, digest: str) -> int:
+    """Every source of this digest in the own crystals whose verdict is not ok is judged against the file again
+    (level2.judge_source, as an import does) and its verdict written. Failures of one source do not stop the others.
+    The number judged. An open item of the record goes to its new lane by itself (review.lane_sql)."""
     from . import profile
     from .check import level2
     from .check.report import Report
 
-    checked, revisions = 0, set()
-    for t in ("atom",):                 # entities became records in 0029: their tables and columns are gone
-        rows = conn.execute(
-            f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.kind, x.crystal "
-            f"FROM source s JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} x ON x.id = r.{t}_id "
-            "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
-            "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' "
-            # a copy of a cloud crystal: source.verdict is the server's; the own check there is witness.recheck
-            + ("AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = x.crystal) " if t == "atom" else "")
-            + "ORDER BY 1, 2", (digest,)).fetchall()
-        for revision_id, position, src, kind, crystal in rows:
-            if not isinstance(src, dict):
-                continue
-            try:
-                rules = profile.rules_for_kind(conn, kind, crystal=crystal) if kind else None
-                got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
-            except Exception:                    # noqa: BLE001 — one source does not stop the others
-                continue
-            if got.verdict is None:
-                continue
-            conn.execute(f"UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = %s "
-                         f"WHERE {t}_revision_id = %s AND position = %s",
-                         (got.verdict, got.page, got.anchor, _now(), revision_id, position))
-            checked += 1
-            revisions.add((t, revision_id))
-    closed = 0
-    for t, revision_id in sorted(revisions, key=lambda r: (r[0], str(r[1]))):
-        shaky = conn.execute(f"SELECT 1 FROM source s {QUOTE_JOIN}WHERE s.{t}_revision_id = %s "
-                             "AND coalesce(s.verdict, was.verdict) = ANY(%s) LIMIT 1",
-                             (revision_id, list(UNCONFIRMED))).fetchone()
-        if shaky is None:
-            closed += conn.execute(
-                f"UPDATE review_item SET state = 'done', closed_at = %s WHERE {t}_revision_id = %s "
-                "AND reason = 'imported' AND state IN ('queued', 'claimed')", (_now(), revision_id)).rowcount
+    checked = 0
+    rows = conn.execute(
+        "SELECT s.atom_revision_id, s.position, r.payload -> 'sources' -> s.position, x.kind, x.crystal "
+        "FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom x ON x.id = r.atom_id "
+        "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
+        "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' "
+        # a copy of a cloud crystal: source.verdict is the server's; the own check there is witness.recheck
+        "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = x.crystal) ORDER BY 1, 2", (digest,)).fetchall()
+    for revision_id, position, src, kind, crystal in rows:
+        if not isinstance(src, dict):
+            continue
+        try:
+            rules = profile.rules_for_kind(conn, kind, crystal=crystal) if kind else None
+            got = level2.judge_source(conn, store, "atom", src, position, Report(), rules=rules)
+        except Exception:                    # noqa: BLE001 — one source does not stop the others
+            continue
+        if got.verdict is None:
+            continue
+        conn.execute("UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = %s "
+                     "WHERE atom_revision_id = %s AND position = %s",
+                     (got.verdict, got.page, got.anchor, _now(), revision_id, position))
+        checked += 1
+    return checked
+
+
+def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent: str) -> int:
+    """The own check right after a file is bound («Указать», «Найти»; spec 7.4, П7.7): every source of this digest is
+    judged again (_judge), in the copies of cloud crystals too. The number checked."""
+    checked = _judge(conn, store, digest)
     # the own check in the copies of cloud crystals: a source_witness row of the member, sent alone (lit-30b)
     from . import witness
     for object_id, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s ORDER BY 1, 2",
@@ -485,12 +480,52 @@ def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent:
                 checked += witness.recheck(conn, store, object_id, n)
         except Exception:                        # noqa: BLE001 — the own check never undoes the new place
             continue
-    return {"checked": checked, "closed": closed}
+    return checked
+
+
+# the sources of a digest in the own crystals that were written without its file or without its text
+_WAITING = ("SELECT 1 FROM source s JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
+            "JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom x ON x.id = r.atom_id "
+            "WHERE v.digest = %s AND s.verdict = ANY(%s) "
+            "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = x.crystal) LIMIT 1")
+
+
+def arrived(conn: psycopg.Connection, store: ObjectStore, digest: str | None, *, read: bool = False) -> None:
+    """The bytes of this digest came by any road (cited, added, dropped, taken in, a new version), or their pages were
+    read now (read). What was written about them before is compared with them: a source without its file is judged
+    again, and a question «the file changed» whose quotes stand in the new text is closed (review.settle_changed).
+    Nothing is sent: the own check in the copies of cloud crystals waits for a press (recheck). Called after the file
+    is written down; a failure is logged and undoes nothing, in the one transaction of a program's write
+    (rights.held) either: there the comparison is a savepoint."""
+    inside = conn.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
+    try:
+        if digest is None or objects._team_server(conn):
+            return
+        with conn.transaction() if inside else contextlib.nullcontext():
+            waits = ["no_file", "no_text"] if read else ["no_file"]
+            if conn.execute(_WAITING, (digest, waits)).fetchone() is not None:
+                _judge(conn, store, digest)
+            for object_id, n in conn.execute(
+                    "SELECT v.object_id, v.n FROM object_version v WHERE v.digest = %s AND v.n > 1 AND EXISTS (SELECT "
+                    "1 FROM source s JOIN review_item ri ON ri.atom_revision_id = s.atom_revision_id WHERE "
+                    "s.object_id = v.object_id AND s.object_version < v.n AND ri.reason = 'source_changed' "
+                    "AND ri.state = ANY(%s))", (digest, list(review.OPEN))).fetchall():
+                objects.extraction(conn, store, object_id, n)       # its pages are written; the questions read them
+                review.settle_changed(conn, object_id, n)
+    except Exception:                            # noqa: BLE001 — the file is here; the comparison waits
+        log.warning("the records of a file that came were not compared with it", exc_info=True)
 
 
 def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID, file: Path, *,
                 agent: str) -> int | None:
     """Новая версия объекта из file (тот же путь, другие байты). Номер новой версии или None — такие байты уже есть."""
+    n, digest = _new_version(conn, store, object_id, file, agent=agent)
+    arrived(conn, store, digest)                 # bytes known before too: until now they may have been only named here
+    return n
+
+
+def _new_version(conn, store: ObjectStore, object_id: uuid.UUID, file: Path, *, agent: str) -> tuple[int | None, str]:
+    """new_version до сверки записей: (номер новой версии или None, отпечаток)."""
     digest, st, got = objects._read_once(Path(file))
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -499,7 +534,7 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
                            (object_id, digest)).fetchone()
         if row is not None:
             places.note(conn, object_id, row[0], Path(file), added_by=agent, at=at, st=st)
-            return None
+            return None, digest
         # these bytes are another known personal file moved or renamed onto this path, not an edit of this one: the
         # place goes to that file, this object's place is marked gone (note) and _not_found looks for it
         other = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s AND NOT "
@@ -508,7 +543,7 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
                              (digest, object_id)).fetchone()
         if other is not None:
             places.note(conn, other[0], other[1], Path(file), added_by=agent, at=at, st=st)
-            return None
+            return None, digest
         old = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (object_id,)).fetchone()[0]
         n = old + 1
         conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
@@ -519,13 +554,13 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         if got is not None and got is not objects._NOT_READ:
             objects._keep_text(conn, digest, got, at)
         questions(conn, object_id, old, n, got, agent=agent, at=at)
-    return n
+    return n, digest
 
 
 def questions(conn: psycopg.Connection, object_id: uuid.UUID, old: int, n: int, got, *, agent: str, at) -> None:
     """После новой версии n (в её транзакции): тот же текст, что у old (same_text.decide), — пунктов нет; иначе
-    source_changed (review.on_new_version). got — текст новой версии (sources.Extracted); не прочитан или прочитана
-    часть страниц — пункты, как раньше: равенства не видно."""
+    source_changed у каждой записи, чья цитата в новом тексте не стоит (review.on_new_version). got — текст новой
+    версии (sources.Extracted); не прочитан или прочитана часть страниц — равенства не видно: пункты закроет arrived."""
     if got is objects._NOT_READ or (got is not None and got.numbers is not None):
         got = None
     old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
@@ -570,6 +605,8 @@ def look(conn: psycopg.Connection, store: ObjectStore, place: places.Place, *, a
             size, mtime = before if fresh and before is not None else (place.size, place.mtime_ns)
             conn.execute("UPDATE object_place SET seen_at = %s, size = %s, mtime_ns = %s WHERE id = %s "
                          "AND gone_at IS NULL", (_now(), size, mtime, place.id))
+        if found is not None and not seen:
+            arrived(conn, store, place.digest)       # the disk is back: records written meanwhile knew no file
         return "there"
     # an object of a cloud crystal never gets a version here: the server refuses it (object_conflict); the changed file
     # becomes an object of its own when it is cited or added (read-4 moved-select-3). A file that is only online is not
@@ -600,6 +637,7 @@ def look_by_path(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.U
     if file is not None:
         with conn.transaction():
             places.note(conn, object_id, n, file, added_by=agent, at=objects._lock(conn))
+        arrived(conn, store, digest)                 # its path was known before the file: records may name it already
         return "there"
     row = conn.execute("SELECT op.path FROM object_path op WHERE op.object_id = %s ORDER BY op.added_at DESC, op.path "
                        "LIMIT 1", (object_id,)).fetchone()
@@ -657,6 +695,7 @@ def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> di
     for object_id, n, digest, _, _ in lost:
         if digest in found:
             _note(conn, object_id, n, found[digest], agent)
+            arrived(conn, store, digest)
         else:
             not_found += 1
     return {"not_found": not_found, "changed": changed, **({"cut": True} if cut and not_found else {})}

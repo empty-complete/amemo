@@ -1128,7 +1128,7 @@
     "model_last_other": "The model last ran {{when}}; {{count}} items decided in 7 days.",
     "model_never": "The model has not checked yet.",
     "empty_you": "Nothing to review.",
-    "empty_model": "No semantic checks in the queue.",
+    "empty_model": "Nothing to compare.",
     "after_confirm": "Confirm: the record becomes verified.",
     "after_refute": "Reject: the record leaves search.",
     "after_confirm_edit": "Confirm: the edit becomes the current version.",
@@ -1315,7 +1315,7 @@
       "quote_too_short": "Catalyst's verdict was not applied: the quote is shorter than four words.",
       "number_missing": "Verdict not applied: the record's number is not in the quote."
     },
-    "offer": "Catalyst will check drafts against sources: {{n}}",
+    "offer": "Catalyst will compare records with sources: {{n}}",
     "offer_on": "Turn on",
     "rec_quote": "Source place",
     "part": {

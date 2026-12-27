@@ -1259,7 +1259,7 @@ def _same_on_disk(name, version, digest) -> bool:
 def _older_core(version, loaded) -> bool:
     """Ядро подборки старше загруженного в базе: новое ядро содержит всё прежнего — 2.x всё из 1.x (классы сущностей —
     виды семьи object, спецификация objects-as-atoms, разд. 4.6), 2.1.0 — всё из 2.0.0 и ещё naming и merged_into
-    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part, 2.2.1 — те же коды другими словами
+    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part, 2.2.x — те же коды
     (packs.SAME_CODES). Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
     from packaging.version import InvalidVersion, Version
     try:
@@ -2059,15 +2059,10 @@ def _concept_problem(concept: dict) -> str | None:
     return None
 
 
-def _stale_sources(conn, rec: _Rec) -> dict | None:
-    """Источники созданной ревизии на не последнюю локальную версию объекта — details пункта source_changed;
-    собственный источник карточки не спрашивается (review.OWN_SOURCE)."""
-    rows = conn.execute(
-        "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
-        "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
-        f"JOIN atom a ON a.id = %s WHERE s.{rec.target}_revision_id = %s AND s.object_version < latest.n "
-        f"AND NOT {review.OWN_SOURCE.format(atom='a')} "
-        "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (rec.record_id, rec.revision.revision_id)).fetchall()
+def _stale_sources(conn, rec: _Rec, texts: dict) -> dict | None:
+    """Источники созданной ревизии на не последнюю локальную версию объекта — details пункта source_changed, как у
+    записанной здесь (review._stale_sources). texts — прочитанные тексты новейших версий, одно чтение на подборку."""
+    rows = review._stale_sources(conn, rec.target, rec.revision.revision_id, texts)
     return review.source_changed_details(rows) if rows else None
 
 
@@ -2232,6 +2227,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not accepted: {e}") from e
         # a version known here under another object, whose file is gone: the bytes that came are kept
+        from . import moved
         for oid, m, digest, name in keep:
             try:
                 with conn.transaction():
@@ -2241,6 +2237,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                                        origin="bundle")
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not accepted: {e}") from e
+            moved.arrived(conn, store, digest)
         for rec in recs:
             if rec.body is None:
                 continue
@@ -2456,13 +2453,14 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         # записи и связи совпали, а истории ещё нет: строки import_history тоже ссылаются на пакет изменений
         cs = records.new_changeset(conn, agent=agent, reason=reason)
     at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (cs,)).fetchone()[0] if cs else None
+    texts: dict = {}
     for r in writing:
         if not r.revision.created:
             continue
         _apply_checks(conn, r, at, warnings)
         reasons = (_unconfirmed(conn, r, r.unconfirmed, agent=agent, origin_base=origin_base, at=at)
                    if r.unconfirmed else list(r.reasons))
-        stale = _stale_sources(conn, r)
+        stale = _stale_sources(conn, r, texts)
         if stale:
             reasons.append(("source_changed", stale))
         for why, details in reasons:

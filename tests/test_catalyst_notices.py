@@ -1,5 +1,7 @@
 """What Catalyst says by himself: the offers to spend less (fixed rules, one at a time) and the message about the new
 defaults with its «Вернуть»."""
+from dataclasses import replace
+
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -11,13 +13,13 @@ from amemo.catalyst.offers import Facts
 from amemo.ids import uuid7
 from amemo.maintenance import runs
 from test_catalyst_usage import MINE, add, insert, read
-from test_review_batch import item, kb, recommend, run  # noqa: F401 — kb and run are fixtures
+from test_review_batch import item, kb, run  # noqa: F401 — kb and run are fixtures
 
 URL = "/catalyst/notices"
 SAME = {"Sec-Fetch-Site": "same-origin"}
 OPUS, SONNET = "claude-code:claude-opus-5-5", "claude-code:claude-sonnet-5-5"
-STATE = {"links_weekly": False, "advice_paused": False, "verify_budget": 100, "linker": OPUS, "cards_model": None,
-         "run_when": "day"}
+STATE = {"links_weekly": False, "verify_budget": 100, "linker": OPUS, "cards_model": None, "run_when": "day"}
+FEW = Facts(tokens={"links": 10, "answer": 90}, links=(2, 20))           # links that are rarely kept
 
 
 def found(facts, **st):
@@ -38,8 +40,6 @@ def test_a_rule_speaks_only_of_work_that_costs_and_was_looked_at():
     assert found(Facts(tokens=checks, checks=(19, 20))) == [("clean", {"verify_budget": 100}, {"verify_budget": 30})]
     assert found(Facts(tokens=checks, checks=(18, 20))) == []
     assert found(Facts(tokens=checks, checks=(19, 20)), verify_budget=30) == []
-    assert found(Facts(unread=50)) == [("advice", {"advice_paused": False}, {"advice_paused": True})]
-    assert found(Facts(unread=49)) == found(Facts(unread=50), advice_paused=True) == []
 
 
 def test_a_cheaper_model_is_one_of_the_same_program_only():
@@ -65,9 +65,9 @@ def test_three_whole_weeks_make_the_work_rarer_or_give_it_back():
 
 @pytest.fixture
 def told(kb, monkeypatch):  # noqa: F811
-    """A week of statistics in which two rules hold: nobody reads the advice, and the limit runs out."""
+    """A week of statistics in which two rules hold: the links are rarely kept, and the limit runs out."""
     add(kb, 8 * 24)
-    monkeypatch.setattr(offers, "_facts", lambda *_: Facts(unread=60, weeks=(100, 100, 100)))
+    monkeypatch.setattr(offers, "_facts", lambda *_: replace(FEW, weeks=(100, 100, 100)))
     return kb
 
 
@@ -85,7 +85,8 @@ def said(conn):
 
 def test_one_offer_is_open_and_the_next_comes_after_a_week(told):
     first = said(told)
-    assert first["kind"] == "advice" and first["data"] == {"count": 60} and said(told) == first
+    assert first["kind"] == "links" and first["data"] == {"percent": 10, "kept": 2, "of": 20}
+    assert said(told) == first
     notices.answer(told, first["id"], "no")
     assert said(told) is None
     later(told, 8)
@@ -100,7 +101,7 @@ def test_one_offer_is_open_and_the_next_comes_after_a_week(told):
     assert [n["id"] for n in notices.listing(told)["agreed"]] == [again["id"]]
     later(told, 31)
     third = said(told)
-    assert third["kind"] == "advice"
+    assert third["kind"] == "links"
     notices.answer(told, third["id"], "no")                              # the second time: for good
     later(told, 400)
     assert said(told) is None
@@ -119,7 +120,7 @@ def test_an_answer_never_overrides_what_the_person_set_by_hand(told):
     first = said(told)
     notices.answer(told, first["id"], "later")
     later(told, 8)
-    told.execute("UPDATE maintenance_state SET advice_paused = true")
+    told.execute("UPDATE maintenance_state SET links_weekly = true")
     limit = said(told)
     assert limit["kind"] == "limit" and limit["from"] == {"when": "day"}
     runs.set_when(told, "button")
@@ -131,11 +132,11 @@ def test_an_answer_never_overrides_what_the_person_set_by_hand(told):
 def test_undo_brings_the_old_value_back_and_keeps_the_rule_silent(told):
     first = said(told)
     notices.answer(told, first["id"], "yes")
-    assert runs.state(told)["advice_paused"]
+    assert runs.state(told)["links_weekly"]
     later(told, 400)
     spending.sweep(told)                                                 # an agreement does not grow too old to undo
     notices.answer(told, first["id"], "undo")
-    assert not runs.state(told)["advice_paused"] and notices.listing(told) == {"open": None, "agreed": []}
+    assert not runs.state(told)["links_weekly"] and notices.listing(told) == {"open": None, "agreed": []}
     later(told, 8)
     assert said(told)["kind"] == "limit"
 
@@ -143,22 +144,18 @@ def test_undo_brings_the_old_value_back_and_keeps_the_rule_silent(told):
 def test_the_facts_are_read_from_the_journal_and_the_queue(kb, store, docs, run, monkeypatch):  # noqa: F811
     monkeypatch.setattr(spending, "account", lambda *_: MINE)
     runs.set_executor(kb, "linker", OPUS)
-    (a, ra), (b, rb) = (item(kb, store, docs, n) for n in (1, 2))
-    recommend(kb, run, a, ra)
-    kb.execute("UPDATE catalyst_verdict SET created_at = now() - interval '15 days'")
+    compared, record = item(kb, store, docs, 1)
     insert(kb, "catalyst_verdict", {
-        "id": uuid7(), "run_id": run, "review_item_id": b, "revision_id": rb["revision_id"], "kind": "verdict",
-        "outcome": "confirmed", "reason": "the source says so", "state": "applied", "decided_at": spending.now()})
+        "id": uuid7(), "run_id": run, "review_item_id": compared, "revision_id": record["revision_id"],
+        "kind": "verdict", "outcome": "confirmed", "reason": "the source says so", "state": "applied",
+        "decided_at": spending.now()})
     add(kb, 1)
     for week, percent in ((2, 100), (1, 90), (0, 40)):
         read(kb, 2 + 168 * week, percent, left=-1 - 168 * week)
     assert offers._facts(kb, runs.state(kb), spending.now()) == Facts(
-        tokens={"links": 460}, checks=(1, 1), unread=1, weeks=(100, 90, 40))
+        tokens={"links": 460}, checks=(1, 1), weeks=(100, 90, 40))
     accounts.add(kb, "claude", "Mine", "fixture-key")             # that limit is not the one he spends now
     assert offers._facts(kb, runs.state(kb), spending.now()).weeks == ()
-    # «Пока не искать новые» ends by itself when few wait
-    kb.execute("UPDATE maintenance_state SET advice_paused = true")
-    assert not offers.advice_paused(kb, runs.state(kb)) and not runs.state(kb)["advice_paused"]
 
 
 def test_cards_are_filled_by_the_agreed_model_of_the_same_connection(kb, monkeypatch):  # noqa: F811
@@ -238,7 +235,7 @@ def test_only_the_person_of_this_computer_reads_and_answers(serve, pg, monkeypat
     assert denied.status_code == 403 and contract.check(denied, URL, "get")["code"] == "person_required"
     client.get("/api/v1/session", headers=SAME)
     add(pg, 8 * 24)
-    monkeypatch.setattr(offers, "_facts", lambda *_: Facts(unread=60))
+    monkeypatch.setattr(offers, "_facts", lambda *_: FEW)
     offers.look(pg)
 
     def answer(notice, word):
@@ -246,8 +243,8 @@ def test_only_the_person_of_this_computer_reads_and_answers(serve, pg, monkeypat
         return response.status_code, contract.check(response, URL + "/{id}", "post")
 
     offer = contract.check(client.get(f"/api/v1{URL}", headers=SAME), URL, "get")["open"]
-    assert offer["kind"] == "advice" and offer["seen"] is False
+    assert offer["kind"] == "links" and offer["seen"] is False
     assert answer(offer["id"], "seen")[1]["open"]["seen"] is True
     assert answer(offer["id"], "maybe")[0] == 400 and answer(uuid7(), "yes")[0] == 404
     status, told = answer(offer["id"], "yes")
-    assert status == 200 and told["open"] is None and told["agreed"][0]["to"] == {"advice_paused": True}
+    assert status == 200 and told["open"] is None and told["agreed"][0]["to"] == {"links_weekly": True}

@@ -575,7 +575,7 @@ def queue(kb, store, docs):
         imported = review.insert_item(kb, "atom", other_id, pending.revision_id, "imported", changeset_id=None,
                                       details={"bundle": "подборка 1"}, agent=PERSON,
                                       at=datetime.now(timezone.utc))["id"]
-    (docs / NOTE2).write_text(NOTE2_MD + "\nДобавлено: бетон класса B25.\n", encoding="utf-8")
+    (docs / NOTE2).write_text(NOTE2_MD.replace("заранее", "до монтажа"), encoding="utf-8")
     note = objects.ingest(kb, store, docs, NOTE2, agent=PERSON)
     changed = kb.execute("SELECT id FROM review_item WHERE reason = 'source_changed' AND record_id = %s",
                          (other_id,)).fetchone()[0]
@@ -752,10 +752,13 @@ def test_model_resolves_only_semantic_with_confidence(start, queue, kb):
             "/review/items/{id}/resolve", "post")
 
 
-def test_model_doubt_goes_to_the_person(start, queue):
-    body = contract.check(resolve(start(), queue["semantic"], outcome="uncertain", confidence=0.4),
-                          "/review/items/{id}/resolve", "post")
-    assert body["status"] == "needs_review" and len(body["queued"]) == 1
+@pytest.mark.parametrize("verdict, status, questions", [
+    ({"outcome": "uncertain", "confidence": 0.4}, "draft", 0),
+    ({"outcome": "refuted", "confidence": 0.9}, "needs_review", 1),
+])
+def test_only_a_refutation_of_a_model_asks_the_person(start, queue, verdict, status, questions):
+    body = contract.check(resolve(start(), queue["semantic"], **verdict), "/review/items/{id}/resolve", "post")
+    assert body["status"] == status and len(body["queued"]) == questions
 
 
 def test_item_claimed_by_another_is_403(start, queue, kb):

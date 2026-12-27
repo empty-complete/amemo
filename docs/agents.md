@@ -324,8 +324,8 @@ If **Check with another model** is on, it needs two different models that the ru
 OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them proposals wait.
 
 **Checking drafts against sources.** Turn on **Catalyst verifies records** in Settings → Catalyst. In every background
-pass Catalyst checks model drafts against their sources and advises on the rest of the queue. You decide. It is off by
-default. You can also run the same check yourself, for example every night with cron (with the direct installation in
+pass Catalyst compares the records of programs with their sources. It asks you only when a source says something else.
+It is off by default. You can also run the same check yourself, for example every night with cron (with the direct installation in
 Claude Code):
 
 ```cron

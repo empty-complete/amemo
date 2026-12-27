@@ -138,11 +138,11 @@ def test_another_file_met_by_locate_joins_the_card_by_the_same_ticket(serve, pg,
     assert {f["object"] for f in card["files"]} == {added["id"], second["id"]}
 
 
-def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
+def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_catalyst_can_compare_the_record(
         pg, pg2, monkeypatch, store, store2, docs, tmp_path):
-    """П7.7: подборка без файлов — источник no_file и пункт imported; «Указать» тот же файл — своя сверка даёт ok,
-    пункт закрыт."""
-    from amemo import bundle, lookup
+    """П7.7: подборка без файлов — источник no_file, пункт imported ждёт молча; «Указать» тот же файл — своя сверка
+    даёт ok, и пункт сам переходит Каталисту: запись всё ещё needs_review, закрыть её вопрос может только сравнение."""
+    from amemo import bundle, lookup, review
     from test_bundle_import import OTHER, _export, _prepare, _seed, _source_row
 
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
@@ -151,13 +151,14 @@ def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
     r = bundle.import_(pg2, store2, tmp_path / "bare", agent=OTHER)
     assert _source_row(pg2, refs["@m"]) == ("no_file", None)
     [item] = [q for q in r.queued if q["reason"] == "imported"]
+    assert review.lane(pg2, item["id"]) == "quiet"
     oid = lookup.get(pg2, "atom", refs["@m"])["sources"][0]["object"].split(":", 1)[1]
     elsewhere = tmp_path / "elsewhere" / "заметка.md"
     elsewhere.parent.mkdir()
     shutil.copyfile(docs / "заметка.md", elsewhere)
     moved.bind(pg2, store2, oid, 1, elsewhere, agent="person:ann")
     assert _source_row(pg2, refs["@m"])[0] == "ok"
-    assert pg2.execute("SELECT state FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0] == "done"
+    assert review.item(pg2, item["id"])["state"] == "queued" and review.lane(pg2, item["id"]) == "catalyst"
 
 
 def test_a_known_file_renamed_onto_another_path_is_not_a_new_version_of_it(pg, store, tmp_path):

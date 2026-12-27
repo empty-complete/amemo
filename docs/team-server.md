@@ -605,9 +605,10 @@ more) into a team crystal: `personal_kind`.
 
 A **deviation** has all three parts and says what it concerns: a `supersedes` link to the record or document it
 departs from ("what it was"), `body` (what did not work and why), `description` (what was decided and done) and
-`about`. It is always reviewed by a person: when a person writes it, or confirms a deviation a model wrote, the record
+`about`. Only a person accepts it: when a person writes it, or confirms a deviation a model wrote, the record
 it departs from becomes `superseded` in the same step, in that person's name; the record stays, with the chain in its
-links. A model's deviation stays in review until then. A document is never superseded; the link stays.
+links. A model's deviation from a record a person wrote or confirmed is a question to a person (`needs_review`);
+a deviation from a record of a program asks nobody and stays a draft. A document is never superseded; the link stays.
 
 ### What is new
 
@@ -615,8 +616,9 @@ Every member has a read mark per crystal; for the team crystal it lives on the s
 device. `amemo news [CRYSTAL] [--topic TOPIC] [--all]`, `GET /api/v1/crystals/{id}/news`, the MCP tool `amemo_news`
 and the plugin command `/amemo:news [topic]` list what other people and their models did after the mark: new
 decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision and
-closed questions (`--all` adds notes and every other new record). Your own actions and your models' are never listed.
-The mark of a new member stands at the moment of joining: what was written before is not news. Reading never moves the
+closed questions (`--all` adds notes and every other new record). Your own actions and your models' are never listed,
+nor, in a crystal of your own, records whose author is not known: a program of yours wrote them. The mark of a new
+member stands at the moment of joining: what was written before is not news. Reading never moves the
 mark; only the person does, with `amemo news --read` or `POST /api/v1/crystals/{id}/read` (a model gets 403). In a
 bound repository the agent gets a short summary at the start of a session (at most five lines, once per session); it
 does not move the mark either. `GET /api/v1/crystals` carries the unread count of each crystal; on a member's device

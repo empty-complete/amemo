@@ -139,9 +139,9 @@
       "verifier": "Review queue"
     },
     "verifies": "Catalyst verifies records",
-    "verifies_info": "Checks drafts against sources and advises. You decide.",
+    "verifies_info": "Compares records with sources. Asks if they disagree.",
     "queue": "Review queue",
-    "queue_state": "To check: {{semantic}} · Awaiting advice: {{other}} · Per pass: up to {{budget}}",
+    "queue_state": "Left to compare: {{n}} · Per pass: up to {{budget}}",
     "seen": "answered: {{n}}",
     "run_empty": "no new records",
     "flagged": "Notes against the rules: {{n}}",
