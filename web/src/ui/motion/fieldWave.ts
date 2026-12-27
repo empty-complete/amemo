@@ -51,8 +51,8 @@ const UNIFORMS = [
 ] as const;
 type Uniform = (typeof UNIFORMS)[number];
 
-const LIGHT_INK = [0.16, 0.15, 0.13] as const;
-const DARK_INK = [0.96, 0.95, 0.92] as const;
+const LIGHT_INK: [number, number, number] = [0.16, 0.15, 0.13];
+const DARK_INK: [number, number, number] = [0.96, 0.95, 0.92];
 
 /** The most pixels one frame paints: a soft wave needs no more on a 4K window. */
 const MAX_PIXELS = 3_500_000;
