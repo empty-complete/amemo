@@ -33,6 +33,8 @@ export function MergeDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const target = others.find((c) => c.id === into);
+  // the ones put away move too, so the window names them all; a service of an earlier version counts one number
+  const count = from.atoms_all ?? from.atoms;
   const merge = async () => {
     if (!target) return;
     setBusy(true);
@@ -55,7 +57,7 @@ export function MergeDialog({
       className="modal crymerge"
     >
       <p id="crymerge-text" className="crymerge__text">
-        {t("crystals.merge_text", { name: from.name, count: from.atoms })}
+        {t("crystals.merge_text", { name: from.name, count })}
       </p>
       <div className="crymerge__target">
         <span id="crymerge-into">{t("crystals.merge_into")}</span>
@@ -81,7 +83,7 @@ export function MergeDialog({
           {t("crystals.cancel")}
         </Button>
         <Button size="sm" isPending={busy} isDisabled={!target} onPress={() => void merge()}>
-          {t("crystals.merge_do", { count: from.atoms, into: target?.name ?? "" })}
+          {t("crystals.merge_do", { count, into: target?.name ?? "" })}
         </Button>
       </WindowFoot>
     </Window>

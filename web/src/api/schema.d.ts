@@ -2828,7 +2828,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит) */
+        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит). Убранные, отклонённые и объединённые записи не считаются */
         get: operations["getFolders"];
         put?: never;
         /** folders.create: пустая папка в реестре вместе с родителями; уже есть — 409 folder_exists, неверный путь — 422 folder_invalid; структуру папок меняет только человек (person:), модель — 403 forbidden */
@@ -3596,6 +3596,40 @@ export interface paths {
         put?: never;
         /** folders.move списком: записи refs — в папку folder (null — без папки), все или ни одной в каждом кристалле (записи облачного кристалла, которые знает сервер, переносит сервер — нужна связь); права — как у переноса одной записи; refs — не больше 2000 */
         post: operations["moveRecords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/away": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put records away: they leave the lists, the counts, the search and the map, their text, versions and links stay. refs — at most 2000. Each record on its own: what cannot be put away stays as it was and is named in skipped. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team. Undo — POST /records/back with done */
+        post: operations["putRecordsAway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back records that were put away: the status each had before returns, and so do the links that left with it. A record joined with another is separated again, as POST /records/{ref}/merge/undo does. refs — at most 2000, each record on its own; the rest is named in skipped. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team */
+        post: operations["bringRecordsBack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10775,8 +10809,10 @@ export interface components {
              * @enum {string}
              */
             access?: "read" | "read_write";
-            /** @description Records in the crystal */
+            /** @description Records in use in the crystal: without those put away, refuted or joined with another */
             atoms: number;
+            /** @description Records of every status: so many move with POST /crystals/{id}/merge */
+            atoms_all?: number;
             /** Format: date-time */
             created_at: string;
             /** @description News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown */
@@ -11133,7 +11169,7 @@ export interface components {
                 allowed: string[];
                 personal: string[];
             };
-            /** @description Records of the crystal by kind (every status but rejected); only with ?counts=true */
+            /** @description Records in use in the crystal, by kind; only with ?counts=true */
             counts?: {
                 [key: string]: number;
             };
@@ -11742,9 +11778,9 @@ export interface components {
         };
         FolderTree: {
             folders: components["schemas"]["Folder"][];
-            /** @description Records without a folder, under the author filter */
+            /** @description Records in use without a folder, under the author filter */
             unfiled: number;
-            /** @description Records of the tree, under the author filter */
+            /** @description Records in use (not put away, refuted or joined with another) of the tree, under the author filter */
             total: number;
             /** @description The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own */
             keeper: number;
@@ -11841,6 +11877,11 @@ export interface components {
                 agent: string;
                 by_person: boolean;
             }[];
+            /**
+             * Format: date-time
+             * @description Since when the record is put away; absent on a record in use and on a joined one
+             */
+            away_at?: string;
             /** @description Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into */
             redirected_from?: string;
             versions?: components["schemas"]["RecordVersions"];
@@ -12649,7 +12690,7 @@ export interface components {
             body: "wanted" | "required" | "none";
             widgets: ("sources" | "links" | "around" | "values_table" | "similar" | "children")[];
             editable: boolean;
-            /** @description Сколько записей этого вида */
+            /** @description Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых */
             records?: number;
             /** @description Links the kind requires (required) or recommends, one record picker each in the form */
             links?: {
@@ -13377,6 +13418,18 @@ export interface components {
                 /** @enum {string} */
                 by: "app" | "service";
             } | null;
+        };
+        RecordsAway: {
+            /** @description The records the request changed (atm:…) */
+            done: string[];
+            skipped: {
+                ref: string;
+                /**
+                 * @description missing — no such record here; already — it stands so already; cloud — a record of a connected cloud crystal; joined — joined with another record: it is separated by «back» only, or its separation was refused; busy — a writer holds it, ask again
+                 * @enum {string}
+                 */
+                why: "missing" | "already" | "cloud" | "joined" | "busy";
+            }[];
         };
         RecordsMoved: {
             moved: {
@@ -21460,6 +21513,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecordsMoved"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putRecordsAway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordsAway"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    bringRecordsBack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordsAway"];
                 };
             };
             default: components["responses"]["Problem"];

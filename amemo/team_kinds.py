@@ -99,6 +99,7 @@ def effective(conn: psycopg.Connection, crystal: uuid.UUID | None) -> Rules | No
 def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) -> dict:
     """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений).
     counts — число записей по видам (окно «Виды записей»): count по всему кристаллу, только когда его просят."""
+    from . import records
     rules = effective(conn, crystal)
     row = conn.execute("SELECT changed_at, upgraded_at, server_version FROM crystal_kinds WHERE crystal = %s",
                        (crystal,)).fetchone()
@@ -114,7 +115,7 @@ def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) 
             "upgraded_at": row[1].isoformat() if row and row[1] else None,
             "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)},
             **({"counts": dict(conn.execute("SELECT kind, count(*) FROM atom WHERE crystal = %s "
-                                            "AND status <> 'rejected' GROUP BY kind", (crystal,)).fetchall())}
+                                            f"AND {records.in_use_sql('atom')} GROUP BY kind", (crystal,)).fetchall())}
                if counts else {})}
 
 

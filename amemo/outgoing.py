@@ -30,7 +30,7 @@ from collections.abc import Iterable
 import psycopg
 import rfc8785
 
-from . import authorship, canon, private
+from . import authorship, canon, link_review, private
 from .sync_ids import held
 
 # provenance fields that never leave: where the note came from on this computer and in which earlier base
@@ -173,11 +173,11 @@ def links_of(conn, record: uuid.UUID, *, crystal: uuid.UUID, together: set) -> l
     """The live links from record that leave with it: their other end leaves in the same batch or the crystal holds
     it (sync_ids.held: a row of the crystal, or a record whose version is already there — such a link leaves with
     that wire id, so it is shown and under the digest). A link to a personal record that stays is a chain, refused
-    before: sync.publish."""
+    before: sync.publish. A machine link that rests with an end out of use stays at home (link_review.shown_sql)."""
     rows = conn.execute(
         "SELECT l.rel, l.dst_atom, l.note, l.qualifiers, l.confidence, c.payload FROM link l "
         "LEFT JOIN atom_current c ON c.atom_id = l.dst_atom WHERE l.src_atom = %s AND l.retired_at IS NULL "
-        "ORDER BY l.rel, l.dst_atom, l.id", (record,)).fetchall()
+        f"AND {link_review.shown_sql()} ORDER BY l.rel, l.dst_atom, l.id", (record,)).fetchall()
     there = held(conn, crystal, {r[1] for r in rows} - set(together))
     return [{"rel": rel, "target": f"atm:{dst}", "label": _label(payload), **link_wire(note, q, conf)}
             for rel, dst, note, q, conf, payload in rows if dst in together or dst in there]

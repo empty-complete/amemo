@@ -43,9 +43,25 @@ ROLES = ("linker", "reviewer")
 SOURCES = ("observed", "claimed", "unknown")
 VERDICTS = ("accept", "reject", "defer", "counter")
 INACTIVE = ("rejected", "deprecated", "superseded")
+REPLACED = "superseded"                                # its place is taken: the links pinned to it end for good
 TEXT_FIELDS = ("label", "summary_plain", "body", "description")
 CLAIM_LEASE = timedelta(hours=2)                       # covers the run until the runner seals it
 PUBLISHER = "model:amemo-link-review"                  # agent of the changeset that publishes or hides a link
+
+
+def in_use_sql(edge: str) -> str:
+    """Neither end of a link or a proposal (alias edge) is put away or refuted. Two plain EXISTS: over the whole base
+    PostgreSQL reads the records out of use once, for a few links it looks each end up."""
+    return "(" + " AND ".join(
+        f"NOT EXISTS (SELECT 1 FROM atom {end}_rec WHERE {end}_rec.id = {edge}.{end}_atom "
+        f"AND {end}_rec.status IN ('rejected', 'deprecated'))" for end in ("src", "dst")) + ")"
+
+
+def shown_sql(link: str = "l") -> str:
+    """A reviewed machine link rests while an end of it is out of use: the row stays live (a retired row never comes
+    back, the same proposal is never made twice), every reader of links leaves it out, and it is there again with the
+    record. Links of people stay as they are."""
+    return f"({link}.agent <> '{PUBLISHER}' OR {in_use_sql(link)})"
 
 
 class LinkReviewError(Exception):
@@ -436,14 +452,15 @@ def classify(agent: str, accepted: bool, independent: bool = True) -> str:
 
 def review_classes(conn, link_ids: Iterable | None = None) -> dict[uuid.UUID, str]:
     """{link id: manual | accepted | reviewed | unknown} for active links (all of them, or those among link_ids).
-    Retired links — withdrawn, hidden as stale, replaced — are absent, so pending, rejected and stale decisions never
-    count. A review applied before 0028 has independent NULL and stays accepted."""
+    Retired links — withdrawn, hidden as stale, replaced — and those that rest (shown_sql) are absent, so pending,
+    rejected and stale decisions never count. A review applied before 0028 has independent NULL and stays accepted."""
     sql = ("SELECT l.id, l.agent, "
            "EXISTS (SELECT 1 FROM link_proposal p WHERE p.link_id = l.id AND p.state = 'published' "
            "AND p.link_created), "
            "NOT EXISTS (SELECT 1 FROM link_review r WHERE r.link_id = l.id AND r.outcome = 'applied' "
            "AND r.independent = false) "
-           f"FROM link l WHERE l.retired_at IS NULL AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')}")
+           f"FROM link l WHERE l.retired_at IS NULL AND {shown_sql()} "
+           f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')}")
     params: tuple = ()
     if link_ids is not None:
         sql += " AND l.id = ANY(%s::uuid[])"
@@ -761,7 +778,7 @@ _OUTDATED = """
 EXISTS (SELECT 1 FROM atom a JOIN atom_current c ON c.atom_id = a.id
         WHERE a.id IN (p.src_atom, p.dst_atom)
           AND (c.n <> CASE WHEN a.id = p.src_atom THEN p.src_revision ELSE p.dst_revision END
-               OR a.status = ANY(%(inactive)s)))
+               OR a.status = %(replaced)s))
 """
 
 
@@ -775,15 +792,16 @@ def _void_staged(conn, pids: list, reason: str) -> None:
 
 
 def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
-    """Hide published machine links whose pinned revisions are no longer current (or whose atom became inactive):
-    the link is retired, the decision stays in history as stale, and the linker may propose again on the new
-    revisions. Pending proposals on outdated revisions become stale and their staged verdicts void with
-    stale_revision. Manual links are never touched.
+    """Hide published machine links whose pinned revisions are no longer current (or whose atom was replaced by
+    another): the link is retired, the decision stays in history as stale, and the linker may propose again on the
+    new revisions. Pending proposals on outdated revisions become stale and their staged verdicts void with
+    stale_revision. Manual links are never touched. A record put away or refuted may come back: its links and
+    proposals only rest meanwhile (shown_sql; a reviewer is not given such a proposal).
 
     atoms — only proposals touching these atoms (the writer passes the atom it just changed, inside its own
     transaction); None — the full background sweep over every open proposal."""
     records._require_autocommit(conn)
-    params: dict = {"inactive": list(INACTIVE)}
+    params: dict = {"replaced": REPLACED}
     scope = f" AND {visible_proposal()}"
     if atoms is not None:
         params["atoms"] = [str(a) for a in atoms]
@@ -809,6 +827,40 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
                          "decided_at = now() WHERE id = %s", (pid,))
         _void_staged(conn, [r[0] for r in rows], "stale_revision")
     return {"stale": len(rows), "hidden": hidden}
+
+
+def revive(conn, atom: uuid.UUID) -> int:
+    """amemo 0.1.0a19 retired a published machine link when an end of it went out of use, and the same proposal is never
+    made twice. The record is in use again: a decision about the very texts that stand now gets a new link, since a
+    retired row never comes back. In the caller's transaction; the number of new links."""
+    params = {"atom": atom, "publisher": PUBLISHER, "replaced": REPLACED}
+    retired = ("FROM link_proposal p JOIN link l ON l.id = p.link_id WHERE %(atom)s IN (p.src_atom, p.dst_atom) "
+               "AND p.state = 'stale' AND p.pending_reason = 'stale_revision' AND p.link_created "
+               "AND l.agent = %(publisher)s AND l.retired_at IS NOT NULL")
+    ends = [r[0] for r in conn.execute(f"SELECT DISTINCT unnest(ARRAY[p.src_atom, p.dst_atom]) {retired}", params)]
+    if not ends:
+        return 0
+    _lock_atoms(conn, *ends)                              # no edit lands between the check and the publication
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            f"SELECT p.id, p.rel, p.src_atom, p.dst_atom, p.link_id {retired} AND {in_use_sql('p')} "
+            f"AND {visible_proposal()} AND NOT {_OUTDATED} ORDER BY p.id FOR UPDATE OF p", params).fetchall()
+    made = 0
+    for p in rows:
+        symmetric = p["rel"] in SYMMETRIC
+        if _vetoed(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric) or _active_link(
+                conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric):
+            continue
+        published = _publish(conn, p)
+        if isinstance(published, str):                    # the link would start in a record of a cloud crystal
+            continue
+        link_id, created = published
+        conn.execute("UPDATE link_proposal SET state = 'published', pending_reason = NULL, link_id = %s, "
+                     "link_created = %s WHERE id = %s", (link_id, created, p["id"]))
+        conn.execute("UPDATE link_review SET link_id = %s WHERE proposal_id = %s AND link_id = %s "
+                     "AND outcome = 'applied'", (link_id, p["id"], p["link_id"]))
+        made += 1
+    return made
 
 
 _WORD = re.compile(r"\S+\s*|\s+")

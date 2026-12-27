@@ -35,7 +35,7 @@ _VERDICTS = (
 _LINKS = (
     "SELECT 'linked', p.id, p.decided_at, a.id FROM link_proposal p JOIN link l ON l.id = p.link_id "
     "JOIN atom a ON a.id = l.src_atom WHERE p.state = 'published' AND p.link_created AND l.retired_at IS NULL "
-    f"AND p.decided_at >= %(since)s AND {_OWN}")
+    f"AND {link_review.shown_sql()} AND p.decided_at >= %(since)s AND {_OWN}")
 _MERGES = (
     "SELECT 'merged', m.id, m.created_at, a.id FROM record_merge m JOIN atom a ON a.id = m.survivor "
     f"WHERE m.agent = %(catalyst)s AND m.undone_at IS NULL AND m.created_at >= %(since)s AND {_OWN}")

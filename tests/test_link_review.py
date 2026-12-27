@@ -626,11 +626,69 @@ def test_editing_an_atom_makes_its_pending_proposals_stale_at_once(kb, pair):
     assert link_review.reconcile(kb) == {"stale": 0, "hidden": 0}
 
 
+@pytest.mark.parametrize("away", ["deprecated", "rejected"])
+def test_links_and_proposals_of_a_record_out_of_use_rest_and_are_back_with_it(kb, pair, published, away):
+    """Nothing is retired by it: a retired row never comes back, and a closed proposal is never made again."""
+    from amemo import api, lookup
+    from amemo.maintenance import status
+
+    pid, link_id = published
+    q, a = pair
+    again = link_review.propose(kb, principal=linker(kb), rel="refines", src=end(kb, a, "закладке"),
+                                dst=end(kb, q, "в книге"), reason="it narrows it", rules_version="linking/1")
+    records.commit(kb, [], [{"rel": "example_of", "src": a, "dst": q}], agent=OWNER)      # a link of the person
+
+    def seen():
+        return (sorted(x["rel"] for x in lookup.links(kb, q[4:])), set(link_review.review_classes(kb).values()),
+                api.base(kb)["counts"]["links"], claims.waiting(kb), sum(status._pending(kb).values()))
+
+    whole = seen()
+    assert whole == (["answers", "example_of"], {"manual", "accepted"}, 2, True, 1)
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), away, agent=OWNER)
+    assert seen() == (["example_of"], {"manual"}, 1, False, 0)
+    assert link_review.reconcile(kb) == {"stale": 0, "hidden": 0}                         # nor by the sweep
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), "needs_review", agent=OWNER)
+    assert seen() == whole and proposal_state(kb, pid)[:3] == ("published", None, link_id)
+    assert proposal_state(kb, again["proposal_id"])[0] == "pending"
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), away, agent=OWNER)
+    edit(kb, q, QUESTION + " И утром тоже.")                         # its other end says something else meanwhile
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), "needs_review", agent=OWNER)
+    assert seen() == (["example_of"], {"manual"}, 1, False, 0)
+    assert proposal_state(kb, pid)[:2] == ("stale", "stale_revision")
+
+
+@pytest.mark.parametrize("meanwhile", ["nothing", "edited", "withdrawn"])
+def test_a_link_that_a19_retired_with_its_record_is_back_as_a_new_one(kb, pair, published, meanwhile):
+    """0.1.0a19 retired the link when an end went out of use. «Вернуть» gives the decision a new one while both texts
+    are the reviewed ones and the owner did not withdraw the relation."""
+    from amemo import away
+
+    pid, link_id = published
+    q, a = pair
+    assert away.put_away(kb, [a], agent=OWNER)["done"] == [a]
+    with kb.transaction():
+        link_review._retire(kb, link_id, agent=link_review.PUBLISHER, reason="as 0.1.0a19 did")
+        kb.execute("UPDATE link_proposal SET pending_reason = 'stale_revision' WHERE id = %s", (pid,))
+    assert active_links(kb) == [] and proposal_state(kb, pid)[:3] == ("stale", "stale_revision", link_id)
+    if meanwhile == "edited":
+        edit(kb, q, QUESTION + " И утром тоже.")
+    if meanwhile == "withdrawn":
+        link_review.withdraw(kb, owner=OWNER, rel="answers", src=a, dst=q, reason="не об этом")
+    assert away.bring_back(kb, [a], agent=OWNER)["done"] == [a]
+    if meanwhile != "nothing":
+        assert active_links(kb) == []
+        return
+    [(new, *link)] = active_links(kb)
+    assert new != link_id and link == ["answers", uuid.UUID(a[4:]), uuid.UUID(q[4:]), link_review.PUBLISHER]
+    assert proposal_state(kb, pid) == ("published", None, new, None) and review_rows(kb, pid)[0][4] == new
+    assert link_review.review_classes(kb) == {new: "accepted"}
+
+
 def test_background_sweep_catches_a_change_that_skipped_the_writer(kb, pair, published):
     """A status set outside records (an old client, a restore) is caught by the full sweep, not by a scoped one."""
     pid, link_id = published
     other = note(kb, "other", "Несвязанная заметка.")
-    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (pair[1][4:],))
+    kb.execute("UPDATE atom SET status = 'superseded' WHERE id = %s", (pair[1][4:],))
     assert link_review.reconcile(kb, atoms=[uuid.UUID(other[4:])]) == {"stale": 0, "hidden": 0}
     assert len(active_links(kb)) == 1
     assert link_review.reconcile(kb) == {"stale": 1, "hidden": 1}

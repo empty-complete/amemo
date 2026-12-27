@@ -36,7 +36,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, folders, limits, live, private, records
+from . import authorship, canon, cards, folders, limits, link_review, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -3858,6 +3858,12 @@ def _refuse_other_cloud(conn, name: str, start, crystal) -> None:
                         f"version of it to {name}", code="cloud_elsewhere", status=409)
 
 
+# where the links of a record lead, for the chain of a publication and of its preview: a machine link that rests while
+# its end is put away or refuted takes nothing along
+_SHOWN_ENDS = ("SELECT l.dst_atom FROM link l WHERE l.src_atom = %s AND l.retired_at IS NULL "
+               f"AND {link_review.shown_sql()}")
+
+
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
             digest: str | None = None, transport: Transport | None = None, store=None, mark: bool = True,
             files: dict | None = None) -> dict:
@@ -3918,8 +3924,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         chain: set[uuid.UUID] = set()
         while frontier:
             atom_id = frontier.pop()
-            targets = {r[0] for r in conn.execute(
-                "SELECT dst_atom FROM link WHERE src_atom = %(a)s AND retired_at IS NULL", {"a": atom_id})}
+            targets = {r[0] for r in conn.execute(_SHOWN_ENDS, (atom_id,))}
             body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
             for ref in body_refs(body[0]) if body else []:          # about, derived_from, edition_of, проект, редакции
                 if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
@@ -3991,11 +3996,13 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
                                                 (sorted(chosen | set(copies)),)).fetchall()]
         # only the links whose other end leaves too or the crystal holds (the rule of outgoing.links_of and
-        # queue_units): a link to a record of another cloud crystal stays at home (net-2, read-8 import-second-6)
-        live = conn.execute("SELECT id, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
-                            "ORDER BY id", (sorted(chosen),)).fetchall()
-        ends = held(conn, remote.crystal, {dst for _, dst in live})
-        links = [i for i, dst in live if dst in chosen or dst in documents or dst in ends]
+        # queue_units): a link to a record of another cloud crystal stays at home (net-2, read-8 import-second-6), and
+        # so does a machine link that rests while its end is out of use: nobody sees it now (link_review.shown_sql)
+        live = conn.execute(f"SELECT l.id, l.dst_atom, {link_review.shown_sql()} FROM link l "
+                            "WHERE l.src_atom = ANY(%s) AND l.retired_at IS NULL ORDER BY l.id",
+                            (sorted(chosen),)).fetchall()
+        ends = held(conn, remote.crystal, {dst for _, dst, _ in live})
+        links = [i for i, dst, shown in live if shown and (dst in chosen or dst in documents or dst in ends)]
         body, files, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
         if problem is not None:
             raise SyncError(problem[1], code=problem[0], status=409)
@@ -4009,7 +4016,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                             "sending", code=outgoing.MOVED, status=409)
         # the links left out stay at home for good (read-9 asks-second-0): when the crystal holds their other end
         # later, queue_units does not send them without a click; a later publishing that takes them drops them here
-        _keep_links_home(conn, remote.crystal, add={i for i, _ in live} - set(links), drop=set(links))
+        _keep_links_home(conn, remote.crystal, add={i for i, _, _ in live} - set(links), drop=set(links))
     from .versions import family
     family.settle(conn, chosen)
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")],
@@ -4359,8 +4366,7 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     start = [a for a in start if a not in set(there)]
 
     def targets(atom_id) -> set:
-        out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",
-                                          (atom_id,))}
+        out = {r[0] for r in conn.execute(_SHOWN_ENDS, (atom_id,))}
         body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
         for ref in body_refs(body[0]) if body else []:
             if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
@@ -4445,8 +4451,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     # the links that stay at home (asks-second-0): their other end neither leaves nor is there; publish keeps them
     # out for good, so the window names them. chain — only the chain has their record. A card met above is there: its
     # pair is taken back with the preview, but publish makes it and the link leaves (read-11)
-    live = conn.execute("SELECT DISTINCT src_atom, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
-                        "ORDER BY src_atom, dst_atom", (sorted(chain, key=str),)).fetchall()
+    live = conn.execute("SELECT DISTINCT l.src_atom, l.dst_atom FROM link l WHERE l.src_atom = ANY(%s) "
+                        f"AND l.retired_at IS NULL AND {link_review.shown_sql()} ORDER BY l.src_atom, l.dst_atom",
+                        (sorted(chain, key=str),)).fetchall()
     ends = held(conn, remote.crystal, {dst for _, dst in live})
     home = [(src, dst) for src, dst in live
             if dst not in chain and dst not in docs_chain and dst not in met and dst not in ends]

@@ -7,7 +7,7 @@ import uuid
 import pytest
 
 import contract
-from amemo import db, link_review, records
+from amemo import away, db, derived, link_review, records
 from amemo.records import Item
 from test_service_core import tokens_file
 
@@ -153,6 +153,22 @@ def test_molecule_journey_and_versions(serve, kb, pg):
     view = contract.check(client.get(f"{V1}/molecules/{mid}"), "/molecules/{id}")
     assert [h["action"] for h in view["history"]] == ["create", "add", "remove", "dissolve", "restore", "update"]
     assert pg.execute("SELECT count(*) FROM link").fetchone()[0] == links_before          # no edges invented
+
+
+def test_a_group_leaves_out_a_machine_link_that_rests(serve, kb, pg):
+    """A link found by review rests while its end is put away (link_review.shown_sql): the group keeps the record."""
+    records.commit(pg, [], [{"rel": "refines", "src": kb["lone"], "dst": kb["a"]}], agent=link_review.PUBLISHER)
+    client, pair = person(serve()), [kb["a"], kb["lone"]]
+    group = client.post(f"{V1}/molecules", json={"name": "Пара", "rationale": "r", "members": pair}).json()
+
+    def links():
+        view = contract.check(client.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
+        assert len(view["members"]) == 2
+        return [x["rel"] for x in view["links"]], len(derived.molecule_edges(pg, [uuid.UUID(r[4:]) for r in pair]))
+
+    assert links() == (["refines"], 1)
+    assert away.put_away(pg, [kb["lone"]], agent=OWNER)["skipped"] == [] and links() == ([], 0)
+    assert away.bring_back(pg, [kb["lone"]], agent=OWNER)["skipped"] == [] and links() == (["refines"], 1)
 
 
 def test_private_records_are_hidden_from_others(serve, kb, pg, tmp_path):

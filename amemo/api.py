@@ -811,7 +811,14 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         "merge": merge,
         # отметки «это разные» (утверждение модели или решение человека); человек может снять любую (H3 рецензии)
         "distinct": duplicates.marks_of(conn, record_id),
-    } | _versions_of(conn, record_id, agent)
+    } | _away_at(conn, record_id) | _versions_of(conn, record_id, agent)
+
+
+def _away_at(conn: psycopg.Connection, record_id: uuid.UUID) -> dict:
+    """{"away_at": …} у убранной записи (в том числе отклонённой проверкой); у объединённой — merge."""
+    row = conn.execute("SELECT status_changed_at FROM atom WHERE id = %s AND status IN ('deprecated', 'rejected')",
+                       (record_id,)).fetchone()
+    return {"away_at": _iso(row[0])} if row else {}
 
 
 def _versions_of(conn: psycopg.Connection, record_id: uuid.UUID, agent: str | None) -> dict:
@@ -1807,9 +1814,10 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {mine.format('a')}) AS atoms, "
+            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {records.in_use_sql('a')} "
+            f"AND {mine.format('a')}) AS atoms, "
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
-            "(SELECT count(*) FROM link l WHERE retired_at IS NULL "
+            f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {link_review.shown_sql()} "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
             f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links, "
             f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} "
@@ -2021,6 +2029,20 @@ def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str, may_cr
     refs, folder = [_ref(r) for r in _chosen(refs)], _str(folder, "folder")
     moved = _move_folder(conn, refs, folder, agent=agent, may_create=may_create, store=store, create=create)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
+
+
+def records_away(conn: psycopg.Connection, refs, *, agent: str) -> dict:
+    """«Убрать» записи (amemo/away.py): RecordsAway — done и skipped с причиной, каждая запись сама по себе."""
+    from . import away
+    _merge_person(agent, "puts records away")
+    return away.put_away(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
+
+
+def records_back(conn: psycopg.Connection, refs, *, agent: str) -> dict:
+    """«Вернуть» убранные записи: RecordsAway; объединённая отделяется, как у merge_undo_record."""
+    from . import away
+    _merge_person(agent, "brings records back")
+    return away.bring_back(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
 
 
 # --- кристаллы ---

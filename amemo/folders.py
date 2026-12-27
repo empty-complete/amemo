@@ -313,7 +313,8 @@ def _order(path: str) -> tuple:
 
 def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: str | None = None,
          owner: str | None = None) -> dict:
-    """Дерево папок: реестр вместе с путями записей. count — по вложенности (запись в a/b учтена и в a).
+    """Дерево папок: реестр вместе с путями записей. count — по вложенности (запись в a/b учтена и в a); убранные,
+    отклонённые и объединённые записи не считаются, но их папка остаётся в дереве (records.in_use_sql).
 
     Ответ: folders (path, name, count, children — по имени), unfiled — записи без папки, total — все записи,
     keeper — заметки Каталиста (у них свой узел в библиотеке).
@@ -328,7 +329,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     if crystal is not None:
         where.append("a.crystal = %(crystal)s")
         params["crystal"] = crystal
-    chosen: list[str] = []
+    chosen: list[str] = [records.in_use_sql("a")]
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, chosen, params)
     counted: list[str] = []
     whole: list[str] = []                   # the total: every record once, wherever its versions lie
@@ -352,7 +353,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
         f"{paths.replace('false, false', 'false, false, 0::bigint')}"
         f"SELECT a.folder, count(*) FILTER (WHERE {' AND '.join(['a.chosen', *counted])}), bool_or({on}), true, "
         f"count(*) FILTER (WHERE {' AND '.join(['a.chosen', *whole])}) "
-        f"FROM (SELECT a.id, a.folder, a.crystal, CASE WHEN {on} THEN {' AND '.join(chosen) or 'true'} END AS chosen "
+        f"FROM (SELECT a.id, a.folder, a.crystal, CASE WHEN {on} THEN {' AND '.join(chosen)} END AS chosen "
         f"FROM atom a WHERE {visible} OFFSET 0) a GROUP BY a.folder",
         params,
     ).fetchall()
@@ -379,7 +380,8 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
             for p, n in under.items():
                 if n > 1:
                     twice[p] = twice.get(p, 0) + n - 1
-    keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {visible} AND {on} AND {keeper}", params).fetchone()[0]
+    keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {visible} AND {on} AND {records.in_use_sql('a')} "
+                           f"AND {keeper}", params).fetchone()[0]
     main = crystal is None or conn.execute("SELECT %s = amemo_main_crystal()", (crystal,)).fetchone()[0]
     counts: dict[str, int] = {}
     here: set[str] = set()          # папки с записями этого кристалла (и их родители)

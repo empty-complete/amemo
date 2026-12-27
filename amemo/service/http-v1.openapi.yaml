@@ -2658,7 +2658,7 @@ paths:
     get:
       tags: [read]
       operationId: getFolders
-      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит)"
+      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит). Убранные, отклонённые и объединённые записи не считаются"
       parameters:
         - { $ref: "#/components/parameters/Crystal" }
         - { $ref: "#/components/parameters/AuthorScope" }
@@ -3530,6 +3530,44 @@ paths:
                 create: { type: boolean, default: true, description: "false — in a cloud crystal only a folder it already has, also for its administrator: the default folder of new notes is not made there (404 folder_not_found)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordsMoved" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/away:
+    post:
+      tags: [write]
+      operationId: putRecordsAway
+      summary: "Put records away: they leave the lists, the counts, the search and the map, their text, versions and links stay. refs — at most 2000. Each record on its own: what cannot be put away stays as it was and is named in skipped. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team. Undo — POST /records/back with done"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              additionalProperties: false
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1, maxItems: 2000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordsAway" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/back:
+    post:
+      tags: [write]
+      operationId: bringRecordsBack
+      summary: "Bring back records that were put away: the status each had before returns, and so do the links that left with it. A record joined with another is separated again, as POST /records/{ref}/merge/undo does. refs — at most 2000, each record on its own; the rest is named in skipped. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              additionalProperties: false
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1, maxItems: 2000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordsAway" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /records/{ref}/folder:
@@ -10906,7 +10944,8 @@ components:
         main: { type: boolean }
         purpose: { type: string, enum: [inbox, agent_inbox, catalyst], description: Stable personal destination for this owner }
         access: { type: string, enum: [read, read_write], description: "What the calling program may do here; the person does not get this field" }
-        atoms: { type: integer, description: "Records in the crystal" }
+        atoms: { type: integer, description: "Records in use in the crystal: without those put away, refuted or joined with another" }
+        atoms_all: { type: integer, description: "Records of every status: so many move with POST /crystals/{id}/merge" }
         created_at: { type: string, format: date-time }
         unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown" }
         remote:
@@ -11145,7 +11184,7 @@ components:
         changed_at: { type: [string, "null"], format: date-time }
         upgraded_at: { type: [string, "null"], format: date-time, description: "The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. A queued record of a kind outside the list is rejected and stays with its author" }
         defaults: { type: object, required: [allowed, personal], properties: { allowed: { type: array, items: { type: string } }, personal: { type: array, items: { type: string } } } }
-        counts: { type: object, additionalProperties: { type: integer }, description: "Records of the crystal by kind (every status but rejected); only with ?counts=true" }
+        counts: { type: object, additionalProperties: { type: integer }, description: "Records in use in the crystal, by kind; only with ?counts=true" }
 
     ProjectList:
       type: object
@@ -11527,8 +11566,8 @@ components:
       required: [folders, unfiled, total, keeper]
       properties:
         folders: { type: array, items: { $ref: "#/components/schemas/Folder" } }
-        unfiled: { type: integer, description: "Records without a folder, under the author filter" }
-        total: { type: integer, description: "Records of the tree, under the author filter" }
+        unfiled: { type: integer, description: "Records in use without a folder, under the author filter" }
+        total: { type: integer, description: "Records in use (not put away, refuted or joined with another) of the tree, under the author filter" }
         keeper: { type: integer, description: "The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own" }
 
     SourceView:
@@ -11617,6 +11656,7 @@ components:
               reason: { type: string }
               agent: { type: string }
               by_person: { type: boolean }
+        away_at: { type: string, format: date-time, description: "Since when the record is put away; absent on a record in use and on a joined one" }
         redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
         versions: { $ref: "#/components/schemas/RecordVersions" }
         version_count: { type: integer, minimum: 0, description: "How many versions «Версии» lists for this login, over all lines, without the technical ones (a service from 0.1.0a20). Here and not only in versions: a record without another version has no versions block" }
@@ -12366,7 +12406,7 @@ components:
         body: { type: string, enum: [wanted, required, none] }
         widgets: { type: array, items: { type: string, enum: [sources, links, around, values_table, similar, children] } }
         editable: { type: boolean }
-        records: { type: integer, description: "Сколько записей этого вида" }
+        records: { type: integer, description: "Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых" }
         links:
           type: array
           description: "Links the kind requires (required) or recommends, one record picker each in the form"
@@ -12958,6 +12998,19 @@ components:
             reason: { type: string, description: "Ошибка установки как есть (текст службы или приложения)" }
             by: { type: string, enum: [app, service] }
 
+    RecordsAway:
+      type: object
+      required: [done, skipped]
+      properties:
+        done: { type: array, items: { type: string }, description: "The records the request changed (atm:…)" }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [ref, why]
+            properties:
+              ref: { type: string }
+              why: { type: string, enum: [missing, already, cloud, joined, busy], description: "missing — no such record here; already — it stands so already; cloud — a record of a connected cloud crystal; joined — joined with another record: it is separated by «back» only, or its separation was refused; busy — a writer holds it, ask again" }
     RecordsMoved:
       type: object
       required: [moved, count]
