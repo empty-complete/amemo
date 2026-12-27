@@ -149,8 +149,8 @@ other records.
   of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
-- **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
-  **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
+- **Duplicates.** **Find duplicates** in Review says how many similar pairs it found and opens them: **Merge**,
+  **Different** or **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
 - **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.

@@ -571,6 +571,13 @@
 .dupscan__text {
   overflow-wrap: anywhere;
 }
+@media (pointer: coarse) {
+  .dupscan__text .linkbtn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
 /* the search takes the row, «Фильтры» sits at its end; the choices open in a panel */
 .rfilters {
   flex-wrap: nowrap;
