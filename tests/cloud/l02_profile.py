@@ -84,7 +84,7 @@ def plans(text, name, n=14):
     for q, got in sorted(found.items(), key=lambda x: -sum(d for d, _ in x[1]))[:n]:
         got.sort(key=lambda g: g[0])
         log(f"=== {sum(d for d, _ in got):.0f} ms in {len(got)} calls: {q}")
-        log(got[-1][1][:5000])
+        log(re.sub(r"Query Parameters: .*", "", got[-1][1])[:6000])
     log("::endgroup::")
 
 
