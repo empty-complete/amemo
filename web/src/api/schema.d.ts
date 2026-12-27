@@ -20068,12 +20068,13 @@ export interface operations {
                     survivor: string;
                     /** @description The record that becomes superseded */
                     retired: string;
-                    /** @description The person's merged text over the proposal: label, aliases, summary_plain, body */
+                    /** @description The person's merged text over the proposal: label, aliases, summary_plain, body, description (the second text of a kind that names it, as a deviation does) */
                     text?: {
                         label?: Record<string, never>;
                         aliases?: string[];
                         summary_plain?: Record<string, never> | null;
                         body?: Record<string, never> | null;
+                        description?: Record<string, never> | null;
                     };
                     /**
                      * Format: uuid

@@ -37,7 +37,7 @@ from .ids import uuid7
 
 LIVE = duplicates.LIVE
 REDIRECT = "merged_into"
-EDITABLE = ("label", "aliases", "summary_plain", "body")      # что человек правит в объединённом тексте
+EDITABLE = ("label", "aliases", "summary_plain", "body", "description")     # что человек правит в объединённом тексте
 RULES = ("same_name", "other_name", "initials", "meaning", "chosen")
 CATALYST = "model:amemo-catalyst"      # агент самой программы (identity.SERVICE_PREFIX): клиент им не назовётся
 # порядок статусов по проверенности: объединение моделью не поднимает статус остающейся выше меньшего из двух
@@ -174,7 +174,9 @@ def _value_name(v) -> str:
 def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) -> dict:
     """План объединения тел: body — объединённое тело; conflicts — [{field, survivor, retired}] одиночных значений,
     которые различаются и ещё не выбраны (choices: {поле: "survivor" | "retired"}); changes — поля, которые у
-    остающейся изменятся; left — поля второй записи, которые останутся только в её истории (ключ, происхождение)."""
+    остающейся изменятся; left — поля второй записи, которые останутся только в её истории (ключ, происхождение).
+    Слова из description обеих — в body, как при правке (search.one_text): человек видит весь текст."""
+    a, b = search.one_text(a), search.one_text(b)
     choices = choices or {}
     body = {k: v for k, v in a.items() if k != "ref"}
     conflicts: list[dict] = []
@@ -293,7 +295,7 @@ def merged_body(a: dict, b: dict, a_ref: str, b_ref: str) -> dict:
 
 
 def _with_text(body: dict, text: dict) -> dict:
-    """Правка человека поверх предложенного: label, aliases, summary_plain, body (None или пусто — поля нет)."""
+    """Правка человека поверх предложенного: поля EDITABLE (None или пусто — поля нет)."""
     if not isinstance(text, dict) or set(text) - set(EDITABLE):
         raise MergeError(f"text: an object with only {', '.join(EDITABLE)} is required", code="merge_text")
     out = dict(body)
@@ -326,6 +328,7 @@ COMPARED = tuple(f for f in FIELD_RULES if f not in ("ref", "kind"))
 
 def compare(a: dict, b: dict) -> tuple[list[str], list[str]]:
     """Поля, равные и различные у двух тел (из COMPARED, только заполненные хотя бы у одного)."""
+    a, b = search.one_text(a), search.one_text(b)
     same, differs = [], []
     for field in COMPARED:
         va, vb = a.get(field), b.get(field)
@@ -538,6 +541,9 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
                 body.pop("sources")
         if text is not None:
             body = _with_text(body, text)
+        was = {k: v for k, v in pa.items() if k != "ref"}
+        if _key(body) == _key(search.one_text(was)):
+            body = was                        # слова те же: они остаются, где были, и новой ревизии нет
         body = legacy_entities.as_atom_payload(body)
         planned = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=rows[a][2])
         records._prepare_body(conn, planned, {})

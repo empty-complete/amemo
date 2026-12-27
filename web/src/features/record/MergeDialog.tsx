@@ -32,6 +32,14 @@ function slotOf(value: Lang | undefined, lang: string): string {
   return Object.keys(value)[0] ?? lang;
 }
 
+/** The merged text with one language of it as the person left it; the other language stays. Nothing left — null. */
+function edited(value: Lang | undefined, slot: string, text: string): Lang | null {
+  const out: Lang = { ...value };
+  if (text.trim()) out[slot] = text;
+  else delete out[slot];
+  return Object.keys(out).length ? out : null;
+}
+
 /** «Название · 15 декабря 2026 г., 00:19» — две записи с одним названием различаются временем создания. */
 function When({ ref_ }: { ref_: string }) {
   const { i18n } = useTranslation();
@@ -117,13 +125,17 @@ export function MergeDialog({
   const retired = other ? (survivor === current.ref ? other.ref : current.ref) : "";
   const preview = useQuery(dup.preview(survivor, retired));
   const body = preview.data?.body as
-    | { label?: Lang; aliases?: string[]; summary_plain?: Lang; body?: Lang }
+    | { label?: Lang; aliases?: string[]; summary_plain?: Lang; body?: Lang; description?: Lang }
     | undefined;
   const slot = slotOf(body?.label, i18n.language);
+  const longSlot = slotOf(body?.body, slot);
+  // a deviation has a second text with a name of its own; in any other record its words stand in the text
+  const decidedSlot = slotOf(body?.description, slot);
   const [label, setLabel] = useState("");
   const [aliases, setAliases] = useState("");
   const [summary, setSummary] = useState("");
   const [long, setLong] = useState("");
+  const [decided, setDecided] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [choices, setChoices] = useState<Record<string, "survivor" | "retired">>({});
@@ -136,8 +148,9 @@ export function MergeDialog({
     setLabel(body.label?.[slot] ?? "");
     setAliases((body.aliases ?? []).join("\n"));
     setSummary(body.summary_plain?.[slot] ?? "");
-    setLong(body.body?.[slot] ?? "");
-  }, [body, slot]);
+    setLong(body.body?.[longSlot] ?? "");
+    setDecided(body.description?.[decidedSlot] ?? "");
+  }, [body, slot, longSlot, decidedSlot]);
   const names = useMemo(
     () => ({ [current.ref]: current.label, ...(other ? { [other.ref]: other.label } : {}) }),
     [current, other],
@@ -163,10 +176,9 @@ export function MergeDialog({
         .split("\n")
         .map((a) => a.trim())
         .filter(Boolean),
-      summary_plain: summary.trim() ? { ...(body.summary_plain ?? {}), [slot]: summary.trim() } : null,
-      ...(body.body || long.trim()
-        ? { body: long.trim() ? { ...(body.body ?? {}), [slot]: long } : null }
-        : {}),
+      summary_plain: edited(body.summary_plain, slot, summary.trim()),
+      ...(body.body || long.trim() ? { body: edited(body.body, longSlot, long) } : {}),
+      ...(body.description ? { description: edited(body.description, decidedSlot, decided) } : {}),
     };
     setBusy(true);
     setError(null);
@@ -256,8 +268,21 @@ export function MergeDialog({
               )}
               {(body?.body || long) && (
                 <label className="merge__field">
-                  <span className="merge__lbl">{t("merge.body")}</span>
+                  <span className="merge__lbl">
+                    {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
+                  </span>
                   <textarea className="fld" rows={6} value={long} onChange={(e) => setLong(e.target.value)} />
+                </label>
+              )}
+              {body?.description && (
+                <label className="merge__field">
+                  <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
+                  <textarea
+                    className="fld"
+                    rows={4}
+                    value={decided}
+                    onChange={(e) => setDecided(e.target.value)}
+                  />
                 </label>
               )}
             </>
