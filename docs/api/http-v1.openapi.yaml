@@ -618,12 +618,12 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/find/apply:
     post:
-      summary: "«Принять»: the offered files (the ids of other of documentFind) are added from their places and become files of their cards, as by «Ещё файл». An unknown or old offer — 409 ticket_unavailable; a file that changed since — 409 other_file. Only a person."
+      summary: "«Принять»: the offered files (the ids of other of documentFind) are added from their places and become files of their cards, as by «Ещё файл». The file that was not found is neither looked for nor counted any more; its card and quotes stay. no — «Нет»: these files are not offered again. An unknown or old offer — 409 ticket_unavailable; a file that changed since — 409 other_file. Only a person."
       operationId: documentFindApply
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string", "format": "uuid"}}}}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ids": {"type": "array", "maxItems": 200, "items": {"type": "string", "format": "uuid"}}, "no": {"type": "array", "maxItems": 200, "items": {"type": "string", "format": "uuid"}}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "integer"}, "quotes": {"$ref": "#/components/schemas/QuotesFound"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "integer"}, "quotes": {"$ref": "#/components/schemas/QuotesFound"}, "declined": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/held:
     get:
@@ -649,7 +649,7 @@ paths:
       tags: [maintenance]
       parameters: [{"name": "digest", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["deleted", "left"], "properties": {"deleted": {"type": "integer"}, "left": {"type": "integer", "description": "Files that still wait for a place"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/check:
     post:

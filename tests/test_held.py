@@ -111,7 +111,7 @@ def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keep
     assert got.status_code == 409 and got.json()["code"] == "records" and got.json()["count"] == 1
     assert len(_held_files(tmp_path)) == 2
     other = rows[two["id"]]["digest"]
-    assert again.delete(f"/api/v1/documents/held/{other}").json() == {"deleted": 1}
+    assert again.delete(f"/api/v1/documents/held/{other}").json() == {"deleted": 1, "left": 1}
     assert len(_held_files(tmp_path)) == 1
     # «Сохранить»: the held bytes go to «Загрузки», the store of copies stays empty
     assert again.post("/api/v1/documents/held/save", json={}).json() == {"saved": 1}
@@ -122,7 +122,7 @@ def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keep
     rows = {r["object"]: r for r in again.get("/api/v1/documents").json()["items"]}
     assert rows[one["id"]]["state"] == "in_place"
     # «Удалить» touches only rows «Без места»
-    assert again.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 0}
+    assert again.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 0, "left": 0}
 
 
 def test_p6_4_the_ticket_of_pick_folder_works_once(serve, pg, tmp_path):
@@ -160,7 +160,7 @@ def test_a_held_file_deleted_later_does_not_stop_the_snapshot(serve, pg, dsn, tm
     client = _client(serve, tmp_path)
     dropped = _drop(client, "удалённый.pdf", _pdf("deleted"))
     digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[dropped["id"]]["digest"]
-    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1, "left": 0}
     made = backup.snapshot(dsn, tmp_path / "objects", tmp_path / "snapshots", docs=tmp_path / "docs",
                            held=tmp_path / "state")
     assert "held" not in made and len(made["objects"]["missing"]) == 1       # held is listed only when not empty
@@ -178,7 +178,7 @@ def test_a_dropped_file_goes_only_to_the_person_until_for_ai(serve, pg, tmp_path
         got = model.get(url)
         assert got.status_code == 403 and got.json()["code"] == "person_required", url
     digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
-    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1, "left": 0}
     got = model.get(urls[1])
     assert got.status_code == 403 and got.json()["code"] == "person_required"
 
@@ -190,7 +190,7 @@ def test_after_delete_the_row_says_not_found_and_never_copy(serve, pg, tmp_path,
     client = _client(serve, tmp_path)
     oid = _drop(client, "черновик.pdf", _pdf("draft"))["id"]
     digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
-    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1, "left": 0}
     row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
     assert row["state"] == "not_found"
 
