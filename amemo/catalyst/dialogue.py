@@ -171,6 +171,12 @@ def _record_kinds(conn, target):
                        and (not allowed or allowed.allowed is None or k in allowed.allowed)]
 
 
+def _own_crystal(conn, target):
+    """An offer of the chat goes into an own crystal: one with a server Catalyst only reads (rights.choose)."""
+    if conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
+        raise Refused("catalyst_reads_cloud", 403)
+
+
 def propose(conn, registry, owner, login, job, body):
     if set(body) - {"mode", "finding", "source", "text", "links", "kind"} or body.get("mode") not in ("edit", "create"):
         raise Refused("invalid_proposal")
@@ -202,14 +208,13 @@ def propose(conn, registry, owner, login, job, body):
         author = next((s for s in state["steps"] if s["role"] == "dialectician" and s["state"] == "completed"
                        and any(v["claim"] == text for v in s["result"]["findings"])), reviewer)
         principal = owner.partition("/")[2]
-        target = UUID(src["crystal"]) if body["mode"] == "edit" else destinations.assignments(conn, principal).get("agent_inbox")
-        if target is None:
-            raise Refused("destination_unavailable", 403)
+        target = UUID(src["crystal"]) if body["mode"] == "edit" else destinations.ensure(conn, principal)["agent_inbox"]
         dest = str(target)
         with scope.operation(conn, principal, selection=scope.Selection(crystals=frozenset({target})),
                              epoch=row["snapshot"]["epoch"], service=True):
-            if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
+            if target not in visibility.current():
                 raise Refused("destination_unavailable", 403)
+            _own_crystal(conn, target)
             rules = orchestrator.pinned_rules(conn, target)
             kinds = _record_kinds(conn, target) if body["mode"] == "create" and not literature else []
             if body.get("kind", "note") not in kinds and "kind" in body:
@@ -352,9 +357,9 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                     record["payload"]["sources"] = pinned
         with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
             active = conn.execute("SELECT id FROM crystal WHERE id=%s AND retired_at IS NULL FOR UPDATE", (target,)).fetchone()
-            if not active or target not in visibility.current() or conn.execute(
-                    "SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
+            if not active or target not in visibility.current():
                 raise Refused("destination_unavailable", 403)
+            _own_crystal(conn, target)
             from .research import card_for
             with rights.pressed(conn, [target]):          # the person pressed «save»: written as theirs
                 for source in record["payload"].get("sources") or []:

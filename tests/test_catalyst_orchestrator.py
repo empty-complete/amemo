@@ -10,6 +10,7 @@ from amemo.catalyst import credits, evidence, recovery, tariffs
 from amemo.catalyst.dispatch import Refused
 from amemo.maintenance.attest import ModelEvidence
 from amemo.ontology import registry as ontology
+from maintenance_support import cloud
 
 URL = "/api/v1/catalyst/dialogue"
 
@@ -342,6 +343,27 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     assert pg.execute("SELECT payload->'body'->>'en' FROM atom_revision WHERE id=%s", (result["revision"],)).fetchone() == ("😀 same replacement",)
     assert pg.execute("SELECT count(*) FROM atom_revision WHERE atom_id=%s", (source["atom"],)).fetchone() == (2,)
     assert credits.revisions(pg,[result["revision"]])[result["revision"]]["writer"] == "person:ann"
+
+
+def test_an_edit_of_a_cloud_record_is_refused_as_only_read_and_a_new_record_has_its_own_crystal(dialogue_run, pg):
+    """He reads a cloud crystal by the rule: nothing is closed, and the refusal must not send the person to open it."""
+    client, state, body, _, _ = dialogue_run
+    recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    lab = cloud(pg, *(f"atm:{atom_id}" for atom_id in ids))
+    sources = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    context = {**body["context"], "scope": {"atoms": ids, "crystals": [lab]}, "sources": sources}
+    job = URL + "/" + client.post(URL, json={**body, "context": context}).json()["id"]
+    while tick(state):
+        pass
+    refused = client.post(job + "/proposal", json={"mode": "edit", "finding": 0, "text": "replacement"})
+    assert (refused.status_code, refused.json()["code"]) == (403, "catalyst_reads_cloud"), refused.text
+    # the crystal for new records is made when it is missing, as for every other writer: nothing is closed there either
+    pg.execute("DELETE FROM catalyst_destination WHERE purpose='agent_inbox'")
+    offer = client.post(job + "/proposal", json={"mode": "create", "finding": 0})
+    assert offer.status_code == 200, offer.text
+    inbox, = pg.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox'").fetchone()
+    assert offer.json()["destination"] == str(inbox) != lab
 
 
 def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):
