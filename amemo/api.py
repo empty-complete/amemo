@@ -4128,11 +4128,13 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
             for i, proposal in enumerate(proposals):
                 payload = proposal.get("payload") if isinstance(proposal, dict) else None
-                if isinstance(payload, dict) and (refs := list(textform.links(payload))):
+                # человек сошлётся и на свою личную запись: его текст из-за ссылки не возвращается, как и здесь
+                if isinstance(payload, dict) and not agent.startswith("person:") and \
+                        (refs := list(textform.links(payload))):
                     added = cloud_scope.added_links(conn, proposal, refs)
                     if targets := [link for link in added if not link.ref.startswith("@")]:
                         addresses[i] = targets
-                    if not agent.startswith("person:") and any(link.ref.startswith("@") for link in added) and \
+                    if any(link.ref.startswith("@") for link in added) and \
                             not sync.server_has(conn, remote.crystal, "batch_text_links"):
                         raise BadRequest("This server needs the record first. Create it in this crystal, "
                                          "then link it by its atm: id.")

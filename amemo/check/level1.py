@@ -33,7 +33,7 @@ import re
 import uuid
 from collections import Counter
 from collections.abc import Collection, Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -212,7 +212,7 @@ def _cloud_links(conn, crystal, refs: set[str], *, program: str, forwarding=Fals
     from ..versions import store
     if not refs or not store.is_cloud(conn, crystal):
         return {}
-    with nullcontext() if program.startswith("person:") else _link_reader(conn, program=program):
+    with _link_reader(conn, program=program):
         named = {r: rid for r in refs if (rid := records.parse_ref(r)[1]) is not None}
         own = visible_text_refs(conn, named.keys())
         if forwarding:
@@ -228,7 +228,7 @@ def _cloud_links(conn, crystal, refs: set[str], *, program: str, forwarding=Fals
 
 
 def forwarded_text_refs(conn, crystal, refs: set[str], agent: str) -> set[str]:
-    """Адреса, которые откроются в облачном кристалле после перевода id при отправке."""
+    """Адреса из текста программы, которые откроются в облачном кристалле после перевода id при отправке."""
     valid = set()
     for ref in refs:
         try:
@@ -236,7 +236,7 @@ def forwarded_text_refs(conn, crystal, refs: set[str], agent: str) -> set[str]:
         except RecordError:
             continue
         valid.add(ref)
-    with visibility.using([crystal]) if agent.startswith("person:") else _link_reader(conn, crystal, program=agent):
+    with _link_reader(conn, crystal, program=agent):
         here = set(visible_text_refs(conn, valid))
     return here | _cloud_links(conn, crystal, valid - here, program=agent, forwarding=True).keys()
 

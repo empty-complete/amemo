@@ -145,7 +145,7 @@ def forwarding(monkeypatch, crystal):
 
 
 @pytest.mark.parametrize("agent", [PERSON, BOT])
-def test_forwarding_checks_only_new_addresses_against_the_cloud_crystal(kb, monkeypatch, agent):
+def test_forwarding_checks_the_new_addresses_of_a_program_against_the_cloud_crystal(kb, monkeypatch, agent):
     lab = cloud_crystal(kb)
     mine, unpublished = thing(kb, "North Hall"), thing(kb, "South Hall")
     there = twin(kb, mine, lab)
@@ -159,6 +159,10 @@ def test_forwarding_checks_only_new_addresses_against_the_cloud_crystal(kb, monk
         proposal = {"target": "atom", "record_id": str(rid), "base_revision": 1, "payload": payload}
         api.submit(kb, None, None, agent=agent, proposals=[proposal], outside=agent == BOT)
 
+    if agent == PERSON:                 # their own text is never sent back over a link
+        edit(f"{old} and {old}")
+        assert len(sent) == 1
+        return
     with pytest.raises(problems.Problem) as refused:
         edit(f"{old} and {old}")
     assert refused.value.code == "check_rejected"
