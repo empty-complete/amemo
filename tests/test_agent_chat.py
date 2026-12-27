@@ -362,6 +362,11 @@ def test_keeper_status_reflects_real_background_runs_and_missing_client(client, 
         runs.finish(pg, run, state="failed", reason="timeout")
         runs.set_result(pg, "failed", ["timeout"])
     assert state() == {"state": "background_error", "reason": "timeout"}
+    for reason in runs.AGREED:                             # the person said so; then a pass waits for the week
+        run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
+        runs.finish(pg, run, state="skipped", reason=reason)
+        runs.set_result(pg, "skipped", ["week_full"])
+        assert state() == {"state": "idle", "reason": None}
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
