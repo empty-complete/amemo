@@ -5867,11 +5867,6 @@ const scenes = {
   // one text with everything Markdown gives, read and then edited: the same sizes, edges and colours in both
   async "68-text-look"(page) {
     const ref = await find("Проверить крепление мачты");
-    const mast = await find("Мачта М-2");
-    await page.route(
-      (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}/names`),
-      (route) => json(route, { "Мачта М-2": mast }),
-    );
     await page.route(
       (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`),
       async (route) => {
@@ -5882,7 +5877,6 @@ const scenes = {
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
     await page.locator(".prose table").waitFor();
-    await page.locator(`.prose a[data-wiki="${mast}"]`).waitFor();
     await shot(page, "68-text-look");
     await page.locator(".prose pre").scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-end");
@@ -7169,7 +7163,7 @@ async function kindsMock(page, crystal, allowed) {
 /** The text of scene 68-text-look: every block and mark a record can have. */
 const MARKED_TEXT = `## Что проверить
 
-Мачта М-2 стоит на трёх растяжках.
+Мачта стоит на трёх растяжках.
 Верхний хомут **заменён**, нижний _старый_; марка троса — \`ТК-6\`.
 
 - растяжки

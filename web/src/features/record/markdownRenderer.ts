@@ -11,7 +11,6 @@ import MarkdownIt, {
 } from "markdown-it";
 import { i18n } from "../../app/i18n";
 import { MARKED, MEASURE, parseCallout, WIKI, wikiParts } from "../../ui/textMarks";
-import { drawNames } from "./textNames";
 
 type Katex = typeof import("katex").default;
 let katexP: Promise<Katex> | null = null;
@@ -293,8 +292,7 @@ function build(resolve: Resolve, katex: Katex | null, breaks: boolean) {
 }
 
 /** Рисуется, но не пишется: число не отрывается от своей единицы. Буквы те же — выделение находит своё место. */
-function dress(frag: DocumentFragment, resolve: Resolve, names?: Record<string, string>) {
-  if (names) drawNames(frag, names, resolve);
+function dress(frag: DocumentFragment) {
   const walker = document.createTreeWalker(frag, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
   while (walker.nextNode()) texts.push(walker.currentNode as Text);
@@ -344,11 +342,10 @@ export async function renderMarkdown(
   src: string,
   resolve: Resolve = (to) => `#${encodeURIComponent(to)}`,
   breaks = true,
-  names?: Record<string, string>,
 ) {
   const katex = src.includes("$") ? await loadKatex() : null;
   const frag = clean(build(resolve, katex, breaks).render(src));
-  if (breaks) dress(frag, resolve, names);
+  if (breaks) dress(frag);
   // чужой адрес открывается вне приложения: страница записи остаётся на месте
   for (const a of frag.querySelectorAll<HTMLAnchorElement>("a[href]"))
     if (/^(?:https?:)?\/\//i.test(a.getAttribute("href") ?? "")) {

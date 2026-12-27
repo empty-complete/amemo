@@ -14,8 +14,14 @@ from collections.abc import Mapping
 from . import lang
 
 FIELDS = ("body", "description")                    # поля текста записи
-# В ссылке таблицы перед чертой бывает обратная косая черта (web/src/ui/textMarks.ts).
-WIKI = re.compile(r"\[\[([^\[\]\n|]+?)(?:\\?\|([^\[\]\n]*))?\]\]")
+# В таблице перед чертой бывает обратная косая черта (web/src/ui/textMarks.ts). Код и формулы пропускаем целиком.
+_WIKI = re.compile(
+    r"(?m)^[ \t>]*(?:(?:[-*+]|\d+[.)]) +)?(?:(?P<fence>`{3,}|~{3,})[^\n]*"
+    r"[\s\S]*?(?:^[ \t>]*(?P=fence)[`~]*[ \t]*\r?$|\Z)|\$\$[\s\S]*?(?:\$\$|\Z))"
+    r"|(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)"
+    r"|\$\$[^\n]*?\$\$|\$(?!\s)(?:\\\$|[^$\n])+(?<!\s)\$(?!\d)"
+    r"|\\[\\`$\[]|!?\[[^\[\]\n]*\]\([^)\n]*\)"
+    r"|\[\[(?P<to>[^\[\]\n|]+?)(?:\\?\|(?P<words>[^\[\]\n]*))?\]\]")
 LETTER = "A-Za-zА-Яа-яЁё"
 UNITS = ("мкм мм см дм км м кг мг кН кПа МПа ГПа Па кВт МВт Вт кВ мВ мА Ом кГц Гц дБА дБ мин руб "
          "µm mm cm dm km m kg mg kN kPa MPa GPa Pa kW MW kV mV mA kHz Hz dBA dB min °C °С °F ° % ‰ ₽ €").split()
@@ -50,7 +56,26 @@ NUMBER = r"[0-9]+(?:[.,][0-9]+)?"
 
 def link_words(text: str) -> str:
     """В поиске и при проверке запись читается по словам ссылки, без её адреса."""
-    return WIKI.sub(lambda m: (m[2] or "").replace(r"\|", "|").strip() or m[1].strip(), text)
+    def shown(m):
+        if m["to"] is None:
+            return m[0]
+        return (m["words"] or "").replace(r"\|", "|").strip() or m["to"].strip()
+    return _WIKI.sub(shown, text) if "[[" in text else text
+
+
+def links(payload: dict):
+    """Поле, язык, начало адреса, адрес и подпись ссылки на запись. Вне двойных скобок нет таких ссылок."""
+    for field in FIELDS:
+        for slot, text in lang.texts(payload.get(field)):
+            if "[[" not in text:
+                continue
+            for m in _WIKI.finditer(text):
+                if m["to"] is None:
+                    continue
+                to = m["to"].split("#", 1)[0].strip()
+                if to.startswith(("atm:", "ent:")):
+                    start = m.start("to") + len(m["to"]) - len(m["to"].lstrip())
+                    yield field, slot, start, to, (m["words"] or "").replace(r"\|", "|").strip()
 
 
 def _near(units: list[str]) -> str:

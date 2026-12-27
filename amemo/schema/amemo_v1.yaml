@@ -289,10 +289,6 @@ enums:
         annotations: {label_ru: "стена текста", label_en: "wall of text", definition_ru: "Абзац текста вне цитаты, списка, таблицы, кода и формулы длиннее 700 знаков или длиннее 400 с шестью предложениями либо шестью величинами."}
       text_form:
         annotations: {label_ru: "оформление поправлено", label_en: "layout tidied", definition_ru: "Служба поправила списки, пробелы и знаки текста, который написала программа; слова и числа те же."}
-      name_bare:
-        annotations: {label_ru: "имя без ссылки", label_en: "name without a link", definition_ru: "В тексте назван предмет, на который можно сослаться."}
-      name_other:
-        annotations: {label_ru: "другое имя", label_en: "different name", definition_ru: "Обозначение в ссылке не совпадает с именами записи."}
       facts_packed:
         annotations: {label_ru: "факты в записи вещи", label_en: "facts packed in a thing", definition_ru: "Запись вещи (вид семьи object) несёт три величины или больше: это факты о ней — отдельные записи с about."}
       quote_beside:

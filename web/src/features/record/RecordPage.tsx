@@ -733,21 +733,6 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const pending = view.open_items.find((i) => i.state === "queued" || i.state === "claimed");
   const summary = summaryOf(p, lang);
   const body = textOf(p, lang);
-  // От соседней записи имя может стать неоднозначным, пока страница закрыта. Черновик ссылки не получает.
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const changed = (event: Event) => setOnline(event.type === "online");
-    window.addEventListener("online", changed);
-    window.addEventListener("offline", changed);
-    return () => {
-      window.removeEventListener("online", changed);
-      window.removeEventListener("offline", changed);
-    };
-  }, []);
-  const askNames = online && mode === "human" && !writing && !over && !!body && !!saved.about?.length;
-  const names = useQuery({ ...q.names(saved.ref, saved.revision), enabled: askNames });
-  const fresh = askNames && names.isSuccess && names.fetchStatus === "idle" ? names.data : undefined;
-  const drawn = fresh && Object.keys(fresh).length ? fresh : undefined;
   const scopeKey = ownerKey(session.data?.base, session.data?.agent);
   // what stands for the whole record in the chat: its text, a piece for each field that holds a part of it, else its
   // summary, else its title (as orchestrator.whole of the service)
@@ -1202,7 +1187,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 <RecordContent content={p.content as Content | undefined} />
                 <RecordParts view={view} />
                 {body ? (
-                  <RecordText payload={p} target={target} names={drawn} onSelection={onBodySelection} />
+                  <RecordText payload={p} target={target} onSelection={onBodySelection} />
                 ) : (
                   !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>
                 )}

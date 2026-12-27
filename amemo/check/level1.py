@@ -31,14 +31,15 @@ import functools
 import json
 import re
 import uuid
+from collections import Counter
 from collections.abc import Collection, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from .. import canon, cards, lang, legacy_entities, model_v1, packs, textform, verbatim
+from .. import canon, cards, lang, legacy_entities, model_v1, packs, records, textform, verbatim, visibility
 from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
 from . import templates, units, writing
 from .report import Report
@@ -142,6 +143,27 @@ class _Link:
     src: _Node
     dst: _Node
     symmetric: bool
+
+
+def _link_reader(conn, crystal):
+    """Предел чтения автора ссылки. MCP уже ограничил выдачу, в том числе выбором отдельных записей."""
+    from .. import crystals, identity, team
+    from ..catalyst import policy
+    from ..versions import store
+    if team.initialised(conn):
+        return visibility.using([crystals.main_id(conn)])
+    if store.is_cloud(conn, crystal):
+        return visibility.using([crystal])
+    if visibility.current() is not None:
+        return nullcontext()
+    owner = identity.current()
+    if owner:
+        return visibility.using(policy.readable(conn, owner))
+    # У входа по токену общей службы своего человека нет. Отказ любого владельца остаётся в силе.
+    return visibility.using(c for c, in conn.execute(
+        "SELECT c.id FROM crystal c LEFT JOIN remote r ON r.crystal = c.id "
+        "WHERE c.retired_at IS NULL AND amemo_catalyst_server_mode(r) <> 'deny' "
+        "AND NOT EXISTS (SELECT 1 FROM catalyst_policy p WHERE p.crystal = c.id AND p.mode = 'deny')"))
 
 
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
@@ -456,13 +478,39 @@ class _Level1:
             for path in tidied:
                 self.add("info", "text_form", f"{item.label}: {path}",
                          "The layout was tidied: lists, spaces, minus signs. Start the next edit from amemo_get.")
-        # Адрес новой ссылки проверяется и в тексте карточки, и у Каталиста.
-        from .. import text_names
+        self.text_links(item, before)
         found = writing.judge(item.payload, families=self.families, fields=fields, before=before) if judge else []
-        found.extend(text_names.check(self.conn, item, before))
         for f in found:
             self.add(f.severity, f.code, f"{item.label}: {f.path}", f.message, **f.details)
         return frozenset((f.code, f.path) for f in found)
+
+    def text_links(self, item: Prepared, before: dict | None) -> None:
+        """Только добавленные ссылки, в том числе в тексте карточки и у Каталиста."""
+        kept = Counter((ref, words) for _, _, _, ref, words in textform.links(before or {}))
+        added = []
+        for field, slot, at, ref, words in textform.links(item.payload):
+            if kept[ref, words]:
+                kept[ref, words] -= 1
+                continue
+            added.append((f"{item.label}: {field}.{slot}", ref))
+        if not added:
+            return
+        # Не preserving: разрешение сохранить старую ссылку в about не даёт права упомянуть её в новом тексте.
+        with _link_reader(self.conn, item.crystal):
+            asked = set()
+            for _, ref in added:
+                try:
+                    records.parse_ref(ref)
+                except RecordError:
+                    continue
+                asked.add(ref)
+            ids = records.resolve_many(self.conn, sorted(asked))
+            seen = {rid for rid, in self.conn.execute(
+                "SELECT atom_id FROM atom_current WHERE atom_id = ANY(%s::uuid[])", (list(ids.values()),))}
+            for where, ref in added:
+                if ids.get(ref) not in seen:
+                    msg = f"No such record {ref}. Use amemo_search or leave plain words."
+                    self.add("violation", "ref_unknown", where, msg, ref=ref, skill=writing.SKILL)
 
     def label_length(self, label: str, body: dict, said: Collection[tuple[str, str]] = ()) -> None:
         """Название — предмет записи, а не утверждение целиком: длиннее LABEL_MAX — замечание «сведения» (статус не

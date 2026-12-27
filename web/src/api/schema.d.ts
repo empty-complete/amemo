@@ -2907,23 +2907,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/records/{ref}/names": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Unambiguous names in the current text and their visible record references */
-        get: operations["getRecordNames"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/records/{ref}/replacements": {
         parameters: {
             query?: never;
@@ -19466,32 +19449,6 @@ export interface operations {
                     "application/json": components["schemas"]["LinkView"][];
                 };
             };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getRecordNames: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ref: components["parameters"]["Ref"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
-                };
-            };
-            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

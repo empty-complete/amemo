@@ -116,7 +116,6 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/records/:ref/links", ({ params }) =>
     HttpResponse.json(params.ref === history.ref ? links : []),
   ),
-  http.get("/api/v1/records/:ref/names", () => HttpResponse.json({})),
   http.get("/api/v1/similar", async () => {
     await delay(150);
     return HttpResponse.json(similar);

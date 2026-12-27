@@ -17,7 +17,6 @@ CHECK_CODES = {
     "source_unchecked", "source_not_here",
     "external_source", "source_error", "numbers_unchecked", "label_long", "edition_filled",
     "text_place", "text_wall", "text_form", "facts_packed", "quote_beside", "numbers_unquoted", "link_sort",
-    "name_bare", "name_other",
     "code_value", "label_facts", "facts_many", "numbers_partly", "place_is_text", "about_missing",
     "unknown_property", "out_of_range", "unit_mismatch", "conflict",
     "duplicate", "related",

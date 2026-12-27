@@ -169,37 +169,6 @@ test("[[ссылка]] в теле ведёт на запись из связе�
   );
 });
 
-test("имя ведёт к части из ответа этой версии, без ответа остаются слова", async () => {
-  const record = views[N1];
-  const payload = { ...record.payload, body: { ru: "Проверить XR-7." } };
-  server.use(
-    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...record, payload })),
-    http.get("/api/v1/records/:ref/names", () => HttpResponse.json({ "XR-7": A3 })),
-  );
-  const { client } = await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  const link = await screen.findByRole("link", { name: "XR-7" });
-  expect(decodeURIComponent(link.getAttribute("href") ?? "")).toBe(`/atom/${A3}`);
-  const queryKey = ["names", N1, record.revision];
-  expect(client.getQueryData(queryKey)).toEqual({ "XR-7": A3 });
-  try {
-    act(() => {
-      window.dispatchEvent(new Event("offline"));
-    });
-    expect(await screen.findByText("Проверить XR-7.")).toBeInTheDocument();
-  } finally {
-    act(() => {
-      window.dispatchEvent(new Event("online"));
-    });
-  }
-  await screen.findByRole("link", { name: "XR-7" });
-  server.use(http.get("/api/v1/records/:ref/names", () => HttpResponse.error()));
-  await act(async () => {
-    await client.invalidateQueries({ queryKey });
-  });
-  await waitFor(() => expect(screen.queryByRole("link", { name: "XR-7" })).toBeNull());
-  expect(await screen.findByText("Проверить XR-7.")).toBeInTheDocument();
-});
-
 test("несколько источников — переключатель меняет панель", async () => {
   await renderWithApp(<RecordPage recordRef={A16} view="human" />, `/atom/${A16}`);
   const panel = await screen.findByRole("complementary", { name: "Источник" });

@@ -50,17 +50,13 @@ A person reads it on a page: one thought — one paragraph, with an empty line b
 numbers that changed — a table; a heading `##` only in a long text. A paragraph over 400 characters with six sentences or
 six values comes back to you.
 
-For a part, use `amemo_search` with its parent in `about`, create a missing part first (`part_of` the parent, label
-"Gate G-4, Reed Lock", code "G-4"), and for one match write `[[atm:<id>|G-4]]` and add the part to `about`
-(several matches stay plain).
-
 Good:
 ~~~markdown
 The north span is raised by 200 mm, the rest of the bridge stays.
 
 | What | Was | Now |
 |---|---|---|
-| Top of [[atm:…\|S-3]] | 3.526 m | 3.726 m |
+| Top of the span | 3.526 m | 3.726 m |
 | Slope | 5 % | 6 % |
 
 The boat hire asked for more room under the deck.

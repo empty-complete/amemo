@@ -85,7 +85,6 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/similar"): R, ("GET", f"{V}/crystals"): R, ("GET", f"{V}/folders"): R, ("GET", f"{V}/records"): R,
     ("GET", f"{V}/records/{{ref}}"): R, ("GET", f"{V}/records/{{ref}}/history"): R,
     ("GET", f"{V}/records/{{ref}}/links"): R, ("GET", f"{V}/records/{{ref}}/properties"): R,
-    ("GET", f"{V}/records/{{ref}}/names"): R,
     ("GET", f"{V}/records/{{ref}}/replacements"): R,
     # версии записи на сервере: её ревизии и ветки участников — читателю; ответ на предложение (принять, взять
     # целиком, оставить веткой, отозвать) — участнику-человеку; отозвать чужое может только администратор (обработчик)

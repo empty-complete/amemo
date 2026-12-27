@@ -1022,12 +1022,6 @@ def links(conn: psycopg.Connection, ref) -> list[dict]:
     return out
 
 
-def record_names(conn: psycopg.Connection, ref, *, program: bool = False) -> dict[str, str]:
-    """Написанные в тексте имена, по которым читатель может перейти к одной вещи."""
-    from . import text_names
-    return text_names.read(conn, _ref(ref), program=program)
-
-
 REPLACEMENTS_MAX = 6                # шагов цепочки замен в каждую сторону
 
 

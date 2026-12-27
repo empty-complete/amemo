@@ -235,15 +235,6 @@ export const q = {
       queryKey: ["links", ref],
       queryFn: async () => data(await api.GET("/records/{ref}/links", { params: { path: { ref } } })),
     }),
-  names: (ref: string, n: number) =>
-    queryOptions({
-      queryKey: ["names", ref, n],
-      queryFn: async () => data(await api.GET("/records/{ref}/names", { params: { path: { ref } } })),
-      staleTime: 0,
-      gcTime: 0,
-      refetchOnMount: "always",
-      retry: false,
-    }),
   similar: (ref: string) =>
     queryOptions({
       queryKey: ["similar", ref],

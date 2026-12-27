@@ -24,19 +24,17 @@ export function NamedText({
   name,
   text,
   target = wikiTarget,
-  names,
   onSelection,
 }: {
   name: string;
   text: string;
   target?: (to: string) => WikiTarget;
-  names?: Record<string, string>;
   onSelection?: OnTextSelection;
 }) {
   return (
     <>
       <h2>{name}</h2>
-      <Body text={text} target={target} names={names} onSelection={onSelection} />
+      <Body text={text} target={target} onSelection={onSelection} />
     </>
   );
 }
@@ -44,20 +42,17 @@ export function NamedText({
 export function RecordText({
   payload,
   target = wikiTarget,
-  names,
   onSelection,
 }: {
   payload: unknown;
   target?: (to: string) => WikiTarget;
-  names?: Record<string, string>;
   onSelection?: OnTextSelection;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const whole = textOf(payload, lang);
   if (!whole) return null;
-  if (!ownDescription(payload))
-    return <Body text={whole} target={target} names={names} onSelection={onSelection} />;
+  if (!ownDescription(payload)) return <Body text={whole} target={target} onSelection={onSelection} />;
   const p = payload as { [field in TextField]?: LangString };
   return (
     <div className="prose">
@@ -70,7 +65,6 @@ export function RecordText({
               name={t(name)}
               text={text}
               target={target}
-              names={names}
               onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field))}
             />
           )
