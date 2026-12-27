@@ -1314,7 +1314,8 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
     docs = _check_batch(batch, remote)
     seq = batch["next"]
     with applying(conn, remote.crystal):
-        row = conn.execute("SELECT cursor FROM remote WHERE id = %s FOR UPDATE", (remote.id,)).fetchone()
+        # «Хранить кратко» may have come while this page was on its way: a crystal without a copy takes no page
+        row = conn.execute("SELECT cursor FROM remote WHERE id = %s AND sync FOR UPDATE", (remote.id,)).fetchone()
         if row is None or row[0] != batch["after"]:
             return 0
         from .ontology import exchange
@@ -1656,6 +1657,8 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             applied += apply_batch(conn, remote, batch)
             batches += 1
             remote = get(conn, name)
+            if not remote.sync:                      # turned off meanwhile: the copy is gone and is not read again
+                return {"applied": applied, "batches": batches}
             if not batch.get("more"):
                 conn.execute("UPDATE remote SET complete = true WHERE id = %s", (remote.id,))
                 break
@@ -3639,6 +3642,9 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     пункты очереди) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
     crystal = remote.crystal
     with conn.transaction():
+        # the row of the connection first, then the tables, as apply_batch does: an exchange that is writing a page ends
+        # before, the next one finds sync = false, and neither waits for the other in a ring (read-20 brief-0)
+        conn.execute("SELECT 1 FROM remote WHERE id = %s FOR NO KEY UPDATE", (remote.id,))
         for table in PURGE_TABLES:
             conn.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
         if home:

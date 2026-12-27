@@ -12,7 +12,8 @@ are translated at this edge (sync_ids): the tabs see local ids only, the server 
 the record and on, never its text (rule 2).
 
 look from the server wakes the exchange of that connection (sync.look), not more often than TIMES["sync_look"].
-The reader of a server closes TIMES["reader_after"] seconds after its last tab.
+The reader of a server closes TIMES["reader_after"] seconds after its last tab, and at the next look at the
+connections (sweep) when the crystal is disconnected or kept in brief while a tab is open.
 """
 from __future__ import annotations
 
@@ -85,7 +86,7 @@ class Reader:
             if self.reason == "format":                   # another format: as a server without live
                 self.relay.tell(self, "hello", {"live": False})
                 break
-            if was_open or tries == 0:
+            if (was_open or tries == 0) and not self.stopped.is_set():     # stopped: who stopped it tells the tabs
                 self.relay.tell(self, "hello", self.hello())
             if self.reason == "revoked" or self.stopped.is_set():
                 if self.reason == "revoked":
@@ -285,8 +286,24 @@ class Relay:
     def _marked_elsewhere(self, name: str, wire: str) -> bool:
         return any((name, wire) in t.marks for t in self.tabs.values())
 
+    def _drop(self, reader: Reader) -> None:
+        """Its crystal is asked no more (disconnected, in brief): the stream ends and the open tabs hear so."""
+        with self.lock:
+            if self.readers.get(reader.name) is reader:
+                self.readers.pop(reader.name)
+        reader.stop()
+        self.tell(reader, "hello", {"live": False})
+
     def sweep(self) -> None:
-        """Readers without a tab for TIMES["reader_after"] seconds stop."""
+        """Readers without a tab for TIMES["reader_after"] seconds stop, and those whose crystal is asked no more."""
+        for reader in list(self.readers.values()):
+            try:
+                gone = self._remote(reader.crystal) is None
+            except Exception as e:                        # noqa: BLE001 — the database is away: looked at again later
+                log.info("live %s: the connection is not read: %s: %s", reader.name, type(e).__name__, e)
+                continue
+            if gone:
+                self._drop(reader)
         now = self.clock()
         with self.lock:
             used = {c for t in self.tabs.values() for c in t.crystals}
@@ -321,6 +338,8 @@ class Relay:
     def _reader(self, crystal: str) -> Reader | None:
         row = self._remote(crystal)
         if row is None:
+            for old in [r for r in list(self.readers.values()) if r.crystal == crystal]:
+                self._drop(old)
             return None
         name, url, token, crystal_id, _, remote_id = row
         with self.lock:

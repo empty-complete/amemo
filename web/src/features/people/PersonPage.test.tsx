@@ -4,7 +4,7 @@ import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
-import { connectTeam, ME, TEAM, team } from "../../mocks/team";
+import { connectTeam, ME, TEAM, TEAM_NAME, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { shownId } from "../settings/identity/api";
 import { settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
@@ -253,6 +253,32 @@ test("«Убрать с сервера»: a refusal says so; a server that does 
   await waitFor(() => expect(older).toBe(1));
   expect(screen.queryByRole("button", { name: ru.people.from_server })).toBeNull();
   expect(screen.queryByRole("button", { name: ru.people.to_server })).toBeNull();
+});
+
+test("a look at a person asks a crystal kept in brief nothing; the button with its name does (read-20)", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin", sync: false });
+  const asked: string[] = [];
+  const twin = { crystal: "Метеостанция", crystal_id: TEAM, uid: ME, name: "Анна", num: 2 };
+  server.use(
+    member({ same_id: twin }),
+    http.all("*/api/v1/crystals/:id/team/*", ({ request }) => {
+      asked.push(`${request.method} ${new URL(request.url).pathname.split("/team/")[1]}`);
+      return HttpResponse.json({ id: HIS, closed: request.method === "DELETE" });
+    }),
+  );
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(BORIS));
+  const close = await screen.findByRole("button", { name: `${ru.people.from_server} · ${TEAM_NAME}` });
+  expect(await screen.findByRole("button", { name: "Тот же id: Анна (2)" })).toBeInTheDocument();
+  expect(asked).toEqual([]);
+  await user.click(close);
+  const open = await screen.findByRole("button", { name: `${ru.people.to_server} · ${TEAM_NAME}` });
+  await user.click(open);
+  expect(
+    await screen.findByRole("button", { name: `${ru.people.from_server} · ${TEAM_NAME}` }),
+  ).toBeInTheDocument();
+  expect(asked).toEqual([`DELETE people/${HIS}`, `PUT people/${HIS}`]);
 });
 
 function Settings() {

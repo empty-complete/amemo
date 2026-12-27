@@ -296,6 +296,21 @@ def test_brief_in_the_connect_window_never_copies_and_never_hides_an_old_copy(kb
     assert refused.value.code == "copy_here"
 
 
+@pytest.mark.parametrize(("asked", "stays"), [(None, "brief"), ("full", "full")])
+def test_a_link_to_a_crystal_kept_in_brief_keeps_it_in_brief(kb, monkeypatch, asked, stays):
+    # read-20 brief-1: a new code for a crystal in brief («Доступ закрыт») copied it whole, though nobody chose so
+    from amemo import remote
+    lab, wire = brief(kb, monkeypatch)
+    kb.execute("UPDATE remote SET sync_state = 'revoked' WHERE crystal = %s", (lab,))
+    monkeypatch.setattr(remote, "preview", lambda *a, **kw: {"connected": False, "detached": True, "label": "lab",
+                                                             "crystal": {"id": str(lab), "name": "lab"}})
+    monkeypatch.setattr(remote, "add", lambda *a, **kw: {"name": "lab", "crystal": str(lab), "role": "member"})
+    seen = []
+    monkeypatch.setattr(sync, "attach", lambda conn, name, *, brief=False: seen.append(brief))
+    made = api.remote_connect(kb, agent=PERSON, url="https://team.example", code="c" * 20, keep=asked)
+    assert made["keep"] == stays and seen == [stays == "brief"]
+
+
 def test_the_news_of_a_crystal_in_brief_ask_its_server_nothing(kb, monkeypatch):
     lab, wire = brief(kb, monkeypatch, {"/api/v1/": (200, {"events": []})})
     assert api.crystal_news(kb, lab, owner=None, agent=PERSON)["events"] == []

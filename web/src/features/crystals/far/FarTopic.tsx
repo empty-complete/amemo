@@ -29,8 +29,8 @@ export function FarTopic({
   const first = useQuery({
     queryKey: ["far-topic", crystal, tag ?? null, folder ?? null],
     queryFn: () => farApi.records(crystal, { tag, folder }),
-    staleTime: Number.POSITIVE_INFINITY,
-    refetchOnWindowFocus: false,
+    // opening the topic is the press: nothing here asks the server again by itself
+    staleTime: "static",
     retry: false,
   });
   const page = first.data;

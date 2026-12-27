@@ -157,17 +157,20 @@ function OldId({ page }: { page: Page }) {
 
 /** «Убрать с сервера»: the card goes and its id is closed there; «Вернуть на сервер» opens it again in the same
  * place, also after a reload: the server lists the ids it closed. It is asked for the whole list, not for this id. No
- * answer (no connection, an older server without cards) — no button. */
+ * answer (no connection, an older server without cards) — no button. A crystal kept in brief is not asked by a look at
+ * a person: its button stands with its name, and only the press goes there. */
 function OnServer({
   crystal,
   id,
   named,
+  brief,
   onDone,
 }: {
   crystal: { id: string; name: string };
   id: string;
   /** Several crystals: each button says which. */
   named: boolean;
+  brief: boolean;
   onDone: () => void;
 }) {
   const { t } = useTranslation();
@@ -176,12 +179,16 @@ function OnServer({
   const server = useQuery({
     queryKey,
     queryFn: teamApi({ kind: "remote", crystal: crystal.id }).people,
+    enabled: !brief,
     retry: false,
   });
-  const closed = !!server.data?.closed?.includes(id);
+  // in brief: what this window did there, since the list is not read
+  const [did, setDid] = useState<boolean | null>(null);
+  const closed = did ?? !!server.data?.closed?.includes(id);
   const turn = useMutation({
     mutationFn: (close: boolean) => closeOnServer(crystal.id, id, close),
     onSuccess: (_, close) => {
+      if (brief) setDid(close);
       qc.setQueryData<TeamPeople>(queryKey, (old) => {
         const rest = (old?.closed ?? []).filter((x) => x !== id);
         return old && { ...old, closed: close ? [...rest, id] : rest };
@@ -191,7 +198,7 @@ function OnServer({
       onDone();
     },
   });
-  if (!server.data) return null;
+  if (!server.data && !brief) return null;
   const word = closed ? t("people.to_server") : t("people.from_server");
   return (
     <>
@@ -219,7 +226,14 @@ function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   return (
     <>
       {admin.map((c) => (
-        <OnServer key={c.id} crystal={c} id={idOn(c.id) ?? ""} named={admin.length > 1} onDone={onDone} />
+        <OnServer
+          key={c.id}
+          crystal={c}
+          id={idOn(c.id) ?? ""}
+          named={admin.length > 1 || !c.remote?.sync}
+          brief={!c.remote?.sync}
+          onDone={onDone}
+        />
       ))}
     </>
   );
@@ -229,12 +243,16 @@ function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
  * server alone, so the line stands while both are members; a press opens «Команда», where the extra one is removed. */
 function SameId({ who, twin }: { who: string; twin: NonNullable<Page["same_id"]> }) {
   const { t } = useTranslation();
+  const crystals = useQuery(q.crystals());
+  const list = crystals.data && "crystals" in crystals.data ? crystals.data.crystals : [];
   const members = useQuery({
     queryKey: ["team", twin.crystal_id, "members"],
     queryFn: teamApi({ kind: "remote", crystal: twin.crystal_id }).members,
+    // a crystal in brief is not asked by a look at a person: the line stands
+    enabled: !!list.find((c) => c.id === twin.crystal_id)?.remote?.sync,
     retry: false,
   });
-  if (members.isPending) return null;
+  if (crystals.isPending || members.isLoading) return null;
   const here = members.data?.members.filter((m) => !m.removed_at).map((m) => m.uid);
   // without an answer the line stays: what this computer knows says there are two
   if (here && !(here.includes(who) && here.includes(twin.uid))) return null;

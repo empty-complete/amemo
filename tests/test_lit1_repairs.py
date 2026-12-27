@@ -226,6 +226,18 @@ def test_team_init_copies_the_files_in_place_and_names_what_it_could_not(kb, sto
     assert objects.file_state(kb, store, old.object_id, 1) == "not_found"
 
 
+def test_a_reader_of_a_server_does_not_make_it_read_the_disk_again(kb, store, docs):
+    # read-20 files-0: an attachment asked with now=1 took the file as it is now into the base, from a GET of a reader
+    from amemo import api, team
+    v = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    team.init(kb, store=store, agent=PERSON)
+    store.content(v.object_id, 1).unlink()
+    (docs / MD).write_text("# Другой текст\n", encoding="utf-8")
+    with pytest.raises(api.CopyMissing):
+        api.object_content(kb, store, str(v.object_id), 1, now=True)
+    assert kb.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (v.object_id,)).fetchone()[0] == 1
+
+
 def _server_with_a_gap(dsn, tmp_path, docs):
     """Personal base: отчёт.md cited, edited in place, cited again (v1 has no bytes); then team init."""
     from amemo import db, team

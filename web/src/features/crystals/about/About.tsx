@@ -367,6 +367,7 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
     queryKey: ["crystal-about-links", crystal],
     queryFn: () => aboutApi.links(crystal),
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const qc = useQueryClient();
   const [whom, setWhom] = useState("");

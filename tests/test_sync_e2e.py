@@ -403,6 +403,27 @@ def test_disable_removes_copy_only_after_unsent_is_moved_and_keeps_anchors(two):
     assert sync.get(a.conn, "team").sync is False
 
 
+def test_a_page_on_its_way_while_the_copy_goes_brings_nothing_back(two):
+    # read-20 brief-0: «Хранить кратко» during an exchange; the pages after it filled the removed copy again
+    a, b = two["a"], two["b"]
+    for i in range(3):
+        a.write(doc(f"Запись {i}"))
+    a.exchange()
+    asked = []
+
+    def off(method, path, answer):
+        if path == "/api/v1/sync/changes":
+            asked.append(path)
+            if len(asked) == 1:                             # the page is read, not yet applied
+                sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+        return answer
+
+    b.transport.rewrite = off
+    assert sync.pull(b.conn, "team", b.transport, limit=1)["applied"] == 0
+    assert len(asked) == 1 and sync.get(b.conn, "team").sync is False
+    assert b.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (b.crystal,)).fetchone()[0] == 0
+
+
 def test_publish_moves_the_record_and_its_chain_and_sends_it(two):
     a, b = two["a"], two["b"]
     target = rid(a.write(doc("Цель"), crystal=None))

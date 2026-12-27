@@ -1373,7 +1373,7 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *
     try:
         path = _copy(conn, store, oid, n, online=online)
     except CopyMissing:
-        if not now:
+        if not now or team.initialised(conn):        # on a server a reader's GET reads no file of the owner's disk anew
             raise
         from . import moved
         moved.look_again(conn, store, agent="person:local", only=oid)
@@ -2131,7 +2131,7 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
 
 
 def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
-                   rebuilt=None, name=None, everywhere=False, member=None, keep="full") -> dict:
+                   rebuilt=None, name=None, everywhere=False, member=None, keep=None) -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром.
@@ -2141,11 +2141,12 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»).
 
     keep — «Хранить: целиком · кратко» (net-9): brief keeps no copy (remote.sync = false, no first exchange); the
-    page of the crystal is read once and the key is presented, as part of this click."""
-    from . import crystals, identity, remote, sync
+    page of the crystal is read once and the key is presented, as part of this click. None — nobody chose (a link of
+    another computer, an accepted request): a crystal kept in brief here stays so, a new one is kept in full."""
+    from . import crystals, far, identity, remote, sync
 
     _person_crystals(agent, "connects a team crystal")
-    if keep not in ("full", "brief"):
+    if keep not in (None, "full", "brief"):
         raise BadRequest("keep: full or brief")
     url, code = _address_code(url, code)
     if not isinstance(moved, bool):
@@ -2163,7 +2164,10 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
                                  code="already_connected", status=409)
-    if keep == "brief" and seen["detached"] and conn.execute(
+    kept = conn.execute(f"SELECT 1 FROM remote r WHERE r.crystal::text = %s AND {far.BRIEF}",
+                        (str(seen["crystal"]["id"]),)).fetchone() is not None
+    keep = keep or ("brief" if kept else "full")
+    if keep == "brief" and not kept and seen["detached"] and conn.execute(
             "SELECT EXISTS (SELECT 1 FROM atom WHERE crystal::text = %s)", (str(seen["crystal"]["id"]),)).fetchone()[0]:
         # an old copy with records is here: «кратко» would only clear the flag, and the copy would go stale with its
         # unsent records; connected in full first, «Хранить кратко» asks where they go (far-5). The code is not spent

@@ -158,8 +158,8 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
   const shown = useQuery({
     queryKey: ["far-record", crystal, wire],
     queryFn: () => farApi.record(crystal, wire),
-    staleTime: Number.POSITIVE_INFINITY,
-    refetchOnWindowFocus: false,
+    // «Обновить» alone asks the server again: a save of another record makes everything else stale, not this
+    staleTime: "static",
     retry: false,
   });
   const [leftOut, setLeftOut] = useState<{
@@ -195,7 +195,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
     try {
       const made = await farApi.own(crystal, wire, sure);
       setLeftOut(null);
-      await qc.invalidateQueries({ queryKey: ["far-record", crystal, wire] });
+      qc.setQueryData<Shown>(["far-record", crystal, wire], (old) => old && { ...old, own: made.ref });
       void navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
       if (e instanceof ApiError && e.code === "left_out")

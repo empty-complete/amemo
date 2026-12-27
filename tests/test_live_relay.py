@@ -82,6 +82,29 @@ def _reader(relay):
     return reader, told
 
 
+@pytest.mark.parametrize("row", [None, ROW[:4] + (False,) + ROW[5:]], ids=["disconnected", "in brief"])
+def test_a_crystal_disconnected_under_an_open_tab_closes_its_stream(row):
+    # read-20 brief-4: the reader held the stream and sent beat to the server for as long as the page was open
+    conn = Conn(ROW)
+    relay = _relay(conn)
+    reader, told = _reader(relay)
+    relay.tabs["t"] = types.SimpleNamespace(id="t", crystals=[CRYSTAL], marks=set())
+    relay.sweep()
+    assert relay.readers == {"lab": reader} and not reader.stopped.is_set() and told == []
+    conn.row = row
+    relay.sweep()
+    assert relay.readers == {} and reader.stopped.is_set() and told == [("hello", {"live": False})]
+
+
+def test_a_database_that_does_not_answer_stops_no_reader():
+    relay = _relay(Conn(ROW))
+    reader, told = _reader(relay)
+    relay.tabs["t"] = types.SimpleNamespace(id="t", crystals=[CRYSTAL], marks=set())
+    relay._remote = lambda crystal: (_ for _ in ()).throw(OSError("the database is away"))
+    relay.sweep()
+    assert relay.readers == {"lab": reader} and told == []
+
+
 def test_a_hostile_server_is_cut_to_the_limits():
     relay = _relay(Conn(ROW))
     reader, told = _reader(relay)
