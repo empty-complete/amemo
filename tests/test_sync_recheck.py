@@ -743,7 +743,7 @@ def test_resend_lost_sends_a_model_text_as_the_model(two):
     agent = server.execute("SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
                            "WHERE r.atom_id = %s AND r.payload->'label'->>'ru' = 'Текст модели'",
                            (record_id,)).fetchone()[0]
-    assert agent == "model:claude"
+    assert agent == "model:claude.alex"
 
 
 def test_resend_lost_pulls_first_and_resends_nothing_the_server_has(two):

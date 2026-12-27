@@ -36,7 +36,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, folders, limits, link_review, live, private, records
+from . import authorship, canon, cards, folders, identity, limits, link_review, live, private, records, settings
 from .catalyst import credits
 from .ids import uuid7
 
@@ -773,7 +773,7 @@ class _Apply:
         return self._agent_row(local, server_agent)
 
     def _agent_row(self, local, server_agent):
-        if len(local) > 200:
+        if len(local) > identity.AGENT_MAX:
             raise SyncError(f"agent {server_agent!r}: not a name")
         try:
             with self.conn.transaction():
@@ -1602,6 +1602,61 @@ def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
                      "EXCLUDED.value", (key, Jsonb(features)))
 
 
+def member_key(crystal) -> str:
+    return f"member_agent:{crystal}"
+
+
+def known_member(conn: psycopg.Connection, crystal) -> str | None:
+    """The name of this person on the server of the crystal (person:anna), as program_header asked it."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (member_key(crystal),)).fetchone()
+    return row[0] if row is not None else None
+
+
+def ask_member(transport: Transport) -> str | None:
+    """The name the server gives this person: a server of any version answers it in GET /session (to a token for
+    agents — inside the name of its program). None — the answer names nobody."""
+    try:
+        answer = transport.request("GET", "/api/v1/session")
+        found = answer.json() if answer.status == 200 else None
+    except TransportError as e:
+        raise SyncError(f"no connection: {e}", state="offline", code="unreachable", status=503,
+                        sent=getattr(e, "sent", True)) from None
+    except SyncError:
+        found = None
+    agent = found.get("agent") if isinstance(found, dict) else None
+    if isinstance(agent, str) and agent.startswith(identity.MEMBER_MODEL):
+        agent = identity.PERSON_PREFIX + agent.removeprefix(identity.MEMBER_MODEL)
+    return agent if isinstance(agent, str) and settings.PERSON.fullmatch(agent) else None
+
+
+# a unit the server refused for the name of its program, with no later unit of the same records
+_MISNAMED = ("o.remote = %s AND o.state = 'rejected' AND o.reason -> 'issues' -> 0 ->> 'code' IN "
+             "('bad_agent', 'model_taken') AND NOT EXISTS (SELECT 1 FROM sync_outbox n WHERE n.remote = o.remote "
+             "AND n.created_at > o.created_at AND n.records && o.records)")
+
+
+def keep_member(conn: psycopg.Connection, remote: Remote, member: str) -> None:
+    """Keep the name of this person on the server. Their programs have names of their own there from now on, so what
+    the server refused for the name of a program goes again, once."""
+    with conn.transaction():
+        if conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                        (member_key(remote.crystal), Jsonb(member))).rowcount:
+            conn.execute("UPDATE sync_outbox o SET state = 'unsent', reason = NULL, answered_at = NULL "
+                         f"WHERE {_MISNAMED}", (remote.id,))
+
+
+def program_header(conn: psycopg.Connection, remote: Remote, transport: Transport, agent: str) -> dict:
+    """X-Amemo-Agent of a request to the server: nothing for the person; for a program, its name with the member at
+    its end (identity.on_server), so that one program works for every member of a server of any version. The name of
+    the member is asked once; no connection is a SyncError (offline)."""
+    if agent.startswith(identity.PERSON_PREFIX):
+        return {}
+    member = known_member(conn, remote.crystal)
+    if member is None and (member := ask_member(transport)) is not None:
+        keep_member(conn, remote, member)
+    return {"X-Amemo-Agent": identity.on_server(agent, member) if member else agent}
+
+
 FOLDER_BATCH = 500       # records in one POST /records/move (the server takes up to api.MOVE_LIMIT)
 
 
@@ -1629,7 +1684,7 @@ def _send_folders(conn: psycopg.Connection, remote: Remote, transport: Transport
     for atom_id, folder, agent in rows:
         groups.setdefault((folder, agent), []).append(f"atm:{ids.record_wire(atom_id)}")
     for (folder, agent), refs in groups.items():
-        headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
+        headers = program_header(conn, remote, transport, agent)
         for i in range(0, len(refs), FOLDER_BATCH):
             try:
                 _call(transport, "POST", "/api/v1/records/move", headers=headers,
@@ -2440,6 +2495,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     state = state if state is not None else _state(conn, remote, transport)
     offered = state.get("ontology")
     pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
+    if conn.execute(f"SELECT 1 FROM sync_outbox o WHERE {_MISNAMED} LIMIT 1", (remote.id,)).fetchone():
+        program_header(conn, remote, transport, authorship.KEEPER_AGENT)        # learns the name: they go again
     rows = conn.execute("SELECT id, agent, records, revisions, links, state, witnesses FROM sync_outbox "
                         "WHERE remote = %s AND state IN ('unsent', 'sent') ORDER BY created_at, id",
                         (remote.id,)).fetchall()
@@ -2495,7 +2552,6 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             blocked |= set(recs)
             continue
         _keep_wire_hashes(conn, remote, unit["wire_hashes"])
-        headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
         # ушла — только если всё ещё ждёт и её записи всё ещё в кристалле (их могли вынести, пока собиралось тело)
         marked = conn.execute(
             "UPDATE sync_outbox o SET state = 'sent', sent_at = now() WHERE o.id = %s AND o.state IN ('unsent', 'sent') "
@@ -2504,6 +2560,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         if not marked:
             continue
         try:
+            headers = program_header(conn, remote, transport, agent)
             waiting = None
             for digest, path, object_id, n in uploads:
                 # one file in memory at a time: read just before its own PUT and checked again (copies-send-5)
@@ -2805,8 +2862,6 @@ def _send_name(conn: psycopg.Connection, remote: Remote, transport: Transport, s
     окна при входе) — PUT /api/v1/team/me; сервер сменил его сам (второй компьютер того же человека), а здесь имя с
     прошлого раза не меняли — новое имя берётся в Профиль и дальше не шлётся. Сбой обмен не останавливает: имя уйдёт
     следующим."""
-    from . import identity
-
     if "name" not in (state.get("features") or []):
         return
     row = conn.execute("SELECT p.uid, p.name FROM remote r JOIN person p ON p.uid = r.member "
@@ -2849,7 +2904,7 @@ def _send_name(conn: psycopg.Connection, remote: Remote, transport: Transport, s
 def _fair_name(name) -> str | None:
     """Имя из состояния сервера проходит ту же проверку, что новое имя здесь (непустое, не длиннее NAME_MAX, без
     невидимых и управляющих знаков, names.plain); иначе его нет: ни в Профиль, ни в память о сервере."""
-    from . import identity, names
+    from . import names
 
     if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX:
         return None
@@ -2863,8 +2918,6 @@ def _fair_name(name) -> str | None:
 def send_name_now(conn: psycopg.Connection) -> None:
     """Кристаллам без обмена (sync выключен) новое имя уходит сразу после сохранения в Профиле: обмена, который
     его отнёс бы, у них нет. Нет связи — имя ждёт в pending."""
-    from . import identity
-
     pending = set(identity.name_sent(conn)["pending"])
     for name, rid in conn.execute("SELECT name, id FROM remote WHERE NOT sync AND token <> ''").fetchall():
         if str(rid) not in pending:
@@ -2877,8 +2930,6 @@ def send_name_now(conn: psycopg.Connection) -> None:
 
 
 def _done_name(conn: psycopg.Connection, rid: str) -> None:
-    from . import identity
-
     with conn.transaction():
         held = identity.name_sent(conn)
         held["pending"].pop(rid, None)
@@ -2920,7 +2971,6 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     except outgoing.Refused as e:
         raise SyncError(str(e), code=e.code, status=409) from None
     transport = transport or transport_for(conn, remote.name)
-    headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     # local ids of rows that got one on collision go out as the server's ids, and come back as local ids
     ids = Ids(conn, remote.id, remote.crystal)
     if path.rstrip("/").endswith("/submit") and isinstance(body, dict) and isinstance(body.get("proposals"), list):
@@ -2936,8 +2986,11 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         except Exception:                               # noqa: BLE001 — подпись не останавливает правку
             logging.getLogger("amemo.keys").info("the edit leaves without a signature", exc_info=True)
     try:
+        headers = program_header(conn, remote, transport, agent)
         answer = transport.request(method, path, json_body=body, headers=headers, params=params)
-    except TransportError as e:
+    except (TransportError, SyncError) as e:
+        if isinstance(e, SyncError) and e.state != "offline":
+            raise
         set_state(conn, remote.id, "offline", str(e))
         raise SyncError(f"no connection to the team server: {e} — changing a record of a team crystal needs a "
                         "connection", state="offline", code="needs_connection", status=409) from None
@@ -3251,7 +3304,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
         # человека — без заголовка (человек на сервере — владелец токена)
         sender = author if isinstance(author, str) and author.startswith("model:") else agent
-        headers = {} if sender.startswith("person:") else {"X-Amemo-Agent": sender}
+        headers = program_header(conn, remote, transport, sender)
         # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
         # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
         # the same body every road sends (outgoing.wire through _unit_body): no import or origin fields, and a
