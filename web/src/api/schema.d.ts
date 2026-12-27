@@ -990,7 +990,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The highlights of a card or a file: saved in the PDF itself and, with the box «Заметки и выделения», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server */
+        /** The highlights of a card or a file: saved in the PDF itself and, with the box «Выделения из PDF», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server */
         get: operations["documentHighlights"];
         put?: never;
         post?: never;
@@ -8915,6 +8915,8 @@ export interface components {
                     attachments?: number;
                     files_known?: number;
                     failed?: number;
+                    /** @description the box «Выделения из PDF» is on and Zotero did not give the highlights; the cards are whole */
+                    notes_failed?: boolean;
                     complete?: boolean;
                     error?: string;
                 };
@@ -15650,7 +15652,7 @@ export interface operations {
                     whole?: boolean;
                     /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
                     groups?: string[];
-                    /** @description the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
+                    /** @description the box «Выделения из PDF»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
                     notes?: boolean;
                 };
             };

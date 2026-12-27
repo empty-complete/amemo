@@ -148,3 +148,20 @@ test("Zotero открыли: раздел оживает сам", async () => {
     vi.useRealTimers();
   }
 });
+
+test("Zotero не отдал выделения: итог говорит об этом", async () => {
+  const at = "2026-12-27T09:00:00Z";
+  const job: View["job"] = {
+    id: "01900000-0000-7000-8000-000000000002",
+    state: "done",
+    total: 4,
+    done: 4,
+    failed: 0,
+    result: { new: 4, failed: 0, notes_failed: true },
+    started_at: at,
+    finished_at: at,
+  };
+  await open({ whole: true, notes: true, read_at: at, job }, []);
+  expect(await screen.findByText("Новых: 4 · Без выделений")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Выделения из PDF" })).toBeChecked();
+});

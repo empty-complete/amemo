@@ -12,7 +12,7 @@ Zotero ни одного запроса: ни при запуске, ни по �
   read(conn, store, docs, agent=…, base=…) — прочитать отмеченное: родительский элемент — карточка, вложение —
     место; вложение без родителя — карточка только с названием. Ни одного файла не читает.
 
-Как читает (9.2): страницами по 100; без галочки «Заметки и выделения» просит элементы без заметок
+Как читает (9.2): страницами по 100; без галочки «Выделения из PDF» просит элементы без заметок
 (itemType=-note) и всё равно пропускает заметки и выделения сам — на случай, если Zotero этот отбор не знает
 (П9.29). С галочкой (lit-36) — ещё выделения вложений одним запросом itemType=annotation (annotations.fetch); заметки
 остаются в Zotero и в исходной записи. md5 вложения от Zotero — первый отпечаток (9.3): совпал с object_facts.md5 известного файла — это тот же
@@ -100,7 +100,7 @@ def settings(conn: psycopg.Connection) -> dict:
 
 def set_settings(conn: psycopg.Connection, body: dict) -> dict:
     """PUT /zotero: {enabled?, picked?, whole?, notes?, groups?}. Только запоминает; к Zotero не обращается. notes —
-    галочка «Заметки и выделения» (lit-36). groups — все отмеченные группы; у снятой карточки остаются."""
+    галочка «Выделения из PDF» (lit-36). groups — все отмеченные группы; у снятой карточки остаются."""
     if not isinstance(body, dict):
         raise ReadError("bad_request", "a JSON object is required", 400)
     enabled, picked, whole, notes = body.get("enabled"), body.get("picked"), body.get("whole"), body.get("notes")
@@ -357,7 +357,7 @@ def _end_job(conn, job: uuid.UUID, state: str, *, total: int | None, done: int, 
 
 
 def _links(conn) -> list[dict]:
-    """Отмеченное: своя библиотека, за ней группы. «Заметки и выделения» — одна галочка на все (строка user)."""
+    """Отмеченное: своя библиотека, за ней группы. «Выделения из PDF» — одна галочка на все (строка user)."""
     require_on(conn)
     links = [{"library": r[0], "picked": list(r[1]), "whole": r[2], "notes": r[5], "server_id": r[3],
               "version": r[4]}
@@ -511,7 +511,7 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
                      (state.server_id, None if failed else version, at, library))
         conn.execute("UPDATE doc_job SET done = done + %s WHERE id = %s", (len(plans), job))
     if link["notes"]:
-        # выделения вложений (lit-36): не отдал — одна строка «Zotero не отдал выделения.», карточки целы
+        # выделения вложений (lit-36): не отдал — «Без выделений» в итоге и строка на карточке, карточки целы
         from . import annotations
         got = annotations.fetch(conn, library, at=at, base=base, server_id=state.server_id)
         if got is None:

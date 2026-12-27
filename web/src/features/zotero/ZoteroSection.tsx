@@ -37,6 +37,8 @@ function result(r: Result, t: TFunction): string {
   }
   // items that gave no card are said, so none is missing in silence
   if (r.failed) parts.push(t("zotero.failed", { count: r.failed }));
+  // asked for and not given: the cards are whole, the highlights did not come
+  if (r.notes_failed) parts.push(t("zotero.no_highlights"));
   return parts.join(" · ");
 }
 

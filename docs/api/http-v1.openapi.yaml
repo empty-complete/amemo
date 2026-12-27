@@ -776,7 +776,7 @@ paths:
     get:
       tags: [maintenance]
       operationId: documentHighlights
-      summary: "The highlights of a card or a file: saved in the PDF itself and, with the box «Заметки и выделения», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server"
+      summary: "The highlights of a card or a file: saved in the PDF itself and, with the box «Выделения из PDF», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server"
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Highlights" } } } }
@@ -1359,7 +1359,7 @@ paths:
                 picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
                 whole: { type: boolean }
                 groups: { type: array, maxItems: 1000, items: { type: string, pattern: "^group:[0-9]+$" }, description: "All the ticked group libraries; a group left out is unticked, its cards stay" }
-                notes: { type: boolean, description: "the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation)" }
+                notes: { type: boolean, description: "the box «Выделения из PDF»: «Прочитать» also takes the highlights of the attachments (itemType=annotation)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -9347,6 +9347,7 @@ components:
                         attachments: { type: integer }
                         files_known: { type: integer }
                         failed: { type: integer }
+                        notes_failed: { type: boolean, description: "the box «Выделения из PDF» is on and Zotero did not give the highlights; the cards are whole" }
                         complete: { type: boolean }
                         error: { type: string }
                 started_at: { type: string, format: date-time }

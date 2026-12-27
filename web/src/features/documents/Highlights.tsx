@@ -1,5 +1,5 @@
 // «Выделения» on the page of a document (literature, lit-36; spec 9.5): highlights saved in the PDF itself and, with
-// the box «Заметки и выделения», those of Zotero; one row for the same highlight. Each has its text, page and comment
+// the box «Выделения из PDF», those of Zotero; one row for the same highlight. Each has its text, page and comment
 // and «В запись»; a used one shows its record instead. The list asks Zotero nothing; «В запись» reads a file of Zotero
 // amemo has not read yet (9.3), so the card is asked again after it. Shown only when there is a highlight or Zotero
 // gave none.
