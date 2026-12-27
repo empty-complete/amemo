@@ -14,6 +14,7 @@ import "./kind.css";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
 import { useKindVocab } from "../crystals/kindVocab";
+import { landOwnSaves, readRecord } from "../write/afterOwnSaves";
 
 type S = components["schemas"];
 type KindState = S["KindState"];
@@ -231,6 +232,7 @@ function ChangeKind({
   fail: (e: unknown) => string;
 }) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const [kind, setKind] = useState(state.kind);
   const [error, setError] = useState("");
   const [issues, setIssues] = useState<string[]>([]);
@@ -240,10 +242,13 @@ function ChangeKind({
     setIssues([]);
     setBusy(true);
     try {
+      // a save of one's own that waited has just made a revision: the kind goes over that one
+      const landed = await landOwnSaves(state.ref);
+      const revision = landed ? (await readRecord(qc, state.ref)).revision : state.revision;
       data(
         await api.PUT("/records/{ref}/kind", {
           params: { path: { ref: state.ref } },
-          body: { kind, revision: state.revision },
+          body: { kind, revision },
         }),
       );
       onDone();

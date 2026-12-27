@@ -13,6 +13,7 @@ import { AUTHOR_SLOT, WithAuthor } from "../../ui/Author";
 import { IconButton } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { recordPath } from "../records/RecordList";
+import { landOwnSaves } from "../write/afterOwnSaves";
 import { Exposure, needsExposure } from "./Exposure";
 import { SendVersion } from "./SendVersion";
 import type { Done } from "./VersionBar";
@@ -114,7 +115,11 @@ export function VersionStrip({
     }
   };
   const update = () =>
-    act(() => versionsApi.take(view.ref, o.head, view.revision_id ?? ""), t("versions.done.take"));
+    act(async () => {
+      // my save that still waits goes first: the cloud text is then not taken over it, the strip is read again
+      await landOwnSaves(view.ref);
+      return versionsApi.take(view.ref, o.head, view.revision_id ?? "");
+    }, t("versions.done.take"));
 
   return (
     <section

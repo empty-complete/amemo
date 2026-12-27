@@ -1,22 +1,25 @@
 // The screen of a document card (literature, lit-18): the header, the form, the proposals, the file with its state and
 // the records that cite it. A record of kind document opens here from the record page. The card comes from GET
 // /documents/{id} (lit-15); a change goes by the ordinary address of records (POST /submit with the base revision), and
-// the service writes the origin of each changed field and the title. «Верно» is POST /documents/status.
+// the service writes the origin of each changed field and the title. In a note its own text may still wait for its time
+// to undo: it goes first, and the card goes over it. «Верно» is POST /documents/status: a status, no revision.
 // An old record of kind document without bib opens with its title from label; its first save makes it a card.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
-import { errorText } from "../../../api/errors";
+import { errorText, LocalError } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import type { components } from "../../../api/schema";
 import { Icon } from "../../../ui/icons";
 import { pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
+import { same } from "../../live/fields";
 import { MergedBar } from "../../record/MergedBar";
 import { fileType } from "../../source/SourcePanel";
 import { useRemoteOf } from "../../team/state";
+import { afterOwnSaves } from "../../write/afterOwnSaves";
 import { FileBlock } from "../FileBlock";
 import { ZoteroFile } from "../ZoteroFile";
 import { AnotherFile } from "./AnotherFile";
@@ -104,8 +107,6 @@ export default function CardPage({
   const client = useQueryClient();
   const id = view.ref.replace(/^(atm|ent):/, "");
   const payload = view.payload as Payload;
-  // the service writes the origin of each field (bib_by) itself: the body does not carry it
-  const { bib_by: _origins, ...rest } = payload;
   const isCard = !!payload.bib && typeof payload.bib === "object";
   const first = isCard ? {} : firstTitles(payload.label, i18n.language);
   // a card joined into another has no card of its own any more: its page leads to the card that stays
@@ -139,6 +140,12 @@ export default function CardPage({
   };
   const save = useMutation({
     mutationFn: async ({ bib, en }: { bib: Bib; en: Bib }) => {
+      const now = await afterOwnSaves(client, view.ref);
+      // the service writes the origin of each field (bib_by) itself: the body does not carry it
+      const { bib_by: _origins, ...body } = now.payload as Payload;
+      // the bibliography the fields were typed over is another one now: they go over the new one with the next press
+      if (!same(body.bib, payload.bib) || !same(body.bib_en, payload.bib_en))
+        throw new LocalError(t("live.new_edit_any"));
       const result = data(
         await api.POST("/submit", {
           body: {
@@ -146,8 +153,8 @@ export default function CardPage({
               {
                 target: "atom",
                 record_id: id,
-                base_revision: view.revision,
-                payload: { ...rest, bib, bib_en: Object.keys(en).length ? en : undefined } as never,
+                base_revision: now.revision,
+                payload: { ...body, bib, bib_en: Object.keys(en).length ? en : undefined } as never,
               },
             ],
           },
@@ -206,7 +213,7 @@ export default function CardPage({
         ...(first.language ? { language: first.language } : {}),
       };
   // the first save of an old record keeps its title in both languages (cards-zotero-6)
-  const en: Bib = rest.bib_en ?? (first.en ? { title: first.en } : {});
+  const en: Bib = payload.bib_en ?? (first.en ? { title: first.en } : {});
   const files: DocumentFile[] =
     card.data?.files ??
     view.sources

@@ -14,6 +14,7 @@ import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { Icon } from "../../../ui/icons";
 import { recordPath } from "../../record/ref";
+import { landOwnSaves } from "../../write/afterOwnSaves";
 import { useDebounced } from "../../write/Suggest";
 import "../i18n/load";
 
@@ -79,13 +80,15 @@ export function Parts({ o }: { o: ObjectView }) {
     },
   });
   const own = useMutation({
-    mutationFn: async ({ card, pages }: { card: string; pages: string }) =>
-      data(
+    mutationFn: async ({ card, pages }: { card: string; pages: string }) => {
+      await landOwnSaves(card);
+      return data(
         await api.POST("/documents/{id}/parts", {
           params: { path: { id: id(card) } },
           body: { pages, object: o.id, own: true },
         }),
-      ),
+      );
+    },
     onSuccess: (got) => {
       setOpen(null);
       refresh();
@@ -94,13 +97,15 @@ export function Parts({ o }: { o: ObjectView }) {
     },
   });
   const file = useMutation({
-    mutationFn: async (object: string) =>
-      data(
+    mutationFn: async (object: string) => {
+      await landOwnSaves(whole?.id ?? "");
+      return data(
         await api.POST("/documents/{id}/files", {
           params: { path: { id: id(whole?.id ?? "") } },
           body: { object },
         }),
-      ),
+      );
+    },
     onSuccess: () => {
       setOpen(null);
       setFind("");

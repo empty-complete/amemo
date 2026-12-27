@@ -1,0 +1,32 @@
+// One's own save of a record may still wait for its time to undo, or for an answer. What the app writes past the queue
+// (a card, a proposal taken, another version, a kind) would go over the revision before it: the waiting save would then
+// be refused as if another person had changed the record. So the waiting one goes first, as with the pencil.
+import type { QueryClient } from "@tanstack/react-query";
+import { LocalError } from "../../api/errors";
+import { q } from "../../api/queries";
+import { i18n } from "../../app/i18n";
+import { landing, landSaves } from "./submitQueue";
+import "../live/i18n/load";
+
+/** The record as the service has it now. A reading already begun goes first: without a network it is paused, and the
+ * service may be on this computer. */
+export async function readRecord(qc: QueryClient, ref: string) {
+  const record = q.record(ref);
+  await qc.cancelQueries({ queryKey: record.queryKey, exact: true });
+  return qc.fetchQuery({ ...record, staleTime: 0, retry: false, networkMode: "always" });
+}
+
+/** Sends what waits for this record; true when something did: the screen shows the record as it was before it. A
+ * refused one throws: its text is not in the record, and nothing is written past it. */
+export async function landOwnSaves(ref: string): Promise<boolean> {
+  const id = ref.replace(/^(atm|ent):/, "");
+  if (!landing(id)) return false;
+  if ((await landSaves(id)).refused) throw new LocalError(i18n.t("live.not_saved"));
+  return true;
+}
+
+/** One's own saves first, then the record to write over. */
+export async function afterOwnSaves(qc: QueryClient, ref: string) {
+  await landOwnSaves(ref);
+  return readRecord(qc, ref);
+}

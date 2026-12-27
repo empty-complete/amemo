@@ -22,6 +22,7 @@ import {
 import { renderWithApp } from "../../test/render";
 import { Author } from "../../ui/Author";
 import { RecordPage } from "../record/RecordPage";
+import { enqueue, flushAll, resetQueue } from "../write/submitQueue";
 import { CrystalSummary } from "./CrystalSummary";
 import ru from "./i18n/ru.json";
 import { MergeStep } from "./MergeStep";
@@ -630,6 +631,71 @@ test("«Взять эту» on a cloud dot names the chats that read only my cry
   await user.click(await screen.findByRole("button", { name: V.act.take }));
   await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
   await waitFor(() => expect(calls("take")).toHaveLength(1));
+});
+
+/** My save of a record that still waits for its time to undo, and the service that takes it or refuses it. */
+function waitingSave(ref: string, refuse = false) {
+  const sent: { base_revision?: number; restore_revision?: number }[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: typeof sent };
+      sent.push(...proposals);
+      if (refuse)
+        return HttpResponse.json(
+          { type: "about:blank", title: "refused", status: 422, code: "check_rejected", issues: [] },
+          { status: 422, headers: { "content-type": "application/problem+json" } },
+        );
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref, record_id: ref.slice(4) }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  enqueue({
+    label: "Моя правка",
+    what: "заметка",
+    kind: "note",
+    about: [],
+    body: {
+      proposals: [{ target: "atom", payload: { kind: "note" }, record_id: ref.slice(4), base_revision: 3 }],
+      links: [],
+    },
+  });
+  return sent;
+}
+afterEach(resetQueue);
+
+test("«Вернуть» lets my save that still waits go first and goes over the revision it made", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "newer";
+  await serveCloudPage();
+  const address = `/api/v1/records/${encodeURIComponent(CLOUD_REF)}`;
+  const page = await (await fetch(`${location.origin}${address}`)).json();
+  const sent = waitingSave(CLOUD_REF);
+  server.use(http.get(address, () => HttpResponse.json({ ...page, revision: 3 + sent.length })));
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab2} />, `/atom/${VERSIONED}`);
+  await user.click(await screen.findByRole("button", { name: V.act.restore }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  // «Вернуть» has a time to undo of its own
+  await waitFor(() => {
+    flushAll();
+    expect(sent).toHaveLength(2);
+  });
+  expect(sent[1]).toMatchObject({ base_revision: 4, restore_revision: 2 });
+});
+
+test("a refused save of mine stops «Взять эту»: nothing is written past it", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "newer";
+  const sent = waitingSave(VERSIONED, true);
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} />, `/atom/${VERSIONED}`);
+  await user.click(await screen.findByRole("button", { name: V.act.take }));
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(calls("take")).toEqual([]);
 });
 
 /** The cloud record's page as the service answers it (the shared mock serves only my record's page). */

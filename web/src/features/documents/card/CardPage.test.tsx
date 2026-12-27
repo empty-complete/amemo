@@ -5,6 +5,7 @@ import views from "../../../mocks/fixtures/records-b.json";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
 import { RecordPage } from "../../record/RecordPage";
+import { resetQueue } from "../../write/submitQueue";
 import ru from "../i18n/ru.json";
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -187,4 +188,126 @@ test("a file of Zotero not read yet: a refusal is named, in the trash «Хран
   expect(await screen.findByText("В корзине Zotero.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: ru.docs.file.do.keep }));
   await waitFor(() => expect(asked).toEqual([`read ${B.slice(4)}`, "copy"]));
+});
+
+const REASON = "Укажите источник записи";
+/** A document with a text and a bibliography: its card stands under the note. The service keeps what is written. */
+function noteCard(refuse = false) {
+  const sent: { base_revision?: number; payload: Record<string, unknown> }[] = [];
+  const now = {
+    revision: 1,
+    payload: {
+      kind: "document",
+      label: { ru: "Отчёт" },
+      body: { ru: "Текст отчёта." },
+      bib: { type: "report", publisher: "Наука" },
+    } as Record<string, unknown>,
+  };
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[A3], ref: B, sources: [], ...now })),
+    http.get(`/api/v1/documents/${B.slice(4)}`, () =>
+      HttpResponse.json({
+        id: B.slice(4),
+        card: B.slice(4),
+        revision: "0193b7c2-5e1a-7d40-9f2e-0000000000b2",
+        label: "Отчёт",
+        type: "report",
+        status: "draft",
+        bib: now.payload.bib,
+        bib_en: null,
+        bib_by: {},
+        records: 0,
+        proposals: 0,
+        files: [],
+        zotero: null,
+        unread: false,
+      }),
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: typeof sent };
+      sent.push(...proposals);
+      if (refuse) {
+        const issue = { code: "template", severity: "violation", message: REASON, ref: "@x", path: "" };
+        return HttpResponse.json(
+          { type: "about:blank", title: "refused", status: 422, code: "check_rejected", issues: [issue] },
+          { status: 422, headers: { "content-type": "application/problem+json" } },
+        );
+      }
+      now.revision += 1;
+      now.payload = proposals[0]?.payload ?? now.payload;
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref: B, record_id: B.slice(4) }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  return { sent, now };
+}
+
+/** The title of the note is changed and «Записать» is pressed; the card is opened within the time to undo. */
+async function noteThenCard() {
+  const user = userEvent.setup();
+  await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  const heading = await screen.findByRole("textbox", { name: "Заголовок" });
+  await user.clear(heading);
+  await user.type(heading, "Отчёт за год");
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.type(screen.getByLabelText("Название"), "Отчёт 17");
+  return user;
+}
+const save = () => screen.getByRole("button", { name: ru.docs.card.do.save });
+afterEach(() => {
+  resetQueue();
+  window.localStorage.clear();
+});
+
+test("a card under a note goes after the save of its text that still waits, over its revision", async () => {
+  const { sent } = noteCard();
+  const user = await noteThenCard();
+  expect(sent).toEqual([]);
+  await user.click(save());
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[0]).toMatchObject({ base_revision: 1, payload: { label: { ru: "Отчёт за год" } } });
+  expect(sent[1]).toMatchObject({
+    base_revision: 2,
+    payload: { label: { ru: "Отчёт за год" }, bib: { publisher: "Наука", title: "Отчёт 17" } },
+  });
+});
+
+test("a bibliography another changed meanwhile is not written over: the next press joins them", async () => {
+  const { sent, now } = noteCard();
+  const user = userEvent.setup();
+  await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.type(screen.getByLabelText("Название"), "Отчёт 17");
+  now.revision = 2;
+  now.payload = { ...now.payload, bib: { type: "report", publisher: "Техника" } };
+  await user.click(save());
+  expect(await screen.findByText("Запись уже изменилась: запишите снова")).toBeVisible();
+  expect(sent).toEqual([]);
+  expect(screen.getByLabelText("Название")).toHaveValue("Отчёт 17");
+  await waitFor(() => expect(screen.getByLabelText("Организация")).toHaveValue("Техника"));
+  await user.click(save());
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({
+    base_revision: 2,
+    payload: { bib: { publisher: "Техника", title: "Отчёт 17" } },
+  });
+});
+
+test("a refused save of the note stops the card: its form stays, the refused text opens after", async () => {
+  const { sent } = noteCard(true);
+  const user = await noteThenCard();
+  await user.click(save());
+  expect((await screen.findAllByText("Не записалось, текст у вас")).length).toBeGreaterThan(0);
+  expect(sent).toHaveLength(1);
+  expect(screen.getByLabelText("Название")).toHaveValue("Отчёт 17");
+  await user.click(screen.getByRole("button", { name: ru.docs.card.do.cancel }));
+  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Отчёт за год");
+  expect(screen.getByText(REASON)).toBeVisible();
 });

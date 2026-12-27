@@ -38,6 +38,7 @@ import { mayDeviate, useKindsOf } from "../team-work/allowed";
 import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
+import { readRecord } from "../write/afterOwnSaves";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import {
@@ -437,6 +438,20 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     draft: Draft;
     issues: FieldIssues | null;
   } | null>(null);
+  // the form of the card is open under the note: the editor would close it with what is typed there. The text of a
+  // refused save waits until it is closed
+  const cardForm = useRef(false);
+  const refusedText = useRef(false);
+  refusedText.current = !!rejected && !editing;
+  const onCardForm = useCallback((open: boolean) => {
+    cardForm.current = open;
+    if (open || !refusedText.current) return;
+    setNote("");
+    setEditing(true);
+  }, []);
+  useEffect(() => {
+    if (editing || mode !== "human") cardForm.current = false;
+  }, [editing, mode]);
   const templates = useQuery({
     ...q.templates("atom", view.crystal?.id),
     enabled: person,
@@ -487,12 +502,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setRejected(null);
     setEditing(false);
   };
-  // a reading already begun goes first: without a network it is paused, and the service may be on this computer
-  const readNow = async () => {
-    const record = q.record(view.ref);
-    await qc.cancelQueries({ queryKey: record.queryKey, exact: true });
-    return qc.fetchQuery({ ...record, staleTime: 0, retry: false, networkMode: "always" });
-  };
+  const readNow = () => readRecord(qc, view.ref);
   const openEditor = async () => {
     pressed.current += 1;
     const mine = pressed.current;
@@ -502,7 +512,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setNote("");
     setOpening({ n: null });
     const land = async () => {
-      const kept = await landSaves(uuid);
+      const { kept } = await landSaves(uuid);
       // refused: the editor is open again with its text, and nothing is read under it
       if (pressed.current !== mine) return null;
       return { kept, now: await readNow().catch(() => null) };
@@ -1031,7 +1041,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   pressed.current += 1;
                   setOpening(null);
                   setRejected({ draft, issues });
-                  setEditing(true);
+                  if (cardForm.current) setNote(t("live.not_saved"));
+                  else setEditing(true);
                 }}
               />
             )}
@@ -1077,7 +1088,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 {/* a document with a text of its own: the note, and its bibliography under the text */}
                 {kind === "document" && ownService(session.data) && (
                   <Suspense fallback={null}>
-                    <CardPage view={view} inNote />
+                    <CardPage view={view} inNote onEditing={onCardForm} />
                   </Suspense>
                 )}
                 <div className="widgets">
