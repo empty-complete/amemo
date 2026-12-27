@@ -7707,7 +7707,7 @@ paths:
     post:
       tags: [versions]
       operationId: answerProposal
-      summary: "Answer a proposal: accept — merge it with the main version of now (choices for every listed place; one call writes the merged revision and closes the item); take — «Взять целиком», the proposal's text replaces the current one, which stays a dot; branch — «Оставить веткой», the item closes and the text stays as a branch; withdraw — the author or an administrator takes it back. A member or administrator, a person; a reader and a model get 403. 409 version_moved — the main version moved since the preview. On a member's amemo the request goes to the server (needs a connection)"
+      summary: "Answer a proposal: accept — merge it with the main version of now (choices for every listed place; one call writes the merged revision and closes the item); without digest nothing was previewed: it is taken only while the crystal has no text the proposal does not come from, else 409 version_moved and nothing is written; take — «Взять целиком», the proposal's text replaces the current one, which stays a dot; branch — «Оставить веткой», the item closes and the text stays as a branch; reopen — a branch answer is taken back: the text waits again under a new item, named in proposal, so the answer and its undo may follow each other (a second reopen of the same item writes nothing; 409 review_closed — it was accepted or withdrawn, 409 review_stale — its author has sent a newer one; feature reopen of the server); withdraw — the author or an administrator takes it back. A member or administrator, a person; a reader and a model get 403. 409 version_moved — the main version moved since the preview. On a member's amemo the request goes to the server (needs a connection)"
       parameters:
         - { $ref: "#/components/parameters/Ref" }
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -7719,7 +7719,7 @@ paths:
               type: object
               required: [answer]
               properties:
-                answer: { type: string, enum: [accept, take, branch, withdraw] }
+                answer: { type: string, enum: [accept, take, branch, withdraw, reopen] }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
                 digest: { type: string, description: "accept: VersionMergePreview.result.digest of the preview with these choices" }
@@ -9639,7 +9639,7 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
         people: { type: integer, description: "The last number of the list of Pass Cards (feature people): a client reads the list only when it grew" }
@@ -13298,7 +13298,7 @@ components:
           type: array
           maxItems: 3
           items: { type: string, enum: [take, merge, own, send, accept, branch, withdraw, restore] }
-          description: "What the screen may offer at this dot. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record"
+          description: "What the screen may offer at this dot. accept — another's proposal, while the crystal has no text it does not come from: it may be answered without a preview and loses nothing; merge at a proposal — somebody wrote there since: the places are looked at first (…/proposals/{id}/preview); branch — do not accept, the text stays with its author; take at a proposal — its text into my own version. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record"
 
     VersionEvent:
       type: object
@@ -13636,10 +13636,10 @@ components:
         created: { type: boolean, description: "own: a new own version was made" }
         revision: { type: [integer, "null"], description: "The new revision number; null when nothing was written (keep, different, send)" }
         revision_id: { type: [string, "null"], format: uuid }
-        changeset_id: { type: [string, "null"], format: uuid, description: "Undo: POST /versions/undo with changeset" }
+        changeset_id: { type: [string, "null"], format: uuid, description: "Undo: POST /versions/undo with changeset. Of accept and take of a proposal (a service from 0.1.0a20): POST /changesets/{id}/revert — the text before it is back and the proposal waits again; null when somebody has written after it already" }
         answer: { type: [string, "null"], format: uuid, description: "The stored answer; undo: POST /versions/undo with answer. own: null when the text of payload became a separate record" }
         status: { oneOf: [{ $ref: "#/components/schemas/Status" }, { type: "null" }], description: "My record's status after the action: never higher than before" }
-        proposal: { type: [string, "null"], format: uuid, description: "send: the review item of the proposal on the server" }
+        proposal: { type: [string, "null"], format: uuid, description: "send: the review item of the proposal on the server; an answer to a proposal: the item it is about, of reopen — the new one that waits" }
         kind_changed: { type: [string, "null"], description: "own: the kind the own version got because the cloud kind is not allowed in the personal crystal (a deviation becomes note); null when the kind stayed" }
 
     CrystalVersions:

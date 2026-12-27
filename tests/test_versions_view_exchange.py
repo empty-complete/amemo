@@ -69,6 +69,20 @@ def test_a_member_without_an_own_version_answers_a_proposal_from_the_graph(uploa
     assert head(a.conn, t)[2]["label"] == {"ru": "Версия Беллы"}
 
 
+def test_the_proposal_of_another_member_can_be_taken_into_my_own_version(uploaded):
+    a, b, p = uploaded["a"], uploaded["b"], uploaded["ps"][0]
+    a.exchange()
+    made = actions.own(a.conn, f"atm:{cloud_row(a, p)}", {}, agent=a.agent)
+    send(a, uuid.UUID(made["ref"][4:]), "Версия Алекса")
+    b.exchange()
+    [waiting] = [n for n in view.graph(b.conn, f"atm:{p}", agent=b.agent)["nodes"] if n["proposal"]]
+    # the revisions of a published record have ids of their own in the copy: the text it began from is found by them
+    assert waiting["can"] == ["accept", "branch", "take"]
+    actions.take(b.conn, f"atm:{p}", {"revision": waiting["id"], "head": str(head(b.conn, p)[0])}, agent=b.agent)
+    assert head(b.conn, p)[2]["label"] == {"ru": "Версия Алекса"}
+    assert head(b.conn, cloud_row(b, p))[2]["label"] == {"ru": "Запись 0"}         # the main text there stays
+
+
 def test_the_author_sees_the_sent_text_and_may_withdraw_it(uploaded):
     b, p = uploaded["b"], uploaded["ps"][1]
     send(b, p, "Моя отправленная версия")

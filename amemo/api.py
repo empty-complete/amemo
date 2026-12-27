@@ -3254,6 +3254,8 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
         view["proposed"] = {**pinned, **_signature_check(conn, row["revision_id"])}   # the one mark at the name
+        if (row["details"] or {}).get("reopened_from") and row["author"]:
+            view["proposed"]["agent"] = row["author"]       # it waits again: its author's, not who took the answer back
         if view["current"] is not None:
             view["proposed"]["changes"] = recipes.diff(view["current"]["payload"], view["proposed"]["payload"])
     elif row["reason"] == "source_changed":

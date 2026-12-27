@@ -7382,7 +7382,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer a proposal: accept — merge it with the main version of now (choices for every listed place; one call writes the merged revision and closes the item); take — «Взять целиком», the proposal's text replaces the current one, which stays a dot; branch — «Оставить веткой», the item closes and the text stays as a branch; withdraw — the author or an administrator takes it back. A member or administrator, a person; a reader and a model get 403. 409 version_moved — the main version moved since the preview. On a member's amemo the request goes to the server (needs a connection) */
+        /** Answer a proposal: accept — merge it with the main version of now (choices for every listed place; one call writes the merged revision and closes the item); without digest nothing was previewed: it is taken only while the crystal has no text the proposal does not come from, else 409 version_moved and nothing is written; take — «Взять целиком», the proposal's text replaces the current one, which stays a dot; branch — «Оставить веткой», the item closes and the text stays as a branch; reopen — a branch answer is taken back: the text waits again under a new item, named in proposal, so the answer and its undo may follow each other (a second reopen of the same item writes nothing; 409 review_closed — it was accepted or withdrawn, 409 review_stale — its author has sent a newer one; feature reopen of the server); withdraw — the author or an administrator takes it back. A member or administrator, a person; a reader and a model get 403. 409 version_moved — the main version moved since the preview. On a member's amemo the request goes to the server (needs a connection) */
         post: operations["answerProposal"];
         delete?: never;
         options?: never;
@@ -9316,7 +9316,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id} */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -13498,7 +13498,7 @@ export interface components {
              * @description A proposal waiting on the server: its review item
              */
             proposal?: string | null;
-            /** @description What the screen may offer at this dot. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record */
+            /** @description What the screen may offer at this dot. accept — another's proposal, while the crystal has no text it does not come from: it may be answered without a preview and loses nothing; merge at a proposal — somebody wrote there since: the places are looked at first (…/proposals/{id}/preview); branch — do not accept, the text stays with its author; take at a proposal — its text into my own version. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record */
             can: ("take" | "merge" | "own" | "send" | "accept" | "branch" | "withdraw" | "restore")[];
         };
         /** @description How a version came about (a service from 0.1.0a20); absent — somebody just wrote it. created — the first version of its line; merge — two versions, or two records, were joined; taken — the text of another line was taken into mine (who — its author); accepted — a proposal was accepted (who — the author of the proposal); restored — an older text came back (from — that version, when it is in the answer's lines); declined — a person did not accept it: the text stays here, and the decision can be taken back (reopen) */
@@ -13900,7 +13900,7 @@ export interface components {
             revision_id?: string | null;
             /**
              * Format: uuid
-             * @description Undo: POST /versions/undo with changeset
+             * @description Undo: POST /versions/undo with changeset. Of accept and take of a proposal (a service from 0.1.0a20): POST /changesets/{id}/revert — the text before it is back and the proposal waits again; null when somebody has written after it already
              */
             changeset_id: string | null;
             /**
@@ -13912,7 +13912,7 @@ export interface components {
             status: components["schemas"]["Status"] | null;
             /**
              * Format: uuid
-             * @description send: the review item of the proposal on the server
+             * @description send: the review item of the proposal on the server; an answer to a proposal: the item it is about, of reopen — the new one that waits
              */
             proposal?: string | null;
             /** @description own: the kind the own version got because the cloud kind is not allowed in the personal crystal (a deviation becomes note); null when the kind stayed */
@@ -28444,7 +28444,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    answer: "accept" | "take" | "branch" | "withdraw";
+                    answer: "accept" | "take" | "branch" | "withdraw" | "reopen";
                     heads?: components["schemas"]["VersionHeads"];
                     choices?: components["schemas"]["VersionChoice"][];
                     /** @description accept: VersionMergePreview.result.digest of the preview with these choices */

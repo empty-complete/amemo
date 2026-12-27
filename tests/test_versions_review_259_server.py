@@ -60,13 +60,14 @@ def test_an_ordinary_divergence_opens_as_a_proposal_with_its_base(diverged, worl
     client, rid, item = diverged["client"], diverged["id"], diverged["item"]
     shown = versions(client, rid, auth(world, "member"))
     [waiting] = [n for n in shown["nodes"] if n["proposal"]]
-    assert waiting["proposal"] == item and waiting["can"] == ["accept", "branch"]
+    # the member's edit stands there since: the two texts are merged, not accepted one over the other
+    assert waiting["proposal"] == item and waiting["can"] == ["merge", "branch"]
     got = preview(client, rid, item, auth(world, "member"))
     assert got.status_code == 200, got.text
     assert got.json()["base"] is not None and got.json()["base"]["n"] == 1
     # only a proposal can be withdrawn: the author of an ordinary divergence is not offered it
     admin = versions(client, rid, auth(world, "admin"))
-    assert [n for n in admin["nodes"] if n["proposal"]][0]["can"] == ["accept", "branch"]
+    assert [n for n in admin["nodes"] if n["proposal"]][0]["can"] == ["merge", "branch"]
 
 
 # --- decision 5: the preview takes choices; accept writes only the previewed text ---

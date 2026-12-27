@@ -288,10 +288,17 @@ def _credits(conn, revisions) -> dict[str, dict]:
     return credits.revisions(conn, wanted) if wanted else {}
 
 
+# the changeset of the one who wrote revision r: a proposal that waits again is written anew by the person who took the
+# decision back, and its question keeps the changeset of its author (review.reopen)
+_WRITTEN_IN = ("JOIN changeset cs ON cs.id = coalesce((SELECT ri.changeset_id FROM review_item ri "
+               "WHERE ri.record_id = r.atom_id AND ri.atom_revision_id = r.id AND ri.reason = 'divergence' "
+               "AND ri.details->>'reopened_from' IS NOT NULL ORDER BY ri.created_at, ri.id LIMIT 1), r.changeset_id)")
+
+
 def _author(conn, revision) -> tuple[str | None, Any, dict | None]:
     """(changeset agent, changeset person, credit) of a revision (local id)."""
-    row = conn.execute("SELECT cs.agent, cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
-                       "WHERE r.id = %s", (revision,)).fetchone() if revision is not None else None
+    row = conn.execute(f"SELECT cs.agent, cs.person FROM atom_revision r {_WRITTEN_IN} WHERE r.id = %s",
+                       (revision,)).fetchone() if revision is not None else None
     if row is None:
         return None, None, None
     return row[0], row[1], _credits(conn, [revision]).get(str(revision))
@@ -1051,7 +1058,7 @@ def point(conn, revision: uuid.UUID | None) -> dict | None:
     if revision is None:
         return None
     row = conn.execute("SELECT r.id, r.atom_id, r.n, r.recorded_at, cs.agent, a.crystal, cs.person FROM atom_revision r "
-                       "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
+                       f"JOIN atom a ON a.id = r.atom_id {_WRITTEN_IN} "
                        "WHERE r.id = %(r)s OR r.origin = %(r)s ORDER BY (r.id = %(r)s) DESC LIMIT 1",
                        {"r": revision}).fetchone()
     if row is None:
@@ -1064,21 +1071,22 @@ def point(conn, revision: uuid.UUID | None) -> dict | None:
 
 def _proposal_items(conn, revisions: Sequence[uuid.UUID]) -> dict[uuid.UUID, dict]:
     """The open texts among revisions (local ids): revision → {item, open, person, device, proposal, reopened_from
-    (the shared id of the version this one brought back, when a decision was taken back)}. Every review
-    item divergence counts: a proposal (details.proposal; its details name the author and the device it was sent
-    from) and an ordinary divergence (an edit saved from an older revision), which opens the same way (decision 4
-    of the review of PR 259); only a proposal can be withdrawn."""
+    (the shared id of the version this one brought back, when a decision was taken back), author (agent and person of
+    the changeset that sent it), details}. Every review item divergence counts: a proposal (details.proposal; its
+    details name the author and the device it was sent from) and an ordinary divergence (an edit saved from an older
+    revision), which opens the same way (decision 4 of the review of PR 259); only a proposal can be withdrawn."""
     out: dict[uuid.UUID, dict] = {}
     if not revisions:
         return out
-    for rid, item, state, details in conn.execute(
-            "SELECT atom_revision_id, id, state, details FROM review_item WHERE atom_revision_id = ANY(%s::uuid[]) "
-            "AND reason = 'divergence' ORDER BY created_at, id",
+    for rid, item, state, details, *author in conn.execute(
+            "SELECT ri.atom_revision_id, ri.id, ri.state, ri.details, cs.agent, cs.person FROM review_item ri "
+            "LEFT JOIN changeset cs ON cs.id = ri.changeset_id WHERE ri.atom_revision_id = ANY(%s::uuid[]) "
+            "AND ri.reason = 'divergence' ORDER BY ri.created_at, ri.id",
             (list(revisions),)):
         d = details or {}
         out[rid] = {"item": item, "open": state in ("queued", "claimed"), "person": d.get("person"),
                     "device": d.get("device"), "proposal": d.get("proposal") is True,
-                    "reopened_from": d.get("reopened_from")}
+                    "reopened_from": d.get("reopened_from"), "author": author, "details": d}
     return out
 
 
@@ -1095,6 +1103,15 @@ def _deciding(*, team: bool, principal, remote: Mapping | None) -> tuple[str | N
         return None, None, False
     return remote["member"], remote["device"], remote["role"] not in (None, "reader") and \
         remote["connection"] == "online"
+
+
+def _answers(conn, r: Mapping, found: Mapping, main: Mapping | None, *, take: bool) -> list[str]:
+    """What a person who decides may do with another's version that waits. accept — only while the crystal has nothing
+    the version does not come from, so it can lose no text (review.nothing_since, the rule proposal_answer keeps too);
+    after somebody wrote there, merge in its place. take — its text into my own version, when there is one."""
+    from .. import review
+    free = main is None or review.nothing_since(conn, r["atom"], found["details"], main["payload"], r["payload"])
+    return ["accept" if free else "merge", "branch", *(["take"] if take else [])]
 
 
 def _own_and_pairs(conn, record_id: uuid.UUID, items: list[PairFacts], seen: set[uuid.UUID], *,
@@ -1220,6 +1237,9 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
     names = codes(r["wire"] for r in rows)
     cloud_keys = {own_keys.key(r["payload"]) for r in rows if r["atom"] != own_atom}
     asked = _proposal_items(conn, [r["id"] for r in rows if r["review_state"] != "none"])
+    for r in rows:                         # a version that waits again is its author's, not of who took the answer back
+        if r["id"] in asked and asked[r["id"]]["reopened_from"] and asked[r["id"]]["author"][0]:
+            r["agent"], r["person"] = asked[r["id"]]["author"]
     events = _events(conn, rows, own_keys, signed, asked, technical)
     proposals = {r["id"]: asked[r["id"]] for r in rows if r["id"] in asked and r["atom"] != own_atom
                  and r["review_state"] in ("pending", "declined")}
@@ -1231,6 +1251,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         strip = record_versions(conn, own_atom, agent=agent)
         send_ok = bool(strip and strip["can"]["send"] and strip["other"]
                        and strip["other"]["ref"] == f"atm:{record_id}")
+    by_id = {r["id"]: r for r in rows}
     live_atoms = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s::uuid[]) AND status = ANY(%s)",
                                              (atoms, list(store.LIVE)))}
     nodes = []
@@ -1267,7 +1288,9 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         if not person:
             can = []
         elif waiting:
-            can = ["withdraw"] if author_mine else ["accept", "branch"] if decides else []
+            can = ["withdraw"] if author_mine else [] if not decides else \
+                _answers(conn, r, found, by_id.get(heads.get(r["atom"])),
+                         take=has_own and not team and r["atom"] not in merged_lines)
         elif team:
             # on the server's own page: proposals are answered above, and a person who decides there (a member or an
             # administrator, not a reader) may return the record to an older accepted revision (svc2-3, decision 16)
