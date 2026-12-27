@@ -138,7 +138,6 @@
 .tw-form__area {
   width: 100%;
   min-height: 5.5rem;
-  resize: none;
 }
 .tw-form__area[aria-invalid="true"] {
   border-color: var(--danger);

@@ -65,8 +65,8 @@
 .title--edit {
   display: block;
   width: 100%;
-  field-sizing: content;
-  resize: none;
+  min-height: 0;
+  max-height: none;
   overflow: hidden;
   margin: 0;
   padding: var(--s-2xs) 0;
@@ -183,7 +183,6 @@ textarea.fld {
   height: auto;
   padding: var(--s-xs);
   line-height: 1.5;
-  resize: vertical;
 }
 /* «Суть» — строка свойств: поле растёт по тексту, без рамки, пока не в фокусе */
 .prop--gist {
@@ -196,8 +195,6 @@ textarea.fld {
   width: 100%;
   min-height: 28px;
   padding: var(--s-3xs) var(--s-xs);
-  field-sizing: content;
-  resize: none;
   line-height: 1.5;
 }
 .refs,
@@ -446,6 +443,7 @@ body:has(.editor__foot--stick) .undo-stack {
 }
 .quick__text {
   width: 100%;
+  min-height: 0;
   padding: var(--s-xs) 0;
   border: 0;
   background: transparent;
@@ -453,7 +451,6 @@ body:has(.editor__foot--stick) .undo-stack {
   font: inherit;
   font-size: var(--t-body);
   line-height: 1.5;
-  resize: none;
   overflow-y: hidden;
   /* the height follows the text (useAutoGrow) at once: text being typed never moves */
 }

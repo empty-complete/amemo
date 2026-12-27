@@ -45,3 +45,8 @@ test("one of several is chosen in the rows of ui/Radios", () => {
     "ui/Radios.tsx",
   ]);
 });
+
+test("a field of several lines has no corner to pull: it grows with its text", () => {
+  const resized = rules.filter((r) => /(^|[\s;])(resize|field-sizing):/.test(r.body));
+  expect(where(resized)).toEqual(["styles/app.css: :where(textarea)"]);
+});

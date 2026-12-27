@@ -199,7 +199,6 @@
   width: 100%;
   min-height: 160px;
   padding: var(--s-xs);
-  resize: vertical;
   font: inherit;
   font-size: var(--t-label);
   line-height: 22px;

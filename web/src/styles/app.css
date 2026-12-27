@@ -54,6 +54,14 @@ body {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* a field of several lines has no corner to pull: it grows with its text to twelve lines, then scrolls inside */
+:where(textarea) {
+  width: 100%;
+  min-height: 3lh;
+  max-height: calc(12lh + 1.5rem);
+  resize: none;
+  field-sizing: content;
+}
 mark {
   background: var(--mark);
   color: var(--foreground);

@@ -842,7 +842,6 @@ li[data-state="done"] .wz__num-dot {
   padding: var(--s-sm);
   font: inherit;
   white-space: pre-wrap;
-  resize: vertical;
 }
 .st__list {
   margin: 0;

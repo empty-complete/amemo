@@ -112,7 +112,6 @@
   height: auto;
   min-height: 4.5rem;
   padding: var(--s-xs);
-  resize: vertical;
 }
 .cat-ui > select,
 .cat-ui :is(fieldset, form, div) > select {
