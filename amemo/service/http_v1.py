@@ -356,6 +356,14 @@ def get_links(request: Request) -> JSONResponse:
         return JSONResponse(api.links(conn, request.path_params["ref"]))
 
 
+def get_names(request: Request) -> JSONResponse:
+    with _heavy(request, snapshot=not request.state.run_principal) as conn:
+        program = not request.state.agent.startswith("person:")
+        names = api.record_names(conn, request.path_params["ref"], program=program,
+                                 owner=request.app.state.settings.agent)
+        return JSONResponse(names, headers={"Cache-Control": "no-store"})
+
+
 def get_replacements(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.replacements(conn, request.path_params["ref"]))
@@ -1730,6 +1738,7 @@ ROUTES = [
     Route(f"{API}/records/{{ref}}", get_record, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/history", get_history, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/links", get_links, methods=["GET"]),
+    Route(f"{API}/records/{{ref}}/names", get_names, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/replacements", get_replacements, methods=["GET"]),
     Route(f"{API}/link-proposals", list_link_proposals, methods=["GET"]),
     Route(f"{API}/link-proposals", propose_link, methods=["POST"]),

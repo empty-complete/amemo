@@ -2784,6 +2784,23 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LinkView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/names:
+    get:
+      tags: [read]
+      operationId: getRecordNames
+      summary: Unambiguous names in the current text and their visible record references
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: { type: string }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/replacements:
     get:
       tags: [read]

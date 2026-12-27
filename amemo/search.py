@@ -47,11 +47,7 @@ def normalize_code(value: str) -> str:
     """Марка для точного и префиксного поиска; дефис между буквами, в отличие от цитат, сохраняется."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("a code must be a non-empty string")
-    # sources.normalize склеивает переносы слов. Сначала ставим вокруг тире пробелы:
-    # для normalize это уже не перенос, а после нормализации пробелы вокруг марочных знаков убираем.
-    protected = "".join(" - " if unicodedata.category(ch) == "Pd" or ch == "−" else ch
-                        for ch in unicodedata.normalize("NFC", value))
-    normalized, _ = sources.normalize(protected)
+    normalized, _ = sources.normalize(unicodedata.normalize("NFC", value), codes=True)
     normalized = re.sub(r"\s*-\s*", "-", normalized)
     normalized = re.sub(r"\s*\.\s*", ".", normalized)
     normalized = re.sub(r"\s+", " ", normalized).strip()
