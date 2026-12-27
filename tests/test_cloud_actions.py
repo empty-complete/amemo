@@ -207,15 +207,65 @@ def test_a_member_files_only_into_folders_the_cloud_crystal_has(member_app, two)
     a = two["a"]
     record = rid(a.write(doc("Новая папка")))
     a.exchange()
-    moved = member_app.patch(f"{V1}/records/atm:{record}/folder", json={"folder": "Новая папка участника"},
-                        headers=PERSON)
-    assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
+    # the exchange of another cloud crystal brought this one: its name does not go to the server of this crystal
+    sync._Apply(a.conn, sync.get(a.conn, a.name), []).folder({"path": "Папка другого кристалла",
+                                                              "created_at": "2026-12-01T00:00:00+00:00"})
+    for folder in ("Новая папка участника", "Папка другого кристалла"):
+        moved = member_app.patch(f"{V1}/records/atm:{record}/folder", json={"folder": folder}, headers=PERSON)
+        assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
     # an administrator makes a folder there by naming it, never by the setting «Папка для новых записей»
     a.conn.execute("UPDATE remote SET role = 'admin'")
     moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": "Мой дневник",
                                                        "create": False}, headers=PERSON)
     assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
     assert folder_of(two["server"], record) is None
+
+
+def test_the_name_of_an_own_folder_does_not_leave_through_another_record(member_app, two, monkeypatch):
+    """«Папка для новых записей» is a folder of the personal crystal, and a published record still stands in it, as
+    0.1.0a19 left it: not sent yet, then accepted while its page has not come. That makes it no folder of the server."""
+    a = two["a"]
+    a.conn.execute("UPDATE remote SET role = 'admin'")                  # for an administrator the server would make it
+    record = rid(a.write(doc("Из дневника"), crystal=None))
+    api.record_folder(a.conn, f"atm:{record}", DIARY, agent=a.agent)
+    a.transport.cut = True
+    publish(a, [record])
+    fresh = rid(a.write(doc("Новая облачная")))
+
+    def refused():
+        moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{fresh}"], "folder": DIARY,
+                                                            "create": False}, headers=PERSON)
+        assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
+
+    refused()
+    with sync.local_writes(a.conn):
+        a.conn.execute("UPDATE atom SET folder = %s WHERE id = %s", (DIARY, record))
+    refused()
+    a.transport.cut = False
+    real = a.transport.request
+
+    def lost(method, path, **kw):
+        if path == "/api/v1/sync/changes":
+            raise sync.TransportError("the test cut the connection")
+        return real(method, path, **kw)
+
+    monkeypatch.setattr(a.transport, "request", lost)
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    assert a.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (record,)).fetchone() == (None,)
+    refused()
+    monkeypatch.setattr(a.transport, "request", real)
+    a.exchange()
+    assert moves(a) == [] and DIARY not in outgoing(a)
+
+
+def test_a_record_goes_back_into_the_folder_of_the_server_it_left_empty(member_app, two):
+    record = known_record_in_a_folder(two)
+    for folder in (None, FOLDER):                                       # moved out, then «Отменить»
+        moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": folder},
+                                headers=PERSON)
+        assert moved.status_code == 200, moved.text
+    assert folder_of(two["server"], record) == FOLDER
 
 
 def test_a_known_cloud_record_goes_to_review_on_the_server(member_app, two):
