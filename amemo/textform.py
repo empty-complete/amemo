@@ -63,20 +63,26 @@ def link_words(text: str) -> str:
     return _WIKI.sub(shown, text) if "[[" in text else text
 
 
+def link_spans(text: str):
+    """Границы ссылки в тексте, начало её адреса, сам адрес и подпись для сравнения с прежней версией."""
+    if "[[" not in text:
+        return
+    for m in _WIKI.finditer(text):
+        if m["to"] is None:
+            continue
+        to = m["to"].split("#", 1)[0].strip()
+        if to.startswith(("atm:", "ent:", "@")):
+            start = m.start("to") + len(m["to"]) - len(m["to"].lstrip())
+            words = (m["words"] or "").replace(r"\|", "|").strip()
+            yield m.start(), m.end(), start, to, _nfc(words)
+
+
 def links(payload: dict):
-    """Поле, язык, начало адреса, адрес и подпись ссылки на запись. Вне двойных скобок нет таких ссылок."""
+    """Поле, язык, начало адреса, адрес и подпись ссылки на запись."""
     for field in FIELDS:
         for slot, text in lang.texts(payload.get(field)):
-            if "[[" not in text:
-                continue
-            for m in _WIKI.finditer(text):
-                if m["to"] is None:
-                    continue
-                to = m["to"].split("#", 1)[0].strip()
-                if to.startswith(("atm:", "ent:", "@")):
-                    start = m.start("to") + len(m["to"]) - len(m["to"].lstrip())
-                    words = (m["words"] or "").replace(r"\|", "|").strip()
-                    yield field, slot, start, to, _nfc(words)
+            for _, _, at, to, words in link_spans(text):
+                yield field, slot, at, to, words
 
 
 def _near(units: list[str]) -> str:

@@ -354,6 +354,31 @@ def test_old_price_table_is_a_warning_not_a_refusal(dialogue_run, monkeypatch):
 
 
 
+@pytest.mark.parametrize("mode", ["create", "edit"])
+def test_confirmed_catalyst_claim_keeps_only_links_to_readable_records(dialogue_run, pg, mode):
+    client, state, body, _, hidden = dialogue_run
+    complete = state.catalyst_registry.complete
+    other = body["context"]["sources"][1]["atom"]
+    visible = f"[[atm:{other}|source]]"
+    claim = f"See [[atm:{hidden.record_id}|the gate]], [[@absent|the lock]] and {visible}."
+
+    def answer(*args, **kwargs):
+        raw, credit, cost = complete(*args, **kwargs)
+        return raw.replace("Original analysis", claim), credit, cost
+
+    state.catalyst_registry.complete = answer
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": mode, "finding": 0}).json()
+    decision = {"confirm": True, "id": offer["id"], "fingerprint": offer["fingerprint"]}
+    result = client.post(job + "/confirm", json=decision)
+    assert result.status_code == 200, result.text
+    row = pg.execute("SELECT payload FROM atom_revision WHERE id=%s", (result.json()["revision"],)).fetchone()
+    expected = ("😀 same " if mode == "edit" else "") + f"See the gate, the lock and {visible}."
+    assert row[0]["body"]["en"] == expected
+
+
 def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
     job = client.post(URL, json=body).json()["id"]

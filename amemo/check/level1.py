@@ -177,6 +177,32 @@ def visible_text_refs(conn, refs: Collection[str]) -> dict[str, uuid.UUID]:
     return {ref: rid for ref, rid in ids.items() if rid in current}
 
 
+def catalyst_text(conn, text: str, before: str = "") -> str:
+    """В новом тексте Каталиста от ссылки, которую он не может открыть, остаются её слова."""
+    if "[[" not in text:
+        return text
+    kept = Counter((ref, words) for _, _, _, ref, words in textform.link_spans(before))
+    added, targets = [], set()
+    for start, end, _, ref, words in textform.link_spans(text):
+        if kept[ref, words]:
+            kept[ref, words] -= 1
+            continue
+        added.append((start, end, ref))
+        try:
+            records.parse_ref(ref)
+        except RecordError:
+            continue
+        targets.add(ref)
+    with _link_reader(conn):
+        visible = visible_text_refs(conn, targets)
+    parts, last = [], 0
+    for start, end, ref in added:
+        if ref not in visible:
+            parts.extend((text[last:start], textform.link_words(text[start:end])))
+            last = end
+    return "".join(parts) + text[last:]
+
+
 def _cloud_links(conn, crystal, refs: set[str]) -> dict[str, str]:
     """Своя запись по UUID годится, если автору видны и она, и её версия в облачном кристалле."""
     from .. import sync_ids

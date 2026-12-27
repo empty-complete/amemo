@@ -6,6 +6,7 @@ import uuid
 
 from .. import api, authorship, lang, private
 from ..catalyst import credits, destinations, memory_policy, scope
+from ..check.level1 import catalyst_text
 from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
@@ -85,6 +86,8 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
     if title is not None and (not isinstance(title, str) or private.marked(title)
                               or not 0 < len(title.strip()) <= LABEL_MAX):
         raise api.BadRequest(f"title: 1-{LABEL_MAX} characters")
+    if not owner_statement:
+        text = catalyst_text(conn, text)
     bad = note_rules.problems(text, title)
     if bad and not owner_statement:
         raise api.Rejected(note_rules.refusal(bad), code="note_rules", rules=bad)
