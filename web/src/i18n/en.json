@@ -3113,5 +3113,25 @@
   "author": {
     "unconfirmed": "Author not confirmed",
     "new_id": "New id · {{date}}"
+  },
+  "text": {
+    "task_done": "Done",
+    "task_open": "Not done",
+    "callout": {
+      "note": "Note",
+      "info": "Info",
+      "todo": "To do",
+      "example": "Example",
+      "abstract": "Summary",
+      "question": "Question",
+      "important": "Important",
+      "tip": "Tip",
+      "success": "Done",
+      "warning": "Warning",
+      "danger": "Danger",
+      "error": "Error",
+      "failure": "Failed",
+      "quote": "Quote"
+    }
   }
 }

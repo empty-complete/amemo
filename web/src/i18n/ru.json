@@ -3113,5 +3113,25 @@
   "author": {
     "unconfirmed": "Автор не подтверждён",
     "new_id": "Новый id · {{date}}"
+  },
+  "text": {
+    "task_done": "Сделано",
+    "task_open": "Не сделано",
+    "callout": {
+      "note": "Заметка",
+      "info": "Сведения",
+      "todo": "Сделать",
+      "example": "Пример",
+      "abstract": "Кратко",
+      "question": "Вопрос",
+      "important": "Важно",
+      "tip": "Совет",
+      "success": "Готово",
+      "warning": "Внимание",
+      "danger": "Опасно",
+      "error": "Ошибка",
+      "failure": "Не вышло",
+      "quote": "Цитата"
+    }
   }
 }
