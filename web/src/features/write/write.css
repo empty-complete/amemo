@@ -525,36 +525,32 @@ body:has(.editor__foot--stick) .undo-stack {
   overflow: hidden auto;
   overscroll-behavior: contain;
   margin-left: auto;
-  border-radius: var(--r-panel);
-  background: var(--overlay);
-  color: var(--overlay-foreground);
+  border-radius: 18px;
   box-shadow: var(--overlay-shadow);
 }
+.quick:has(.fx-scene) {
+  min-height: min(208px, calc(100dvh - var(--bar-h) - 2 * var(--s-xs)));
+}
 .quick__in {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-sm);
-  padding: var(--s-md);
   outline: none;
 }
-.quick__text {
-  width: 100%;
-  min-height: 0;
-  padding: var(--s-xs) 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: var(--t-body);
-  line-height: 1.5;
-  overflow-y: hidden;
-  /* the height follows the text (useAutoGrow) at once: text being typed never moves */
+.quick__close {
+  position: absolute;
+  inset-block-start: var(--s-xs);
+  inset-inline-end: var(--s-xs);
+  z-index: 2;
 }
-.quick__text:focus-visible {
-  outline: 0;
+.quick .quick__field {
+  margin-inline-end: 32px;
 }
-.quick__text::placeholder {
-  color: var(--field-placeholder);
+.field-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 20px;
+}
+.field-card > p[role="alert"] {
+  color: var(--danger);
 }
 /* Capture tokens (tokens.ts): a mirror behind the transparent textarea draws the marks with the field's own
    font, padding and wrapping (CaptureHighlight.tsx copies them); its text is transparent, the field shows the text. */
@@ -633,27 +629,6 @@ body:has(.editor__foot--stick) .undo-stack {
   border-style: dashed;
   color: var(--muted);
 }
-.quick__foot {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.quick__foot .pillbtn {
-  margin-left: auto;
-  gap: var(--s-xs);
-  border: 0;
-  cursor: pointer;
-}
-.quick__foot kbd {
-  color: inherit;
-  background: transparent;
-  box-shadow: none;
-}
-.quick__foot .pillbtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .navbtn {
   border: 0;
   background: none;
@@ -680,13 +655,6 @@ body:has(.editor__foot--stick) .undo-stack {
   border-radius: 8px;
   background: var(--surface-secondary);
 }
-.quick__foot {
-  align-items: start;
-}
-.quick .quick__foot {
-  margin-top: var(--s-xs);
-}
-
 /* «+ Источник» */
 .pick__find,
 .pick__row {
@@ -840,45 +808,17 @@ body:has(.editor__foot--stick) .undo-stack {
   border-color: var(--separator);
   background: var(--field-background);
 }
-/* «Сохранено» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая, в одну строку */
-.quick__saved {
-  align-self: center;
-  margin-left: auto;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 1.25;
-  text-align: end;
-}
-.quick__foot .quick__saved + .pillbtn {
-  margin-left: 0;
-}
-/* a phone has no room for the words beside the buttons: the status stays for screen readers */
-@media (max-width: 30rem) {
-  .quick__saved {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .quick__foot .quick__saved + .pillbtn,
-  .quick__foot .crystal-target {
-    margin-left: auto;
-  }
-}
-
-/* where the note goes (Figma K-08): the chosen crystal, just before the save button */
-.quick__foot .crystal-target + .pillbtn {
-  margin-left: 0;
-}
-/* a phone has no room for both and the tools in one row: the tools stand above, the name is not cut away */
+/* Keep the destination between the file and speech controls on a phone. */
 @media (max-width: 40rem) {
-  .quick__foot:has(> .crystal-target + .pillbtn) {
-    flex-wrap: wrap;
+  .field-row .crysel.crystal-target {
+    min-width: 0;
   }
-  .quick__foot:has(> .crystal-target + .pillbtn) > .capture-tools {
-    flex-basis: 100%;
+  .field-row .crystal-target .crysel__btn {
+    height: var(--field-button);
+    padding-inline: var(--s-2xs);
+  }
+  .field-row .crystal-target .crysel__chev {
+    display: none;
   }
 }
 

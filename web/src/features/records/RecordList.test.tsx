@@ -29,28 +29,28 @@ test("active records alone, no status word on an ordinary row", async () => {
   expect(screen.queryByText("Цитата не совпадает")).toBeNull();
 });
 
-test("a value replaces its kind and only a missing quote carries the warning", async () => {
+test("a value replaces its kind and a quiet quote warning is found by reason", async () => {
   const first = db.records[0];
   if (!first) throw new Error("нет образцов");
   Object.assign(first, { value: { value_text: "25", unit: "m" } });
   server.use(
-    http.get("/api/v1/review/queue", () =>
-      HttpResponse.json({
-        items: [
-          {
-            id: newId("obj"),
-            ref: first.ref,
-            state: "queued",
-            created_at: first.recorded_at,
-            reason: "source_changed",
-            details: { issues: ["quote_not_found"] },
-          },
-        ],
+    http.get("/api/v1/review/queue", ({ request }) => {
+      const warning = {
+        id: newId("obj"),
+        ref: first.ref,
+        state: "queued",
+        created_at: first.recorded_at,
+        reason: "warning",
+        details: { issues: ["quote_not_found"] },
+      };
+      const items = new URL(request.url).searchParams.get("reason") === "warning" ? [warning] : [];
+      return HttpResponse.json({
+        items,
         next_cursor: null,
-        counts: { total: 1, person: 1, model: 0 },
+        counts: { total: items.length, person: items.length, model: 0 },
         facets: { docs: [], about: [] },
-      }),
-    ),
+      });
+    }),
   );
   await renderWithApp(<RecordList folder={null} title="Все записи" />);
   const label = await screen.findByText("Цитата не совпадает");

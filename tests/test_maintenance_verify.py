@@ -1,16 +1,16 @@
-"""Стадия проверки обхода (спецификация 2026-12-15, раздел 1; план, Р1–Р4): Каталист берёт порцию очереди, ставит
-вердикты и рекомендации, а применяет их сервер только после конца запуска; рекомендация ничего не меняет; своя запись
-и несмысловая причина Каталисту не решаются ни одним инструментом."""
+"""Стадия проверки обхода (спецификация 2026-12-15, раздел 1; план, Р1–Р4): Каталист берёт порцию чужих записей,
+которые есть с чем сравнить, и ставит вердикты, а применяет их сервер только после конца запуска; спрашивают человека
+только об опровергнутой; своя запись и вопросы человека Каталисту не выдаются."""
 from datetime import datetime, timezone
 
 import pytest
 
-from amemo import api, authorship, check, db, link_review, records, review
+from amemo import api, authorship, check, db, link_review, objects, records, review
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from amemo.maintenance import progress, runs, verify
 from catalyst_support import distinct
-from check_support import CHECK_PACK, PDF, atom, source_pdf
+from check_support import CHECK_PACK, PDF, atom, source_md, source_pdf
 from maintenance_support import cloud
 
 AUTHOR = "model:writer"
@@ -49,8 +49,8 @@ def person_item(conn, result, reason="warning") -> str:
     return str(item["id"])
 
 
-def verifier(conn, semantic_n=5, other_n=5, stage=None):
-    flags = [f"semantic:{semantic_n}", f"other:{other_n}"] + ([f"stage:{stage}"] if stage is not None else [])
+def verifier(conn, items=5, stage=None):
+    flags = [f"items:{items}"] + ([f"stage:{stage}"] if stage is not None else [])
     run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
                      flags=flags)
     return runs.RunPrincipal(run_id=run, role="verifier", agent="model:claude-code", model=None,
@@ -72,18 +72,11 @@ def item_state(conn, item) -> str:
     return conn.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0]
 
 
-def test_split_shares_the_budget():
-    assert verify.split(100, 586, 310) == (60, 40)
-    assert verify.split(100, 10, 310) == (10, 90)
-    assert verify.split(100, 586, 5) == (95, 5)
-    assert verify.split(25, 0, 0) == (0, 0)
-
-
 def test_stage_text_is_english_and_exact():
-    assert verify.STAGE.startswith("Review stage. You are Catalyst, checking the owner's review queue.")
+    assert verify.STAGE.startswith("Review stage. You are Catalyst, comparing records with their sources.")
     assert "Never guess: not sure is a fine answer." in verify.STAGE
     assert not any("Ѐ" <= c <= "ӿ" for c in verify.STAGE)
-    assert verify.prompt(15, 10).endswith("This batch: up to 15 semantic items and up to 10 other items.")
+    assert verify.prompt(15).endswith("This batch: up to 15 items.")
 
 
 def test_batch_is_oldest_first_and_never_catalysts_own(kb, store, docs):
@@ -91,17 +84,17 @@ def test_batch_is_oldest_first_and_never_catalysts_own(kb, store, docs):
     own = send(kb, store, docs, 3, agent=KEEPER)
     warn = person_item(kb, first)
     own_warn = person_item(kb, own)
-    out = verify.queue(kb, principal=verifier(kb, 5, 5))
+    out = verify.queue(kb, principal=verifier(kb))
     got = [i["item"] for i in out["items"]]
-    assert got == [semantic(first), semantic(second), warn]
+    assert got == [semantic(first), semantic(second), warn]        # замечание сверяют так же, как смысл
     assert semantic(own) not in got and own_warn not in got
     assert out["items"][0]["sources"][0]["quote"] == PAGE2
-    assert item_state(kb, semantic(first)) == "claimed" and item_state(kb, warn) == "queued"
+    assert item_state(kb, semantic(first)) == "claimed" and item_state(kb, warn) == "claimed"
 
 
 def test_verdicts_wait_for_the_run_and_then_apply(kb, store, docs):
     ok, bad, unsure, none = (send(kb, store, docs, n) for n in range(4))
-    p = verifier(kb, 4, 0)
+    p = verifier(kb, 4)
     verify.queue(kb, principal=p)
     verify.record(kb, principal=p, item=semantic(ok), outcome="confirmed", confidence=0.95,
                   reason="Источник даёт то же давление.", place=PLACE)
@@ -113,22 +106,25 @@ def test_verdicts_wait_for_the_run_and_then_apply(kb, store, docs):
                   reason="Файл источника не читается.")
     assert status(kb, ok) == "draft" and item_state(kb, semantic(ok)) == "claimed"     # пока ничего не решено
     counts = finish(kb, p)
-    assert counts == {"verified": 1, "to_person": 3, "recommended": 0, "void": 0}
+    assert counts == {"verified": 1, "to_person": 1, "undecided": 2, "void": 0}
     assert (status(kb, ok), status(kb, bad), status(kb, unsure), status(kb, none)) == (
-        "auto_verified", "needs_review", "needs_review", "needs_review")
+        "auto_verified", "needs_review", "draft", "draft")
     row = kb.execute("SELECT agent, run_id, model, place->>'quote', place->>'model_source' FROM verification "
                      "WHERE review_item_id = %s", (semantic(ok),)).fetchone()
     assert row == (KEEPER, p.run_id, "claude-opus-5-5", "w0 = 0,30 кПа", "observed")
-    doubt = kb.execute("SELECT details->>'note' FROM review_item WHERE reason = 'semantic_doubt' AND record_id = %s",
-                       (unsure.records[0]["record_id"],)).fetchone()[0]
-    assert doubt == "Это значение для района II или для всех районов?"
+    # спрашивают только об опровергнутой; «не решено» остаётся в истории записи
+    asked = kb.execute("SELECT record_id, details->>'note' FROM review_item WHERE reason = 'semantic_doubt'").fetchall()
+    assert asked == [(bad.records[0]["record_id"], "В источнике другое значение.")]
+    assert kb.execute("SELECT outcome, note FROM verification WHERE review_item_id = %s",
+                      (semantic(unsure),)).fetchone() == (
+        "uncertain", "Это значение для района II или для всех районов?")
     assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s",
                       (bad.records[0]["record_id"],)).fetchone()[0] == 1
 
 
 def test_an_unfinished_run_changes_nothing(kb, store, docs):
     s = send(kb, store, docs, 1)
-    p = verifier(kb, 1, 0)
+    p = verifier(kb, 1)
     verify.queue(kb, principal=p)
     verify.record(kb, principal=p, item=semantic(s), outcome="confirmed", confidence=0.95,
                   reason="Источник даёт то же давление.", place=PLACE)
@@ -139,7 +135,7 @@ def test_an_unfinished_run_changes_nothing(kb, store, docs):
 def test_the_pass_progress_shows_what_the_verifier_checks_and_how_far(kb, store, docs):
     first = send(kb, store, docs, 1)
     send(kb, store, docs, 2)
-    p = verifier(kb, 2, 0)
+    p = verifier(kb, 2)
     out = progress.progress(kb)
     assert out["run"]["role"] == "verifier" and out["phase"] == "verifying"
     assert out["total"] is None and out["seen"] == 0 and out["recent"] == []    # the batch is not taken yet
@@ -155,12 +151,12 @@ def test_the_pass_progress_shows_what_the_verifier_checks_and_how_far(kb, store,
 
 def test_the_verify_progress_counts_the_whole_stage_not_one_chunk(kb, store, docs):
     a, b, _c = (send(kb, store, docs, n) for n in (1, 2, 3))
-    first = verifier(kb, 1, 0, stage=3)
+    first = verifier(kb, 1, stage=3)
     verify.queue(kb, principal=first)
     verify.record(kb, principal=first, item=semantic(a), outcome="confirmed", confidence=0.95,
                   reason="Источник даёт то же давление.", place=PLACE)
     finish(kb, first)
-    second = verifier(kb, 1, 0, stage=3)
+    second = verifier(kb, 1, stage=3)
     out = progress.progress(kb)
     assert (out["total"], out["seen"]) == (3, 1)          # the next chunk does not start the count over
     verify.queue(kb, principal=second)
@@ -172,58 +168,21 @@ def test_the_verify_progress_counts_the_whole_stage_not_one_chunk(kb, store, doc
 
 def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs):
     a, _b = (send(kb, store, docs, n) for n in (1, 2))
-    first = verifier(kb, 1, 0, stage=2)
+    first = verifier(kb, 1, stage=2)
     verify.queue(kb, principal=first)
     verify.record(kb, principal=first, item=semantic(a), outcome="refuted", confidence=0.9,
                   reason="В источнике другое значение.", place=PLACE)
     finish(kb, first)                      # the seal adds a recommendation on the new semantic_doubt item
-    verifier(kb, 1, 0, stage=2)
+    verifier(kb, 1, stage=2)
     out = progress.progress(kb)
     assert (out["total"], out["seen"]) == (2, 1)
     assert [r["ref"] for r in out["recent"]] == [f"atm:{a.records[0]['record_id']}"]
 
 
-def test_a_doubt_item_another_model_left_counts_as_stage_work(kb, store, docs):
-    s = send(kb, store, docs, 1)
-    out = review.resolve(kb, semantic(s), "uncertain", confidence=0.4, agent="model:claude-code",
-                         note="Не уверен, что значение для района II.")
-    [doubt] = out["queued"]
-    assert doubt["reason"] == "semantic_doubt"
-    p = verifier(kb, 0, 1, stage=1)
+def test_an_item_of_another_batch_is_refused(kb, store, docs):
+    _, other = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    p = verifier(kb, 1)
     verify.queue(kb, principal=p)
-    verify.recommend(kb, principal=p, item=str(doubt["id"]), recommendation="accept", sure=True,
-                     reason="Источник даёт значение для района II.")
-    got = progress.progress(kb)
-    assert (got["total"], got["seen"]) == (1, 1)
-    assert [r["ref"] for r in got["recent"]] == [f"atm:{s.records[0]['record_id']}"]
-
-
-def test_a_recommendation_changes_nothing(kb, store, docs):
-    s = send(kb, store, docs, 1)
-    warn = person_item(kb, s)
-    p = verifier(kb, 0, 1)
-    verify.queue(kb, principal=p)
-    verify.recommend(kb, principal=p, item=warn, recommendation="accept", sure=True,
-                     reason="Замечание автопроверки не касается смысла.")
-    assert finish(kb, p)["recommended"] == 1
-    assert item_state(kb, warn) == "queued" and status(kb, s) == "draft"
-    assert kb.execute("SELECT state, recommend, sure FROM catalyst_verdict WHERE review_item_id = %s",
-                      (warn,)).fetchone() == ("published", "accept", True)
-    assert verify.queue(kb, principal=verifier(kb, 0, 5))["items"] == []        # повторно не выдаётся
-
-
-def test_wrong_kind_of_answer_and_foreign_items_are_refused(kb, store, docs):
-    s, other = send(kb, store, docs, 1), send(kb, store, docs, 2)
-    warn = person_item(kb, s)
-    p = verifier(kb, 1, 1)
-    verify.queue(kb, principal=p)
-    with pytest.raises(api.Rejected) as e:
-        verify.record(kb, principal=p, item=warn, outcome="confirmed", confidence=0.9, reason="Всё верно тут.",
-                      place=PLACE)
-    assert e.value.code == "semantic_only"
-    with pytest.raises(api.Rejected) as e:
-        verify.recommend(kb, principal=p, item=semantic(s), recommendation="accept", sure=True, reason="Всё верно.")
-    assert e.value.code == "not_semantic"
     with pytest.raises(api.Rejected) as e:
         verify.record(kb, principal=p, item=semantic(other), outcome="confirmed", confidence=0.9,
                       reason="Всё верно тут.", place=PLACE)
@@ -239,7 +198,7 @@ def test_other_roles_and_tools_cannot_decide(kb, store, docs):
         verify.queue(kb, principal=lp)
     with pytest.raises(api.RunCredentialRequired):
         verify.queue(kb, principal=None)
-    p = verifier(kb, 1, 0)
+    p = verifier(kb, 1)
     with pytest.raises(link_review.Denied):                         # инструменты связей роли verifier закрыты
         link_review.propose(kb, principal=p, rel="answers", src={}, dst={}, reason="The note answers it well",
                             rules_version="linking/1")
@@ -249,7 +208,7 @@ def test_other_roles_and_tools_cannot_decide(kb, store, docs):
 
 def test_the_item_view_shows_who_verified_against_what(kb, store, docs):
     s = send(kb, store, docs, 1)
-    p = verifier(kb, 1, 0)
+    p = verifier(kb, 1)
     verify.queue(kb, principal=p)
     verify.record(kb, principal=p, item=semantic(s), outcome="confirmed", confidence=0.95,
                   reason="Источник даёт то же давление.", place=PLACE)
@@ -266,9 +225,9 @@ def test_private_records_stay_with_the_person(kb, store, docs):
     hidden = check.submit(kb, store, docs, [Proposal("atom", body, None)], agent=AUTHOR)
     assert hidden.state == "approved", hidden.report["issues"]
     shown = send(kb, store, docs, 1)
-    got = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 5, 5))["items"]]
+    assert verify.open_count(kb) == 1
+    got = [i["item"] for i in verify.queue(kb, principal=verifier(kb))["items"]]
     assert got == [semantic(shown)]
-    assert verify.open_counts(kb) == (0, 0)
 
 
 # --- H2: вердикт применяется только по месту, которое служба проверила сама ---
@@ -284,43 +243,80 @@ def tamper(conn, result, **values):
         conn.execute("ALTER TABLE source ENABLE TRIGGER USER")
 
 
-def one_verdict(kb, s, outcome, place):
-    p = verifier(kb, 1, 0)
+def one_verdict(kb, s, outcome, place, item=None):
+    item = item or semantic(s)
+    p = verifier(kb, 1)
     verify.queue(kb, principal=p)
-    verify.record(kb, principal=p, item=semantic(s), outcome=outcome, confidence=0.95,
+    verify.record(kb, principal=p, item=item, outcome=outcome, confidence=0.95,
                   reason="Значение совпадает с источником.", place=place)
     finish(kb, p)
     return kb.execute("SELECT outcome, place->>'unverified' FROM verification WHERE review_item_id = %s",
-                      (semantic(s),)).fetchone()
+                      (item,)).fetchone()
 
 
-@pytest.mark.parametrize("outcome", ["confirmed"])
-def test_an_empty_fragment_sends_the_item_to_a_person(kb, store, docs, outcome):
+@pytest.mark.parametrize("values", [{"quote": None}, {"verdict": "not_found"}])
+def test_a_record_without_a_found_fragment_is_not_given(kb, store, docs, values):
     s = send(kb, store, docs, 1)
-    tamper(kb, s, quote=None)
-    assert one_verdict(kb, s, outcome, {"source": 0, "quote": "anything at all"}) == ("uncertain", "no_fragment")
-    assert status(kb, s) == "needs_review"
+    tamper(kb, s, **values)
+    assert verify.open_count(kb) == 0
+    assert verify.queue(kb, principal=verifier(kb))["items"] == []
+    assert verify.unverifiable(kb, semantic(s), PLACE) == "no_fragment"
+    assert status(kb, s) == "draft"
 
 
-def test_a_fragment_the_check_did_not_find_sends_the_item_to_a_person(kb, store, docs):
+def test_a_fragment_lost_before_the_end_of_the_run_decides_nothing(kb, store, docs):
     s = send(kb, store, docs, 1)
+    p = verifier(kb, 1)
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(s), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
     tamper(kb, s, verdict="not_found")
-    assert one_verdict(kb, s, "confirmed", PLACE) == ("uncertain", "no_fragment")
-    assert status(kb, s) == "needs_review"
+    assert finish(kb, p) == {"verified": 0, "to_person": 0, "undecided": 0, "void": 1}
+    assert status(kb, s) == "draft" and item_state(kb, semantic(s)) == "queued"
 
 
-def test_words_not_in_the_fragment_send_the_item_to_a_person(kb, store, docs):
+@pytest.mark.parametrize("outcome", ["confirmed", "refuted"])
+def test_words_not_in_the_fragment_prove_nothing_and_ask_nobody(kb, store, docs, outcome):
     s = send(kb, store, docs, 1)
-    assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": "w0 = 0,38 кПа"}) == (
+    assert one_verdict(kb, s, outcome, {"source": 0, "quote": "w0 = 0,38 кПа"}) == (
         "uncertain", "quote_not_in_fragment")
-    assert status(kb, s) == "needs_review"
+    assert status(kb, s) == "draft"
+    assert kb.execute("SELECT count(*) FROM review_item WHERE reason = 'semantic_doubt'").fetchone()[0] == 0
 
 
-def test_an_open_source_changed_item_sends_the_item_to_a_person(kb, store, docs):
-    s = send(kb, store, docs, 1)
-    person_item(kb, s, reason="source_changed")
-    assert one_verdict(kb, s, "confirmed", PLACE) == ("uncertain", "source_changed")
-    assert status(kb, s) == "needs_review"
+NOTE = "Заметки/заметка.md"
+OLD = "Кронштейн КБ-14 крепится одним анкером."
+
+
+def changed_note(kb, store, docs) -> tuple:
+    """Запись по заметке, чей текст потом сменился: (отправка, её пункт source_changed)."""
+    (docs / NOTE).write_text(f"# Узел\n\n## Кронштейн\n\n{OLD}\n", encoding="utf-8")
+    body = atom("@n", sources=[source_md(NOTE, OLD)])
+    s = check.submit(kb, store, docs, [Proposal("atom", body, None)], agent=AUTHOR)
+    (docs / NOTE).write_text("# Узел\n\n## Кронштейн\n\nКронштейн КБ-14 крепится одним анкером М10 с шайбой.\n",
+                             encoding="utf-8")
+    objects.ingest(kb, store, docs, NOTE, agent="person:ann")
+    return s, kb.execute("SELECT id::text FROM review_item WHERE record_id = %s AND reason = 'source_changed'",
+                         (s.records[0]["record_id"],)).fetchone()[0]
+
+
+def test_an_open_source_changed_item_holds_the_other_items_of_the_record(kb, store, docs):
+    s, changed = changed_note(kb, store, docs)
+    [given] = verify.queue(kb, principal=verifier(kb))["items"]
+    assert given["item"] == changed
+    [source] = given["sources"]
+    assert source["quote"] == OLD and source["now"]["version"] == 2 and "анкером М10 с шайбой" in source["now"]["text"]
+    assert verify.unverifiable(kb, semantic(s), {"source": 0, "quote": OLD}) == "source_changed"
+
+
+@pytest.mark.parametrize("quote, verdict, after", [
+    ("крепится одним анкером М10", ("confirmed", None), "auto_verified"),
+    (OLD, ("uncertain", "quote_not_in_fragment"), "draft"),            # прежний текст о новой версии не говорит
+])
+def test_a_changed_file_is_compared_with_its_new_version(kb, store, docs, quote, verdict, after):
+    s, changed = changed_note(kb, store, docs)
+    assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": quote}, item=changed) == verdict
+    assert status(kb, s) == after and item_state(kb, changed) == "done"
 
 
 def test_a_matched_fragment_with_its_words_is_applied(kb, store, docs):
@@ -329,22 +325,23 @@ def test_a_matched_fragment_with_its_words_is_applied(kb, store, docs):
     assert status(kb, s) == "auto_verified"
 
 
-# --- H1: Каталист не получает и не советует по пунктам, которые проверяют его самого ---
+# --- H1: Каталист не получает пунктов, которые проверяют его самого ---
 
 def test_audit_of_catalysts_own_verdict_is_never_given_nor_batch_accepted(kb, store, docs, monkeypatch):
     from amemo import review_batch
 
     monkeypatch.setattr(review, "AUDIT_RATE", 1.0)            # выборка аудита берёт каждый вердикт
+    kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")     # аудит ведёт вторая модель
     s, other = send(kb, store, docs, 1), send(kb, store, docs, 2)
     assert one_verdict(kb, s, "confirmed", PLACE) == ("confirmed", None)
     audit = kb.execute("SELECT id::text FROM review_item WHERE record_id = %s AND reason = 'audit' "
                        "AND state = 'queued'", (s.records[0]["record_id"],)).fetchone()[0]
     calibration = person_item(kb, other, reason="calibration")
     warn = person_item(kb, other)
-    given = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 0, 10))["items"]]
-    assert given == [warn]
+    assert verify.open_count(kb) == 2                          # смысл второй записи и замечание; аудит — не ему
+    given = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 10))["items"]]
+    assert given == [semantic(other), warn]
     assert audit not in given and calibration not in given
-    assert verify.open_counts(kb) == (1, 1)                    # смысловой второй записи и замечание; аудит — не ему
     # даже с советом (например, из старой версии) аудит и калибровка группой не принимаются
     run = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
     for item_id in (audit, calibration):
@@ -376,7 +373,7 @@ def test_a_refutation_never_rejects_it_goes_to_the_person_as_advice(kb, store, d
     assert (rec["recommend"], rec["sure"], rec["quote"]) == ("reject", False, PLACE["quote"])
     assert rec["reason"] == "Значение совпадает с источником."
     assert review_batch.preview(kb)["items"] == []
-    assert "Refuted never changes the record: it sends the item to the owner" in verify.STAGE
+    assert "it never changes the record, it asks the owner, with your reason" in verify.STAGE
 
 
 # --- N1: подтверждение — только по цитате, которая что-то доказывает ---
@@ -385,7 +382,7 @@ def test_a_refutation_never_rejects_it_goes_to_the_person_as_advice(kb, store, d
 def test_a_short_quote_is_not_a_place(kb, store, docs, quote):
     s = send(kb, store, docs, 1)
     assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": quote}) == ("uncertain", "quote_too_short")
-    assert status(kb, s) == "needs_review"
+    assert status(kb, s) == "draft"
 
 
 def test_the_quote_is_found_after_the_checks_normalisation(kb, store, docs):
@@ -393,7 +390,7 @@ def test_the_quote_is_found_after_the_checks_normalisation(kb, store, docs):
     assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": "ветровой  РАЙОН II: w0"}) == ("confirmed", None)
 
 
-def test_a_number_of_the_record_missing_in_the_place_sends_it_to_a_person(kb, store, docs):
+def test_a_number_of_the_record_missing_in_the_place_proves_nothing(kb, store, docs):
     wrong = check.submit(kb, store, docs, [Proposal("atom", distinct(5, label={"ru": "Давление района II: 0,38 кПа"}),
                                                     None)], agent=AUTHOR)
     assert one_verdict(kb, wrong, "confirmed", PLACE) == ("uncertain", "number_missing")
@@ -421,9 +418,9 @@ def test_team_copy_records_are_left_to_the_team(kb, store, docs):
     kb.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, state) "
                "VALUES (%s, 'team', 'http://127.0.0.1:8767', 'amt_x', %s, %s, 'Команда', 'member', %s, "
                "'connected')", (uuid7(), uuid7(), work, uuid7()))
-    given = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 5, 5))["items"]]
+    assert verify.open_count(kb) == 1
+    given = [i["item"] for i in verify.queue(kb, principal=verifier(kb))["items"]]
     assert given == [semantic(mine)]
-    assert verify.open_counts(kb) == (0, 0)
     run = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
     kb.execute("INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, reason, "
                "state) SELECT %s, %s, id, atom_revision_id, 'recommendation', 'accept', true, 'Fine as it is.', "
@@ -441,7 +438,7 @@ def test_an_item_of_a_connected_crystal_does_not_block_the_queue_of_a_program(kb
 
 def test_verdicts_that_fail_twice_are_void_and_their_items_wait_again(kb, store, docs, monkeypatch):
     s = send(kb, store, docs, 1)
-    p = verifier(kb, 1, 0)
+    p = verifier(kb, 1)
     verify.queue(kb, principal=p)
     verify.record(kb, principal=p, item=semantic(s), outcome="confirmed", confidence=0.95,
                   reason="Источник даёт то же давление.", place=PLACE)
@@ -452,7 +449,7 @@ def test_verdicts_that_fail_twice_are_void_and_their_items_wait_again(kb, store,
     monkeypatch.setattr(review, "resolve", broken)
     with pytest.raises(KeyError):
         finish(kb, p)
-    assert verify.seal(kb, p.run_id) == {"verified": 0, "to_person": 0, "recommended": 0, "void": 1}
+    assert verify.seal(kb, p.run_id) == {"verified": 0, "to_person": 0, "undecided": 0, "void": 1}
     assert status(kb, s) == "draft" and item_state(kb, semantic(s)) == "queued"
 
 
@@ -462,9 +459,9 @@ def test_verifier_selection_precedes_limits_counts_and_replay(kb, store, docs):
     hidden, visible = (send(kb, store, docs, n) for n in (1, 2))
     selection = scope.Selection(atoms=frozenset({visible.records[0]["record_id"]}))
     with scope.operation(kb, runs.owner(), selection=selection, service=True):
-        assert verify.open_counts(kb)[0] == 1
+        assert verify.open_count(kb) == 1
         assert review.stats(kb)["queue"]["semantic"]["queued"] == 1
-        p = verifier(kb, 1, 0)
+        p = verifier(kb, 1)
     for _ in range(2):
         batch = verify.queue(kb, principal=p)
         assert batch["issued"] == 1 and [i["item"] for i in batch["items"]] == [semantic(visible)]
@@ -479,12 +476,12 @@ def test_verifier_selection_precedes_limits_counts_and_replay(kb, store, docs):
 def test_replaying_old_verifier_cannot_use_another_runs_lease(kb, store, docs):
     s = send(kb, store, docs, 1)
     item = semantic(s)
-    first, second = verifier(kb, 1, 0), verifier(kb, 1, 0)
+    first, second = verifier(kb, 1), verifier(kb, 1)
     assert verify.queue(kb, principal=first)["issued"] == 1
     verify.record(kb, principal=first, item=item, outcome="doubt", confidence=0.4, reason="Needs review.")
     kb.execute("UPDATE review_item SET claimed_until=now()-interval '1 second' WHERE id=%s", (item,))
     assert verify.queue(kb, principal=second)["issued"] == 1
-    assert finish(kb, first) == {"verified": 0, "to_person": 0, "recommended": 0, "void": 1}     # closed for good
+    assert finish(kb, first) == {"verified": 0, "to_person": 0, "undecided": 0, "void": 1}     # closed for good
     assert status(kb, s) == "draft" and item_state(kb, item) == "claimed"
     verify.record(kb, principal=second, item=item, outcome="confirmed", confidence=0.95,
                   reason="Источник даёт то же давление.", place=PLACE)

@@ -107,7 +107,7 @@ export function DictationEffect({
   }, [phase, visible, meter]);
   const stop = useRef(onStop);
   stop.current = onStop;
-  const card = anchor?.closest<HTMLElement>(".thought-composer") ?? null;
+  const card = anchor?.closest<HTMLElement>(".field-card, .thought-composer") ?? null;
   const scene = level !== "off" && !!card && hasCanvas2D();
   // Esc stops dictation while the scene is up
   useEffect(() => {

@@ -78,27 +78,22 @@ def old_record_sql(column):
     return f"EXISTS (SELECT 1 FROM atom vis_a WHERE vis_a.id = {column} AND {old_sql('vis_a')})"
 
 
-OLD_PUBLIC_ONLY = ("AND NOT EXISTS (SELECT 1 FROM atom_current pc WHERE pc.atom_id = ri.record_id "
-                   "AND pc.payload #>> '{scope,visibility}' = 'private') "
-                   "AND NOT EXISTS (SELECT 1 FROM atom ta JOIN remote tr ON tr.crystal = ta.crystal "
-                   "WHERE ta.id = ri.record_id) ")
-
-
 @contextlib.contextmanager
 def as_it_was(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(visibility, "sql", old_sql)
         m.setattr(visibility, "revision_sql", old_revision_sql)
         m.setattr(visibility, "record_sql", old_record_sql)
-        m.setattr(review, "PUBLIC_ONLY", OLD_PUBLIC_ONLY)
         yield
 
 
 # --- the base -------------------------------------------------------------------------------------------------
 
 @pytest.fixture
-def base(pg):
+def base(pg, monkeypatch):
     db.prepare(pg)
+    # whether Catalyst can compare a record is another question (test_review_lanes): every item counts here
+    monkeypatch.setattr(review, "lane_sql", lambda *_args, **_kw: "'catalyst'")
     main = crystals.main_id(pg)
     other = crystals.create(pg, "Other", agent=OWNER)["id"]
     with pg.transaction():
@@ -210,15 +205,13 @@ def answers(pg, base):
         "FROM unnest(%s::uuid[]) s(id), unnest(%s::uuid[]) d(id)) p ORDER BY 1, 2",
         (probe, probe)).fetchall()
     items = [r[0] for r in pg.execute(f"SELECT ri.id FROM review_item ri WHERE {review.visible_item()} "
-                                      f"{review.PUBLIC_ONLY} ORDER BY ri.id").fetchall()]
+                                      "ORDER BY ri.id").fetchall()]
     return {"atoms": atoms, "refs": refs, "revisions": revisions, "missing": missing, "references": references,
             "proposals": proposals, "items": items}
 
 
 def counts(pg):
-    return {"open_counts": verify.open_counts(pg), "progress": verify.progress(pg), "pending": status._pending(pg),
-            "public": [r[0] for r in pg.execute(f"SELECT ri.id FROM review_item ri WHERE TRUE {review.PUBLIC_ONLY} "
-                                                "ORDER BY ri.id").fetchall()]}
+    return {"open_count": verify.open_count(pg), "progress": verify.progress(pg), "pending": status._pending(pg)}
 
 
 def test_both_forms_decide_as_the_rule_did(pg, base, monkeypatch):
@@ -286,5 +279,5 @@ def test_owner_counts_are_whole_without_a_restriction(pg, base):
     # a local call without a scope keeps its TRUE shortcut
     assert visibility.current() is None
     assert visibility.sql("a") == visibility.record_sql("x") == visibility.revision_sql("r") == "TRUE"
-    assert verify.open_counts(pg)[0] > 0
+    assert verify.open_count(pg) > 0
     assert runs.delegated_sql("r.id", "ARRAY[]::uuid[]") == "TRUE"

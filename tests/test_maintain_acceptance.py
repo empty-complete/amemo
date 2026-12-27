@@ -216,6 +216,7 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
     client = serve()
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     runs.set_flags(kb, enabled=True)
+    runs.set_when(kb, "now")                  # by default the pass waits for the night, not for a saved note
     label = {"en": ANSWER}
     written = client.post("/api/v1/submit", json={"proposals": [{"target": "atom", "payload": {
         "ref": "@answer", "kind": "note", "basis": "author", "label": label, "summary_plain": label, "body": label}}]})

@@ -7,7 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 
 import contract
-from amemo import api, remote, settings, sync, team
+from amemo import api, remote, review, settings, sync, team
 from amemo.service import access, app as service_app, create_app
 from sync_support import doc, publish
 from test_sync_service import _dsn
@@ -252,8 +252,9 @@ def test_a_copy_of_an_unverified_record_waits_for_review(local, two, status, mon
     made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
     assert made["status"] == "needs_review"
     assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (made["ref"][4:],)).fetchone()[0] == "needs_review"
-    assert a.conn.execute("SELECT reason FROM review_item WHERE record_id = %s AND state = 'queued'",
-                          (made["ref"][4:],)).fetchone()[0] == "audit"
+    # пункт объясняет, почему копия не проверена, но человека не спрашивает: он сам её и сделал
+    assert a.conn.execute(f"SELECT ri.reason, {review.lane_sql()} FROM review_item ri WHERE ri.record_id = %s "
+                          "AND ri.state = 'queued'", (made["ref"][4:],)).fetchall() == [("audit", "quiet")]
 
 
 @pytest.mark.parametrize("status", ["rejected", "deprecated", "superseded"])

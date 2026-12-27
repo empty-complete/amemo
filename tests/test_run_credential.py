@@ -170,7 +170,7 @@ def test_run_credential_routes(method, path, ok):
 
 def test_verifier_run_cannot_resolve_or_claim_through_any_tool(kb, dsn, tmp_path):
     """Ключ стадии проверки: решать пункт (amemo_review_resolve), захватывать его (amemo_review_claim) и писать
-    (amemo_submit) он не может — только ставить вердикты и рекомендации своими инструментами."""
+    (amemo_submit) он не может — только ставить вердикты своим инструментом."""
     import anyio
     from dataclasses import replace
     from mcp import Client

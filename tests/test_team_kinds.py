@@ -271,6 +271,17 @@ def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):
                       (uuid.UUID(original[4:]),)).fetchone()[0] == PERSON
 
 
+def test_a_deviation_from_what_a_program_decided_asks_nobody(kb, store, docs):
+    original = ref(write(kb, store, docs, decision(basis="assumed"), agent=MODEL))
+    made = write(kb, store, docs, deviation(original, basis="assumed"), agent=MODEL, links=supersedes(original))
+    record = uuid.UUID(ref(made)[4:])
+    assert status(kb, ref(made)) == "draft" and status(kb, original) == "draft"       # обе остаются в обороте
+    [item] = kb.execute("SELECT id FROM review_item WHERE record_id = %s", (record,)).fetchone()
+    assert review.lane(kb, item) == "quiet"
+    records_.set_status(kb, "atom", uuid.UUID(original[4:]), "verified", agent=PERSON)
+    assert review.lane(kb, item) == "person"                        # человек подтвердил решение — вопрос появился
+
+
 def test_a_refuted_deviation_leaves_the_original(kb, store, docs):
     original = ref(write(kb, store, docs, decision()))
     made = write(kb, store, docs, deviation(original, basis="assumed"), agent=MODEL, links=supersedes(original))

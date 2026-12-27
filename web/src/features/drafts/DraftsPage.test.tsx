@@ -324,18 +324,22 @@ test("the keyboard menu offers Remember first and Delete second", async () => {
   expect(items.map((item) => item.textContent)).toEqual(["Запомнить", "Удалить"]);
 });
 
-test("a failed draft offers Save again first on a computer too", async () => {
+test("a refused draft offers Save again first while queued thoughts stay out of the list", async () => {
   server.use(http.post("*/api/v1/submit", () => HttpResponse.json(accepted)));
-  draft("Нет ответа", { delivery: "unconfirmed" });
+  const queued = draft("Ждёт связи", { delivery: "queued" });
+  draft("Не принято", { refused: true });
   await renderWithApp(<DraftsOrHome />, "/drafts");
-  const actions = await menu("Нет ответа");
+  const row = await draftRow("Не принято");
+  expect(row.querySelector(".rowgrid__need")).toHaveTextContent("Не сохранено: служба отклонила запись");
+  expect(screen.queryByText("Ждёт связи")).toBeNull();
+  const actions = await menu("Не принято");
   const retry = actions.getByRole("menuitem", { name: "Сохранить ещё раз" });
   expect(actions.getAllByRole("menuitem")[0]).toBe(retry);
   await userEvent.click(retry);
-  await waitFor(() => expect(readQuickDrafts()).toEqual([]));
+  await waitFor(() => expect(readQuickDrafts().map((d) => d.id)).toEqual([queued.id]));
 });
 
-test("long press selects, then Remember sends eligible drafts in turn and keeps refusals selected", async () => {
+test("a long press selects, then Remember saves in order and keeps refusals selected", async () => {
   const user = userEvent.setup();
   const sent: string[] = [];
   let release = () => {};
@@ -415,7 +419,7 @@ test("the empty list says so", async () => {
   expect(await screen.findByText("Черновиков нет.")).toBeVisible();
 });
 
-test("an unsaved shared text is in the list: it opens on its record and is deleted from the own amemo", async () => {
+test("an unsaved shared text opens on its record and is deleted from the own amemo", async () => {
   const deleted: string[] = [];
   server.use(
     http.get("*/api/v1/live/drafts", () =>

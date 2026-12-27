@@ -70,10 +70,14 @@ export function useListRows(folder: string | null, f: RecordFilter, take: number
   return { ...list, items, total, partial, waiting: list.isPending || (more && !isError) };
 }
 
-/** A general review status says neither of these things. Use the actual open question. */
-export function useRowNeeds(folder: string | null, crystal: string | undefined, enabled: boolean) {
+function useOpenReviews(
+  folder: string | null,
+  crystal: string | undefined,
+  enabled: boolean,
+  reason?: string,
+) {
   const review = useInfiniteQuery({
-    ...q.reviewQueue({ state: "open", who: "person", folder: folder ?? undefined, crystal }),
+    ...q.reviewQueue({ state: "open", who: "person", folder: folder ?? undefined, crystal, reason }),
     enabled,
     staleTime: 30_000,
   });
@@ -81,15 +85,20 @@ export function useRowNeeds(folder: string | null, crystal: string | undefined, 
   useEffect(() => {
     if (enabled && hasNextPage && !isFetching && !isError) void fetchNextPage();
   }, [enabled, hasNextPage, fetchNextPage, isFetching, isError]);
+  return enabled ? (review.data?.pages ?? []) : [];
+}
+
+export function useRowNeeds(folder: string | null, crystal: string | undefined, enabled: boolean) {
+  const questions = useOpenReviews(folder, crystal, enabled);
+  // A missing quote can be quiet. Ask for warnings by reason without paging through all semantic checks.
+  const warnings = useOpenReviews(folder, crystal, enabled, "warning");
   const needs = new Map<string, "recordList.edit" | "recordList.quote">();
-  if (enabled) {
-    for (const page of review.data?.pages ?? []) {
-      for (const item of page.items) {
-        const issues = item.details?.issues;
-        if (item.reason === "edit") needs.set(item.ref, "recordList.edit");
-        else if (!needs.has(item.ref) && Array.isArray(issues) && issues.includes("quote_not_found"))
-          needs.set(item.ref, "recordList.quote");
-      }
+  for (const page of [...questions, ...warnings]) {
+    for (const item of page.items) {
+      const issues = item.details?.issues;
+      if (item.reason === "edit") needs.set(item.ref, "recordList.edit");
+      else if (!needs.has(item.ref) && Array.isArray(issues) && issues.includes("quote_not_found"))
+        needs.set(item.ref, "recordList.quote");
     }
   }
   return needs;

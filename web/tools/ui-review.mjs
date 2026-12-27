@@ -583,14 +583,14 @@ const lines = [
 
 async function typeMeasured(page, field, samples, text, line) {
   for (const ch of text) {
-    if (ch === "\n") await page.keyboard.press("Enter");
+    if (ch === "\n") await page.keyboard.press("Shift+Enter");
     else await page.keyboard.type(ch);
     const b = await box(field);
     const inner = await field.evaluate((el) => ({
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
     }));
-    samples.push({ step: samples.length + 1, key: ch === "\n" ? "Enter" : ch, line, ...b, ...inner });
+    samples.push({ step: samples.length + 1, key: ch === "\n" ? "Shift+Enter" : ch, line, ...b, ...inner });
   }
 }
 
@@ -2439,15 +2439,9 @@ const scenes = {
     await page.keyboard.press("Backspace");
     await page.waitForTimeout(800);
   },
-  // 2b. пояснение под «i» у поля записи
-  async "02-capture-info"(page) {
-    await open(page, "/ui/");
-    const tip = page.locator(".thought-composer .infotip__btn");
-    await (phone ? tip.click() : tip.hover());
-    await page.locator(".thought-composer .infotip[data-open] .infotip__text").waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "02-capture-info", { tip: await box(page.locator(".thought-composer .infotip__text")) });
-  },
+  "02-field-home": (page) => fieldScenes(page, "home"),
+  "02-field-quick": (page) => fieldScenes(page, "quick"),
+  "02-field-panel": (page) => fieldScenes(page, "panel"),
   // 3. быстрая запись: подсказки @, # и [[
   async "03-quick-suggestions"(page) {
     // в образце нет людей — @ отмечает датчики, чтобы список подсказок было что показать
@@ -2877,15 +2871,15 @@ const scenes = {
       created_at: at(0.8),
       question: "Сколько у меня записей и связей?",
       answer:
-        "Проверки ждут 896 пунктов, больше половины — черновики моделей. Откройте проверку, чтобы разобрать её.",
+        "Вас ждут 34 вопроса, больше половины — где источник говорит другое. Откройте проверку.",
       sources: [],
       statistics: {
         atoms: 1155,
         objects: 279,
         links: 749,
-        review_open: 896,
+        review_open: 34,
         pending_proposals: 7,
-        review_reasons: { semantic_doubt: 586, warning: 163 },
+        review_reasons: { semantic_doubt: 21, edit: 9 },
         review_oldest_days: 34,
       },
       followups: [],
@@ -3419,8 +3413,9 @@ const scenes = {
     await page.waitForTimeout(600);
     // where the note goes is chosen in the pill of the field alone: the list has not changed it
     await page.locator("textarea[data-home-input]").fill(lines[0]);
-    const target = page.locator(".thought-composer .crystal-target");
-    if ((await target.textContent())?.includes("Obsidian"))
+    const target = page.locator(".thought-composer .field-row .crystal-target");
+    // the value alone: the hidden select beside it names every crystal
+    if ((await target.locator(".crysel__value").textContent())?.includes("Obsidian"))
       throw new Error("кристалл, выбранный в списке, стал местом новой записи");
     await target.getByRole("button").click();
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
@@ -3813,7 +3808,8 @@ const scenes = {
     await dialog.getByText(t("team.everywhere")).waitFor();
     await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
-    await dialog.locator(".teamdlg__progress").waitFor();
+    // the window has another title from here on: «Кристалл «…» подключён»
+    await page.getByRole("dialog").locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page
       .getByRole("dialog")
@@ -6075,7 +6071,11 @@ const scenes = {
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты.");
-    await page.getByRole("button", { name: t("teamwork.deviation.save") }).click();
+    // the bar on top has a button of the same name: a new thought
+    await page
+      .locator(".tw-form")
+      .getByRole("button", { name: t("teamwork.deviation.save") })
+      .click();
     await page.getByText(t("teamwork.deviation.missing.decided")).waitFor();
     await shot(page, "64-deviation-error");
   },
@@ -7734,6 +7734,64 @@ const FAKE_MIC = () => {
 const routeJson = (body) => (route) =>
   route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 
+async function fieldScenes(page, kind) {
+  await fxSpeech(page);
+  if (kind === "panel") await fxCatalyst(page);
+  else {
+    await page.route(/\/api\/v1\/drafts\/[a-f0-9]{32}/, (route) =>
+      route.request().method() === "DELETE"
+        ? route.fulfill({ status: 204 })
+        : routeJson({ id: "sample", saved: "device", updated: new Date().toISOString() })(route),
+    );
+    // Снимок во время отправки, без записи в базу образца.
+    await page.route("**/api/v1/submit", () => {});
+  }
+  await open(page, kind === "quick" ? "/ui/records" : "/ui/");
+  if (kind === "quick") await page.locator(".bar__write").click();
+  if (kind === "panel") {
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+  }
+  const cards = {
+    home: ".thought-composer",
+    quick: ".quick .field-card",
+    panel: "#agent-chat-panel .chat-compose",
+  };
+  const card = page.locator(cards[kind]);
+  const input = card.locator("textarea");
+  const mic = card.locator(".dictation__mic");
+  const ready = card.locator(".field-row__send:not([aria-disabled])");
+  const take = async (state) =>
+    shot(page, `02-field-${kind}-${state}`, { row: await box(card.locator(".field-row")) });
+  await mic.waitFor();
+  await card.locator(".field-row__send[aria-disabled=true]").waitFor();
+  await take("empty");
+  await input.fill(lines[0]);
+  await ready.waitFor();
+  await take("typed");
+  if (kind !== "panel") {
+    await card.locator('input[type="file"]').setInputFiles({
+      name: "sample.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(lines[0]),
+    });
+    const file = card.locator(".capture-file-row");
+    await file.waitFor();
+    await take("file");
+    await file.locator(":scope > button").click();
+    await file.waitFor({ state: "detached" });
+  }
+  await mic.click();
+  await card.locator(".dictation__mic[aria-pressed=true]").waitFor();
+  await card.locator(".fx-scene__canvas").waitFor();
+  await take("listening");
+  await mic.click();
+  await card.locator(".fx-scene").waitFor({ state: "detached" });
+  await ready.click();
+  await card.locator(".field-row__wheel").waitFor();
+  await take("sending");
+}
+
 async function fxSpeech(page) {
   await page.addInitScript(FAKE_MIC);
   // в CI модели распознавания нет: настройки — как с моделью
@@ -8027,7 +8085,7 @@ function fxScenes(level) {
         `42-fx-save-${level}`,
         field,
         async () => {
-          await page.locator(".thought-submit").click();
+          await page.locator(".thought-composer .field-row__send").click();
           await page.locator(".capture-receipt").waitFor();
           await page.waitForTimeout(900);
         },
@@ -8050,7 +8108,7 @@ function fxScenes(level) {
       await page.locator("#agent-chat-panel .chat-compose textarea").waitFor();
       await page.waitForTimeout(900);
       await page.locator("#agent-chat-panel .chat-compose textarea").fill("Что с мачтой после ветра?");
-      await page.locator("#agent-chat-panel .chat-compose textarea").press("Enter");
+      await page.locator("#agent-chat-panel .field-row__send").click();
       await page.locator("#agent-chat-panel .fx-reply--waiting").waitFor();
       await page.waitForTimeout(1200);
       await shot(page, `43-fx-catalyst-${level}`, {
@@ -8063,6 +8121,9 @@ function fxScenes(level) {
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const FX = (level) => ({ "amemo.effects": level, "amemo.effects.still": "1" });
 const STORAGE = {
+  "02-field-home": FX("all"),
+  "02-field-quick": FX("all"),
+  "02-field-panel": FX("all"),
   "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" },
   "18-signin-drafts": {
     "amemo.capture:0000000000000000000000000000r001": JSON.stringify({

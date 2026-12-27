@@ -1,48 +1,58 @@
-// Поле вопроса: растёт с текстом до предела и дальше прокручивается, без ручки размера. Enter отправляет,
-// Shift+Enter — новая строка; во время ответа поле не блокируется (фокус остаётся), отправка — нет.
-import { type Ref, useImperativeHandle, useLayoutEffect, useRef } from "react";
+// Поле вопроса: одна строка, растёт до шести. После диктовки и набора вопрос остаётся в том же черновике.
+import { type Ref, useImperativeHandle, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { IconButton } from "../../ui/IconButton";
-
-const MAX_HEIGHT = 160;
+import { FieldRow } from "../field/FieldRow";
+import { sends, useEnterKey } from "../field/keys";
+import { useFieldSpeech } from "../field/useFieldSpeech";
+import { useAutoGrow } from "../write/useAutoGrow";
 
 export type ComposerHandle = { focus: () => void };
 
 export function Composer({
   value,
+  resumeKey,
   onChange,
   onSend,
   onCaret,
+  onPick,
   canSend,
+  sending,
   ref,
 }: {
   value: string;
+  resumeKey: string;
   onChange: (text: string) => void;
   onSend: () => void;
-  onCaret?: (offset: number) => void;
-  /** можно ли отправить сейчас: агент доступен и не отвечает */
+  onCaret: (offset: number) => void;
+  onPick?: () => void;
   canSend: boolean;
+  sending: boolean;
   ref?: Ref<ComposerHandle>;
 }) {
   const { t } = useTranslation();
   const field = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
-  // высота по тексту: пересчёт при каждом изменении значения
-  // biome-ignore lint/correctness/useExhaustiveDependencies: value — повод пересчитать высоту, не вход эффекта
-  useLayoutEffect(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
-    el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
-  }, [value]);
-  const ready = canSend && value.trim() !== "";
+  useAutoGrow(field, value, 1, 6);
+  const enterKeyHint = useEnterKey();
+  const ready = canSend && !sending && !!value.trim() && value.length <= 4000;
+  const speech = useFieldSpeech(field, value, onChange, () => ready && onSend(), resumeKey);
   return (
     <form
-      className="chat-compose"
-      onSubmit={(e) => {
+      className="field-card chat-compose"
+      onSubmit={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+        const typing = e.target === field.current;
+        if (e.key === "Escape") {
+          if (typing && onPick) onCaret(0);
+          else if (!speech.escape()) return;
+        } else if (typing && e.key === "Enter" && !e.shiftKey && onPick) {
+          if (!e.repeat) onPick();
+        } else if (typing && sends(e.nativeEvent, enterKeyHint)) {
+          if (!e.repeat) speech.send();
+        } else return;
         e.preventDefault();
-        if (ready) onSend();
+        e.stopPropagation();
       }}
     >
       <textarea
@@ -51,25 +61,16 @@ export function Composer({
         aria-label={t("chat.question")}
         placeholder={t("chat.question")}
         value={value}
-        maxLength={4000}
+        readOnly={sending || speech.phase === "transcribing"}
+        enterKeyHint={enterKeyHint}
         onChange={(e) => {
           onChange(e.target.value);
-          onCaret?.(e.target.selectionStart);
+          onCaret(e.target.selectionStart);
         }}
-        onSelect={(e) => onCaret?.(e.currentTarget.selectionStart)}
-        onKeyDown={(e) => {
-          if (
-            e.key === "Enter" &&
-            !e.shiftKey &&
-            !e.nativeEvent.isComposing &&
-            e.nativeEvent.keyCode !== 229
-          ) {
-            e.preventDefault();
-            if (ready) onSend();
-          }
-        }}
+        onSelect={(e) => onCaret(e.currentTarget.selectionStart)}
       />
-      <IconButton icon="sendUp" label={t("chat.send")} type="submit" isDisabled={!ready} placement="top" />
+      {value.length > 4000 && <p role="alert">{t("chat.tooLong")}</p>}
+      <FieldRow speech={speech} label={t("chat.send")} ready={ready} sending={sending} />
     </form>
   );
 }

@@ -1,5 +1,4 @@
-// «Черновики» (the library, under «Все записи»): every draft of this vault and login in one list. A row: the first
-// line, when it was last changed, why it is still a draft; a press on it continues the draft in the capture field.
+// «Черновики» lists the drafts of this vault and login. A press on a row continues the draft.
 // Remember and Delete stand in the row menu and the bar of the selection.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";

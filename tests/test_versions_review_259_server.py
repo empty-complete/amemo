@@ -140,7 +140,7 @@ def test_an_own_version_of_a_deviation_says_its_kind_changed(local, two):
     assert made.json()["created"] is True and made.json()["kind_changed"] == "note"
     # the cloud text is a member's draft: the own version waits for review (it was 400, person_status 'draft')
     assert made.json()["status"] == "needs_review"
-    # and waiting for review means an item in the queue, where the person can check it (as the personal copy)
+    # and waiting for review means an item in the queue, a quiet one (as the personal copy)
     assert a.conn.execute("SELECT reason FROM review_item WHERE record_id = %s AND state = 'queued'",
                           (made.json()["ref"][4:],)).fetchone()[0] == "audit"
 
