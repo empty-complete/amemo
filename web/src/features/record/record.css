@@ -430,6 +430,10 @@ a.pill:hover {
   font-family: var(--mono);
   padding: var(--s-md);
 }
+/* CodeMirror gives its text a black caret, whatever the page has: on a dark page nobody sees it */
+.cm .cm-editor .cm-content {
+  caret-color: var(--focus);
+}
 .cm .cm-editor.cm-focused {
   outline: 2px solid var(--focus);
 }
