@@ -987,7 +987,8 @@ def _standing(conn, ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple]:
 
 def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -> list[dict]:
     """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back. In
-    a group a row that was settled meanwhile is left out."""
+    a group a row that was settled meanwhile is left out. The records of an import have nothing to do with each other:
+    each of them is an entry of its own."""
     conn = call.conn
     out = []
     with conn.transaction():
@@ -1012,7 +1013,8 @@ def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -
                 if (was, old) != (status, text) or closed:
                     steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
                                   "text": [str(old), str(text)], "closed": closed})
-            out.append({"key": row.key, "records": steps})
+            out += [{"key": row.key, "records": part}
+                    for part in ([[s] for s in steps] if row.kind == "import" else [steps])]
         if not out:
             raise _already(call, rows[0].mark)
     return out

@@ -445,9 +445,18 @@ export const handlersNeeds = [
     const things = rows
       .flatMap((row) => (row.items.length ? row.items : [row]))
       .filter((row) => !needsMock.gone.has(row.key));
-    const skipped = changed(things);
-    for (const { key: kept } of skipped) needsMock.gone.add(kept);
-    return HttpResponse.json({ undone: things.length - skipped.length, skipped });
+    // the records of an import go back one by one
+    const parts = things.flatMap((row) =>
+      row.kind === "import"
+        ? Array.from({ length: row.n }, (_, n) => ({ ...row, refs: row.refs.slice(n, n + 1) }))
+        : [row],
+    );
+    const skipped = changed(parts);
+    const back = new Set(parts.slice(skipped.length).map((part) => part.key));
+    for (const { key: kept } of skipped) {
+      if (!back.has(kept)) needsMock.gone.add(kept);
+    }
+    return HttpResponse.json({ undone: parts.length - skipped.length, skipped });
   }),
   http.post("*/api/v1/needs/:key", async ({ params }) => {
     const row = asked(params.key);

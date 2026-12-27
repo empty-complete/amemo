@@ -360,6 +360,27 @@ def test_two_answers_about_one_record_are_taken_back_one_after_the_other(own):
     assert standing(kb, [record]) == before and lengths(page(own())) == [188, 190]
 
 
+def test_an_import_goes_back_record_by_record(own):
+    kb = own().conn
+    ids = [write(kb, body(title), status="verified") for title in ("Осмотр опор", "Осмотр каната")]
+    made = records.commit(kb, [records.Item("atom", {**head(kb, i)[2], "body": {"ru": "Из файла."}}, i,
+                                            review_state="pending") for i in ids], agent=BOT)
+    for r in made.revisions:
+        review.insert_item(kb, "atom", r.record_id, r.revision_id, "imported", changeset_id=made.changeset_id,
+                           details={}, agent=BOT, at=datetime.now(timezone.utc))
+    before, [row] = standing(kb, ids), page(own())["items"]
+    undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
+    moved, other = ids                                       # the question names the other one first
+    my_edit(kb, moved, {"body": {"ru": "Своими словами."}})
+    kept = standing(kb, [moved])
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": [
+        {"key": row["key"], "ref": f"atm:{moved}", "code": "changed_since"}]}
+    [again] = page(own())["items"]
+    assert [r["ref"] for r in row["refs"]] == [f"atm:{other}", f"atm:{moved}"]
+    assert (row["n"], again["n"], again["refs"]) == (2, 1, row["refs"][:1])
+    assert standing(kb, ids) == kept + before[1:]
+
+
 def test_a_group_later_and_its_cancel(own):
     kb = own().conn
     for n in range(5):

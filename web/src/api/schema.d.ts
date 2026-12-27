@@ -3348,7 +3348,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now. 409 already_undone */
+        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now; the other records of a group and of an import go back. 409 already_undone */
         post: operations["undoNeed"];
         delete?: never;
         options?: never;
@@ -11060,10 +11060,12 @@ export interface components {
             };
         };
         NeedUndone: {
+            /** @description Questions asked again, of an import its records; things taken back */
             undone: number;
             /** @description Changed since: left as they are now */
             skipped: {
                 key: string;
+                /** @description The record that was changed */
                 ref: string | null;
                 /** @enum {string} */
                 code: "changed_since";
