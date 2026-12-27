@@ -26,6 +26,40 @@ import "./identity.css";
 type Open = null | "save" | "words" | "enter" | "new";
 type Ask = NonNullable<Shown["asks"]>[number];
 
+/** «Это вы?» — the id of another computer and «Да». Crystals that name different ids get no «Да»: a wrong one would be
+ *  accepted there in place of the right one; each id stands with its crystal, and «Ввести» settles it. */
+function MadeOn({ asks, busy, onYes }: { asks: Ask[]; busy: boolean; onYes: (ask: Ask) => void }) {
+  const { t } = useTranslation();
+  const [one, ...more] = asks;
+  if (more.length > 0)
+    return (
+      <>
+        <span className="muted">{t("identity.other_ids")}</span>
+        {asks.map((a) => (
+          <span key={a.crystal} className="keycomp__code">
+            <code>{a.shown}</code>
+            <span className="muted">{a.crystal_name}</span>
+          </span>
+        ))}
+      </>
+    );
+  return (
+    <>
+      <span className="muted">
+        {one?.name ? t("statusbar.point.made_on", { name: one.name }) : t("identity.elsewhere")}
+      </span>
+      {one && (
+        <>
+          <code>{one.shown}</code>
+          <Button size="sm" isPending={busy} onPress={() => onYes(one)}>
+            {t("identity.yes")}
+          </Button>
+        </>
+      )}
+    </>
+  );
+}
+
 export function Identity() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -101,8 +135,9 @@ export function Identity() {
   };
   const menu = state === "open" || state === "locked" || state === "absent";
   // a server that names no id to say «Да» to (declined there, an older record) leaves «Ввести» and «Сделать новый»
-  const asked = (me.data.asks ?? []).find((a) => a.id && a.shown);
-  const failed = state === "none" ? (take.error ?? make.error) : null;
+  const named = (me.data.asks ?? []).filter((a) => a.id && a.shown);
+  const asked = named.filter((a, i) => named.findIndex((b) => b.id === a.id) === i);
+  const failed = state === "none" ? (take.error ?? make.error) : state === "absent" ? take.error : null;
   const elsewhere =
     (me.data.asks ?? []).length > 0 ||
     (make.error instanceof ApiError && make.error.code === "key_elsewhere");
@@ -156,24 +191,22 @@ export function Identity() {
           )}
           {state === "none" && elsewhere && (
             <>
-              <span className="muted">
-                {asked?.name ? t("statusbar.point.made_on", { name: asked.name }) : t("identity.elsewhere")}
-              </span>
-              {asked && (
-                <>
-                  <code>{asked.shown}</code>
-                  <Button size="sm" isPending={take.isPending} onPress={() => take.mutate(asked)}>
-                    {t("identity.yes")}
-                  </Button>
-                </>
-              )}
-              <Button size="sm" variant={asked ? "ghost" : "primary"} onPress={() => setOpen("enter")}>
+              <MadeOn asks={asked} busy={take.isPending} onYes={(ask) => take.mutate(ask)} />
+              <Button
+                size="sm"
+                variant={asked.length === 1 ? "ghost" : "primary"}
+                onPress={() => setOpen("enter")}
+              >
                 {t("identity.enter")}
               </Button>
               <Button size="sm" variant="ghost" isPending={make.isPending} onPress={() => make.mutate(true)}>
                 {t("identity.make_new")}
               </Button>
             </>
+          )}
+          {/* a new key was made on the computer that holds the key: this one goes by an id declined there */}
+          {state === "absent" && asked.length > 0 && (
+            <MadeOn asks={asked} busy={take.isPending} onYes={(ask) => take.mutate(ask)} />
           )}
           {(state === "open" || state === "locked") && (
             <Button size="sm" onPress={() => setOpen("save")}>

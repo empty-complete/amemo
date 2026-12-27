@@ -105,6 +105,30 @@ def test_the_folder_waits_at_home_until_the_server_answers(member_app, two, monk
     assert folder_of(a.conn, record) == FOLDER and folder_of(server, record) == FOLDER
 
 
+def test_a_move_between_the_acceptance_and_the_first_page_is_not_undone(member_app, two, monkeypatch):
+    """The record is accepted with its first folder and the page is lost; the person moves it out of all folders. The
+    next exchange must not send the first folder again."""
+    a, server = two["a"], two["server"]
+    known_record_in_a_folder(two)
+    record = filed_before_the_exchange(member_app, a)
+    real = a.transport.request
+
+    def lost(method, path, **kw):
+        if path == "/api/v1/sync/changes":
+            raise sync.TransportError("the test cut the connection")
+        return real(method, path, **kw)
+
+    monkeypatch.setattr(a.transport, "request", lost)
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    assert folder_of(server, record) == FOLDER
+    monkeypatch.setattr(a.transport, "request", real)
+    moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": None}, headers=PERSON)
+    assert moved.status_code == 200 and moved.json()["moved"][0]["done"] == "server", moved.text
+    a.exchange()
+    assert folder_of(server, record) is None and folder_of(a.conn, record) is None
+
+
 def test_a_folder_gone_from_the_server_does_not_stop_the_exchange(member_app, two, monkeypatch):
     a, server = two["a"], two["server"]
     known_record_in_a_folder(two)
@@ -165,6 +189,12 @@ def test_a_member_files_only_into_folders_the_cloud_crystal_has(member_app, two)
     moved = member_app.patch(f"{V1}/records/atm:{record}/folder", json={"folder": "Новая папка участника"},
                         headers=PERSON)
     assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
+    # an administrator makes a folder there by naming it, never by the setting «Папка для новых записей»
+    a.conn.execute("UPDATE remote SET role = 'admin'")
+    moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": "Мой дневник",
+                                                       "create": False}, headers=PERSON)
+    assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
+    assert folder_of(two["server"], record) is None
 
 
 def test_a_known_cloud_record_goes_to_review_on_the_server(member_app, two):

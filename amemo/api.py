@@ -1823,10 +1823,12 @@ def _cloud_records(conn: psycopg.Connection, record_ids) -> dict:
     return out
 
 
-def _cloud_folder_allowed(conn: psycopg.Connection, remote, folder) -> None:
+def _cloud_folder_allowed(conn: psycopg.Connection, remote, folder, create: bool = True) -> None:
     """A cloud crystal's folders are the server's: a member files into a folder the crystal has (its records lie
-    there, or the exchange brought the folder); only an administrator makes new ones (access.may_create_folders)."""
-    if folder is None or remote.role == "admin":
+    there, or the exchange brought the folder); only an administrator makes new ones (access.may_create_folders).
+    create=False — nobody does: the folder is not named by the person now, it is the setting «Папка для новых
+    записей», and its name must not appear on the server by itself (read-18 people-records-2)."""
+    if folder is None or (create and remote.role == "admin"):
         return
     from . import sync
     path = folders.check(folder)
@@ -1840,7 +1842,7 @@ def _cloud_folder_allowed(conn: psycopg.Connection, remote, folder) -> None:
 
 
 def _move_folder(conn: psycopg.Connection, refs: list[str], folder, *, agent: str, may_create: bool,
-                 store=None) -> list[dict]:
+                 store=None, create: bool = True) -> list[dict]:
     """Move records into folder, split by crystal: records the server knows — on the server (POST /records/move),
     then the copy catches up; unsent records of a connected crystal — here under sync.local_writes; the rest — here.
     Every server call goes first: without a connection nothing changes here. Each answer row says where it went
@@ -1860,12 +1862,19 @@ def _move_folder(conn: psycopg.Connection, refs: list[str], folder, *, agent: st
             remote, known = cloud[rid]
             by_remote.setdefault(remote.id, (remote, [], []))[1 if known else 2].append(f"atm:{rid}")
     for remote, _, _ in by_remote.values():
-        _cloud_folder_allowed(conn, remote, folder)
+        _cloud_folder_allowed(conn, remote, folder, create)
     done: dict = {}
     for remote, known, _ in by_remote.values():
         if known:
             answer = sync.forward(conn, remote, "POST", "/api/v1/records/move", {"refs": known, "folder": folder},
                                   agent=agent)
+            # accepted, but no page has come yet: the folder given before the acceptance would still be sent by
+            # sync._send_folders and undo this move on the server
+            with sync.applying(conn, remote.crystal):
+                conn.execute("UPDATE atom a SET folder = %s WHERE a.id = ANY(%s::uuid[]) AND EXISTS (SELECT 1 FROM "
+                             "sync_known k WHERE k.ref = a.id AND k.remote = %s AND k.kind = 'atom' "
+                             "AND k.seq IS NULL)", (None if folder is None else folders.check(folder),
+                                                    [ref[4:] for ref in known], remote.id))
             _catch_up(conn, remote, store)
             for row in answer.get("moved") or []:
                 done[row.get("ref")] = {**row, "done": "server"}
@@ -1901,15 +1910,16 @@ MOVE_LIMIT = 2000                   # записей в одном перено�
 
 
 def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str, may_create: bool = True,
-                   store=None) -> dict:
+                   store=None, create: bool = True) -> dict:
     """Перенос списком (выбор в списке записей): все записи refs — в папку folder (None — без папки). Права — как у
     record_folder. Записи облачного кристалла, которые знает сервер, переносит сервер, остальные — одной транзакцией
     здесь. Ответ: moved — по записи {ref, from, to, moved, done: server | here}, count — сколько переехало; from
-    нужен отмене: вернуть каждую запись в её прежнюю папку."""
+    нужен отмене: вернуть каждую запись в её прежнюю папку. create=False — в облачном кристалле только в папку, которая
+    там есть (_cloud_folder_allowed)."""
     if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
     refs, folder = [_ref(r) for r in refs], _str(folder, "folder")
-    moved = _move_folder(conn, refs, folder, agent=agent, may_create=may_create, store=store)
+    moved = _move_folder(conn, refs, folder, agent=agent, may_create=may_create, store=store, create=create)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
 
 

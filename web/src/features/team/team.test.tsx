@@ -59,6 +59,7 @@ test("«in sync» only for in_sync with nothing waiting", () => {
   expect(linkState(r({ busy: true }))).toBe("exchanging");
   expect(linkState(r({ state: null }))).toBe("waiting");
   expect(linkState(r({ sync: false }))).toBe("off");
+  expect(linkState(r({ sync: false, state: "revoked" }))).toBe("revoked");
   expect(linkState(r({ state: "detached", sync: false }))).toBe("detached");
   for (const s of [
     "offline",

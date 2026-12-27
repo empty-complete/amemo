@@ -73,8 +73,9 @@ export function useSubmit() {
             const made = ((r?.records ?? []) as { ref?: string; created?: boolean }[])
               .filter((x, i) => x.created && x.ref && !body.proposals[i]?.record_id)
               .map((x) => x.ref as string);
-            if (folder && made.length)
-              await api.POST("/records/move", { body: { refs: made, folder } }).catch(notFiled);
+            // the default folder is a setting of this computer: a cloud crystal gets no new folder because of it
+            const move = { refs: made, folder, create: meta.folder !== undefined };
+            if (folder && made.length) await api.POST("/records/move", { body: move }).catch(notFiled);
             for (const k of WRITTEN) qc.invalidateQueries({ queryKey: [k] });
             meta.onDone?.(r);
           },

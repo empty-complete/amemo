@@ -40,6 +40,7 @@ export const keyMock = {
   asks: [] as {
     kind: "made_on";
     crystal: string;
+    crystal_name?: string | null;
     name: string | null;
     id?: string | null;
     shown?: string | null;

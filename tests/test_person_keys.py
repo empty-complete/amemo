@@ -404,7 +404,8 @@ def test_a_presented_computer_changes_the_mark_and_counts_as_vouched_only_after_
 
 
 def test_live_counts_the_other_computers_that_can_still_vouch(kb, world):
-    """live — другие открытые токены человека с заверенным ключом или ещё без ключа; токен для AI не считается."""
+    """live — другие компьютеры с заверенным ключом, чей вход не закрыт, и открытые токены ещё без ключа; токен для
+    AI не считается."""
     anna, who = world["member"], Who(34)
     uid, first = uuid.UUID(anna["uid"]), uuid.UUID(anna["token_id"])
     put(kb, anna, who)
@@ -419,6 +420,8 @@ def test_live_counts_the_other_computers_that_can_still_vouch(kb, world):
     assert live(first) == 0                        # его ключ не заверен: заверить другой он не может
     team.revoke_token(kb, str(first), actor=uid)
     assert live(second) == 0
+    kb.execute("UPDATE access_token SET closed = false WHERE id = %s", (first,))
+    assert live(second) == 1                       # отозван, но не закрыт: вернётся по ключу
 
 
 @pytest.mark.parametrize("ids,computers,want", [

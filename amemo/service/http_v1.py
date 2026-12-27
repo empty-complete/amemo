@@ -1224,7 +1224,7 @@ async def move_records(request: Request) -> JSONResponse:
     may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.records_folder(
         conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create,
-        store=request.app.state.store)))
+        store=request.app.state.store, create=body.get("create") is not False)))
 
 
 # --- подборки ---

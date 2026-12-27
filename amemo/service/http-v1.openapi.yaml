@@ -1666,7 +1666,7 @@ paths:
     post:
       tags: [session]
       operationId: takeId
-      summary: "«Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now, or another crystal names another id — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
       requestBody:
         required: true
         content:
@@ -3073,6 +3073,7 @@ paths:
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1, maxItems: 2000 }
                 folder: { type: [string, "null"] }
+                create: { type: boolean, default: true, description: "false — in a cloud crystal only a folder it already has, also for its administrator: the default folder of new notes is not made there (404 folder_not_found)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordsMoved" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -9874,9 +9875,10 @@ components:
           description: "Computers of the person (net-6): this one, others, not vouched (ask), revoked with a signature (revoked) or without (closed); waiting — crystals where the closing still waits for a connection"
           items:
             type: object
-            required: [key, this, state]
+            required: [key, shown, this, state]
             properties:
               key: { type: string }
+              shown: { type: string, description: "The key as 20 characters: the question «Is it yours?» shows it, and so does that computer, for comparing" }
               label: { type: [string, "null"] }
               this: { type: boolean }
               since: { type: [string, "null"] }
@@ -9886,8 +9888,8 @@ components:
               waiting: { type: array, items: { type: string } }
         asks:
           type: array
-          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there)"
-          items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, shown: { type: [string, "null"] } } }
+          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself"
+          items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, crystal_name: { type: [string, "null"] }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, shown: { type: [string, "null"] } } }
         personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
 
     KeyOpener:

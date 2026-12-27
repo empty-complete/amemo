@@ -165,9 +165,10 @@ def test_a_fresh_second_computer_takes_the_id_of_the_link_and_a_server_naming_an
 # --- the id of the link ---
 
 @pytest.fixture
-def home(tmp_path, no_keys):
-    """The folder of keys of this computer, as the service names it at its start."""
+def home(tmp_path, no_keys, monkeypatch):
+    """The folder of keys of this computer, as the service names it at its start; the crystals of a link name its id."""
     person_keys.HOME[0] = tmp_path / "state"
+    monkeypatch.setattr(pair, "_there", lambda conn, crystal: [{"id": _id(3), "state": "bound"}])
     return person_keys.HOME[0]
 
 
@@ -213,6 +214,25 @@ def test_the_link_names_the_id_only_while_this_computer_goes_by_one(kb, home, mo
 def test_connect_takes_the_id_of_the_link_only_for_the_same_person(kb, home, fields, want):
     assert _press(kb, **fields) == ["connected"]
     assert _shown(kb, home) == want
+
+
+@pytest.mark.parametrize("named", [[], [{"id": _id(4), "state": "bound"}], [{"id": _id(3), "state": "barred"}]])
+def test_an_id_no_crystal_confirms_is_not_taken(kb, home, monkeypatch, named):
+    """Every member knows the uid, so a link of somebody else could name a foreign id: the crystals are connected, the
+    id waits for the question of the next exchange."""
+    monkeypatch.setattr(pair, "_there", lambda conn, crystal: named)
+    assert _press(kb) == ["connected"] and _shown(kb, home) == ("none", None)
+
+
+def test_an_id_without_its_secret_gives_way_to_the_new_one_of_the_first_computer(kb, home, monkeypatch):
+    uid = uuid.UUID(identity.show(kb, PERSON)["uid"])
+    keyfile.take(kb, home, uid, _id(4))
+    _press(kb)
+    assert _shown(kb, home) == ("absent", _id(4))                    # no crystal has replaced it
+    monkeypatch.setattr(pair, "_there", lambda conn, crystal: [{"id": _id(4), "state": "replaced"},
+                                                               {"id": _id(3), "state": "bound"}])
+    _press(kb)
+    assert _shown(kb, home) == ("absent", _id(3))
 
 
 def test_a_refused_link_gives_no_id(kb, home):

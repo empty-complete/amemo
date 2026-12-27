@@ -114,6 +114,10 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
     assert body["card"]["about"] == "lab.example.org" and body["card"]["gone"] is False
     assert body["crystals"] == [{"remote": remote, "crystal": "Лаборатория", "want": True, "result": None,
                                  "older": False, "crystal_id": None}]
+    # the same text once more: the server is asked again (its administrator may have closed the id and opened it)
+    kb.execute("UPDATE people_there SET result = 'removed', n = 5")
+    assert [c["result"] for c in person.post(f"{V1}/people/me/show").json()["crystals"]] == [None]
+    assert kb.execute("SELECT n FROM people_there").fetchall() == [(5,)]
     # the tick taken away before the server answered about this version: the former one may lie there, it is removed
     other = str(ids.uuid7())
     kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'shop', 'https://shop.example.org', "
@@ -548,7 +552,7 @@ class _FarServer:
     """The server of a crystal kept in brief: no connection until `there`; every request is written down."""
 
     def __init__(self):
-        self.there, self.calls, self.timeout = False, [], 60.0
+        self.there, self.calls, self.timeout, self.word = False, [], 60.0, "kept"
 
     def request(self, method, path, *, params=None, json_body=None, **kw):
         from amemo import sync
@@ -557,7 +561,7 @@ class _FarServer:
             raise sync.TransportError("no connection")
         if path == "/api/v1/sync/state":
             return _Answer(200, {"format": sync.FORMAT, "features": ["people", "keys"], "key_sets": [keys.SET]})
-        return _Answer(200, {"results": ["kept"]}) if method == "PUT" else _Answer(204, None)
+        return _Answer(200, {"results": [self.word]}) if method == "PUT" else _Answer(204, None)
 
     def cards(self):
         return [m for m, path in self.calls if path.startswith("/api/v1/people/cards")]
@@ -592,6 +596,13 @@ def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait
     assert people_net.send_in_brief(kb) is True and row() == (True, "kept") and server.cards() == ["PUT"]
     assert people_net.servers_with_cards(kb) == {str(remote): True}
     assert people_net.send_in_brief(kb) is False                     # nothing waits: nothing is asked
+    # the administrator closed the id and opened it again: the press offers the same card once more, and what the
+    # server holds is known at once (its list does not move)
+    kb.execute("UPDATE people_there SET result = 'removed', at = current_date")
+    server.word = "same"
+    assert people_net.send_in_brief(kb) is True and row() == (True, "same") and server.cards() == ["PUT", "PUT"]
+    assert kb.execute("SELECT t.n = c.n FROM people_there t JOIN people_card c ON c.id = t.id").fetchone() == (True,)
+    server.calls = [c for c in server.calls if c[0] != "PUT"]
     # «Убрать» without connection waits as long as it needs, and the Profile sees it
     people.threshold(kb, ID)
     kb.execute("UPDATE people_there SET want = false, result = 'remove', at = current_date - 400")
@@ -602,7 +613,7 @@ def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait
     assert [(c["want"], c["result"]) for c in people._clouds(kb)] == [(False, "remove")]
     server.there = True
     assert people_net.send_in_brief(kb) is True and row() is None
-    assert server.cards() == ["PUT", "DELETE"]
+    assert server.cards() == ["DELETE"]
     # a disconnected crystal cannot be asked again: nothing waits there
     kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'remove')", (remote, ID))
     kb.execute("UPDATE remote SET token = '', sync_state = 'detached'")

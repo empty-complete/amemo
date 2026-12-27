@@ -932,7 +932,7 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
          today: date | None = None, denies: bool = False) -> dict:
     """«Показать» и «Готово»: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой черновика,
     новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает обмен."""
-    from . import keyfile, keys
+    from . import keyfile, keys, people_net
 
     today = today or _utc_today()
     draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0] or {}
@@ -966,14 +966,16 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
             keep_card(conn, envelope, pair.public(), fields)
         # снятая галочка: визитку убирает DELETE /people/cards/me при обмене. Ответа на последнюю версию могло ещё не
         # быть, а прежняя там лежит: убрать просят всегда, где её не было — ничего не изменится
-        conn.execute("UPDATE people_there SET want = false, result = 'unshow' "
-                     "WHERE id = %s AND want AND NOT (remote::text = ANY(%s))", (kid, where))
+        # (сервер без визиток об этом не спрашивают: строка не ждёт)
+        none = [rid for rid, has in people_net.servers_with_cards(conn).items() if not has]
+        conn.execute("UPDATE people_there SET want = false, result = CASE WHEN remote::text = ANY(%s) THEN NULL "
+                     "ELSE 'unshow' END WHERE id = %s AND want AND NOT (remote::text = ANY(%s))", (none, kid, where))
         for remote in where:
-            # та же подпись: строка, где ответ уже есть, остаётся; новая версия — ответ пуст, обмен положит её
+            # ответ пуст и у той же подписи: обмен положит визитку ещё раз — администратор мог убрать её и вернуть id
+            # («Вернуть на сервер»), а этому компьютеру об этом никто не скажет (read-18 people-records-1)
             conn.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, id) "
-                         "DO UPDATE SET want = true, result = CASE WHEN %s AND people_there.want "
-                         "THEN people_there.result END, n = CASE WHEN %s THEN people_there.n END",
-                         (remote, kid, same is not None, same is not None))
+                         "DO UPDATE SET want = true, result = NULL, n = CASE WHEN %s THEN people_there.n END",
+                         (remote, kid, same is not None))
     return mine(conn, uid, name)
 
 

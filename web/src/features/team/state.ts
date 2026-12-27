@@ -29,7 +29,8 @@ export type LinkState =
 
 export function linkState(r: Remote): LinkState {
   if (r.state === "detached") return "detached";
-  if (!r.sync) return "off";
+  // a crystal in brief has no exchange, but a closed access is told there too: «Подключить» lets it in again
+  if (!r.sync) return r.state === "revoked" ? "revoked" : "off";
   if (r.busy) return "exchanging";
   if (!r.state) return "waiting";
   // in_sync with records still waiting to go is not «everything is sent»: the exchange has work left

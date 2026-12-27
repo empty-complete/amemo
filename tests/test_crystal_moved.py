@@ -162,6 +162,15 @@ def test_a_pasted_statement_itself_is_checked_and_asks_nobody(kb, monkeypatch):
         about.moved_look(kb, lab, "https://new.example.org", text)
 
 
+def test_an_earlier_pasted_statement_does_not_replace_a_later_one(kb):
+    owner = _pair()
+    lab, _ = _connected(kb, owner.id())
+    kb.execute("UPDATE remote SET sync_state = 'offline' WHERE crystal = %s", (lab,))
+    for url, n in (("https://third.example.org", 2), ("https://new.example.org", 1)):
+        text = json.dumps(statement(owner, crystal=lab, url=url, n=n), ensure_ascii=False, separators=(",", ":"))
+        assert about.moved_look(kb, lab, statement=text)["host"] == "third.example.org"
+
+
 def test_the_kept_page_names_the_remembered_owner_not_the_one_of_the_server(kb):
     """people-network-5: after «Назначить владельцем» the members' amemo still knows the first id, so the new owner
     gets no «Новый адрес»: a statement of theirs would count nowhere."""

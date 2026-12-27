@@ -488,6 +488,12 @@ def _remembered(conn, cid) -> tuple | None:
     return row
 
 
+def judge_n(envelope: dict) -> int:
+    """The number of a statement that is judged already."""
+    from . import keys
+    return (keys.parse_signed(envelope["signed"]) or {})["n"]
+
+
 def moved(conn: psycopg.Connection, crystal_id) -> dict | None:
     """The checked new address of a connected crystal, or None: a statement signed by the remembered id of the
     owner (judge_moved). From its own server it counts at once; a pasted one (POST …/moved) only while the exchange
@@ -568,6 +574,13 @@ def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -
 
 
 def _keep_pasted(conn, cid, env: dict) -> dict | None:
+    """env is judged already. A later statement of the same owner kept from an earlier paste stays."""
+    row, n = _remembered(conn, cid), judge_n(env)
+    try:
+        if judge_moved((row[2] or {}).get("moved_seen"), owner_id=row[1], crystal=cid, moved_n=row[4])["n"] > n:
+            return moved(conn, cid)
+    except AboutError:
+        pass
     conn.execute("UPDATE remote SET about = coalesce(about, '{}'::jsonb) || jsonb_build_object('moved_seen', %s::jsonb) "
                  "WHERE crystal = %s", (Jsonb({k: env[k] for k in ("signed", "sig", "public")}), cid))
     return moved(conn, cid)

@@ -269,7 +269,8 @@ export async function rememberDraft(
     dropQuickDraft(sending.id);
     await forgetDeviceCopy(sending.id, ctx.device);
     if (sending.recover) await dropHeld(sending.recover).catch(() => {});
-    if (folder) await api.POST("/records/move", { body: { refs: [made], folder } }).catch(notFiled);
+    if (folder)
+      await api.POST("/records/move", { body: { refs: [made], folder, create: false } }).catch(notFiled);
     void qc.invalidateQueries();
     return made;
   } catch (error) {

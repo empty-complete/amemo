@@ -130,15 +130,41 @@ def _id_here(conn, uid: str) -> str | None:
     return found["id"] if found["state"] in ("open", "locked", "absent") else None
 
 
-def _take_id(conn, doc: dict, agent: str) -> bool:
+def _there(conn, crystal: str) -> list[dict]:
+    """The ids of this person a connected crystal names, by the token of this computer. No answer, or a server without
+    keys — none."""
+    from . import person_keys, sync
+
+    row = conn.execute("SELECT name FROM remote WHERE crystal::text = %s AND token <> ''", (crystal,)).fetchone()
+    if row is None:
+        return []
+    got = person_keys._call(sync.transport_for(conn, row[0]), "GET", "/api/v1/sync/keys") or {}
+    return [i for i in got.get("ids") or [] if isinstance(i, dict)]
+
+
+def _take_id(conn, doc: dict, agent: str, crystal: str) -> bool:
     """The id of the link becomes the id of this computer («Подключить» is the press): only under the uid of the link,
-    only where there is no key yet, and never past a server that names other ids of this person (then the question
-    «Ваш id сделан …» stays). True — taken now."""
+    only where there is no key yet (or an id without its secret that this crystal has replaced by the one of the
+    link), and never past a server that names other ids of this person (then the question «Ваш id сделан …» stays).
+    The link alone is no proof, every member knows the uid: the crystal, just joined, must name this id for this
+    person too (read-18 keys-3). True — taken now."""
     from . import keyfile, person_keys
 
     state = person_keys.HOME[0]
     uid = identity.show(conn, agent)["uid"]
-    if state is None or not keys.valid_id(doc.get("id")) or uid != doc["uid"] or keyfile._own(conn) is not None:
+    if state is None or not keys.valid_id(doc.get("id")) or uid != doc["uid"]:
+        return False
+    try:
+        own = keyfile.settle(conn, state, uuid.UUID(uid))
+    except keyfile.KeyfileError:
+        return False
+    if own["id"] == doc["id"] or own["state"] not in ("none", "absent"):
+        return False
+    named = _there(conn, crystal)
+    if own["state"] == "absent":
+        if person_keys.moved_on(named, own["id"]) != doc["id"]:
+            return False
+    elif not any(i.get("id") == doc["id"] and i.get("state") in ("bound", "waiting") for i in named):
         return False
     if any(doc["id"] not in (value.get("ids") or []) for (value,) in conn.execute(
             "SELECT value FROM meta WHERE key LIKE 'keys_ask:%%'").fetchall()):
@@ -192,7 +218,7 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None, key
     api.remote_connect bound to this person (preview, remote.add with the yes, sync.attach); it returns its answer.
     The uid of the link is the yes for the device invitations of that uid only (member): a server that names another
     person is still refused. The name of the link becomes the name of the Profile when the uid of the link was taken
-    here, and its id the id of this computer (_take_id), before the first exchange starts."""
+    here, and its id the id of this computer once a crystal of the link names it too (_take_id)."""
     from . import sync
     if connect_one is None:
         from . import api
@@ -218,7 +244,7 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None, key
         if here:
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected"})
             known = True
-            taken = _take_id(conn, doc, agent) or taken
+            taken = _take_id(conn, doc, agent, c["crystal"]) or taken
             continue
         try:
             if not c.get("code"):
@@ -236,7 +262,7 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None, key
                     if done is None:
                         raise
             made.append(done)
-            taken = _take_id(conn, doc, agent) or taken
+            taken = _take_id(conn, doc, agent, c["crystal"]) or taken
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected", "remote": done.get("name")})
         except remote.RemoteError as e:              # one crystal does not stop the others
             log.info("pair: %s refused: %s", c["url"], getattr(e, "code", type(e).__name__))

@@ -45,9 +45,11 @@ function Write() {
 
 test("a record whose folder refused it says so: the crystal has no such folder", async () => {
   setNewNoteFolder("Мои мысли");
+  const sent: unknown[] = [];
   server.use(
-    http.post("*/api/v1/records/move", () =>
-      HttpResponse.json(
+    http.post("*/api/v1/records/move", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(
         {
           type: "about:blank",
           title: "Not found",
@@ -56,8 +58,8 @@ test("a record whose folder refused it says so: the crystal has no such folder",
           detail: "no folder 'Мои мысли' in the cloud crystal 'team'",
         },
         { status: 404, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
+      );
+    }),
   );
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -65,4 +67,6 @@ test("a record whose folder refused it says so: the crystal has no such folder",
   await user.click(screen.getByRole("button", { name: "Записать" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   expect(await screen.findByRole("alert")).toHaveTextContent("Запись осталась без папки. Такой папки нет.");
+  // the folder comes from the setting: a cloud crystal is not told to make it
+  expect(sent).toEqual([expect.objectContaining({ folder: "Мои мысли", create: false })]);
 });

@@ -1,6 +1,6 @@
 // «Мой id» and «Личный ключ» in Settings, Profile (net-5): every state of the two rows and every window. No «Проверить»
 // in «Ввести ключ»; the page of a server has no field for a secret.
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../../mocks/db";
@@ -86,6 +86,36 @@ test("«Это вы?» — the name, the id and one «Да»: the id is of this 
   expect(await within(region).findByText("не на этом компьютере")).toBeInTheDocument();
   expect(within(region).getByText(shown)).toBeInTheDocument();
   expect(keyMock.sent).toEqual([{ path: "id", body: { crystal, id: SAMPLE_IDS.file, yes: true } }]);
+});
+
+test("crystals that name different ids: each with its crystal, no «Да», «Ввести» first", async () => {
+  const other = shownId(SAMPLE_IDS.made);
+  const asks = [
+    { crystal: "c1", crystal_name: "Лаборатория", id: SAMPLE_IDS.file, shown: shownId(SAMPLE_IDS.file) },
+    { crystal: "c2", crystal_name: "Кухня", id: SAMPLE_IDS.made, shown: other },
+  ];
+  keyMock.asks = asks.map((a) => ({ kind: "made_on" as const, name: "Рабочий", ...a }));
+  const row = await keyRow(await profile());
+  expect(await within(row).findByText("Кристаллы называют разные id")).toBeInTheDocument();
+  for (const a of asks) {
+    expect(within(row).getByText(a.shown)).toBeInTheDocument();
+    expect(within(row).getByText(a.crystal_name)).toBeInTheDocument();
+  }
+  expect(within(row).queryByRole("button", { name: "Да" })).toBeNull();
+  expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
+});
+
+test("a new key on the first computer: the id without its key here asks again, «Да» takes the new one", async () => {
+  const user = userEvent.setup();
+  Object.assign(db.key, { state: "absent", id: SAMPLE_IDS.made });
+  const shown = shownId(SAMPLE_IDS.file);
+  keyMock.asks = [{ kind: "made_on", crystal: "c1", name: "Рабочий", id: SAMPLE_IDS.file, shown }];
+  const region = await profile();
+  const row = await keyRow(region);
+  expect(await within(row).findByText("Ваш id сделан на «Рабочий». Это вы?")).toBeInTheDocument();
+  await user.click(within(row).getByRole("button", { name: "Да" }));
+  await waitFor(() => expect(within(row).queryByRole("button", { name: "Да" })).toBeNull());
+  expect(within(region).getByText(shown)).toBeInTheDocument();
 });
 
 test("«Сохранить»: short and different passwords are refused here, the file is written, then «сохранён»", async () => {

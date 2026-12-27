@@ -1892,7 +1892,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** «Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now, or another crystal names another id — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["takeId"];
         delete?: never;
         options?: never;
@@ -9473,6 +9473,8 @@ export interface components {
             /** @description Computers of the person (net-6): this one, others, not vouched (ask), revoked with a signature (revoked) or without (closed); waiting — crystals where the closing still waits for a connection */
             computers?: {
                 key: string;
+                /** @description The key as 20 characters: the question «Is it yours?» shows it, and so does that computer, for comparing */
+                shown: string;
                 label?: string | null;
                 this: boolean;
                 since?: string | null;
@@ -9483,11 +9485,12 @@ export interface components {
                 revoked?: string | null;
                 waiting?: string[];
             }[];
-            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there) */
+            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself */
             asks?: {
                 /** @enum {string} */
                 kind: "made_on";
                 crystal: string;
+                crystal_name?: string | null;
                 name?: string | null;
                 id?: string | null;
                 shown?: string | null;
@@ -18561,6 +18564,11 @@ export interface operations {
                 "application/json": {
                     refs: string[];
                     folder: string | null;
+                    /**
+                     * @description false — in a cloud crystal only a folder it already has, also for its administrator: the default folder of new notes is not made there (404 folder_not_found)
+                     * @default true
+                     */
+                    create?: boolean;
                 };
             };
         };

@@ -1019,7 +1019,7 @@ def test_yes_takes_exactly_the_id_that_was_shown(start, kb):
     crystal = asked(kb, other_id())
     seen = contract.check(person.get(f"{V1}/identity"), "/identity", "get")
     assert seen["key"]["state"] == "none"
-    assert seen["asks"] == [{"kind": "made_on", "crystal": crystal, "name": "Ноутбук", "id": other_id(),
+    assert seen["asks"] == [{"kind": "made_on", "crystal": crystal, "crystal_name": None, "name": "Ноутбук", "id": other_id(),
                              "shown": keys.shown(other_id())}]
     for body, status, code in (({"crystal": crystal, "id": other_id()}, 400, "bad_request"),
                                ({"crystal": crystal, "id": other_id(8), "yes": True}, 409, "changed"),

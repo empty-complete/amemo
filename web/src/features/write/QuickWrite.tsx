@@ -51,6 +51,7 @@ import {
   storeQuickDraft,
 } from "./quickDrafts";
 import { pickedFor, resolveDraft, resolveToken, sameLabel } from "./resolve";
+import { notFiled } from "./submitQueue";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
 import { useTagPool } from "./tagPool";
 import { titleOf } from "./title";
@@ -590,7 +591,8 @@ export function QuickWrite({
         requestAnimationFrame(() => field.current?.focus());
       }
       setNotice(keepOriginal ? t("quick.public_saved") : home ? "" : t("quick.saved"));
-      if (folder) await api.POST("/records/move", { body: { refs: [made], folder } });
+      if (folder)
+        await api.POST("/records/move", { body: { refs: [made], folder, create: false } }).catch(notFiled);
     } catch (error) {
       if (confirmed) {
         setDraft((d) => (d?.id === current.id ? { ...current, delivery: "published" } : d));

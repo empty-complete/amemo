@@ -437,7 +437,9 @@ def take(conn, state: Path | str, uid: uuid.UUID, id_: Any) -> bool:
     """«Ваш id сделан на «Ноутбуке». Это вы?» — «Да», или «Подключить» у ссылки «Добавить компьютер»: id другого
     компьютера становится своим без секрета (`absent`). Свой у этого компьютера только ключ компьютера: он уходит под
     этим id неподписанным, а подписывает его первый компьютер («Ноутбук ваш?»). Зовётся только по нажатию человека —
-    сервер один id сюда не ставит. True — id взят сейчас; свой другой id не меняется (key_exists)."""
+    сервер один id сюда не ставит. True — id взят сейчас; свой другой id не меняется (key_exists), кроме id без
+    секрета (`absent`): он ничего не держит, и его сменяет новый id первого компьютера («Новый ключ» там). Что сервер
+    назвал новый id вместо прежнего, проверил тот, кто зовёт (person_keys.answer, pair._take_id)."""
     _need_work()
     if not keys.valid_id(id_):
         raise KeyfileError("bad_request", "id: the id of a person is required", 400)
@@ -445,7 +447,7 @@ def take(conn, state: Path | str, uid: uuid.UUID, id_: Any) -> bool:
         found = settle(conn, state, uid)
         if found["id"] == id_ and found["state"] != "missing":
             return False
-        if found["id"] is not None and found["id"] != id_:
+        if found["id"] is not None and found["id"] != id_ and found["state"] != "absent":
             raise KeyfileError("key_exists", "there is a key here already: enter it or make a new one")
         doc = _fresh(_for_write(conn, state), _base(conn))
         doc["person"] = {"id": id_, "state": "absent", "made": _iso(_now()), "saved": None, "locked": None}

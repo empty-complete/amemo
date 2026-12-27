@@ -197,12 +197,18 @@ def _ids_of(conn, uid: uuid.UUID, crystal: uuid.UUID | None) -> list[dict]:
 
 
 def _live(conn, uid: uuid.UUID, token) -> int:
-    """Сколько других компьютеров человека ещё могут заверить новый: токен не закрыт, не для AI, и ключ его заверен и
-    не отозван или ещё не предъявлен. 0 — секрета больше нигде нет: новый компьютер делает новый ключ сам (_send)."""
+    """Сколько других компьютеров человека ещё могут заверить новый: открытые токены без ключа (не для AI) и ключи,
+    заверенные и не отозванные, чей последний токен не закрыт, — правило входа по ключу (key_join.join). Токен, который
+    отозвали восстановление сервера или «Отключить», не закрыт: компьютер вернётся по ключу, и его id жив (read-18
+    keys-0). 0 — секрета больше нигде нет: новый компьютер делает новый ключ сам (_send)."""
     return conn.execute(
-        "SELECT count(*) FROM access_token t WHERE t.person = %s AND t.revoked_at IS NULL AND NOT t.agent "
-        "AND t.id IS DISTINCT FROM %s AND (t.key IS NULL OR EXISTS (SELECT 1 FROM computer_key c WHERE c.key = t.key "
-        "AND c.person = t.person AND c.signed IS NOT NULL AND c.cancelled IS NULL))", (uid, token)).fetchone()[0]
+        "SELECT (SELECT count(*) FROM access_token t WHERE t.person = %(uid)s AND t.revoked_at IS NULL AND NOT t.agent "
+        "AND t.key IS NULL AND t.id IS DISTINCT FROM %(token)s) + "
+        "(SELECT count(DISTINCT c.key) FROM computer_key c WHERE c.person = %(uid)s AND c.signed IS NOT NULL "
+        "AND c.cancelled IS NULL "
+        "AND c.key IS DISTINCT FROM (SELECT o.key FROM access_token o WHERE o.id = %(token)s) "
+        "AND NOT coalesce((SELECT l.closed FROM access_token l WHERE l.person = c.person AND l.key = c.key "
+        "ORDER BY l.created_at DESC LIMIT 1), false))", {"uid": uid, "token": token}).fetchone()[0]
 
 
 def mine(conn, uid: uuid.UUID, crystal: uuid.UUID, token=None) -> dict:
@@ -965,6 +971,16 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
     got = _call(transport, "GET", "/api/v1/sync/keys")
     if got is None:
         return None
+    # an id without its secret here (absent) and a new key on the computer that held it: the question comes again
+    # with the new id, otherwise this computer would sign with a declined id for ever (read-18 keys-4)
+    if (keyfile._ours(conn, keyfile.read(state)) or {}).get("state") == "absent" \
+            and (now := moved_on(got.get("ids"), keyfile._own(conn)[0])) is not None:
+        with conn.transaction():
+            _take_mine(conn, uid, crystal, got)
+            _put_meta(conn, f"keys_ask:{crystal}", {"ids": [i.get("id") for i in got["ids"]], "id": now,
+                                                     "computers": [_asked(got)[1]]})
+            _put_meta(conn, sent_key, {"local": local, "server": got.get("keys_mark"), "token": token})
+        return {"sent": 0, "ask": True}
     theirs = {e.get("signed") for e in got.get("statements") or [] if isinstance(e, dict)}
     missing = [e for e in items if e["signed"] not in theirs]
     if not missing and held.get("token") != token:
@@ -986,6 +1002,15 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
         _put_meta(conn, sent_key, {"local": local, "server": server_mark_now, "token": token})
         conn.execute("DELETE FROM meta WHERE key = %s", (f"keys_ask:{crystal}",))
     return {"sent": len(missing)}
+
+
+def moved_on(ids, own: str) -> str | None:
+    """The id a server has accepted in place of own: own is declined or replaced there and another one is bound
+    («Новый ключ» on the first computer). None — nothing has changed for own."""
+    states = {i["id"]: i.get("state") for i in ids or [] if isinstance(i, dict) and keys.valid_id(i.get("id"))}
+    if states.get(own) not in ("barred", "replaced"):
+        return None
+    return next((id_ for id_, state in states.items() if state == "bound"), None)
 
 
 def _asked(got: dict) -> tuple[str | None, str | None]:
@@ -1061,6 +1086,10 @@ def this_key(state) -> str | None:
     return doc["computer"]["id"] if doc else None
 
 
+def _shown(key: str) -> str:
+    return keys.shown(key) if keys.valid_id(key) else key[:24]
+
+
 def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
     """Поля waiting, computers и asks GET /identity. Строка на ключ компьютера: этот, другие, «ваш?» (не заверен),
     отозван (с подписью — дата; без — «Доступ закрыт»), с кристаллами, где доступ ещё закрывается."""
@@ -1077,7 +1106,7 @@ def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
     if mine is not None:
         label = conn.execute("SELECT label FROM computer_key WHERE key = %s AND label IS NOT NULL LIMIT 1",
                              (mine,)).fetchone()
-        rows.append({"key": mine, "label": label[0] if label else _hostname(), "this": True,
+        rows.append({"key": mine, "shown": _shown(mine), "label": label[0] if label else _hostname(), "this": True,
                      "since": doc["computer"].get("made"), "state": "this"})
     ids = [r[0] for r in conn.execute("SELECT id FROM person_key WHERE person = %s AND crystal IS NULL",
                                       (uid,)).fetchall()]
@@ -1097,18 +1126,22 @@ def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
             state_ = "ask"                        # у absent подписать нечем: ответит компьютер, где ключ
         else:
             state_ = "other"
-        rows.append({"key": key, "label": label, "this": False, "since": _iso(first), "state": state_,
+        rows.append({"key": key, "shown": _shown(key), "label": label, "this": False, "since": _iso(first),
+                     "state": state_,
                      "revoked": _iso(cancelled), "waiting": [names.get(c) or str(c) for c in closing or []]})
     if own_id is not None and mine is not None and kept != "open" and not vouched(conn, own_id, mine):
         signed_by = _signed_by(conn, own_id)
         first = next((r["label"] for r in rows if r["state"] == "other" and r["key"] in signed_by and r["label"]), None)
         if first is not None:                        # открытый секрет подпишет себя сам, а этот ждёт «Ноутбук ваш?»
             rows[0]["waits_for"] = first
-    asks = []                                        # есть свой id — вопрос «Это вы?» уже отвечен
+    # есть свой id — вопрос «Это вы?» уже отвечен; id без секрета (absent) — сервер принял другой вместо него (_send)
+    asks = []
+    called = {str(crystal): name for crystal, name in names.items()}
     for key, value in conn.execute("SELECT key, value FROM meta WHERE key LIKE 'keys_ask:%%' ORDER BY key"
-                                   ).fetchall() if own_id is None else []:
+                                   ).fetchall() if own_id is None or kept == "absent" else []:
         crystal, id_ = key.split(":", 1)[1], value.get("id")
-        asks.append({"kind": "made_on", "crystal": crystal, "name": (value.get("computers") or [None])[0],
+        asks.append({"kind": "made_on", "crystal": crystal, "crystal_name": called.get(crystal),
+                     "name": (value.get("computers") or [None])[0],
                      "id": id_, "shown": keys.shown(id_) if keys.valid_id(id_) else None})
     return {"waiting": waiting, "computers": rows, "asks": asks}
 
@@ -1122,7 +1155,8 @@ def _signed_by(conn, id_: str) -> set[str]:
 def answer(conn, state, uid: uuid.UUID, crystal: Any, id_: Any, transports: dict | None = None) -> None:
     """«Ваш id сделан на «Ноутбуке». Это вы?» — «Да»: тот id, что показан в вопросе этого кристалла, становится id
     этого компьютера без секрета (keyfile.take), и ключ компьютера уходит на серверы неподписанным. Ничего другого
-    сервер о id сказать не может: вопрос изменился, пока окно было открыто, — changed."""
+    сервер о id сказать не может: вопрос изменился, пока окно было открыто, — changed. То же, когда другой кристалл
+    называет другой id: какой из них свой, знает только ключ («Ввести»)."""
     from . import keyfile
 
     held = _meta(conn, f"keys_ask:{crystal}") if isinstance(crystal, str) else None
@@ -1130,6 +1164,9 @@ def answer(conn, state, uid: uuid.UUID, crystal: Any, id_: Any, transports: dict
         raise KeysRefused("no server asks about an id here", code="not_found", status=404)
     if id_ != held["id"]:
         raise KeysRefused("the server names another id now: look again", code="changed", status=409)
+    if conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%' AND value->>'id' <> %s LIMIT 1",
+                    (id_,)).fetchone():
+        raise KeysRefused("another crystal names another id of yours: enter the key", code="changed", status=409)
     keyfile.take(conn, state, uid, id_)
     _push_all(conn, transports)
 

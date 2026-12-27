@@ -98,6 +98,15 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.keycomp__code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+}
+.keycomp__row > .keycomp__code {
+  flex: 1 0 100%;
+}
 .keycomp__row[data-state="revoked"] .keycomp__name,
 .keycomp__row[data-state="closed"] .keycomp__name {
   color: var(--muted, inherit);

@@ -9,6 +9,7 @@ import json
 import uuid
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from amemo import db, identity, keyfile, keys, pair, person_keys, remote, sync, team, text_signatures
 from sync_support import connect, doc
@@ -97,8 +98,9 @@ def test_one_yes_on_the_second_computer_and_one_on_the_first(home):
     home.exchange(laptop)
     shown = home.view(laptop)
     assert shown["id"] is None and shown["key"]["state"] == "none"        # the server alone gives no id
-    assert shown["asks"] == [{"kind": "made_on", "crystal": str(laptop.crystal), "name": "Рабочий", "id": home.id,
-                              "shown": keys.shown(home.id)}]
+    named = laptop.conn.execute("SELECT name FROM remote").fetchone()[0]
+    assert shown["asks"] == [{"kind": "made_on", "crystal": str(laptop.crystal), "crystal_name": named,
+                              "name": "Рабочий", "id": home.id, "shown": keys.shown(home.id)}]
     assert home.on_the_server() == ({home.id: "bound"}, {first: True})    # and nothing left this computer
 
     key = home.yes(laptop)
@@ -111,6 +113,7 @@ def test_one_yes_on_the_second_computer_and_one_on_the_first(home):
     home.exchange(home.work)
     (ask,) = [c for c in home.view(home.work)["computers"] if c["state"] == "ask"]
     assert (ask["key"], ask["label"]) == (key, "Ноутбук")
+    assert ask["shown"] == shown["computers"][0]["shown"] == keys.shown(key)      # the code to compare on both
     assert not person_keys.vouched(home.work.conn, home.id, key)
     home.vouch(key)
     assert home.on_the_server() == ({home.id: "bound"}, {first: True, key: True})
@@ -129,7 +132,45 @@ def test_an_answer_about_another_id_or_crystal_writes_nothing(home):
         with pytest.raises(person_keys.KeysRefused) as refused:
             person_keys.answer(laptop.conn, home.at(laptop), home.uid, crystal, id_)
         assert refused.value.code == code
+    # another crystal names another id: neither is taken by «Да»
+    laptop.conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (f"keys_ask:{uuid.uuid4()}", Jsonb(
+        {"ids": [stranger], "id": stranger, "computers": ["Чужой"]})))
+    with pytest.raises(person_keys.KeysRefused) as refused:
+        person_keys.answer(laptop.conn, home.at(laptop), home.uid, str(laptop.crystal), home.id)
+    assert refused.value.code == "changed"
     assert home.view(laptop)["id"] is None and len(home.on_the_server()[1]) == 1
+
+
+def test_a_new_key_on_the_first_computer_asks_the_laptop_again(home):
+    """The laptop holds the id without its secret: the server declined that id and accepted another, so the question
+    comes with the new one, and «Да» changes the id here."""
+    laptop = home.second()
+    home.exchange(laptop)
+    home.yes(laptop)
+    new = keys.derive(bytes([78]) * 16, "identity").id()
+    home.server.execute("UPDATE person_key SET state = 'barred' WHERE id = %s AND crystal IS NOT NULL", (home.id,))
+    home.server.execute("INSERT INTO person_key (person, crystal, id, state, by) SELECT person, crystal, %s, 'bound', "
+                        "by FROM person_key WHERE id = %s AND crystal IS NOT NULL", (new, home.id))
+    home.exchange(laptop)
+    shown = home.view(laptop)
+    assert (shown["id"], shown["key"]["state"], [a["id"] for a in shown["asks"]]) == (home.id, "absent", [new])
+    home.exchange(laptop)                                                 # asked once, and the question stays
+    assert [a["id"] for a in home.view(laptop)["asks"]] == [new]
+    person_keys.answer(laptop.conn, home.at(laptop), home.uid, str(laptop.crystal), new)
+    shown = home.view(laptop)
+    assert (shown["id"], shown["asks"], [w["id"] for w in shown["was"]]) == (new, [], [home.id])
+    assert home.on_the_server()[0] == {home.id: "barred", new: "bound"}
+
+
+def test_an_access_revoked_but_not_closed_keeps_the_question(home):
+    """A restored server and «Отключить» revoke the token of the first computer; it comes back by its key, so its id is
+    alive and the laptop makes none of its own."""
+    laptop = home.second(actor=uuid.UUID(home.world["admin"]["uid"]))
+    home.server.execute("UPDATE access_token SET revoked_at = now() WHERE id = %s", (home.work.extra["token_id"],))
+    home.exchange(laptop)
+    shown = home.view(laptop)
+    assert shown["key"]["state"] == "none" and [a["id"] for a in shown["asks"]] == [home.id]
+    assert home.on_the_server()[0] == {home.id: "bound"}
 
 
 def test_the_texts_of_both_computers_carry_no_mark(home):

@@ -455,8 +455,9 @@ def send_in_brief(conn: psycopg.Connection) -> bool:
 
     names = [r[0] for r in conn.execute(
         f"SELECT r.name FROM remote r JOIN people_there t ON t.remote = r.id WHERE {far.BRIEF} AND t.id = %s "
-        "AND r.crystal IS NOT NULL AND CASE WHEN t.want THEN coalesce(t.result, 'wait') IN ('wait', 'later', 'bad') "
-        "ELSE t.result IN ('remove', 'unshow') END ORDER BY r.name", (people._own_id(conn) or "",)).fetchall()]
+        "AND r.crystal IS NOT NULL AND CASE WHEN t.want THEN coalesce(t.result, 'wait') = ANY(%s) "
+        "ELSE t.result IN ('remove', 'unshow') END ORDER BY r.name",
+        (people._own_id(conn) or "", list(AGAIN))).fetchall()]
     for name in names:
         far.bring(conn, sync.get(conn, name), card=True)
     return bool(names)
@@ -680,8 +681,12 @@ def _own_ids(conn, kid: str) -> list[str]:
     return sorted({kid, *(r[0] for r in rows)})
 
 
+AGAIN = ("wait", "later", "bad", "removed")      # words after which the own card is offered to the server again
+
+
 def _send_own(conn, remote, transport, *, pressed: bool = False) -> int:
-    """pressed — нажатие самой визитки: после wait, later и bad сервер спрашивают снова, не дожидаясь завтра."""
+    """pressed — нажатие самой визитки: после wait, later, bad и removed (администратор закрыл id) сервер спрашивают
+    снова, не дожидаясь завтра."""
     from .sync import TransportError
 
     kid = people._own_id(conn)
@@ -692,10 +697,11 @@ def _send_own(conn, remote, transport, *, pressed: bool = False) -> int:
     if row is None:
         return 0
     want, result, day = row
-    card = conn.execute("SELECT signed, sig, public, proof, gone FROM people_card WHERE id = %s", (kid,)).fetchone()
+    card = conn.execute("SELECT signed, sig, public, proof, gone, n FROM people_card WHERE id = %s",
+                        (kid,)).fetchone()
     try:
         if want and card is not None and card[0] is not None and not card[4] and (
-                result is None or (result in ("wait", "later", "bad") and (pressed or day < date.today()))):
+                result is None or (result in AGAIN and (pressed or day < date.today()))):
             word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
             if word is None:
                 return 0
@@ -703,10 +709,11 @@ def _send_own(conn, remote, transport, *, pressed: bool = False) -> int:
             # card that was sent; «Убрать» or an unticked crystal meanwhile is sent by the next exchange; an edit
             # meanwhile keeps result NULL and goes next time
             conn.execute("UPDATE people_there t SET result = CASE WHEN t.want THEN %s ELSE coalesce(t.result, "
-                         "'unshow') END, n = CASE WHEN t.want THEN NULL ELSE t.n END, "
+                         "'unshow') END, n = CASE WHEN t.want THEN %s ELSE t.n END, "
                          "at = CASE WHEN t.want THEN current_date ELSE t.at END WHERE t.remote = %s AND t.id = %s "
                          "AND (NOT t.want OR EXISTS (SELECT 1 FROM people_card c WHERE c.id = t.id "
-                         "AND c.signed = %s))", (word, remote.id, kid, card[0]))
+                         # the same card is there already and the list of the server does not move: its n is known
+                         "AND c.signed = %s))", (word, card[5] if word == "same" else None, remote.id, kid, card[0]))
             return 1
         if not want and result in ("remove", "unshow"):
             if result == "remove" and card is not None and card[0] is not None and card[4]:

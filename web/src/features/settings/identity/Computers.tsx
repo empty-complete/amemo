@@ -36,6 +36,13 @@ export function Computers({
       : "";
   };
   const name = (c: Computer) => c.label || c.key.slice(0, 4);
+  // the name is whatever that computer called itself: only the same code on both screens shows it is one's own
+  const code = (c: Computer) => (
+    <span className="keycomp__code">
+      <code>{c.shown}</code>
+      <span className="muted">{t("identity.compare")}</span>
+    </span>
+  );
   const yes = async (c: Computer, pass?: string) => {
     if (pass === undefined && me.key?.state === "locked") {
       setPassword("");
@@ -109,6 +116,7 @@ export function Computers({
         {rows.map((c) => (
           <li key={c.key} className="keycomp__row" data-state={c.state}>
             <span className="keycomp__name">{line(c)}</span>
+            {(c.state === "ask" || c.waits_for) && code(c)}
             {(c.waiting ?? []).map((crystal) => (
               <span key={crystal} className="muted keycomp__wait">
                 {t("identity.offline", { crystal })}
@@ -168,6 +176,7 @@ export function Computers({
             </>
           }
         >
+          {code(asking)}
           <label>
             <span className="settings__label">{t("identity.password")}</span>
             <input

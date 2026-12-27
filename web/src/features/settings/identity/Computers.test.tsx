@@ -12,6 +12,7 @@ import { renderWithApp } from "../../../test/render";
 import { SettingsView } from "../SettingsView";
 
 const KEY = (c: string) => c.repeat(42) + "A";
+const CODE = "K7QF-2M9T-XW4H-8RPA-CD3N";
 const rows = () => [
   { key: KEY("a"), label: "Рабочий", this: true, since: "2026-12-24T10:00:00Z", state: "this", waiting: [] },
   {
@@ -22,7 +23,15 @@ const rows = () => [
     state: "other",
     waiting: [],
   },
-  { key: KEY("c"), label: "Планшет", this: false, since: "2026-12-05T10:00:00Z", state: "ask", waiting: [] },
+  {
+    key: KEY("c"),
+    shown: CODE,
+    label: "Планшет",
+    this: false,
+    since: "2026-12-05T10:00:00Z",
+    state: "ask",
+    waiting: [],
+  },
   {
     key: KEY("d"),
     label: "Старый",
@@ -69,6 +78,9 @@ test("each row: this one, another with «Отозвать», «ваш?» with «
   expect(items[1]).toHaveTextContent(/Ноутбук · с 3 декабря/);
   expect(within(items[1] as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeInTheDocument();
   expect(items[2]).toHaveTextContent("Планшет ваш?");
+  // the name is chosen on that computer: the code is what a person compares
+  expect(items[2]).toHaveTextContent(CODE);
+  expect(items[2]).toHaveTextContent("Сверьте код на обоих");
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Да" })).toBeInTheDocument();
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
   expect(items[3]).toHaveTextContent(/Старый · отозван 20 декабря/);
