@@ -66,6 +66,10 @@
   color: var(--muted, #888);
   font-size: 13px;
 }
+.refs__missing span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .refs__text-field {
   flex-basis: 100%;
   min-height: 80px;

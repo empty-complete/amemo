@@ -669,7 +669,8 @@ def build(runtime: Runtime) -> MCPServer:
                 if refusal is None:
                     raise
                 raise refusal from None
-            return {k: out[k] for k in ("style", "order", "language", "lines", "text", "latex", "missing")}
+            return {k: out[k] for k in ("style", "order", "language", "lines", "text", "latex", "missing",
+                                      "left")}
         return await call(ctx, work)
 
     @server.tool(annotations=READ, description=(

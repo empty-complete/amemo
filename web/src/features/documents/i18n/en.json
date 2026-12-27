@@ -143,6 +143,7 @@
       "reference": "Reference",
       "type": "Type",
       "label": "Cite label",
+      "latin": "{{field}} in Latin script",
       "name_only": "Only the file name is known.",
       "file_away": "File is not here",
       "retracted": "Retracted"

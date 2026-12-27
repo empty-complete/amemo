@@ -1245,7 +1245,7 @@ def graph_bridge(conn: psycopg.Connection, ref, *, scope=None, owner: str | None
 
 def object_view(conn: psycopg.Connection, object_id, store: ObjectStore | None = None) -> dict:
     """ObjectView: объект, версии с числом цитат, отметка, цитаты текущих ревизий, страницы и листы. С хранилищем
-    у версии файла есть state: copy, in_place или not_found (objects.file_state)."""
+    у версии файла есть state: copy, in_place, not_downloaded или not_found (objects.file_state)."""
     oid = _object_id(object_id)
     view = lookup.object_view(conn, oid)
     if view is None:
@@ -1317,20 +1317,21 @@ def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> E
                        f"the documents folder", where=str(error))
 
 
-def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
+def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int, *, online: bool = False) -> Path:
     """Файл версии (objects.locate): копия — обычный файл внутри папки объекта (инвентарь не уводит наружу), иначе
     файл папки документов с тем же размером и отпечатком. Нет байтов версии — файл другой версии с тем же текстом
-    (same_text.kin, 6.6: выделение сохранено в PDF), раньше поиска по папкам: только для показа."""
+    (same_text.kin, 6.6: выделение сохранено в PDF), раньше поиска по папкам: только для показа. online — открывает
+    человек: файл, который облачный диск держит только в сети, тоже читается."""
     from . import same_text
 
     try:
         others = same_text.kin(conn, oid, n)
         if others:
             for m in (n, *others):
-                found, _ = objects._find(conn, store, oid, m, ask_zotero=True)
-                if found is not None:
+                found, how = objects._find(conn, store, oid, m, ask_zotero=True, online=online)
+                if found is not None and (online or how != "not_downloaded"):
                     return found
-        return objects.locate(conn, store, oid, n)
+        return objects.locate(conn, store, oid, n, online=online)
     except (StoreError, OSError) as e:
         raise _store_failure(conn, store, oid, n, e) from e
 
@@ -1352,9 +1353,9 @@ def _check_object_version(conn, oid, version):
         raise objects.ObjectError("no such document version", code="not_found")
 
 
-def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n) -> Content:
+def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, online: bool = False) -> Content:
     """Файл версии n: копия в хранилище или файл на месте (objects.locate). Нет объекта, версии или копии (сайт, переписка) — ObjectError not_found;
-    копии нет в хранилище — CopyMissing (404) или StoreUnavailable (503)."""
+    копии нет в хранилище — CopyMissing (404) или StoreUnavailable (503). online — как у _copy."""
     oid = _object_id(object_id)
     n = _int(n, "n", low=1, high=VERSION_MAX)
     _check_object_version(conn, oid, n)
@@ -1366,7 +1367,7 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n) -
     if digest is None:
         raise objects.ObjectError(f"obj:{oid}: version {n} has no file (a web page or a message)",
                                   code="not_found")
-    path = _copy(conn, store, oid, n)
+    path = _copy(conn, store, oid, n, online=online)
     media = (media_type or "").partition(";")[0].strip().lower()
     inline = media in INLINE_TYPES
     return Content(path, media if inline else "application/octet-stream", name, inline)

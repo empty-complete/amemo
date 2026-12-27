@@ -123,6 +123,13 @@ export function AddDocument() {
         {oldApp && t("docs.old_app")}
         {added > 0 && t("docs.added", { count: added })}
       </p>
+      {result?.added
+        .filter((a) => a.changing)
+        .map((a) => (
+          <p key={a.id} role="status">
+            {a.name}: {t("source.state.changing")}
+          </p>
+        ))}
       {result?.refused.map((r) => (
         <p key={r.name + r.code} role="alert" className="docs-add__refused">
           {r.name}: {t(`error.code.${r.code}`, { defaultValue: r.code })}

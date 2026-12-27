@@ -5,8 +5,12 @@
     новое место, старое помечено ушедшим. Путь к файлу или None.
   bind(conn, store, object_id, n, file, agent=…) — «Указать»: тот же отпечаток — место записано; другой — MovedError
     other_file («Это другой файл.»).
-  find_folder(conn, store, folder, agent=…) — «Найти», первый шаг: по отпечатку; (найдено, искали): «Найдено 214
-    из 230». Второй шаг, по содержанию, — lit-21.
+  find_folder(conn, store, folder, agent=…, also=…) — «Найти», первый шаг: по отпечатку; (найдено, искали):
+    «Найдено 214 из 230». also — файл, у которого нажали «Найти»: он ищется, даже когда пришёл из облачного кристалла и
+    места здесь не имел.
+  same_work(conn, folder, objects) — «Найти», второй шаг, для файлов, которых не нашёл первый: PDF этой папки, который
+    сам называет DOI их карточки (издатели штампуют каждую скачанную копию, отпечатки не сходятся). Только предлагает;
+    привязывает accept_work — «Принять»: файл становится ещё одним файлом карточки («Ещё файл»).
   new_version(conn, store, object_id, file, agent=…) — тот же путь, новые байты: новая версия того же объекта, без
     копии; тот же текст (same_text) — пунктов нет, иначе source_changed.
   check_all(conn, store, agent=…) — «Проверить файлы»: все места по нажатию; быстрая проверка (размер и время),
@@ -15,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -105,21 +110,23 @@ def _recheck_quietly(conn, store, digest: str, *, agent: str) -> None:
         log.warning("the own check after binding a file failed", exc_info=True)
 
 
-def _not_found(conn, store) -> list[tuple]:
-    """Последние версии файлов, байтов которых здесь нет: (object_id, n, digest, size, name)."""
+def _not_found(conn, store, also: uuid.UUID | None = None) -> list[tuple]:
+    """Последние версии файлов, байтов которых здесь нет: (object_id, n, digest, size, name). also — файл, который
+    назвал человек: без оговорок про убранные и про облачный кристалл."""
     # not a removed document (archived and held by no current card or edition: «Убрать» is not undone without a
     # word), and not a file of a cloud crystal that never had a place here: that one is «not here» (moved-select-4)
     rows = conn.execute(
         "SELECT v.object_id, v.n, v.digest, v.size, o.original_name FROM object_version v JOIN object o ON o.id = "
         "v.object_id WHERE o.kind = 'file' AND v.digest IS NOT NULL AND v.n = (SELECT max(n) FROM object_version w "
         "WHERE w.object_id = v.object_id) "
-        "AND NOT (EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) "
+        "AND (o.id = %s OR ("
+        "NOT (EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) "
         "AND NOT EXISTS (SELECT 1 FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id JOIN atom ha "
         "ON ha.id = hr.atom_id WHERE hs.object_id = o.id AND hs.quote IS NULL AND ha.kind IN ('document', 'edition') "
         "AND ha.status <> ALL(%s))) "
         "AND NOT (EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) "
-        "AND NOT EXISTS (SELECT 1 FROM object_place op WHERE op.object_id = o.id)) "
-        "ORDER BY v.object_id", (list(cards.RETIRED),)).fetchall()
+        "AND NOT EXISTS (SELECT 1 FROM object_place op WHERE op.object_id = o.id)))) "
+        "ORDER BY v.object_id", (also, list(cards.RETIRED))).fetchall()
     return [r for r in rows if objects.file_state(conn, store, r[0], r[1]) == "not_found"
             and put_back(conn, r[0], r[1]) is None]
 
@@ -137,8 +144,10 @@ def put_back(conn, object_id, n: int) -> int | None:
     return next((row[2] for row in rows if places.reach(places.Place(*row)) is not None), None)
 
 
-def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str) -> tuple[int, int]:
-    missing = _not_found(conn, store)
+def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str,
+                also: uuid.UUID | None = None, left: list | None = None) -> tuple[int, int]:
+    """left получает id файлов, которых в папке не нашлось: их ищет второй шаг (same_work)."""
+    missing = _not_found(conn, store, also)
     found = 0
     for object_id, n, digest, size, name in missing:
         file = held._search([Path(folder)], name or "", size or 0, digest)
@@ -146,7 +155,93 @@ def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
             _note(conn, object_id, n, file, agent)
             _recheck_quietly(conn, store, digest, agent=agent)
             found += 1
+        elif left is not None:
+            left.append(object_id)
     return found, len(missing)
+
+
+# --- «Найти», the second step (6.5): another file of the same work, by the DOI the file itself names ---
+
+WORK_FILES = 2_000              # PDFs opened for one press; more — «Укажите папку точнее»
+WORK_SECONDS = 60
+
+
+def _works(conn, files: list) -> dict[str, list[tuple[str, set]]]:
+    """DOI → the person's own cards of these files whose DOI is trusted (4.3): (id, the digests the card holds). A card
+    of a cloud crystal is not here: its files are changed on the server («Ещё файл» refuses it)."""
+    out: dict[str, list[tuple[str, set]]] = {}
+    for doi, card, digests in conn.execute(
+            "SELECT DISTINCT k.value, a.id, ARRAY(SELECT v.digest FROM source f JOIN object_version v "
+            "ON v.object_id = f.object_id WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND v.digest IS NOT NULL "
+            "ORDER BY 1) FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "JOIN atom a ON a.id = r.atom_id JOIN card_key k ON k.atom_id = a.id AND k.kind = 'doi' AND k.trusted "
+            "WHERE s.object_id = ANY(%s) AND s.quote IS NULL AND a.kind = 'document' AND r.payload ? 'bib' "
+            "AND a.status <> ALL(%s) AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
+            "ORDER BY k.value, a.id", (files, list(cards.RETIRED))).fetchall():
+        out.setdefault(doi, []).append((str(card), set(digests)))
+    return out
+
+
+def _pdfs(folder: Path, forbidden: tuple):
+    """PDFs of the folder with its subfolders, by name; hidden folders, the folders of amemo and files that a cloud
+    drive keeps only online are passed by."""
+    skip = [Path(f).resolve() for f in forbidden if f is not None]
+    for here, dirs, files in os.walk(folder, followlinks=False):
+        at = Path(here)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not any(
+            (at / d).resolve().is_relative_to(s) for s in skip))
+        for name in sorted(files):
+            file = at / name
+            if name.lower().endswith(".pdf") and not name.startswith(".") and not file.is_symlink() \
+                    and not places.online_only(file):
+                yield file
+
+
+def _named_doi(file: Path) -> str | None:
+    """The DOI a PDF names as its own: XMP, then its first two pages (cite.patterns). Not readable — None."""
+    from .cite import patterns
+    try:
+        import pymupdf
+        with pymupdf.open(file) as doc:
+            pages = [doc[k].get_text() for k in range(min(2, doc.page_count))]
+            xmp = doc.get_xml_metadata() or ""
+    except Exception:                               # noqa: BLE001 — a broken or closed file is not a match
+        return None
+    return patterns.find(*pages, xmp=xmp).get("DOI") if pages else None
+
+
+def same_work(conn: psycopg.Connection, folder: Path, files: list, *, forbidden: tuple = (),
+              cut: list | None = None) -> list[dict]:
+    """[{card, file, digest}] — PDFs of the folder that name the trusted DOI of a card of one of these files (object
+    ids) and that the card does not hold yet. Nothing is written. A search stopped at its limit is marked in cut."""
+    works = _works(conn, files) if files else {}
+    if not works:
+        return []
+    out, seen, until = [], set(), time.monotonic() + WORK_SECONDS
+    for opened, file in enumerate(_pdfs(Path(folder), forbidden)):
+        if opened >= WORK_FILES or time.monotonic() > until:
+            if cut is not None:
+                cut.append(True)
+            break
+        fit = works.get(_named_doi(file) or "")
+        digest = held._sha(file) if fit else None
+        for card, known in fit or ():
+            if digest is not None and digest not in known and (card, digest) not in seen:
+                seen.add((card, digest))
+                out.append({"card": card, "file": file, "digest": digest})
+    return out
+
+
+def accept_work(conn: psycopg.Connection, store: ObjectStore, file: Path, digest: str, card: str, *,
+                agent: str) -> bool:
+    """«Принять» of one offer of same_work: the file is added from its place and becomes one more file of the card.
+    False — the card holds it already. The bytes are not the offered ones — MovedError other_file."""
+    from . import cards_fill
+    if held._sha(file) != digest:
+        raise MovedError("the file changed after it was offered", "other_file")
+    got = objects.add_file(conn, store, file, agent=agent)
+    held.settle(conn, file, got.version.digest, file.name)
+    return cards_fill.second_file(conn, store, card, str(got.version.object_id), got.version.n, agent=agent)
 
 
 UNCONFIRMED = ("fuzzy", "not_found", "no_file")       # the own check of an import did not confirm the place

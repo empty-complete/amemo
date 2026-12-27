@@ -81,6 +81,24 @@ export const WIRE = new Set([
   "language",
   "URL",
 ]);
+/** The fields «Латиницей» prints from the Latin form of a card (bib_en), in the order of the form. */
+const LATIN = [
+  "author",
+  "editor",
+  "translator",
+  "title",
+  "title-short",
+  "container-title",
+  "collection-title",
+  "edition",
+  "publisher",
+  "publisher-place",
+  "number",
+  "authority",
+  "genre",
+  "event-title",
+  "event-place",
+];
 /** Kept by the form but never shown as a field: the type is the list «Тип», the label is «Метка» below the form. */
 const OWN = new Set(["type", "language", "citation-key"]);
 const DATE = /^(\d{1,4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/;
@@ -114,6 +132,14 @@ export function fieldsOf(bib: Bib, code: string, types: CardType[]): { first: st
   const extra = Object.keys(bib).filter((k) => !OWN.has(k) && !ALL.includes(k));
   const more = [...ALL, ...extra].filter((k) => !first.includes(k));
   return { first, more };
+}
+
+/** The fields of the Latin form (bib_en) the form offers: the authors and the title of a card that is not in English,
+ * and every other one the card already has, so a wrong answer of a registry can be corrected. */
+export function latinFields(bib: Bib, en: Bib): string[] {
+  const language = plainText(bib.language).trim().toLowerCase();
+  const other = language ? !language.startsWith("en") : /[а-яё]/i.test(plainText(bib.title));
+  return LATIN.filter((f) => f in en || (other && (f === "author" || f === "title")));
 }
 
 /** The key of a field's name: some fields read otherwise for some types (design 5.3). */

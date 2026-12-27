@@ -200,7 +200,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/documents/jobs"): OWN, ("POST", f"{V}/documents/jobs/{{id:uuid}}/stop"): OWN,
     ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN,
     # файлы без пути (lit-8): «Указать папку», «Сохранить», «Удалить»; на сервере команды нет
-    ("POST", f"{V}/documents/find"): OWN, ("GET", f"{V}/documents/held"): OWN,
+    ("POST", f"{V}/documents/find"): OWN, ("POST", f"{V}/documents/find/apply"): OWN,
+    ("GET", f"{V}/documents/held"): OWN,
     ("GET", f"{V}/documents/requests"): OWN, ("POST", f"{V}/documents/requests/{{id:uuid}}/accept"): OWN,
     ("POST", f"{V}/documents/requests/{{id:uuid}}/decline"): OWN,
     ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,

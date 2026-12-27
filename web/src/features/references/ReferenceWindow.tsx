@@ -182,7 +182,7 @@ export default function ReferenceWindow({
                 {t("refs.failed")}
               </p>
             ) : list ? (
-              <Lines lines={list.lines} missing={list.missing} />
+              <Lines lines={list.lines} missing={list.missing} left={list.left} />
             ) : running ? (
               <p className="refs__progress" role="status">
                 <span>{t("refs.done", { done: count(running.done), total: count(running.total) })}</span>

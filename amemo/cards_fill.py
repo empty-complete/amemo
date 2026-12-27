@@ -290,11 +290,9 @@ def _own(payload: dict) -> list[dict]:
             if isinstance(s.get("object"), str) and s["object"].startswith("obj:") and not s.get("quote")]
 
 
-def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = None) -> uuid.UUID:
-    """«Ещё документ»: карточка диапазона страниц файла карточки card. Её собственный источник цитирует файл с
-    {type: "part", value: "120-131"} — всегда страницы файла; container-title — название карточки всего файла
-    (П6.23). У карточки несколько файлов — object_id называет нужный."""
-    _, _, payload = _card(conn, card)
+def _range(conn, payload: dict, pages: str, object_id: str | None) -> tuple[dict, str]:
+    """(собственный источник карточки всего файла, диапазон «120-131») или Refused: страниц нет в файле, карточка уже
+    держит часть, файл из нескольких не назван."""
     span = cards._pages(pages)
     own = _own(payload)
     if object_id is None and len({s["object"] for s in own}) > 1:
@@ -308,10 +306,32 @@ def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = N
                          (objects.object_uuid(src["object"]), src.get("object_version"))).fetchone()
     if total and total[0] and span[1] > total[0]:
         raise Refused("invalid_request", 422)
-    whole = payload["bib"]
     if cards.part_of(payload, objects.object_uuid(src["object"])) is not None:
         raise Refused("invalid_request", 422)              # часть части не делается: диапазон — у карточки файла
-    value = f"{span[0]}-{span[1]}"
+    return src, f"{span[0]}-{span[1]}"
+
+
+def own_part(conn, store, card, pages: str, *, agent: str, object_id: str | None = None) -> uuid.UUID:
+    """«Страницы» у одной из карточек, которые держат файл целиком (6.10): диапазон получает сама карточка, новой
+    карточки нет. После этого цитата на её странице получает её, а другой карточке остаётся остальной файл."""
+    atom_id, n, payload = _card(conn, card)
+    src, value = _range(conn, payload, pages, object_id)
+    body = {k: v for k, v in payload.items() if k != "bib_by"}
+    body["sources"] = [{**s, "selectors": [*(s.get("selectors") or []), {"type": "part", "value": value}]}
+                       if s is src else s for s in payload["sources"]]
+    result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent)
+    if result.state != "approved":
+        raise Refused("card_rejected", 422)
+    return atom_id
+
+
+def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = None) -> uuid.UUID:
+    """«Ещё документ»: карточка диапазона страниц файла карточки card. Её собственный источник цитирует файл с
+    {type: "part", value: "120-131"} — всегда страницы файла; container-title — название карточки всего файла
+    (П6.23). У карточки несколько файлов — object_id называет нужный."""
+    _, _, payload = _card(conn, card)
+    src, value = _range(conn, payload, pages, object_id)
+    whole = payload["bib"]
     for one in cards.file_cards(conn, objects.object_uuid(src["object"])):
         if one["part"] == value:
             return uuid.UUID(one["id"][4:])                # тот же диапазон уже есть — та же карточка

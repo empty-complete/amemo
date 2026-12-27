@@ -34,6 +34,7 @@
     "incomplete_year": "Incomplete: no year",
     "incomplete": "Incomplete",
     "draft": "Draft",
+    "left": "Not in the list: {{names}}",
     "failed": "The style did not work.",
     "latin": "Latin script",
     "translit": "translit.",

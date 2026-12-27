@@ -1,11 +1,45 @@
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
+import { Select } from "../../ui/Select";
 import { DocumentActions } from "../source/DocumentActions";
 import { fileType, placeText } from "../source/SourcePanel";
+import { cardsFor } from "../source/toRecord";
 import type { DraftSource } from "./proposal";
 
 /** «Ближайшее в файле: «…»» из замечания уровня 2 — то, что можно взять цитатой одним нажатием. */
 const near = (m?: string) => m?.match(/«([^»]+)»/)?.[1];
+
+/** Several cards hold the file of a quote (two entries of a list of references with one PDF, literature 5.9 and 6.10):
+ * the person says which work it is of. With one card the service takes it itself, and nothing is asked. */
+function WhichDocument({ source, onChange }: { source: DraftSource; onChange: (s: DraftSource) => void }) {
+  const { t } = useTranslation();
+  const page = source.selectors.find((x) => x.type === "page")?.value;
+  // a saved source already names its card; one named in this draft (edition_label) may still be changed
+  const asked = !!source.object && (!source.edition || !!source.edition_label);
+  const file = useQuery({ ...q.object(source.object), enabled: asked });
+  const cards = cardsFor(file.data?.cards, page && /^\d+$/.test(page) ? Number(page) : undefined);
+  if (!asked || cards.length < 2) return null;
+  return (
+    <Select
+      label={t("edit.source_card")}
+      value={source.edition ?? ""}
+      onChange={(id) => {
+        const { edition: _id, edition_label: _label, ...rest } = source;
+        const card = cards.find((c) => c.id === id);
+        onChange(card ? { ...rest, edition: card.id, edition_label: card.short || card.label } : rest);
+      }}
+    >
+      <option value="">{t("edit.source_card_which")}</option>
+      {cards.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.label}
+        </option>
+      ))}
+    </Select>
+  );
+}
 
 /** Источники в правке: карточки с крестиком; «+ Источник» — Task 7 (SourcePicker). */
 export function SourcesEditor({
@@ -40,6 +74,10 @@ export function SourcesEditor({
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              <WhichDocument
+                source={s}
+                onChange={(next) => onChange(sources.map((x, j) => (j === i ? next : x)))}
+              />
               {s.object && <DocumentActions id={s.object.replace(/^obj:/, "")} />}
               {s.quote && <q>{s.quote}</q>}
               {issues[i] && (

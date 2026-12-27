@@ -143,7 +143,8 @@ def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: in
                     st = file.stat()
                 except OSError:
                     continue
-                if st.st_size != size or file.is_symlink():
+                # a file that is only online is not read: the search would make the cloud drive download it
+                if st.st_size != size or file.is_symlink() or places.online_only(file, st):
                     continue
                 if _nfc(entry) == want and _sha(file) == digest:
                     return file

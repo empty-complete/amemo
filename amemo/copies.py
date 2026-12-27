@@ -179,7 +179,8 @@ def elsewhere(conn, store: ObjectStore, digest: str, *, quick: bool = False) -> 
         if str(real) in seen:
             continue
         seen.add(str(real))
-        if any(real.is_relative_to(r.resolve()) for r in roots if r is not None) or not places.counts(real):
+        if any(real.is_relative_to(r.resolve()) for r in roots if r is not None) or not places.counts(real) \
+                or places.online_only(real):            # «Не скачан»: its bytes are not on this computer (6.7)
             continue
         if real.is_file() and (_quick(conn, real, digest) if quick else _fresh(real) == digest):
             return real
@@ -257,7 +258,7 @@ def keep(conn: psycopg.Connection, store: ObjectStore, object_id, n: int, *, by:
     object_id = objects.object_uuid(object_id)
     digest, name = _version(conn, object_id, n)
     if where(conn, store, digest) is None:
-        found, _ = objects._find(conn, store, object_id, n, ask_zotero=True)
+        found, _ = objects._find(conn, store, object_id, n, ask_zotero=True, online=True)     # a press of the person
         if found is None:
             raise CopyError(f"obj:{object_id}: the file of version {n} is not here", "file_not_here", 404)
     else:

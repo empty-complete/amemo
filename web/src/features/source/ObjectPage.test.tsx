@@ -92,6 +92,23 @@ test("a version whose file is not here gets no preview of its bytes", async () =
   }
 });
 
+test("a file that a cloud drive keeps only online is not read by the preview: it waits for «Открыть»", async () => {
+  const manual = db.objects[MANUAL] as unknown as { versions: { state?: string }[] };
+  const kept = manual.versions.map((v) => v.state);
+  for (const v of manual.versions) v.state = "not_downloaded";
+  try {
+    await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+    const preview = await screen.findByRole("region", { name: "Превью" });
+    expect(within(preview).getByText("Не скачан")).toBeInTheDocument();
+    expect(screen.queryByText(/PDF, страница/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Открыть" })).toBeInTheDocument();
+  } finally {
+    manual.versions.forEach((v, i) => {
+      v.state = kept[i];
+    });
+  }
+});
+
 test("a file put back to earlier bytes is read on its page: the version at its path (documents-lookup-3)", async () => {
   const manual = db.objects[MANUAL] as unknown as {
     back?: number;

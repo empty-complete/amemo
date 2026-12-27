@@ -358,9 +358,9 @@ level 1 report. The returned `Imported` also carries `changeset_id`, `queued` an
   (a designation before the title for standards and the like, the file name when there is no title).
 - **Reference lists** — `reference_list.make(conn, style=, order="cited" | "alpha", language="en" | "ru",
   latin=False, refs= | folder= | tag= | keys= | text=)` takes exactly one source and returns `{style, lines, text,
-  html, latex, missing}`; without `style` the last choice is used, and `latex` is a `thebibliography` block. A label
-  without a card goes to `missing`, not to a refusal. `exchange.text_of(conn, source, "bibtex" | "ris" | "csl")`
-  returns the cards as a file and their count.
+  html, latex, missing, left}`; without `style` the last choice is used, and `latex` is a `thebibliography` block. A
+  label without a card goes to `missing`, not to a refusal; `left` names the cited files whose work is not in the list.
+  `exchange.text_of(conn, source, "bibtex" | "ris" | "csl")` returns the cards as a file and their count.
 
 ## Backup
 

@@ -127,7 +127,9 @@ TABLE: list[tuple[str, list[str]]] = [
     ("бэкап восстановлен на другом компьютере", [
         "tests/test_places.py::test_locate_finds_a_file_by_its_place_outside_the_documents_folder",
         "web/tools/literature-scenes/lit-09.mjs::lit09-not-found"]),
-    ("облачный файл только в сети (диск не скачал)", []),
+    ("облачный файл только в сети (диск не скачал)", [
+        "tests/test_online_only.py::test_a_file_only_online_is_refused_by_name_and_counted_in_a_folder",
+        "tests/test_online_only.py::test_a_known_file_freed_by_the_drive_is_read_only_when_the_person_opens_it"]),
     ("запомненный файл экспорта правили руками", [
         "tests/test_export.py::test_p8_7_a_remembered_file_is_written_only_by_refresh_and_never_over_a_hand_edit"]),
     ("файл .csl человека не сработал, сломан, больше 1 МБ, с DOCTYPE или раздувает себя макросами", [
@@ -163,7 +165,6 @@ OPEN = {
     "сервер знает ключ человека, а свидетельство пришло без подписи": "lit-30",
     "источники в теле стоят в другом порядке, чем при сверке": "lit-30",
     "файл больше 4 ГБ или не читается при отправке": "gap",       # amemo/zotero/send.py has FILE_MAX, no test
-    "облачный файл только в сети (диск не скачал)": "gap",       # the state not_downloaded is not set by the service
 }
 
 

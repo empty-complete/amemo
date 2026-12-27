@@ -649,8 +649,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. */
+        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found; the person accepts them by documentFindApply. */
         post: operations["documentFind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/find/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Принять»: the offered files (the ids of other of documentFind) are added from their places and become files of their cards, as by «Ещё файл». An unknown or old offer — 409 ticket_unavailable; a file that changed since — 409 other_file. Only a person. */
+        post: operations["documentFindApply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7481,7 +7498,7 @@ export interface components {
             manage: boolean;
             archived: boolean;
             /** @enum {string|null} */
-            state?: "copy" | "in_place" | "not_found" | "no_place" | "in_cloud" | null;
+            state?: "copy" | "in_place" | "not_downloaded" | "not_found" | "no_place" | "in_cloud" | null;
             digest?: string | null;
         };
         DocumentAdded: {
@@ -10626,10 +10643,10 @@ export interface components {
             recorded_at: string;
             cited_by?: number;
             /**
-             * @description in_cloud (lit-31): a file of a cloud crystal that is not here, or only in the view cache. Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
+             * @description in_cloud (lit-31): a file of a cloud crystal that is not here, or only in the view cache. not_downloaded: a cloud drive keeps the file only online, and amemo does not read it before the person opens it. Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
              * @enum {string|null}
              */
-            state?: "copy" | "in_place" | "not_found" | "no_place" | "in_cloud" | null;
+            state?: "copy" | "in_place" | "not_downloaded" | "not_found" | "no_place" | "in_cloud" | null;
         };
         ObjectView: {
             id: string;
@@ -12353,6 +12370,8 @@ export interface components {
             latex: string;
             /** @description Labels of the text that no card has (or two cards have) */
             missing: string[];
+            /** @description Names of the cited files whose work is not in the list: the file has no card, or several and the quote names none */
+            left?: string[];
             /** @description The style sorts itself: the window offers no order */
             sorts: boolean;
             /** @enum {string} */
@@ -13689,6 +13708,8 @@ export interface operations {
                     pages: string;
                     /** @description The file, when the card has several */
                     object?: string;
+                    /** @description «Страницы» of this card: no new card, the card itself becomes the card of these pages (a file two cards cite whole) */
+                    own?: boolean;
                 };
             };
         };
@@ -13969,6 +13990,8 @@ export interface operations {
                     /** Format: uuid */
                     ticket?: string;
                     paths?: string[];
+                    /** Format: uuid */
+                    object?: string;
                 };
             };
         };
@@ -13987,6 +14010,44 @@ export interface operations {
                         total?: number;
                         /** @description The search of a held file stopped at the limit of a folder: a narrower folder is needed */
                         cut?: boolean;
+                        /** @description «Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour */
+                        other?: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            card: string;
+                            label: string;
+                            name: string;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentFindApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        added: number;
                     };
                 };
             };
@@ -18993,7 +19054,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        state: null | ("copy" | "in_place" | "not_found" | "no_place" | "in_cloud");
+                        state: null | ("copy" | "in_place" | "not_downloaded" | "not_found" | "no_place" | "in_cloud");
                     };
                 };
             };

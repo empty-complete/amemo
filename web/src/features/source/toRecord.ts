@@ -1,7 +1,7 @@
 // «В запись» (literature 7.1, lit-19): a draft of a new record with the card, the page of the file and the quote. The
 // draft lies under its own key (amemo.draft:new:quote:<id>), so a new record begun elsewhere is not overwritten, and
 // /new?draft=<id> opens it. The card is the one whose range of pages (part) holds the page, else the only card of the
-// whole file; with two candidates none is set and the service decides when the record is saved (cards.holder).
+// whole file; with two candidates none is set and the draft asks which one it is (write/SourcesEditor).
 import type { components } from "../../api/schema";
 import { draftKey, saveDraft } from "../write/drafts";
 import { emptyDraft } from "../write/proposal";
@@ -15,16 +15,23 @@ const span = (part: string): [number, number] | null => {
   return m ? [Number(m[1]), Number(m[2])] : null;
 };
 
-/** The card of a quote on page `page`: the card of a range holding it, else the only card without a range. */
-export function cardFor(cards: FileCard[] | undefined, page: number): FileCard | undefined {
+/** The cards a quote may be of, by the rule of the service (cards.holder): those of a range holding its page, else
+ * those of the whole file; a quote without a page of a file with only ranges — any of them. */
+export function cardsFor(cards: FileCard[] | undefined, page?: number): FileCard[] {
   const all = cards ?? [];
   const inside = all.filter((c) => {
     const s = c.part ? span(c.part) : null;
-    return !!s && s[0] <= page && page <= s[1];
+    return !!s && page !== undefined && s[0] <= page && page <= s[1];
   });
-  if (inside.length) return inside.length === 1 ? inside[0] : undefined;
+  if (inside.length) return inside;
   const whole = all.filter((c) => !c.part);
-  return whole.length === 1 ? whole[0] : undefined;
+  return whole.length || page !== undefined ? whole : all;
+}
+
+/** The card of a quote on page `page`, when there is only one to take. */
+export function cardFor(cards: FileCard[] | undefined, page: number): FileCard | undefined {
+  const found = cardsFor(cards, page);
+  return found.length === 1 ? found[0] : undefined;
 }
 
 export const quoteDraftKey = (id: string) => draftKey("new", `quote:${id}`);

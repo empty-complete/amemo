@@ -1744,8 +1744,10 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         except (StoreError, objects.ObjectError, OSError):
             found, how = None, None
         # an object written here into this crystal keeps no copy (lit-3): a kin's copy (0.1.0a18) is enough
-        if how == "in_place" or (how == "copy" and (objects._copy_file(store, object_id, n, digest) is not None
-                                                    or _local(conn, object_id, remote.id))):
+        # a file in place that a cloud drive keeps online («Не скачан») is the person's own file in place too
+        if how in ("in_place", "not_downloaded") or (
+                how == "copy" and (objects._copy_file(store, object_id, n, digest) is not None
+                                   or _local(conn, object_id, remote.id))):
             conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
             continue
         # _find gives a kin's copy before the documents folder: a version kept earlier under its own path (in

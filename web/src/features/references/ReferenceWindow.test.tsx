@@ -97,6 +97,30 @@ test("П8.20: Elsevier first; the order and the language change the list and are
   expect(screen.queryByRole("checkbox", { name: "Латиницей" })).toBeNull();
 });
 
+test("a cited file whose work is not in the list is named above it", async () => {
+  const left = ["proc.pdf", "a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf", "f.pdf"];
+  serve();
+  server.use(
+    http.post("*/api/v1/references/list", () =>
+      HttpResponse.json({
+        style: "elsevier-with-titles",
+        sorts: false,
+        cyrillic: false,
+        latex: "",
+        missing: [],
+        left,
+        order: "cited",
+        language: "en",
+        lines: [],
+        text: "",
+        html: "",
+      }),
+    ),
+  );
+  await renderWithApp(<ReferenceWindow source={{ refs: ["atm:n"] }} onClose={() => {}} />);
+  expect(await screen.findByText("Не в списке: proc.pdf, a.pdf, b.pdf, c.pdf, d.pdf +2")).toBeInTheDocument();
+});
+
 test("П8.13: the mark is shown in the window, never in the copied text", async () => {
   serve();
   const user = userEvent.setup();

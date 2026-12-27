@@ -235,10 +235,10 @@ def _pdf_rows(conn, store: ObjectStore, files: list[uuid.UUID]) -> list[dict]:
         if latest is None:
             continue
         try:
-            path, _ = objects._find(conn, store, object_id, latest[0])     # без вопроса Zotero: только открыть экран
+            path, how = objects._find(conn, store, object_id, latest[0])   # без вопроса Zotero: только открыть экран
         except objects.ObjectError:
             continue
-        if path is None or not _is_pdf(path):
+        if path is None or how == "not_downloaded" or not _is_pdf(path):
             continue
         for i, h in enumerate(of_pdf(path)):
             out.append({**h, "id": f"p.{object_id}.{latest[0]}.{h['page']}.{_mark(h)}", "order": i,

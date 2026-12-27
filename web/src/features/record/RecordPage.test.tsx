@@ -422,3 +422,42 @@ test("the first card save of an old record with a title in two languages keeps b
   expect(sent.payload?.bib).toMatchObject({ title: "Отчёт", language: "ru" });
   expect(sent.payload?.bib_en).toEqual({ title: "Report" });
 });
+
+test.each([
+  ["Wind loads", { title: "Wind loads" }],
+  ["", undefined],
+])("the Latin title %j goes with the save of the card", async (title, expected) => {
+  const user = userEvent.setup();
+  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
+  const sent: { payload?: Record<string, unknown> } = {};
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        ref: CARD,
+        sources: [],
+        payload: {
+          kind: "document",
+          label: { ru: "Ветер", en: "Wind of change" },
+          bib: { type: "article-journal", title: "Ветер", language: "ru" },
+          bib_en: { title: "Wind of change" },
+        },
+      }),
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const body = (await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] };
+      sent.payload = body.proposals[0]?.payload;
+      return undefined;
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.click(screen.getByRole("button", { name: "Ещё поля" }));
+  const field = screen.getByLabelText("Название латиницей");
+  expect(field).toHaveValue("Wind of change");
+  await user.clear(field);
+  if (title) await user.type(field, title);
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(sent.payload).toBeDefined());
+  expect(sent.payload?.bib_en).toEqual(expected);
+});

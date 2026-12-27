@@ -93,7 +93,9 @@ def _file_card(conn, object_id) -> uuid.UUID | None:
     return rows[0][0] if len(rows) == 1 else None
 
 
-def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
+def cards_of_records(conn, ids: list[uuid.UUID], left: list[str] | None = None) -> list[uuid.UUID]:
+    """Карточки источников записей по порядку. left получает имена процитированных файлов, работа которых в список не
+    вошла: у файла нет карточки или их несколько, а цитата ни одной не называет (6.10)."""
     out: list[uuid.UUID] = []
 
     def add(card):
@@ -107,26 +109,34 @@ def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
                 "SELECT s.object_id, s.edition_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
                 "WHERE r.atom_id = %s ORDER BY s.position", (record_id,)).fetchall():
             card = _holder_card(conn, holder) if holder is not None else None
-            add(card if card is not None or object_id is None else _file_card(conn, object_id))
+            if card is None and object_id is not None:
+                card = _file_card(conn, object_id)
+                if card is None and left is not None:
+                    row = conn.execute("SELECT original_name FROM object WHERE id = %s AND kind = 'file'",
+                                       (object_id,)).fetchone()
+                    if row and row[0] and row[0] not in left:
+                        left.append(row[0])
+            add(card)
     return out
 
 
 def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, tag: str | None = None,
             keys: list[str] | None = None, text: str | None = None, all: bool = False,
-            missing: list[str] | None = None) -> list[dict]:
+            missing: list[str] | None = None, left: list[str] | None = None) -> list[dict]:
     """Карточки списка: [{id: atm:…, bib, bib_en, key, status}] по порядку. Ровно один из refs, folder, tag, keys,
     text, all. text — статья: метки из неё (citekeys.scan, «Из текста»); метка без карточки идёт в missing, не в
-    отказ. all — все карточки «Документов»."""
+    отказ. all — все карточки «Документов». left — имена файлов, которые записи цитируют, а карточка в список не
+    вошла (cards_of_records)."""
     given = [x for x in (refs, folder, tag, keys, text, all or None) if x not in (None, [], "")]
     if len(given) != 1:
         raise ListError("bad_request", "one of refs, folder, tag, keys, text or all is required")
     asked: dict = {}                    # card → the names the text or keys used for it, in order
     if refs:
-        ids = cards_of_records(conn, _ids(conn, list(refs)[:MAX_RECORDS]))
+        ids = cards_of_records(conn, _ids(conn, list(refs)[:MAX_RECORDS]), left)
     elif folder:
-        ids = cards_of_records(conn, _in_folder(conn, str(folder)))
+        ids = cards_of_records(conn, _in_folder(conn, str(folder)), left)
     elif tag:
-        ids = cards_of_records(conn, _with_tag(conn, str(tag)))
+        ids = cards_of_records(conn, _with_tag(conn, str(tag)), left)
     elif all:
         ids = _every_card(conn)
     else:
@@ -181,9 +191,10 @@ def _check(order: str, language: str) -> None:
         raise ListError("bad_request", "language: en or ru")
 
 
-def finish(out: dict, *, order: str, language: str, missing: list[str] | None = None) -> dict:
+def finish(out: dict, *, order: str, language: str, missing: list[str] | None = None,
+           left: list[str] | None = None) -> dict:
     """Ответ списка: строки стиля и вид для буфера — text (строки через перевод строки), html (абзацы), latex."""
-    return {**out, "order": order, "language": language, "missing": list(missing or []),
+    return {**out, "order": order, "language": language, "missing": list(missing or []), "left": list(left or []),
             "text": "\n".join(line["text"] for line in out["lines"]),
             "html": "".join(f"<p>{line['html']}</p>" for line in out["lines"])}
 
@@ -196,14 +207,15 @@ def make(conn, *, style: str | None = None, order: str = "cited", language: str 
     from .cite import styles
     _check(order, language)
     missing: list[str] = []
-    cards = collect(conn, missing=missing, **source)
+    left: list[str] = []
+    cards = collect(conn, missing=missing, left=left, **source)
     table = styles.choices(conn)
     chosen = styles.pick(style or styles.last(conn), {c["id"] for c in table})
     added = next((c for c in table if c["id"] == chosen and c["origin"] == "added"), None)
     # a person's style prints in its own process with «Стоп» (8.7): someone else's file does not hold the service
     if state is not None and (len(cards) > SYNC_MAX or added):
         return {"job": start_job(conn, chosen, order=order, language=language, latin=latin, by=by, source=source,
-                                 total=len(cards), missing=missing), "missing": missing}
+                                 total=len(cards), missing=missing, left=left), "missing": missing}
     if added:
         from .cite import worker
         out = worker.run_now({"cards": cards, "style": chosen, "order": order, "language": language,
@@ -212,7 +224,7 @@ def make(conn, *, style: str | None = None, order: str = "cited", language: str 
         out = styles.render(cards, chosen, order=order, lang=language, latin=latin, conn=conn)
     if use:
         styles.use(conn, out["style"])
-    return finish(out, order=order, language=language, missing=missing)
+    return finish(out, order=order, language=language, missing=missing, left=left)
 
 
 # --- длинный список: работа doc_job вида list (литература 8.4; П8.28) ---
@@ -222,7 +234,7 @@ def _folder(state) -> Path:
 
 
 def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: str | None, source: dict,
-              total: int, missing: list[str] | None = None) -> dict:
+              total: int, missing: list[str] | None = None, left: list[str] | None = None) -> dict:
     """Работа со счётом: стиль проверен сразу (убранный — style_unknown до работы), печатает amemo/cite/worker.py."""
     from . import doc_jobs
     from .cite import styles
@@ -230,9 +242,10 @@ def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: s
     style = styles.pick(style, names)
     if style not in names:
         raise styles.StyleUnknown(style, names)
-    # the labels of the article without a card travel with the job: its list warns of them like a quick one
+    # the labels of the article without a card, and the files left out, travel with the job: its list warns of them
+    # like a quick one
     params = {"token": uuid.uuid4().hex, "style": style, "order": order, "language": language, "latin": latin,
-              "source": source, "missing": list(missing or [])}
+              "source": source, "missing": list(missing or []), "left": list(left or [])}
     # one window asks for one list at a time: the former list job (another option, a closed window) ends here, so a
     # new one never meets «Эта работа уже идёт.» and no stopped list is left behind
     conn.execute("UPDATE doc_job SET state = 'failed', finished_at = now(), cursor = %s "
@@ -312,7 +325,7 @@ def job_view(conn, job_id, *, state) -> dict:
         if made is None:
             raise ListError("not_found", "the list of this job is gone")
         out["list"] = finish(made, order=params["order"], language=params["language"],
-                             missing=params.get("missing"))
+                             missing=params.get("missing"), left=params.get("left"))
     elif job["state"] == "failed" and isinstance(cursor, dict):
         out["failed"] = cursor.get("failed", "style_broken")
     return out

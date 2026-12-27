@@ -446,9 +446,11 @@ def _cloud_line(request: Request, conn, error: Exception) -> Response | None:
 def get_object_content(request: Request) -> FileResponse | Response:
     with connection(request) as conn:
         _person_file(request, conn)
+        # a file that a cloud drive keeps only online («Не скачан») is read, and so downloaded, only for the person
+        person = getattr(request.state, "cookie_person", False) and request.headers.get("x-amemo-agent") is None
         try:
             content = api.object_content(conn, request.app.state.store, request.path_params["id"],
-                                         request.path_params["n"])
+                                         request.path_params["n"], online=person)
         except (api.CopyMissing, api.StoreUnavailable) as e:
             line = None if request.app.state.team else _cloud_line(request, conn, e)
             if line is None:

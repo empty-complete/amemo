@@ -29,6 +29,8 @@ amemo не копирует файл, который цитирует: он за
     данных, состояния и настроек amemo; без частей, начинающихся с точки; у файла — документный тип, по первым байтам,
     где у типа есть подпись. Вернуть путь, который этот процесс открывает; иначе PathRefused с кодом отказа.
 
+  online_only(file, st=…) — файл облачного диска есть только в сети («Не скачан», раздел 3): открыть его — начать
+    скачивание, поэтому amemo его не читает, пока человек не нажал «Открыть».
   counts(path) — место, которое считается (раздел 6.7): не временная папка, не корзина и не папка amemo.
 
 Место доверяется только после сверки отпечатка: note зовут, когда отпечаток файла только что взят из его байтов.
@@ -69,6 +71,11 @@ _ZIP, _OLE = b"PK\x03\x04", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 SIGNATURES = {".pdf": (b"%PDF-",), ".djvu": (b"AT&TFORM",), ".rtf": (b"{\\rtf",),
               **{ext: (_ZIP,) for ext in (".epub", ".docx", ".odt", ".xlsx", ".xlsm", ".ods", ".pptx", ".odp")},
               **{ext: (_OLE,) for ext in (".doc", ".xls", ".ppt")}}
+
+
+# attributes of a Windows file whose bytes a cloud drive keeps only online: FILE_ATTRIBUTE_OFFLINE,
+# FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS; Linux and WSL have no such sign
+_ONLINE_ONLY = 0x1000 | 0x40000 | 0x400000
 
 
 class PathRefused(ValueError):
@@ -314,10 +321,28 @@ def live(conn: psycopg.Connection, digest: str, *, among: list | None = None) ->
     return [Place(*row) for row in rows]
 
 
+def online_only(file: Path, st: os.stat_result | None = None) -> bool:
+    """The bytes of the file are only online: reading them makes the cloud drive download it. Only the attributes are
+    looked at (os.stat), the file is not opened."""
+    if st is None:
+        try:
+            st = os.stat(file)
+        except (OSError, ValueError):
+            return False
+    return bool(getattr(st, "st_file_attributes", 0) & _ONLINE_ONLY)
+
+
+def not_downloaded(place: Place) -> bool:
+    """The file at this place is only online."""
+    path = path_of(place.host, place.value)
+    return path is not None and online_only(Path(path))
+
+
 def reach(place: Place, *, digest_of: Callable[[Path, int | None], str | None] | None = None,
-          side: str | None = None, distro: str | None = None) -> Path | None:
+          side: str | None = None, distro: str | None = None, online: bool = False) -> Path | None:
     """Файл места, если там лежат байты его версии: размер и время те же, что при записи места, — без чтения; иначе
-    отпечаток заново (digest_of(файл, размер) — отпечаток или None). Места не достать или файл другой — None."""
+    отпечаток заново (digest_of(файл, размер) — отпечаток или None). Места не достать или файл другой — None. Файл,
+    который есть только в сети, ради отпечатка не читается: None; online — человек нажал «Открыть», читать можно."""
     path = path_of(place.host, place.value, side=side, distro=distro)
     if path is None:
         return None
@@ -339,6 +364,8 @@ def reach(place: Place, *, digest_of: Callable[[Path, int | None], str | None] |
     if place.size is not None and place.mtime_ns is not None and (st.st_size, st.st_mtime_ns) == (place.size,
                                                                                                     place.mtime_ns):
         return file
+    if not online and online_only(file, st):
+        return None
     got = (digest_of or _sha256)(file, place.size)
     return file if got == place.digest else None
 
@@ -425,10 +452,13 @@ def _inside(path: Path, root: Path | None) -> bool:
 
 
 def document_type(file: Path) -> bool:
-    """Файл документного типа: расширение из DOCUMENT_TYPES и первые байты его подписи."""
+    """Файл документного типа: расширение из DOCUMENT_TYPES и первые байты его подписи. У файла, который есть только
+    в сети, — по расширению: его байты не читаются."""
     ext = file.suffix.lower()
     if ext not in DOCUMENT_TYPES:
         return False
+    if online_only(file):
+        return True
     try:
         with open(file, "rb") as f:
             head = f.read(16)
@@ -443,8 +473,8 @@ def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro
     amemo (данные, состояние, настройки): ни путь, ни то, куда он ведёт, не внутри них. folder — папка допустима
     (её файлы проверяет вызывающий по document_type). Отказы (PathRefused.code): path_invalid — не абсолютный, пустой,
     с частью на точку или с другой стороны; path_not_found — нет такого файла или папки; path_not_document — файл не
-    документного типа или папка там, где ждут файл; path_in_amemo — внутри папок amemo. chosen — файл выбран в
-    системном окне (билет): допустимы и CHOSEN_TYPES."""
+    документного типа или папка там, где ждут файл; path_in_amemo — внутри папок amemo; not_downloaded — файл
+    облачного диска есть только в сети. chosen — файл выбран в системном окне (билет): допустимы и CHOSEN_TYPES."""
     if not isinstance(path, str) or not path.strip() or "\0" in path:
         raise PathRefused("a path is required", "path_invalid")
     text = path.strip()
@@ -479,6 +509,8 @@ def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro
         return target
     if not real.is_file():
         raise PathRefused(f"{text}: not a regular file", "path_not_found")
+    if online_only(real):
+        raise PathRefused(f"{text}: the cloud drive keeps the file only online", "not_downloaded")
     if not document_type(real) and not (chosen and real.suffix.lower() in CHOSEN_TYPES):
         raise PathRefused(f"{text}: not a document (pdf, djvu, epub, doc, docx, rtf, odt, xls, xlsx, xlsm, ods, ppt, "
                           "pptx, odp)", "path_not_document")

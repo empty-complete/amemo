@@ -29,7 +29,7 @@ def open_copy(conn, state, store, oid, version, item):
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    path = api._copy(conn, store, oid, version)
+    path = api._copy(conn, store, oid, version, online=True)        # a press: a cloud drive may download the file
     # a held file lies without an extension (held/sha256-…): the extension of the name of the object then
     ext = path.suffix.lower() or PurePosixPath(item.get("name") or "").suffix.lower()
     with path.open("rb") as file:

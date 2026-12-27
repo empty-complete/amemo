@@ -1,5 +1,6 @@
 // The form of a document card (literature, lit-18; design 5.2–5.3): «Тип» with the seventeen types, the fields of the
-// type at once, «Ещё поля» for the rest, the language always, «Метка» under them. Read as a list of values; «Править»
+// type at once, «Ещё поля» for the rest and for the Latin form of the names and the title (bib_en, what «Латиницей»
+// prints), the language always, «Метка» under them. Read as a list of values; «Править»
 // turns the values into fields. Only the fields the person changed leave the form: an untouched value goes back as it
 // came (a number stays a number, a date keeps its parts), and the service writes their origin (bib_by) and the title.
 import { Button } from "@heroui/react";
@@ -15,6 +16,7 @@ import {
   fieldKey,
   fieldsOf,
   languageName,
+  latinFields,
   NAMES,
   type Name,
   names,
@@ -41,8 +43,11 @@ const fixed = (field: string, value: unknown) =>
   typeof value === "object" &&
   !Array.isArray(value);
 
+const NO_LATIN: Bib = {};
+
 export function CardForm({
   bib,
+  en = NO_LATIN,
   types,
   editing,
   busy,
@@ -51,12 +56,14 @@ export function CardForm({
   onCancel,
 }: {
   bib: Bib;
+  /** The Latin form of the fields (bib_en). */
+  en?: Bib;
   types: CardType[];
   editing: boolean;
   busy?: boolean;
   /** A card of a cloud crystal: a field that never leaves this computer is not offered (design 10.3). */
   cloud?: boolean;
-  onSave?: (bib: Bib) => void;
+  onSave?: (bib: Bib, en: Bib) => void;
   onCancel?: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -66,6 +73,8 @@ export function CardForm({
   const code = chosen ?? typeOf(bib, types);
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Record<string, Name[]>>({});
+  const [latinTexts, setLatinTexts] = useState<Record<string, string>>({});
+  const [latinPeople, setLatinPeople] = useState<Record<string, Name[]>>({});
   const [more, setMore] = useState(false);
   const { first, more: rest } = fieldsOf(bib, code, types);
   const name = (field: string) => t(`docs.field.${fieldKey(field, code)}`, { defaultValue: field });
@@ -78,6 +87,13 @@ export function CardForm({
       if (text !== textOf(field, bib[field]))
         next = setField(next, field, parseField(field, text, bib[field]));
     for (const [field, list] of Object.entries(people)) next = setField(next, field, cleanNames(list));
+    return next;
+  };
+  const latinResult = (): Bib => {
+    let next = { ...en };
+    for (const [field, text] of Object.entries(latinTexts))
+      if (text !== textOf(field, en[field])) next = setField(next, field, parseField(field, text, en[field]));
+    for (const [field, list] of Object.entries(latinPeople)) next = setField(next, field, cleanNames(list));
     return next;
   };
 
@@ -136,7 +152,48 @@ export function CardForm({
     );
   };
 
-  const shownMore = rest.filter((f) => row(f) !== null);
+  const latinRow = (field: string) => {
+    const value = en[field];
+    const key = `en-${field}`;
+    const id = `card-field-${key}`;
+    const label = t("docs.card.latin", { field: name(field) });
+    if (!editing) {
+      const list = NAMES.has(field) ? names(value) : [];
+      const text = textOf(field, value);
+      if (NAMES.has(field) ? !list.length : !text) return null;
+      return (
+        <div className="card-form__row" key={key} data-field={key}>
+          <dt>{label}</dt>
+          <dd>{NAMES.has(field) ? <NamesView list={list} /> : text}</dd>
+        </div>
+      );
+    }
+    if (NAMES.has(field))
+      return (
+        <div className="card-form__row" key={key} data-field={key}>
+          <Names
+            label={label}
+            list={latinPeople[field] ?? names(value)}
+            onChange={(list) => setLatinPeople({ ...latinPeople, [field]: list })}
+          />
+        </div>
+      );
+    return (
+      <div className="card-form__row" key={key} data-field={key}>
+        <label htmlFor={id}>{label}</label>
+        <input
+          id={id}
+          className="fld"
+          value={latinTexts[field] ?? textOf(field, value)}
+          onChange={(e) => setLatinTexts({ ...latinTexts, [field]: e.target.value })}
+        />
+      </div>
+    );
+  };
+
+  // the language and the title as they are typed now; a Latin field once touched stays on the form
+  const latin = latinFields({ ...bib, ...texts }, { ...en, ...latinTexts, ...latinPeople });
+  const shownMore = [...latin.map(latinRow), ...rest.map(row)].filter((line) => line !== null);
   const label = plainText(bib["citation-key"]);
   return (
     <form
@@ -144,7 +201,7 @@ export function CardForm({
       aria-busy={busy || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        onSave?.(result());
+        onSave?.(result(), latinResult());
       }}
     >
       <div className="card-form__row card-form__type" data-field="type">
@@ -177,7 +234,7 @@ export function CardForm({
           className="card-form__more"
         >
           {/* the rest is drawn only while open: a closed fold holds no fields */}
-          {more && (editing ? shownMore.map(row) : <dl className="card-form__list">{shownMore.map(row)}</dl>)}
+          {more && (editing ? shownMore : <dl className="card-form__list">{shownMore}</dl>)}
         </Fold>
       )}
       {editing

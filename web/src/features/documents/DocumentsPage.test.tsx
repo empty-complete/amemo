@@ -70,6 +70,26 @@ test("в браузере «Добавить» берёт путь, запоми
   expect(localStorage.getItem("amemo.remember.docs-folder")).toBe("C:\\Docs\\");
 });
 
+test("файл, который меняется или не скачан, назван по имени", async () => {
+  mock([]);
+  server.use(
+    http.post("/api/v1/documents/add", () =>
+      HttpResponse.json({
+        added: [
+          { id: ID, version: 1, name: "статья.pdf", created: true, changing: true, pages: null, card: CARD },
+        ],
+        refused: [{ name: "обзор.pdf", code: "not_downloaded" }],
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await user.type(await screen.findByLabelText("Путь"), "C:\\Docs\\статья.pdf");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(await screen.findByText("статья.pdf: Меняется")).toBeInTheDocument();
+  expect(screen.getByText("обзор.pdf: Файл не скачан. Сначала откройте его.")).toBeInTheDocument();
+});
+
 test("в приложении поля пути нет: окно выбора отдаёт странице только билет", async () => {
   const asked: unknown[] = [];
   mock(asked);

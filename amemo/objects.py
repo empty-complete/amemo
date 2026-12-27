@@ -224,6 +224,12 @@ class NotHere(StoreError):
     """У версии нет копии, и в папке документов нет файла с её содержимым."""
 
 
+def _online_only(name: str) -> ObjectError:
+    """The refusal to read a file of a cloud drive that is only online («Не скачан»)."""
+    return ObjectError(f"{name}: the cloud drive keeps the file only online — download it first",
+                       code="not_downloaded")
+
+
 def _remember(file: Path, st: os.stat_result, digest: str) -> None:
     with _DIGESTS_LOCK:
         if len(_DIGESTS) >= _DIGESTS_MAX:
@@ -287,16 +293,18 @@ def _in_docs(conn, docs: Path | None, digest: str, size: int | None, among: list
                         f"WHERE digest = %s) {where} ORDER BY p.added_at DESC, p.path", args).fetchall()
     for (rel,) in rows:
         file = _locate(root, rel)
-        if file is not None and _file_digest(file, size) == digest:
+        if file is not None and not places.online_only(file) and _file_digest(file, size) == digest:
             return file
     return None
 
 
 def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list | None = None,
-          ask_zotero: bool = False) -> tuple[Path | None, str | None]:
+          ask_zotero: bool = False, online: bool = False) -> tuple[Path | None, str | None]:
     """(байты версии, откуда: copy или in_place) или (None, None); версии без файла — ObjectError. Место Zotero
     (lit-35): ask_zotero — спросить Zotero, где файл (только locate: дело человека); иначе только последний виденный
-    путь, без запроса — обходы всех версий (had_copies, not_here, file_state) Zotero не зовут."""
+    путь, без запроса — обходы всех версий (had_copies, not_here, file_state) Zotero не зовут.
+    not_downloaded — файл на месте, но облачный диск держит его только в сети («Не скачан»): путь известен (или None,
+    когда размер или время другие), а чтение начало бы скачивание — читать можно по нажатию человека (online)."""
     row = conn.execute("SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s",
                        (object_id, n)).fetchone()
     if row is None:
@@ -315,13 +323,16 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
         if found is not None:
             return found, "copy"
     server = _team_server(conn)
+    waiting: tuple[Path | None, str | None] = (None, None)
     if not server or _before_team(conn, object_id, n):
         kin = None if among is None else [object_id, *among]
         if not server:
             # записанные места этого отпечатка (lit-3): размер и время те же — без чтения файла
             for place in places.live(conn, digest, among=kin):
-                found = places.reach(place, digest_of=_file_digest)
-                if found is not None:
+                found = places.reach(place, digest_of=_file_digest, online=online)
+                if places.not_downloaded(place):
+                    waiting = waiting if waiting[0] is not None else (found, "not_downloaded")
+                elif found is not None:
                     return found, "in_place"
             from .zotero import files as zotero_files
             found = zotero_files.reach(conn, digest, among=kin, ask=ask_zotero, forbidden=(store.root,))
@@ -344,7 +355,7 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
         found = view_cache.file_of(digest)
         if found is not None:
             return found, "viewed"
-    return None, None
+    return waiting
 
 
 def edition_file(conn: psycopg.Connection, docs: Path | None, object_id: uuid.UUID, n: int, *,
@@ -384,12 +395,15 @@ def _edition_file(conn, docs: Path | None, object_id: uuid.UUID, row, forbidden:
 
 
 def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
-           among: list | None = None) -> Path:
+           among: list | None = None, online: bool = False) -> Path:
     """Файл версии n: копия в хранилище, потом файл папки документов с тем же размером и отпечатком (правила — выше).
     among — объекты, у которых можно взять те же байты (None — любые с этим digest); сама версия — всегда. Нет
-    версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere."""
+    версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere; файл облачного
+    диска есть только в сети — тоже NotHere, кроме online (человек нажал «Открыть»: диск скачает файл)."""
     object_id = object_uuid(object_id)
-    found, _ = _find(conn, store, object_id, n, among=among, ask_zotero=True)
+    found, how = _find(conn, store, object_id, n, among=among, ask_zotero=True, online=online)
+    if how == "not_downloaded" and not online:
+        raise NotHere(f"obj:{object_id}: version {n} is not downloaded: the cloud drive keeps the file only online")
     if (found is None and among is None and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
             and not _team_server(conn)):
         # the place does not answer: the same name and size, then the same digest, in the same folder, the documents
@@ -405,7 +419,7 @@ def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | 
 
 
 def file_state(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int) -> str | None:
-    """Состояние файла версии: copy, in_place, not_found; у версии без файла — None."""
+    """Состояние файла версии: copy, in_place, not_downloaded, not_found; у версии без файла — None."""
     try:
         _, how = _find(conn, store, object_uuid(object_id), n)
     except ObjectError:
@@ -596,6 +610,8 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
     file = _locate(docs, path)
     if file is None:
         raise ObjectError(f"{path}: no such file in the documents folder")
+    if places.online_only(file):
+        raise _online_only(path)
     key = _nfc(posixpath.normpath(path))
     name = _nfc(file.name)          # имя самого файла: у ссылки без расширения текст извлекался бы как у «без текста»
     try:
@@ -684,6 +700,8 @@ def _read_once(file: Path, only: tuple[int, ...] | None = None, suffix: str | No
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
     текста. Файл менялся — текст None (вызывающий показывает «Меняется»); отпечаток — до чтения текста. text=False —
     только отпечаток (_NOT_READ)."""
+    if places.online_only(file):
+        raise _online_only(file.name)
     try:
         with open(file, "rb") as f:
             before = os.fstat(f.fileno())

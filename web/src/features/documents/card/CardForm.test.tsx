@@ -149,6 +149,43 @@ test("a card of a cloud crystal offers no field that never leaves this computer"
   expect(screen.queryByLabelText("Аннотация")).not.toBeInTheDocument();
 });
 
+test("the Latin form of a card that is not in English is seen and corrected under «Ещё поля»", async () => {
+  const user = userEvent.setup();
+  const saved: [Bib, Bib][] = [];
+  const bib: Bib = { type: "article-journal", title: "Ветровые нагрузки", language: "ru" };
+  const en: Bib = {
+    title: "Wind of change",
+    author: [{ family: "Ivanov", given: "P." }],
+    publisher: "Stroyizdat",
+    DOI: "10.1234/wind",
+  };
+  await renderWithApp(
+    <CardForm bib={bib} en={en} types={TYPES} editing onSave={(b, latin) => saved.push([b, latin])} />,
+  );
+  await user.click(screen.getByRole("button", { name: "Ещё поля" }));
+  await user.clear(screen.getByLabelText("Название латиницей"));
+  await user.type(screen.getByLabelText("Название латиницей"), "Wind loads");
+  const authors = screen.getByRole("group", { name: "Авторы латиницей" });
+  await user.clear(within(authors).getByLabelText("Имя"));
+  await user.type(within(authors).getByLabelText("Имя"), "Petr");
+  // a field the card has in Latin script is on the form too, and an emptied one leaves the card
+  await user.clear(screen.getByLabelText("Издатель латиницей"));
+  expect(screen.getByLabelText("Издатель латиницей")).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect(saved).toEqual([
+    [bib, { title: "Wind loads", author: [{ family: "Ivanov", given: "Petr" }], DOI: "10.1234/wind" }],
+  ]);
+});
+
+test("the Latin title is read without «Править»", async () => {
+  const user = userEvent.setup();
+  const bib: Bib = { type: "article-journal", title: "Ветер", language: "ru" };
+  await renderWithApp(<CardForm bib={bib} en={{ title: "Wind" }} types={TYPES} editing={false} />);
+  await user.click(screen.getByRole("button", { name: "Ещё поля" }));
+  expect(screen.getByText("Название латиницей")).toBeInTheDocument();
+  expect(screen.getByText("Wind")).toBeInTheDocument();
+});
+
 /** The form open while the card gets an accepted type (a button stands in for «Принять»). */
 function Harness({ onSave }: { onSave: (bib: Bib) => void }) {
   const [bib, setBib] = useState<Bib>({ type: "article-journal", title: "Ветер" });

@@ -132,8 +132,10 @@ function ObjectView_({ o }: { o: Obj }) {
   const navigate = useNavigate();
   // a file put back to earlier bytes: the version at its path is read and quoted (documents-lookup-3)
   const last = fileVersion(o);
-  // the file itself is not here: no preview reads its bytes (a text preview still serves from the stored text)
-  const file = last && last.state !== "not_found" ? last : undefined;
+  // the file itself is not here: no preview reads its bytes (a text preview still serves from the stored text); a
+  // file that a cloud drive keeps only online waits for «Открыть»: a preview would start its download
+  const online = last?.state === "not_downloaded";
+  const file = last && last.state !== "not_found" && !online ? last : undefined;
   const path = o.logical_paths?.[0] ?? o.url ?? null;
   const cited = o.cited_by ?? [];
   const ranges: CitedRange[] = useMemo(
@@ -244,7 +246,9 @@ function ObjectView_({ o }: { o: Obj }) {
 
         <section className="widget" aria-label={t("source.preview")}>
           <h2>{t("source.preview")}</h2>
-          {last && !file && <p className="muted">{t("source.state.not_here")}</p>}
+          {last && !file && (
+            <p className="muted">{t(online ? "source.state.not_downloaded" : "source.state.not_here")}</p>
+          )}
           {file && kind === "pdf" ? (
             <Suspense fallback={<RegionState state="loading" />}>
               <div className="objpdf">

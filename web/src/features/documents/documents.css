@@ -176,6 +176,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* a card of the whole file with its «Страницы»: the button and its form go under a long title */
+.file-parts li:has(> button) {
+  flex-wrap: wrap;
+  align-items: center;
+}
 .file-parts__range {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -370,6 +375,14 @@ fieldset.docs-filters__set {
 .file-block__find {
   display: grid;
   gap: var(--s-xs);
+}
+.file-block__same {
+  display: grid;
+  gap: var(--s-xs);
+  justify-items: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .docs-more,
 .docs-more__list,

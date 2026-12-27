@@ -211,6 +211,7 @@ export function FileBlock({
             </Button>
           ) : (
             (last.state === "in_place" ||
+              last.state === "not_downloaded" ||
               last.state === "no_place" ||
               (last.state === "in_cloud" && o.cloud?.cached)) && (
               <Button

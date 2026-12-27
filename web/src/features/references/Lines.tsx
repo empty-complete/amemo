@@ -10,15 +10,38 @@ const MARK: Record<string, string> = {
   translit: "refs.translit",
 };
 
-export function Lines({ lines, missing = [] }: { lines: ReferenceList["lines"]; missing?: string[] }) {
+/** So many names of files left out are written; the rest is a number. */
+const NAMED = 5;
+
+export function Lines({
+  lines,
+  missing = [],
+  left = [],
+}: {
+  lines: ReferenceList["lines"];
+  missing?: string[];
+  /** Cited files whose work is not in the list. */
+  left?: string[];
+}) {
   const { t } = useTranslation();
-  const absent = missing.length > 0 && (
-    <p className="refs__missing">
-      <Icon name="warn" />
-      {missing.map((key) => (
-        <code key={key}>@{key}</code>
-      ))}
-    </p>
+  const names = left.slice(0, NAMED).join(", ") + (left.length > NAMED ? ` +${left.length - NAMED}` : "");
+  const absent = (
+    <>
+      {missing.length > 0 && (
+        <p className="refs__missing">
+          <Icon name="warn" />
+          {missing.map((key) => (
+            <code key={key}>@{key}</code>
+          ))}
+        </p>
+      )}
+      {left.length > 0 && (
+        <p className="refs__missing">
+          <Icon name="warn" />
+          <span>{t("refs.left", { names })}</span>
+        </p>
+      )}
+    </>
   );
   if (lines.length === 0)
     return (

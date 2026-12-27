@@ -2,7 +2,7 @@
 через службу. Тесты идут только в CI."""
 import pymupdf
 
-from amemo import check
+from amemo import cards, check
 from amemo.check import Proposal
 from test_service_write import PERSON, V1
 
@@ -74,6 +74,45 @@ def test_a_card_made_from_a_doi_receives_its_file_later(start, tmp_path):
     assert [f["object"] for f in view["files"]] == [file["id"]] and view["bib"]["DOI"] == "10.1234/facade.7"
     rows = client.get(f"{V1}/documents").json()["items"]
     assert [r["card"] for r in rows if r["object"] == file["id"]] == [card]
+
+
+def test_two_whole_cards_of_one_file_get_pages_of_their_own_and_the_list_names_the_file_left_out(
+        start, kb, store, docs, tmp_path):
+    """6.10: two entries of a list of references with one PDF. No holder is guessed, the list says what is absent from
+    it, and «Страницы» of a card gives that card its range."""
+    client = start(person=True)
+    added = client.post(f"{V1}/documents/add", json={"paths": [str(collection(tmp_path / "in" / "proc.pdf"))]})
+    first = added.json()["added"][0]["card"]
+    src = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (first,)).fetchone()[0]["sources"][0]
+    own = {k: src[k] for k in ("object", "object_version", "digest")}
+    paper = {"ref": "@c", "kind": "document", "label": {"en": "x"}, "sources": [own],
+             "bib": {"type": "paper-conference", "title": "Second paper"}}
+    quoted = {"ref": "@n", "kind": "note", "label": {"ru": "Заметка"}, "summary_plain": {"ru": "Доклад, страница 4."},
+              "sources": [{**own, "selectors": [{"type": "page", "value": "4"}], "quote": TEXT.format(n=4)}]}
+    ids = []
+    for body in (paper, quoted):
+        result = check.submit(kb, store, docs, [Proposal("atom", body)], agent=PERSON)
+        assert result.state == "approved", result.report["issues"]
+        ids.append(str(result.records[0]["record_id"]))
+    second, note = ids
+    held = "SELECT payload FROM atom_current WHERE atom_id = %s"
+    assert kb.execute(held, (note,)).fetchone()[0]["sources"][0].get("edition") is None
+    listed = client.post(f"{V1}/references/list", json={"refs": [f"atm:{note}"]}).json()
+    assert listed["lines"] == [] and listed["left"] == ["proc.pdf"]
+
+    # the range is the card's own: no new card, the other one keeps the rest of the file
+    url = f"{V1}/documents/{second}/parts"
+    assert client.post(url, json={"pages": "9-12", "object": src["object"], "own": True}).status_code == 422
+    assert client.post(url, json={"pages": "3-5", "object": src["object"], "own": "yes"}).status_code == 422
+    made = client.post(url, json={"pages": "3-5", "object": src["object"], "own": True})
+    assert made.status_code == 200 and made.json() == {"card": second}, made.text
+    assert kb.execute(held, (second,)).fetchone()[0]["bib"]["title"] == "Second paper"
+    obj = client.get(f"{V1}/objects/{src['object'][4:]}").json()
+    assert {c["id"]: c["part"] for c in obj["cards"]} == {f"atm:{first}": None, f"atm:{second}": "3-5"}
+    # a card of pages gives no part of itself
+    assert client.post(url, json={"pages": "3-4", "object": src["object"], "own": True}).status_code == 422
+    assert cards.holder(kb, src["object"][4:], src["object_version"], 4) == f"atm:{second}"
+    assert cards.holder(kb, src["object"][4:], src["object_version"], 8) == f"atm:{first}"
 
 
 def test_another_file_adds_a_known_file_to_the_card_once(start, tmp_path):

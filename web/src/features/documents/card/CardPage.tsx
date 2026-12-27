@@ -32,7 +32,7 @@ import "./card.css";
 
 type View = components["schemas"]["RecordView"];
 type DocumentFile = components["schemas"]["DocumentFile"];
-type Payload = { bib?: Bib; label?: unknown; [key: string]: unknown };
+type Payload = { bib?: Bib; bib_en?: Bib | null; label?: unknown; [key: string]: unknown };
 
 /** The titles of an old record without bib for its first save, from both slots of its label: the Russian one as the
  * title, the English one as bib_en, so the service names the card in both languages again (cards-zotero-6). */
@@ -138,7 +138,7 @@ export default function CardPage({
       void client.invalidateQueries({ queryKey: key });
   };
   const save = useMutation({
-    mutationFn: async (bib: Bib) => {
+    mutationFn: async ({ bib, en }: { bib: Bib; en: Bib }) => {
       const result = data(
         await api.POST("/submit", {
           body: {
@@ -147,12 +147,7 @@ export default function CardPage({
                 target: "atom",
                 record_id: id,
                 base_revision: view.revision,
-                // the first save of an old record keeps its title in both languages (cards-zotero-6)
-                payload: {
-                  ...rest,
-                  bib,
-                  ...(first.en && !rest.bib_en ? { bib_en: { title: first.en } } : {}),
-                } as never,
+                payload: { ...rest, bib, bib_en: Object.keys(en).length ? en : undefined } as never,
               },
             ],
           },
@@ -210,6 +205,8 @@ export default function CardPage({
         ...(first.title ? { title: first.title } : {}),
         ...(first.language ? { language: first.language } : {}),
       };
+  // the first save of an old record keeps its title in both languages (cards-zotero-6)
+  const en: Bib = rest.bib_en ?? (first.en ? { title: first.en } : {});
   const files: DocumentFile[] =
     card.data?.files ??
     view.sources
@@ -269,11 +266,12 @@ export default function CardPage({
         // keeps what is typed: only the touched fields go over the current bib
         key={editing ? "edit" : String(view.revision)}
         bib={bib}
+        en={en}
         types={all}
         editing={editing}
         busy={save.isPending}
         cloud={info.cloud}
-        onSave={(next) => save.mutate(next)}
+        onSave={(next, latin) => save.mutate({ bib: next, en: latin })}
         onCancel={() => setEditing(false)}
       />
       {isCard && <Proposals card={id} code={info.type} onChanged={refresh} />}

@@ -1,7 +1,8 @@
 """Файлы карточки (литература, lit-19; спецификация 2026-12-24-amemo-literature-design, разделы 4.8 и 6.10).
 
 POST /documents/{card}/parts — «Ещё документ»: карточка диапазона страниц файла карточки, {pages: "120-131"} и, у
-карточки с несколькими файлами, object; ответ {card}. POST /documents/{card}/files — «Ещё файл»: карточка цитирует
+карточки с несколькими файлами, object; ответ {card}. С own: true — «Страницы» одной из карточек всего файла: диапазон
+получает она сама, новой карточки нет. POST /documents/{card}/files — «Ещё файл»: карточка цитирует
 ещё один файл, который amemo уже знает, {object, version?}; ответ {added}. Своего пути адрес не принимает (граница
 части): файл приходит окном «Добавить» и только потом становится файлом карточки. Только человек своей службы; на
 сервере команды адресов нет (403 unavailable)."""
@@ -40,10 +41,12 @@ async def endpoint(request):
         every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
         with visibility.using(every):
             if parts:
-                if set(body) - {"pages", "object"}:
+                own = body.get("own", False)
+                if set(body) - {"pages", "object", "own"} or not isinstance(own, bool):
                     raise Refused("invalid_request", 422)
-                made = cards_fill.part(conn, store, card, _str(body, "pages"), agent=agent,
-                                       object_id=_str(body, "object", required=False))
+                make = cards_fill.own_part if own else cards_fill.part
+                made = make(conn, store, card, _str(body, "pages"), agent=agent,
+                            object_id=_str(body, "object", required=False))
                 return {"card": str(made)}
             version = body.get("version")
             if set(body) - {"object", "version"} or (version is not None and (type(version) is not int

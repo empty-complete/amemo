@@ -156,6 +156,8 @@ def render(entries: list[tuple[str, dict]], style_source, *, style_id: str = "",
         -> list[tuple[str, Rich]]:
     """Строки списка: [(id карточки, строка)] в порядке стиля (стиль без сортировки — в порядке entries).
     style_source — путь к файлу .csl или байты файла; locale — язык стиля без своего default-locale."""
+    if not entries:                 # only files without a card of a work are cited: an empty list, not a broken style
+        return []
     try:
         first = _render(entries, style_source, locale, style_id)
         texts = {key: to_rich(markup).text() for key, markup in first}

@@ -348,9 +348,9 @@ bundle.import_(conn, store, Path("out/shared"), agent="person:boris", trust="kee
   (у стандарта и подобных — обозначение перед названием, без названия — имя файла).
 - **Списки литературы** — `reference_list.make(conn, style=, order="cited" | "alpha", language="en" | "ru",
   latin=False, refs= | folder= | tag= | keys= | text=)` берёт ровно один источник и возвращает `{style, lines, text,
-  html, latex, missing}`; без `style` берётся последний выбор, `latex` — блок `thebibliography`. Метка без карточки
-  уходит в `missing`, а не в отказ. `exchange.text_of(conn, source, "bibtex" | "ris" | "csl")` отдаёт карточки
-  файлом и их число.
+  html, latex, missing, left}`; без `style` берётся последний выбор, `latex` — блок `thebibliography`. Метка без
+  карточки уходит в `missing`, а не в отказ; `left` — имена процитированных файлов, работы которых в списке нет.
+  `exchange.text_of(conn, source, "bibtex" | "ris" | "csl")` отдаёт карточки файлом и их число.
 
 ## Бэкап
 
