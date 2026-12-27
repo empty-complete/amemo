@@ -50,8 +50,8 @@ def by_program(member, *payloads, agent=CLAUDE, **kw):
 
 def writers(two, record) -> list[str]:
     return [r[0] for r in two["server"].execute(
-        "SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = %s ORDER BY r.n",
-        (record,)).fetchall()]
+        "SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = %s "
+        "ORDER BY r.n", (record,)).fetchall()]
 
 
 def asked(member) -> int:
@@ -90,7 +90,7 @@ def test_what_a_server_refused_for_the_name_of_a_program_goes_again(two):
         link = records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{one}", "dst": f"atm:{other}"}],
                               agent=link_review.PUBLISHER, crystal=a.crystal).links[0]
     sync.queue_units(a.conn, sync.get(a.conn, "team"))
-    refused = {"schema": "amem.check/1", "issues": [{"code": "bad_agent", "message": "the names belong to the program"}]}
+    refused = {"schema": "amem.check/1", "issues": [{"code": "bad_agent", "message": "the names of the program"}]}
     assert a.conn.execute("UPDATE sync_outbox SET state = 'rejected', reason = %s WHERE %s = ANY(links)",
                           (Jsonb(refused), link)).rowcount == 1
     a.exchange()
