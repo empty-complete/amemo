@@ -77,10 +77,7 @@ def _failure(e) -> str:
 def _way(conn, remote, seconds: float):
     """The transport of a crystal in brief, waiting at most seconds for an answer."""
     from . import sync
-    transport = sync.transport_for(conn, remote.name)
-    if hasattr(transport, "timeout"):
-        transport.timeout = min(transport.timeout, seconds)
-    return transport
+    return sync.within(sync.transport_for(conn, remote.name), seconds)
 
 
 STATE_EVERY, STATE_AGAIN = 600.0, 60.0      # s: a click reads the state of a server at most so often; after a failure

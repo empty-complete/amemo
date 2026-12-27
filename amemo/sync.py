@@ -286,6 +286,14 @@ def transport_for(conn: psycopg.Connection, name: str) -> Transport:
     return UrlTransport(row[0], row[1])
 
 
+def within(transport: Transport, seconds: float) -> Transport:
+    """Транспорт нажатия: каждого ответа ждёт не дольше seconds. Срок обмена рассчитан на большие порции и файлы, а
+    здесь ждёт человек."""
+    if hasattr(transport, "timeout"):
+        transport.timeout = min(transport.timeout, seconds)
+    return transport
+
+
 # --- режимы записи ---
 
 @contextlib.contextmanager

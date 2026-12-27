@@ -953,7 +953,8 @@ def send(conn, remote, transport, server_state: dict) -> dict | None:
         return None
 
 
-def _call(transport, method: str, path: str, body=None, params=None) -> dict | None:
+def _call(transport, method: str, path: str, body=None, params=None, *, silent: bool = True) -> dict | None:
+    """Ответ сервера; None — он отказал или его нет на связи (silent=False — тогда TransportError)."""
     from .sync import TransportError
 
     try:
@@ -961,6 +962,8 @@ def _call(transport, method: str, path: str, body=None, params=None) -> dict | N
             else transport.request(method, path, params=params) if params \
             else transport.request(method, path)
     except TransportError:
+        if not silent:
+            raise
         return None
     if answer.status != 200:
         return None
@@ -1222,15 +1225,21 @@ def _remotes(conn) -> list:
     return [sync.get(conn, name) for (name,) in rows]
 
 
-def _close_there(conn, remote, key: str, transport=None) -> bool | str:
-    """Токены ключа key на сервере кристалла и все, что от них пошли (via), — POST /team/tokens/revoke. True —
-    закрыто (или закрывать нечего); False — сервера нет на связи; "unknown" — у меня там остались токены без ключа
-    (сервер 0.1.0a18 ключей не отдаёт, токен после нового подключения ещё не получил ключ): чей он, не узнать —
-    «закройте там»."""
+def _way(conn, remote):
+    """Транспорт нажатия человека: сервер, который молчит, ждут KEYS_WAIT, а не срок обмена. Недошедшее уйдёт со
+    следующим обменом или по «Повторить»."""
     from . import sync
 
-    transport = transport or sync.transport_for(conn, remote.name)
-    got = _call(transport, "GET", "/api/v1/team/tokens")
+    return sync.within(sync.transport_for(conn, remote.name), limits.KEYS_WAIT)
+
+
+def _close_there(conn, remote, key: str, transport=None) -> bool | str:
+    """Токены ключа key на сервере кристалла и все, что от них пошли (via), — POST /team/tokens/revoke. True —
+    закрыто (или закрывать нечего); False — сервер отказал; "unknown" — у меня там остались токены без ключа
+    (сервер 0.1.0a18 ключей не отдаёт, токен после нового подключения ещё не получил ключ): чей он, не узнать —
+    «закройте там». Нет связи — TransportError. transport не дан — нажатие человека (_way)."""
+    transport = transport or _way(conn, remote)
+    got = _call(transport, "GET", "/api/v1/team/tokens", silent=False)
     if got is None:
         return False
     tokens = [t for t in got.get("tokens") or [] if not t.get("revoked_at") and not t.get("current")]
@@ -1243,7 +1252,8 @@ def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     me = _owner(conn, remote)
     unknown = any(t["id"] not in picked and t.get("key") is None and not t.get("agent")
                   and (me is None or t.get("person") == str(me)) for t in tokens)
-    if picked and _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)}) is None:
+    if picked and _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)},
+                        silent=False) is None:
         return False
     return "unknown" if unknown else True
 
@@ -1264,6 +1274,7 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
     «Повторить» — тот же вызов без секрета: у кристалла «кратко» обмена нет; подписанный раньше cancel уходит снова.
     Итог по кристаллам и что сказать после: ключ сохраняли файлом — «Пароль простой?», нет — «Ключ был открыт»."""
     from . import keyfile
+    from .sync import TransportError
 
     if not keys.valid_id(key) or key == this_key(state):
         raise KeysRefused("key: the id of another computer is required")
@@ -1295,33 +1306,38 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
                          (own_id, key, uid, env["signed"], keys.unb64url(env["sig"])))
         sent = conn.execute("SELECT 1 FROM computer_key WHERE key = %s AND cancel_signed IS NOT NULL",
                             (key,)).fetchone() is not None
-    result = []
+    result, lost = [], set()
     for remote in remotes:
         done: bool | str = "unknown"
         if remote.state != "detached":
             try:
                 done = _close_there(conn, remote, key, (transports or {}).get(remote.name))
-            except Exception:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
+            except Exception as e:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
                 done = False
+                if isinstance(e, TransportError):
+                    lost.add(remote.name)
             if done:
                 _closed_there(conn, key, remote.crystal)
         result.append({"crystal": str(remote.crystal), "name": remote.name,
                        "state": "unknown" if done == "unknown" else "closed" if done else "waiting"})
     if sent:                                   # cancel уходит сразу: расклад изменился или в прошлый раз не дошёл
-        _push_all(conn, transports)
+        _push_all(conn, transports, lost)
     doc = keyfile.read(state)
     person = doc.get("person") if doc else None
     saved = bool(person and (person.get("saved") or person.get("state") == "locked"))
     return {"crystals": result, "signed": pair is not None, "after": "simple_password" if saved else "key_was_open"}
 
 
-def _push_all(conn, transports: dict | None = None) -> None:
-    """Свои утверждения — каждому серверу с отметкой keys сейчас, не дожидаясь обмена."""
+def _push_all(conn, transports: dict | None = None, lost: Iterable[str] = ()) -> None:
+    """Свои утверждения — каждому серверу с отметкой keys сейчас, не дожидаясь обмена. lost — серверы, которые только
+    что не ответили: второй раз их не ждут."""
     from . import sync
 
     for remote in _remotes(conn):
+        if remote.name in lost:
+            continue
         try:
-            transport = (transports or {}).get(remote.name) or sync.transport_for(conn, remote.name)
+            transport = (transports or {}).get(remote.name) or _way(conn, remote)
             st = _call(transport, "GET", "/api/v1/sync/state", params={"features": ",".join(sync.CLIENT_FEATURES)})
             if st is not None:
                 send(conn, remote, transport, st)
