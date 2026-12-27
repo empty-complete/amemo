@@ -1911,6 +1911,7 @@
       "card_rejected": "The card did not pass the check.",
       "private_draft": "The draft has a private part.",
       "recommendation_changed": "The advice changed. Open the list again.",
+      "already": "Already answered.",
       "already_undone": "Already undone.",
       "not_admin": "Only an administrator can be the owner.",
       "identity_remote": "A cloud crystal knows you under another id.",
