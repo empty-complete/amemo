@@ -1,6 +1,6 @@
 // Профиль, строка «Визитка» (net-12): «не показана» · «Показать»; показана — кристаллы с состояниями · «Изменить» ·
-// «Убрать»; имя в Профиле и в визитке разное — «Имя изменилось» · «Обновить». «Убрать» спрашивает одну строку; ключ
-// заперт — поле пароля можно оставить пустым: визитку уберёт сервер; с паролем отзыв подписан и доходит до других.
+// «Убрать»; имя в Профиле и в визитке разное — «Имя изменилось» · «Обновить». «Убрать» спрашивает одну строку: отзыв
+// подписан вместе с визиткой. Подписанного нет, а ключ заперт — поле пароля; пустое — визитку уберёт только сервер.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
@@ -8,7 +8,17 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { denyClaims, keepDraft, notBefore, type OwnCard, ownCard, PEOPLE, removeCard, shortId } from "./api";
+import {
+  denyClaims,
+  keepDraft,
+  notBefore,
+  type OwnCard,
+  ownCard,
+  PEOPLE,
+  removeCard,
+  removeFormer,
+  shortId,
+} from "./api";
 import { CardWindow } from "./CardWindow";
 import "./i18n/load";
 import "./people.css";
@@ -64,13 +74,12 @@ function where(own: OwnCard, t: (k: string) => string): string {
     .join(", ");
 }
 
-/** The crystals whose server has not removed the card yet (no connection): «Убрать» goes there again. */
-const leaving = (own: OwnCard) =>
-  own.crystals.filter((c) => !c.want && (c.result === "remove" || c.result === "unshow"));
+/** A crystal whose server has not removed a card yet (no connection): «Убрать» goes there again. */
+const leaving = (c: OwnCard["crystals"][number]) =>
+  !c.want && (c.result === "remove" || c.result === "unshow");
 
 const WAIT_EVERY = 10_000; // ms: something waits for connection, the exchange may have carried it meanwhile
-const waits = (own?: OwnCard) =>
-  !!own && (leaving(own).length > 0 || own.crystals.some((c) => c.want && c.result === null));
+const waits = (own?: OwnCard) => !!own?.crystals.some((c) => leaving(c) || (c.want && c.result === null));
 
 export default function Card({ name }: { name: string }) {
   const { t } = useTranslation();
@@ -90,14 +99,20 @@ export default function Card({ name }: { name: string }) {
   const [denyPass, setDenyPass] = useState<string | null>(null);
   const [denyError, setDenyError] = useState("");
   const [removePass, setRemovePass] = useState("");
+  const [dropping, setDropping] = useState("");
+  const [kept, setKept] = useState(""); // the connection whose old card did not go
   if (!own.data) return null;
   const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
   // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
   // with the password removes it
   const held = own.data.crystals.some((c) => c.result === "held");
-  // a key saved with a password signs nothing by itself: the password is offered, and may stay empty
-  const locked = me.data?.key?.state === "locked";
-  const left = leaving(own.data);
+  // a key saved with a password signs nothing by itself. The removal is signed when the card is shown; a card shown
+  // by an older amemo or on another computer has none here: the password is offered, and may stay empty
+  const unsigned = me.data?.key?.state === "locked" && !own.data.revocable;
+  // «Убрать» of the card takes it off everywhere. A crystal that goes alone has its own «Убрать», which leaves the
+  // card shown in the others and needs no key: an old card, an unticked crystal, a removal still on its way
+  const left = own.data.crystals.filter((c) => !shown && leaving(c) && c.result === "remove");
+  const alone = own.data.crystals.filter((c) => (c.former || leaving(c)) && !left.includes(c));
   const remove = async () => {
     setBusy(true);
     setFailed("");
@@ -121,6 +136,20 @@ export default function Card({ name }: { name: string }) {
     }
   };
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
+  const drop = async (remote: string) => {
+    setDropping(remote);
+    setKept("");
+    let stays = true;
+    try {
+      const after = await removeFormer(remote);
+      stays = after.crystals.some((c) => c.remote === remote && c.former && !leaving(c));
+    } catch {
+      // it stays, and the row says so
+    }
+    await refresh();
+    if (stays) setKept(remote);
+    setDropping("");
+  };
   const deny = async () => {
     setDenyError("");
     try {
@@ -191,6 +220,29 @@ export default function Card({ name }: { name: string }) {
           </Button>
         </span>
       )}
+      {alone.map((c) => (
+        <span key={c.remote} className="people__claim">
+          <span className="people__muted">
+            {leaving(c)
+              ? `${t("people.card.remove")}: ${c.crystal} · ${t("people.card.waits")}`
+              : `${c.crystal} · ${t("people.card.old")}`}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`${t("people.card.remove")}: ${c.crystal}`}
+            isPending={dropping === c.remote}
+            onPress={() => void drop(c.remote)}
+          >
+            {t("people.card.remove")}
+          </Button>
+          {kept === c.remote && (
+            <span className="fielderr" role="alert">
+              {t("people.failed")}
+            </span>
+          )}
+        </span>
+      ))}
       {left.length > 0 && (
         <span className="people__muted">
           {t("people.card.remove")}: {left.map((c) => c.crystal).join(", ")} · {t("people.card.waits")}
@@ -217,7 +269,7 @@ export default function Card({ name }: { name: string }) {
         </>
       ) : (
         <>
-          {(held || left.length === 0) && (
+          {(held || !own.data.crystals.some(leaving)) && (
             <span className="people__muted">{held ? t("people.card.held") : t("people.card.not_shown")}</span>
           )}
           {(held || left.length > 0) && (
@@ -249,7 +301,7 @@ export default function Card({ name }: { name: string }) {
           <Dialog className="modal__in">
             <Heading slot="title">{t("people.card.remove_title")}</Heading>
             <p>{t("people.card.remove_line")}</p>
-            {(held || locked) && (
+            {(held || unsigned) && (
               <label className="people__label">
                 <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
                 <input

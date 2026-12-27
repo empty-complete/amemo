@@ -1,10 +1,10 @@
 """HTTP of Zotero, optional (literature design 4.8 and 9; plan part lit-34a).
 
 GET /zotero — what the settings section remembers; with check=1 and the switch on also one line about Zotero (9.1);
-PUT /zotero — the switch and the choice; GET /zotero/collections — the collections to pick from; POST /zotero/pick —
-the picked collections or the whole library; POST /zotero/read — «Прочитать»: checks at once, then reads in the
-background as the work «zotero» (doc_job), answered 202 with the work; POST /zotero/read-file — «Открыть» on a card
-whose file amemo has not read yet: its attachments only, at once.
+PUT /zotero — the switch and the choice; GET /zotero/collections — the collections and the groups to pick from; POST
+/zotero/pick — the picked collections or the whole library, the ticked groups; POST /zotero/read — «Прочитать»: checks
+at once, then reads in the background as the work «zotero» (doc_job), answered 202 with the work; POST
+/zotero/read-file — «Открыть» on a card whose file amemo has not read yet: its attachments only, at once.
 
 Zotero is off by default and every request to it comes from a press or from the open section with the switch on:
 nothing at start, nothing on a schedule. The calls go from the service only, never from the page (Zotero drops a
@@ -87,20 +87,24 @@ async def put_zotero(request: Request) -> JSONResponse:
 
 
 async def pick(request: Request) -> JSONResponse:
-    """{picked: [keys]} or {whole: true}: one replaces the other."""
+    """{picked: [keys]} or {whole: true}: one replaces the other; {groups: [group:<id>]}: all the ticked groups. What
+    is not sent stays as it was."""
     session.person_only(request, PERSON)
     from ..zotero import read
     body = await _body(request)
-    whole = body.get("whole") is True
-    picked = body.get("picked", [])
-    return JSONResponse(await _call(request, _guard(lambda conn: read.set_settings(
-        conn, {"whole": whole, "picked": [] if whole else picked}))))
+    choice = {k: body[k] for k in ("whole", "picked", "groups") if body.get(k) is not None}
+    if choice.get("whole") is True:
+        choice["picked"] = []
+    elif "picked" in choice:
+        choice["whole"] = False
+    return JSONResponse(await _call(request, _guard(lambda conn: read.set_settings(conn, choice))))
 
 
 async def get_collections(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     from ..zotero import read
-    return JSONResponse({"collections": await _call(request, _guard(lambda conn: read.collections(conn, **_base())))})
+    return JSONResponse(await _call(request, _guard(lambda conn: {
+        "collections": read.collections(conn, **_base()), "groups": read.groups(conn, **_base())})))
 
 
 async def read_now(request: Request) -> JSONResponse:
@@ -166,10 +170,9 @@ def _send_body(body) -> dict:
     records = body.get("records")
     if records is not None and not (isinstance(records, list) and all(isinstance(r, str) for r in records)):
         raise ReadError("bad_request", "records: a list of record ids", 400)
-    library = body.get("library", "user")
-    if not isinstance(library, str) or not (library == "user" or library.startswith("group:")):
-        raise ReadError("bad_request", "library: user or group:<id>", 400)
-    out = {"library": library}
+    if body.get("library", "user") != "user":
+        raise ReadError("bad_request", "library: user; sending to a group is not in this release", 400)
+    out: dict = {"library": "user"}
     if records is not None:
         import uuid as _uuid
         try:

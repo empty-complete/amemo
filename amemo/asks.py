@@ -7,8 +7,9 @@ asker keeps. POST /asks/look {code_hash} says how it stands; POST /asks/withdraw
 a hash that is not one and an unknown hash answer alike (404 not_found).
 
 A request may carry a proof (key_join.by_code): signed by the computer of the asker for this server, crystal, code and
-link, within five minutes. When its id is accepted here for that uid, the row names the person as proven; any other
-signature leaves the request as one without it. The administrator answers in both cases.
+link, within five minutes. When its id is accepted here for that uid, the row names the person as proven. Another id
+proves nothing: for an author the row keeps the uid as a claim («Называет себя автором 128 записей»), for anybody else
+it is a request without a signature. The administrator answers in every case.
 
 Own amemo: the row `asked` holds the code (like remote.token; not in a copy). The answer is asked by
 POST /asks/look at most once in five minutes for the first day, then once an hour, and only for asks that wait.
@@ -44,8 +45,10 @@ def _gone() -> AskError:
 def _text(value, field: str, most: int, *, required: bool) -> str | None:
     if value in (None, "") and not required:
         return None
-    if not isinstance(value, str) or not value.strip() or len(value) > most:
+    if not isinstance(value, str) or not value.strip():
         raise AskError(f"{field}: 1 to {most} characters", code="bad_request")
+    if len(value) > most:
+        raise AskError(f"{field}: at most {most} characters", code="too_long")
     try:
         return names.plain(value.strip())
     except names.NotPlain:
@@ -87,10 +90,15 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None, server: s
         signed = key_join.by_code(conn, body.get("proof"), server=server, code_hash=code_hash,
                                   link_hash=team.digest(body["link"]))
         uid = person_id = kept = None
-        if signed is not None and signed["accepted"]:         # another id proves nothing: the request stays unsigned
+        if signed is not None and signed["accepted"]:
             uid, person_id, kept = signed["uid"], signed["id"], signed["join"]
             if team.uid_state(conn, uid) == "member":
                 raise AskError("you are a member of this crystal already", code="member", status=409)
+        elif signed is not None and team.uid_state(conn, signed["uid"]) in ("author", "service"):
+            # another id proves nothing (a server made again from a bundle has only ids of the bundle), but the author
+            # it names is the question for the administrator: «Это автор» at once, not after a refused join. A member
+            # and a removed one stay unnamed, and the asker hears the same as anybody
+            uid = signed["uid"]
         lid = found[0]
         waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
                                "AND expires_at > now() ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()

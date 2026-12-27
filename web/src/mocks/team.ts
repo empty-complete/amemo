@@ -178,7 +178,9 @@ const setRemote = (over: Record<string, unknown>) => {
 };
 
 const NOT_TEAM = (id: unknown) =>
-  id !== TEAM || !teamRow()?.remote ? problem(400, "bad_request", "this crystal is not connected") : null;
+  id !== TEAM || !teamRow()?.remote
+    ? problem(400, "nothing_connected", "this crystal is not connected")
+    : null;
 
 function teamRoutes(prefix: string) {
   return [
@@ -422,7 +424,7 @@ export const handlersTeam = [
             label: { ru: row?.label ?? "Погрешность" },
             text: { ru: "Ветер 7 м/с." },
           },
-          removed: first ? ["provenance.import_path"] : [],
+          removed: first ? ["provenance.import_path", "folder"] : [],
           refused: row?.person ? ["person_record"] : [],
           new_tags: first ? ["мачта"] : [],
           files: first

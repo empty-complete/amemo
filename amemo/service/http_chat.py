@@ -187,7 +187,7 @@ async def provider_models(request: Request) -> JSONResponse:
 
 async def provider_usage(request: Request) -> JSONResponse:
     """Расход лимитов по провайдерам (agents.usage): из кэша или, по refresh=true, прочитанный заново. Клиенты
-    отвечают до TIMEOUT секунд — чтение идёт в пуле потоков, не держит цикл событий."""
+    отвечают до TIMEOUT секунд, ответ ждёт их не дольше usage.WAIT — в пуле потоков, не держит цикл событий."""
     _owner(request)
     refresh = request.query_params.get("refresh") == "true"
 

@@ -106,7 +106,7 @@ def test_one_who_comes_back_learns_of_a_later_shared_revision(server_, world, kb
     assert (rows["since"], rows["shared"], rows["current"]["n"]) == (1, True, 2)
     assert rows["ancestor"]["body"]["ru"] == "Мачта стоит."
     # the last one from the very room of the document: the text they had in common
-    assert rows["last"] == {"payload": rows["current"]["payload"], "together": rows["current"]["together"]}
+    assert rows["last"] == {"payload": rows["current"]["payload"], "together": rows["current"]["together"], "n": 2}
     assert live.base_rows(kb, record, first, str(uuid.uuid4()))["last"] is None
     assert live.base_rows(kb, record, rows["current"]["id"])["shared"] is False
     assert live.base_rows(kb, record, str(uuid.uuid4()))["ancestor"] is None

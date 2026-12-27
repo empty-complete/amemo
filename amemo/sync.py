@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, limits, live, private, records
+from . import authorship, canon, cards, folders, limits, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -284,6 +284,14 @@ def transport_for(conn: psycopg.Connection, name: str) -> Transport:
     if row is None:
         raise SyncError(f"no connected crystal {name!r}", code="not_found", status=404)
     return UrlTransport(row[0], row[1])
+
+
+def within(transport: Transport, seconds: float) -> Transport:
+    """Транспорт нажатия: каждого ответа ждёт не дольше seconds. Срок обмена рассчитан на большие порции и файлы, а
+    здесь ждёт человек."""
+    if hasattr(transport, "timeout"):
+        transport.timeout = min(transport.timeout, seconds)
+    return transport
 
 
 # --- режимы записи ---
@@ -719,8 +727,14 @@ class _Apply:
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
         self.touched: set[uuid.UUID] = set()  # local rows whose record or text this page changed (family.settle)
-        got = conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()
-        self.complete = bool(got and got[0])   # false — первое полное чтение (net-11, «без подписи»)
+        got = conn.execute("SELECT r.complete, r.member, ARRAY(SELECT w.uid FROM person_was w WHERE w.uid <> r.member) "
+                           "FROM remote r WHERE r.id = %s", (remote.id,)).fetchone() or (False, None, [])
+        self.complete = bool(got[0])           # false — первое полное чтение (net-11, «без подписи»)
+        self.me, self.was = got[1], set(got[2])
+
+    def _now(self, uid: uuid.UUID | None) -> uuid.UUID | None:
+        """Id сменили, и сервер называет прежний (person_was): это я, участник этого кристалла."""
+        return self.me if uid in self.was else uid
 
     def agent(self, server_agent: str | None) -> str | None:
         """Локальное имя агента сервера: человек, у которого здесь своё имя (сам участник), — оно; имя, занятое здесь
@@ -744,7 +758,8 @@ class _Apply:
     def _name_agent(self, server_agent, uid):
         local = server_agent
         if server_agent.startswith("person:"):
-            own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone() if uid else None
+            own = self.conn.execute("SELECT agent FROM person WHERE uid = %s",
+                                    (self._now(uid),)).fetchone() if uid else None
             taken = self.conn.execute("SELECT uid FROM person WHERE agent = %s", (server_agent,)).fetchone()
             if own is not None and own[0]:
                 local = own[0]
@@ -776,13 +791,14 @@ class _Apply:
             person_keys.take_person_keys(self.conn, _uuid(d["uid"], "person.uid"), self.remote.crystal, d["keys"])
 
     def changeset(self, d: dict) -> None:
-        if d.get("person") is not None:
-            self.conn.execute("INSERT INTO person (uid) VALUES (%s) ON CONFLICT (uid) DO NOTHING", (d["person"],))
+        person = self._now(_uuid(d["person"], "changeset.person")) if d.get("person") is not None else None
+        if person is not None:
+            self.conn.execute("INSERT INTO person (uid) VALUES (%s) ON CONFLICT (uid) DO NOTHING", (person,))
         self.conn.execute(
             "INSERT INTO changeset (id, agent, reason, state, check_report, created_at, person) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
             (d["id"], self.agent(d["agent"]), d.get("reason"), d["state"],
-             Jsonb(d["check_report"]) if d.get("check_report") is not None else None, d["created_at"], d.get("person")))
+             Jsonb(d["check_report"]) if d.get("check_report") is not None else None, d["created_at"], person))
 
     def object(self, d: dict) -> None:
         wire = _uuid(d["id"], "object.id")
@@ -996,16 +1012,17 @@ class _Apply:
             if new and d["n"] > 1:
                 credits.save(self.conn, local, {"writer": None})
             return
-        writer = credit["writer"]
+        writer, person = credit["writer"], credit.get("person")
         if writer and writer.startswith("person:"):
-            person = credit.get("person")
             uid = _uuid(person["uid"], "credit.person.uid") if person else None
             server_writer, writer = writer, self._local_agent(writer, uid)
-            if uid is not None and self._elsewhere(d, local, uid, writer, new=new):
+            if uid is not None and self._elsewhere(d, local, self._now(uid), writer, new=new):
                 # текст под моим uid без признаков, что он мой: не в «Моих» — та же форма, что у имени, занятого
                 # другим (решается для каждой ревизии, а не раз на имя)
                 writer = self._agent_row(f"{server_writer}.{uid.hex[:8]}", server_writer)
-        credits.save(self.conn, local, {**credit, "writer": writer})
+            elif uid in self.was:
+                person = {**person, "uid": str(self.me)}
+        credits.save(self.conn, local, {**credit, "writer": writer, "person": person})
 
     def _elsewhere(self, d: dict, local, uid, writer, *, new: bool) -> bool:
         """net-11, «Текст под моим uid»: writer — мой местный агент, а ревизия пришла обменом без признаков, что она
@@ -1588,9 +1605,9 @@ def _send_folders(conn: psycopg.Connection, remote: Remote, transport: Transport
     """The folder a person gave to a record of the cloud crystal before the server knew it. The unit of push holds no
     folder, and the next page would put the server's empty one here, so it goes by the road of a known record (POST
     /records/move) before the first page after the acceptance: such a record is known and has no position of the
-    journal yet. Only a folder given in this crystal leaves: a published record still stands in the folder of its
-    personal crystal, and that name is not sent. Without an answer nothing is read and the folder waits here; a
-    refusal (a folder that is gone from the server) does not stop the exchange."""
+    journal yet. Only a folder given in this crystal leaves: a record published by 0.1.0a19 may still stand in the
+    folder of its personal crystal, and that name is not sent. Without an answer nothing is read and the folder waits
+    here; a refusal (a folder that is gone from the server) does not stop the exchange."""
     from .sync_ids import Ids
     rows = conn.execute(
         "SELECT a.id, a.folder, f.agent FROM sync_known k JOIN atom a ON a.id = k.ref AND a.crystal = %(c)s "
@@ -3502,7 +3519,7 @@ _TWIN_AT_HOME = ("SELECT o.id FROM atom o, atom a WHERE a.id = %(a)s AND o.cryst
 def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, reason: str) -> tuple[bool, str | None]:
     """Move a record of the cloud crystal back to its personal crystal target, in its own savepoint: (moved, note).
     A key the record holds that is taken in target is left off the returning row (the body keeps it), with a note
-    (review life-5, exchange-11, -12): it stops nothing."""
+    (review life-5, exchange-11, -12): it stops nothing. The record lies in its own folder again (folders.come_home)."""
     note = None
     with conn.transaction():
         key = conn.execute("SELECT key FROM atom WHERE id = %s AND crystal = %s", (atom_id, cloud)).fetchone()
@@ -3524,6 +3541,7 @@ def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, rea
         conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s", (target, atom_id, cloud))
         conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
                      "VALUES (%s, 'move', %s, %s, %s, %s)", (agent, target, cloud, atom_id, Jsonb({"reason": reason})))
+        folders.come_home(conn, [atom_id], cloud, agent=agent)
     return True, note
 
 
@@ -3654,10 +3672,14 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     появившаяся после проверки disable, — отказ unsent_records, всё откатывается), а запись, у которой есть ревизия,
     не подтверждённая сервером (ранняя отклонённая, известная до переподключения), остаётся целиком, как якорь.
 
-    home — запись → личный кристалл: такие записи сначала возвращаются туда (тот же id, все ревизии, связи из них и
-    пункты очереди) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
+    home — запись → личный кристалл: такие записи сначала возвращаются туда (тот же id, все ревизии, связи из них,
+    пункты очереди и своя папка) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
     crystal = remote.crystal
     with conn.transaction():
+        if home:
+            # the records go back to their own folders (go_home): the lock of the folders stands before every other
+            # one (amemo/folders.py), so a renaming of a folder and this removal do not wait for each other in a ring
+            folders._lock_folders(conn, exclusive=False)
         # the row of the connection first, then the tables, as apply_batch does: an exchange that is writing a page ends
         # before, the next one finds sync = false, and neither waits for the other in a ring (read-20 brief-0)
         conn.execute("SELECT 1 FROM remote WHERE id = %s FOR NO KEY UPDATE", (remote.id,))
@@ -3810,7 +3832,8 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
 
     Что уходит, решает amemo.outgoing, как и для предпросмотра: личная запись, запись о человеке и метка <private>
     не публикуются и выбранные прямо (отказ 409 с кодом outgoing). Своя запись остаётся как есть (путь импорта,
-    автор, проверки источников, связи): иным уходит только тело на проводе (outgoing.wire, sync.push). digest —
+    автор, проверки источников, связи): иным уходит только тело на проводе (outgoing.wire, sync.push). Папка — своя:
+    в облачный кристалл запись приходит без неё, и она возвращается вместе с записью (crystals._carry). digest —
     отпечаток предпросмотра (publish_preview: digest или digest_with_links), обязателен: другой — отказ
     version_moved. Цепочка, тела, отпечаток и всё, что проверит отправка (файлы, связи), считаются под блокировкой
     записей в той же транзакции, что и перенос: правка в другом окне ждёт её конца или отказывает публикации, и отказ
@@ -4368,6 +4391,11 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
         files = file_choice(conn, remote, chain | docs_chain, files)
         leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain,
                                  files=files)
+    # the own folder stays here (crystals.move) and the person sees it among what stays; an own card is not in chain:
+    # it does not move, only its copy leaves. The digest does not count the folder
+    filed = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND folder IS NOT NULL",
+                                        (sorted(chain, key=str),)).fetchall()}
+    items = [{**i, "removed": [*i["removed"], "folder"]} if i["record"] in filed else i for i in leaving["items"]]
     alone = [i for i in leaving["items"]
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
     # the links that stay at home (asks-second-0): their other end neither leaves nor is there; publish keeps them
@@ -4393,5 +4421,5 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
             "server_cards": ("cards" in server[0]) if server else None,
             # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить файл»
             "server_files": server_has(conn, remote.crystal, "files_optional"),
-            "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
+            "outgoing": [outgoing.as_json(i) for i in items],
             "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}

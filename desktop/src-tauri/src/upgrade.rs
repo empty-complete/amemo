@@ -6,11 +6,15 @@
 //! 3. migrate — снимок кластера (`<данные>\pg` → `pg.before-update`, база остановлена) и amemo.toml, затем `amemo
 //!    setup` новым комплектом: программы PostgreSQL из него, миграции; `runtime\current` — новая версия.
 //!
-//! Дальше фон поднимается как обычно. Служба ответила — `commit`: снимки и прежний комплект удаляются. Ошибка на
-//! любом шаге — `rollback`: кластер и amemo.toml из снимков, `runtime\current` — прежний, и эта версия комплекта
-//! больше не пробуется (`State::skipped_runtime`), пока не выйдет следующая; причина — в `State::skipped_reason`: её
-//! показывает служба в настройках, и там же её можно попробовать снова (метки снимает служба, amemo/updates.py).
-//! Логический дамп из шага 1 остаётся в папке бэкапов при любом исходе.
+//! Дальше фон поднимается как обычно. Служба ответила — `commit`: снимки и прежний комплект удаляются. Ошибка:
+//! - на шаге 1 или 2 кластер ещё не тронут — `postpone`: работает прежний комплект, а переход пробуется снова при
+//!   следующем запуске приложения (`State::skipped_retry`);
+//! - на шаге 3 или при запуске службы — `rollback`: кластер и amemo.toml из снимков, `runtime\current` — прежний, и
+//!   эта версия комплекта сама больше не пробуется (`State::skipped_runtime`), пока не выйдет следующая.
+//!
+//! Причина в обоих случаях — в `State::skipped_reason`: её показывает служба в настройках, и там же версию можно
+//! попробовать снова (метки снимает служба, amemo/updates.py). Логический дамп из шага 1 остаётся в папке бэкапов при
+//! любом исходе.
 
 use crate::{download, paths, paths::Paths, setup};
 use std::{
@@ -59,16 +63,47 @@ fn backup_path(stdout: &[u8]) -> Result<String, String> {
         .ok_or_else(|| "amemo backup create: expected a nonempty manifest or path string".into())
 }
 
-/// Нужен ли переход: текущий комплект не этой версии и эту версию ещё не откатывали.
-pub fn needed(paths: &Paths, version: &str) -> Option<PathBuf> {
+/// Нужен ли переход: текущий комплект не этой версии и эту версию ещё не откатывали. Отложенный переход (`postpone`)
+/// пробуется снова только при первом подъёме фона (`first`): иначе каждый перезапуск упавшей службы начинался бы с
+/// нового бэкапа.
+pub fn needed(paths: &Paths, version: &str, first: bool) -> Option<PathBuf> {
     let old = paths.current()?;
     let name = old.file_name()?.to_string_lossy().into_owned();
-    let skipped = paths.state().skipped_runtime;
-    (name != version && skipped.as_deref() != Some(version)).then_some(old)
+    let state = paths.state();
+    let skipped = state.skipped_runtime.as_deref() == Some(version) && !(state.skipped_retry && first);
+    (name != version && !skipped).then_some(old)
 }
 
-/// Шаги 1–3. `step` — для экрана запуска: backup, download, migrate.
+/// Шаги 1–3. `step` — для экрана запуска: backup, download, migrate. Ошибка уже записана в state.json с причиной.
 pub fn prepare(paths: &Paths, version: &str, old: PathBuf, step: &dyn Fn(&str)) -> Result<Pending, String> {
+    let (pending, data) = made_ready(paths, version, old, step).inspect_err(|e| postpone(paths, version, e))?;
+
+    step("migrate");
+    let migrated = (|| {
+        let _ = fs::remove_dir_all(&pending.snapshot);
+        copy_dir(&pending.cluster, &pending.snapshot)
+            .map_err(|e| format!("снимок {}: {e}", pending.snapshot.display()))?;
+        fs::write(pending.snapshot.join(SNAPSHOT_DONE), b"")
+            .map_err(|e| format!("снимок {}: {e}", pending.snapshot.display()))?;
+        fs::copy(&pending.config, &pending.config_copy)
+            .map_err(|e| format!("{}: {e}", pending.config_copy.display()))?;
+        let runtime = paths.runtime(version);
+        let pg_bin = paths::pg_bin(&runtime).to_string_lossy().into_owned();
+        let data = data.to_string_lossy().into_owned();
+        setup::amemo_stdout(
+            &runtime, &["setup", "--pg-bin", &pg_bin, "--data", &data, "--no-auto-update", "--json"], 3,
+        )?;
+        paths.set_current(version).map_err(|e| format!("runtime\\current: {e}"))
+    })();
+    if let Err(e) = migrated {
+        pending.rollback(paths, &e);
+        return Err(e);
+    }
+    Ok(pending)
+}
+
+/// Шаги 1 и 2: бэкап и комплект новой версии; кластер и настройки не меняются. Вместе с переходом — папка данных.
+fn made_ready(paths: &Paths, version: &str, old: PathBuf, step: &dyn Fn(&str)) -> Result<(Pending, PathBuf), String> {
     let cluster = PathBuf::from(paths::config_value("pg_data").ok_or("в amemo.toml нет pg_data")?);
     let data = cluster.parent().ok_or("pg_data без родительской папки")?.to_path_buf();
     let config = paths::config_file();
@@ -103,28 +138,23 @@ pub fn prepare(paths: &Paths, version: &str, old: PathBuf, step: &dyn Fn(&str)) 
         })?;
         let _ = fs::remove_dir_all(paths.downloads());
     }
+    Ok((pending, data))
+}
 
-    step("migrate");
-    let migrated = (|| {
-        let _ = fs::remove_dir_all(&pending.snapshot);
-        copy_dir(&pending.cluster, &pending.snapshot)
-            .map_err(|e| format!("снимок {}: {e}", pending.snapshot.display()))?;
-        fs::write(pending.snapshot.join(SNAPSHOT_DONE), b"")
-            .map_err(|e| format!("снимок {}: {e}", pending.snapshot.display()))?;
-        fs::copy(&pending.config, &pending.config_copy)
-            .map_err(|e| format!("{}: {e}", pending.config_copy.display()))?;
-        let pg_bin = paths::pg_bin(&runtime).to_string_lossy().into_owned();
-        let data = data.to_string_lossy().into_owned();
-        setup::amemo_stdout(
-            &runtime, &["setup", "--pg-bin", &pg_bin, "--data", &data, "--no-auto-update", "--json"], 3,
-        )?;
-        paths.set_current(version).map_err(|e| format!("runtime\\current: {e}"))
-    })();
-    if let Err(e) = migrated {
-        pending.rollback(paths, &e);
-        return Err(e);
+/// Переход не дошёл до миграций: причина — в state.json, следующая попытка — при следующем запуске приложения.
+fn postpone(paths: &Paths, version: &str, why: &str) {
+    skip(paths, version, why, true);
+}
+
+/// Записать, что комплект `version` не встал и почему; `retry` — попробовать снова при следующем запуске приложения.
+fn skip(paths: &Paths, version: &str, why: &str, retry: bool) {
+    let mut state = paths.state();
+    state.skipped_runtime = Some(version.to_string());
+    state.skipped_reason = Some(reason(why));
+    state.skipped_retry = retry;
+    if let Err(e) = paths.save_state(&state) {
+        crate::log!("state.json: {e}");
     }
-    Ok(pending)
 }
 
 /// Метка снимка, скопированного целиком: только такой снимок заменяет кластер при откате.
@@ -139,6 +169,7 @@ impl Pending {
         state.runtime = Some(self.version.clone());
         state.skipped_runtime = None;
         state.skipped_reason = None;
+        state.skipped_retry = false;
         if let Err(e) = paths.save_state(&state) {
             crate::log!("state.json: {e}");
         }
@@ -146,7 +177,7 @@ impl Pending {
         crate::log!("комплект {}: готово", self.version);
     }
 
-    /// Вернуть кластер, настройки и прежний комплект; эту версию больше не пробовать.
+    /// Вернуть кластер, настройки и прежний комплект; эту версию самим больше не пробовать.
     pub fn rollback(&self, paths: &Paths, why: &str) {
         crate::log!("комплект {}: откат — {why}", self.version);
         let new = paths.runtime(&self.version);
@@ -174,16 +205,11 @@ impl Pending {
                 crate::log!("runtime\\current: {e}");
             }
         }
-        let mut state = paths.state();
-        state.skipped_runtime = Some(self.version.clone());
-        state.skipped_reason = Some(reason(why));
-        if let Err(e) = paths.save_state(&state) {
-            crate::log!("state.json: {e}");
-        }
+        skip(paths, &self.version, why, false);
     }
 }
 
-/// Причина отката для state.json: не длиннее REASON_KEPT знаков (хвост — в нём обычно сама ошибка).
+/// Причина для state.json: не длиннее REASON_KEPT знаков (хвост — в нём обычно сама ошибка).
 const REASON_KEPT: usize = 1500;
 
 fn reason(why: &str) -> String {
@@ -214,7 +240,83 @@ pub fn cleanup(paths: &Paths) {
 
 #[cfg(test)]
 mod tests {
-    use super::{backup_path, reason, REASON_KEPT};
+    use super::{backup_path, needed, postpone, prepare, reason, suffixed, Pending, REASON_KEPT};
+    use crate::paths::{Paths, State};
+    use std::fs;
+
+    const OLD: &str = "0.1.0a19";
+    const NEW: &str = "0.1.0a20";
+
+    /// Папка приложения с прежним комплектом: те файлы, по которым `paths::complete` узнаёт его целым.
+    fn app(name: &str) -> Paths {
+        let root = std::env::temp_dir().join(format!("amemo-upgrade-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let paths = Paths { root };
+        for file in [vec!["runtime.json"], vec!["python", "python.exe"], vec!["pgsql", "bin", "pg_ctl.exe"]] {
+            let file = file.iter().fold(paths.runtime(OLD), |path, part| path.join(part));
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"").unwrap();
+        }
+        paths.set_current(OLD).unwrap();
+        paths
+    }
+
+    fn pending(paths: &Paths) -> Pending {
+        let (cluster, config) = (paths.root.join("pg"), paths.root.join("amemo.toml"));
+        Pending {
+            version: NEW.to_string(),
+            old: paths.runtime(OLD),
+            snapshot: suffixed(&cluster, ".before-update"),
+            config_copy: suffixed(&config, ".before-update"),
+            cluster,
+            config,
+        }
+    }
+
+    /// Метки state.json: версия, причина, пробовать ли снова.
+    fn marks(paths: &Paths) -> (Option<String>, Option<String>, bool) {
+        let state = paths.state();
+        (state.skipped_runtime, state.skipped_reason, state.skipped_retry)
+    }
+
+    #[test]
+    fn a_step_before_the_migrations_leaves_its_reason_and_is_tried_at_the_next_start() {
+        let paths = app("postponed");
+        paths.save_state(&State { setup_done: true, ..State::default() }).unwrap();
+        // нет amemo.toml или программы прежнего комплекта: база не запустилась, до миграций не дошло
+        let Err(why) = prepare(&paths, NEW, paths.root.join("absent"), &|_| {}) else { panic!("переход прошёл") };
+        assert_eq!(marks(&paths), (Some(NEW.to_string()), Some(why.trim().to_string()), true));
+        assert!(paths.state().setup_done);
+        // следующий запуск приложения — снова; перезапуск упавшей службы — нет
+        assert_eq!(needed(&paths, NEW, true), Some(paths.runtime(OLD)));
+        assert_eq!(needed(&paths, NEW, false), None);
+        // выйдет следующая версия — отложенная ей не мешает
+        assert_eq!(needed(&paths, "0.1.0a21", false), Some(paths.runtime(OLD)));
+        let _ = fs::remove_dir_all(&paths.root);
+    }
+
+    #[test]
+    fn a_rolled_back_version_is_not_tried_again_and_a_done_one_clears_the_marks() {
+        let paths = app("rolled-back");
+        postpone(&paths, NEW, "нет места на диске");
+        pending(&paths).rollback(&paths, "pack core 2.0.0: already loaded");
+        assert_eq!(marks(&paths), (Some(NEW.to_string()), Some("pack core 2.0.0: already loaded".to_string()), false));
+        assert_eq!(needed(&paths, NEW, true), None);
+        pending(&paths).commit(&paths);
+        assert_eq!(marks(&paths), (None, None, false));
+        assert_eq!(paths.state().runtime.as_deref(), Some(NEW));
+        let _ = fs::remove_dir_all(&paths.root);
+    }
+
+    #[test]
+    fn a_state_file_of_an_older_app_is_read() {
+        let paths = app("older-state");
+        fs::write(paths.root.join("state.json"), r#"{"setup_done": true, "skipped_runtime": "0.1.0a20"}"#).unwrap();
+        assert!(paths.state().setup_done);
+        assert_eq!(marks(&paths), (Some(NEW.to_string()), None, false));
+        assert_eq!(needed(&paths, NEW, true), None);
+        let _ = fs::remove_dir_all(&paths.root);
+    }
 
     #[test]
     fn rollback_reason_keeps_the_tail() {

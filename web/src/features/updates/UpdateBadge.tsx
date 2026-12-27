@@ -9,12 +9,16 @@ export function UpdateBadge() {
   const { t } = useTranslation();
   const s = useUpdates().data;
   if (!s) return null;
-  const kind =
-    s.state === "ready" || s.state === "restarting" ? "ready" : s.state === "failed" ? "failed" : null;
-  if (!kind) return null;
+  const waits = s.state === "ready" || s.state === "restarting";
+  if (!waits && s.state !== "failed" && !s.rolled_back) return null;
   return (
-    <Link to="/settings" className="updchip" data-kind={kind} title={t("updates.badge_details")}>
-      {t(`updates.state_${s.state}`)}
+    <Link
+      to="/settings"
+      className="updchip"
+      data-kind={waits ? "ready" : "failed"}
+      title={t("updates.badge_details")}
+    >
+      {t(waits ? `updates.state_${s.state}` : "updates.state_failed")}
     </Link>
   );
 }

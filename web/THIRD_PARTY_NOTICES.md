@@ -1,15 +1,14 @@
 # Third-party notices: motion effects
 
-The web app draws three effects with packages from libraries.dev (repository
+The web app draws two effects with packages from libraries.dev (repository
 https://github.com/Jakubantalik/Libraries.dev, author Jakub Antalik). Each is pinned to an exact version in
-`package.json` and loaded only when its moment first comes (`web/src/ui/motion`, chunks `DictationSceneLive`, `WaveLive`, `ThinkingOrbLive`).
+`package.json` and loaded only when its moment first comes (`web/src/ui/motion`, chunks `DictationSceneLive`, `ThinkingOrbLive`).
 
 Checked on 14 December 2026:
 
 | Package            | Version | Licence in the repository                 | Licence on npm | Run-time dependencies         | Paid tier or key at run time | Gzipped size added (lazy chunk) | Used for                          |
 | ------------------ | ------- | ----------------------------------------- | -------------- | ----------------------------- | ---------------------------- | ------------------------------- | --------------------------------- |
 | `voice-ring`       | 0.2.0   | MIT (`packages/voice-ring/LICENSE`)       | MIT            | none (peer: react, react-dom) | no                           | about 18 kB                     | dictation scene, ring type `mono` |
-| `distortion-waves` | 0.1.0   | MIT (`packages/distortion-waves/LICENSE`) | MIT            | none (peer: react, react-dom) | no                           | about 27 kB                     | the wave when a thought is saved  |
 | `thinking-orbs`    | 0.3.2   | MIT (`packages/thinking-orbs/LICENSE`)    | MIT            | none (peer: react)            | no                           | about 10 kB                     | Catalyst's waiting mark           |
 
 - The repository's root `LICENSE` is MIT as well. `LICENSE-MODEL.md` in that repository covers only the
@@ -20,6 +19,8 @@ Checked on 14 December 2026:
 
 Checked and not used:
 
+- `distortion-waves` 0.1.0 (same repository, MIT). It drew the wave when a thought is saved; its ring starts at a
+  point and cannot follow the outline of the text field, so the wave is amemo's own now (`fieldWave.ts`).
 - `bot-avatars` 0.2.2 (same repository, MIT on npm and in `packages/bot-avatars/LICENSE`, no run-time
   dependencies). It was built in and then removed at the owner's decision: Catalyst gets its own crystal figure
   instead of a library avatar. Until then its place shows the app's crystal glyph.
@@ -28,7 +29,7 @@ Checked and not used:
   form's secondary text could not be read; in the dark theme the text behind the popup showed through. The owner
   then decided against glass surfaces; none of its files or dependencies are in the app.
 
-## MIT License (the three packages above)
+## MIT License (the two packages above)
 
 ```
 MIT License

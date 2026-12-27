@@ -115,8 +115,11 @@ async def change(request):
                 raise api.Conflict("refresh this note", code="stale_revision")
             if action == "correct":
                 text = body["text"]
-                if not isinstance(text, str) or not text.strip() or len(text) > memory.NOTE_MAX or private.marked(text):
+                if not isinstance(text, str) or not text.strip():
                     raise api.BadRequest("expected a short correction without private spans")
+                if private.marked(text) or len(text) > memory.NOTE_MAX:
+                    raise api.BadRequest("expected a short correction without private spans",
+                                         code="private_mark" if private.marked(text) else "too_long")
                 code = lang.current() or "en"
                 label = text.strip().splitlines()[0][:memory.LABEL_MAX]
                 payload = {**row[1], "body": {code: text.strip()}, "label": {code: label}, "summary_plain": {code: label}}

@@ -151,9 +151,11 @@ export function Outgoing({ items }: { items: Out[] }) {
   );
 }
 
-/** The fields that stay home, in words: the import and origin details are one phrase, other paths by their last name. */
+/** The fields that stay home, in words: the import and origin details are one phrase, the own folder one word, other
+ *  paths by their last name. */
 function removedWords(paths: string[], t: (k: string) => string): string {
   const origin = paths.some((p) => p.startsWith("provenance."));
-  const rest = paths.filter((p) => !p.startsWith("provenance.")).map((p) => p.split(".").pop() ?? p);
+  const word = (p: string) => (p === "folder" ? t("team.publish.out.folder") : (p.split(".").pop() ?? p));
+  const rest = paths.filter((p) => !p.startsWith("provenance.")).map(word);
   return [...(origin ? [t("team.publish.out.origin")] : []), ...rest].join(", ");
 }

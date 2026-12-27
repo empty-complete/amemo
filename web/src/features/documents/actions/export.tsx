@@ -1,9 +1,10 @@
 // «Экспорт» in the bar of chosen rows (literature 8.1, lit-26): the cards of the chosen rows as one file. The window
-// is its own lazy chunk.
+// is its own lazy chunk; it names the chosen rows that have no card.
 import { Button } from "@heroui/react";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../../ui/icons";
+import { chosenCards } from "../chosen";
 import type { ActionProps } from "../SelectionBar";
 
 const Export = lazy(() => import("../Export"));
@@ -13,18 +14,18 @@ export const order = 7;
 
 export function Action({ rows }: ActionProps) {
   const { t } = useTranslation();
-  const [refs, setRefs] = useState<string[] | null>(null);
-  const cards = [...new Set(rows.filter((r) => r.card).map((r) => `atm:${r.card}`))];
-  if (!cards.length) return null;
+  const [asked, setAsked] = useState<ReturnType<typeof chosenCards> | null>(null);
+  const chosen = chosenCards(rows);
+  if (!chosen.refs.length) return null;
   return (
     <>
-      <Button size="sm" variant="secondary" onPress={() => setRefs(cards)}>
+      <Button size="sm" variant="secondary" onPress={() => setAsked(chosen)}>
         <Icon name="download" />
         {t("docs.export.do.export")}
       </Button>
-      {refs && (
+      {asked && (
         <Suspense fallback={null}>
-          <Export source={{ refs }} onClose={() => setRefs(null)} />
+          <Export source={{ refs: asked.refs }} left={asked.left} onClose={() => setAsked(null)} />
         </Suspense>
       )}
     </>

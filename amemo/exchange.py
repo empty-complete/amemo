@@ -49,36 +49,51 @@ def _source(source) -> dict:
     if name in ("refs", "keys"):
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise ExchangeError("bad_request", f"{name}: a list of strings")
-        return {name: value[:reference_list.MAX_RECORDS]}
+        return {name: value}
     if not isinstance(value, str):
         raise ExchangeError("bad_request", f"{name}: a string")
     return {name: value}
 
 
-def paths_of(conn, ids: list[str]) -> dict[str, list[str]]:
-    """{atm:id: [путь файла]} — места, которые сейчас есть, файлов собственных источников карточек."""
+def paths_of(conn, ids: list[str]) -> tuple[dict[str, list[str]], int]:
+    """({atm:id: [путь файла]}, без пути) — места, которые сейчас есть, файлов собственных источников карточек; без
+    пути — сколько карточек со своим файлом его не получили: файл без места, не найден, в облаке или в Zotero.
+    Веб-страница — не файл."""
     out: dict[str, list[str]] = {}
-    for ref in ids:
-        rows = conn.execute(
-            "SELECT DISTINCT p.value FROM atom_current r JOIN source s ON s.atom_revision_id = r.id "
-            "JOIN object_place p ON p.object_id = s.object_id JOIN atom a ON a.id = r.atom_id "
-            "WHERE r.atom_id = %s AND s.quote IS NULL AND p.kind = 'path' AND p.gone_at IS NULL "
-            f"AND {visibility.sql('a')} ORDER BY p.value", (ref[4:],)).fetchall()
-        if rows:
-            out[ref] = [r[0] for r in rows]
-    return out
+    without = 0
+    for card, found, file in conn.execute(
+            "SELECT r.atom_id, array_agg(DISTINCT p.value ORDER BY p.value) FILTER (WHERE p.value IS NOT NULL), "
+            "bool_or(o.kind = 'file') FROM atom_current r JOIN atom a ON a.id = r.atom_id "
+            "JOIN source s ON s.atom_revision_id = r.id JOIN object o ON o.id = s.object_id "
+            "LEFT JOIN object_place p ON p.object_id = o.id AND p.kind = 'path' AND p.gone_at IS NULL "
+            f"WHERE r.atom_id = ANY(%s::uuid[]) AND s.quote IS NULL AND {visibility.sql('a')} GROUP BY r.atom_id",
+            ([ref[4:] for ref in ids],)).fetchall():
+        if found:
+            out[f"atm:{card}"] = found
+        elif file:
+            without += 1
+    return out, without
 
 
-def text_of(conn, source: dict, fmt: str, *, with_paths: bool = False) -> tuple[str, int]:
-    """(текст файла, сколько карточек)."""
+def text_of(conn, source: dict, fmt: str, *, with_paths: bool = False) -> tuple[str, int, dict]:
+    """(текст файла, сколько карточек, чего в нём нет): missing — метки статьи без карточки; left — имена файлов,
+    которые записи цитируют, а работа в файл не вошла (reference_list.collect); no_path — сколько карточек со своим
+    файлом вышли без пути, когда пути просили («С путями»; в CSL-JSON для них нет поля)."""
     if fmt not in FORMATS:
         raise ExchangeError("bad_request", "format: bibtex, ris or csl")
+    missing: list[str] = []
+    left: list[str] = []
     try:
-        cards = reference_list.collect(conn, **_source(source))
+        cards = reference_list.collect(conn, **_source(source), missing=missing, left=left)
     except reference_list.ListError as e:
         raise ExchangeError(e.code, str(e), **e.details) from None
-    paths = paths_of(conn, [c["id"] for c in cards]) if with_paths else None
-    return FORMATS[fmt][1](cards, paths=paths), len(cards)
+    paths, without = paths_of(conn, [c["id"] for c in cards]) if with_paths and fmt != "csl" else (None, 0)
+    return FORMATS[fmt][1](cards, paths=paths), len(cards), {"missing": missing, "left": left, "no_path": without}
+
+
+def _apart(apart: dict) -> dict:
+    """Поля ответа о том, чего в файле нет (text_of): только непустые."""
+    return {name: value for name, value in apart.items() if value}
 
 
 def _base(source: dict) -> str:
@@ -93,10 +108,11 @@ def _base(source: dict) -> str:
 
 
 def export(conn, source, fmt: str, *, with_paths: bool = False) -> dict:
-    """Экспорт одним файлом для «Сохранить»: {text, name, mime, count}."""
+    """Экспорт одним файлом для «Сохранить»: {text, name, mime, count} и, если есть, missing, left, no_path."""
     source = _source(source)
-    text, count = text_of(conn, source, fmt, with_paths=with_paths)
-    return {"text": text, "name": _base(source) + FORMATS[fmt][0], "mime": FORMATS[fmt][2], "count": count}
+    text, count, apart = text_of(conn, source, fmt, with_paths=with_paths)
+    return {"text": text, "name": _base(source) + FORMATS[fmt][0], "mime": FORMATS[fmt][2], "count": count,
+            **_apart(apart)}
 
 
 # --- запомненные файлы ---
@@ -142,11 +158,12 @@ def files(conn) -> list[dict]:
 
 def remember(conn, folder: Path, source, fmt: str, *, with_paths: bool = False) -> dict:
     """Запомнить файл в папке folder (проверена по правилу 6.2) и записать его в первый раз: имя ставит amemo,
-    файл с таким именем, который уже лежит в папке, не трогается — берётся свободное имя."""
+    файл с таким именем, который уже лежит в папке, не трогается — берётся свободное имя. В ответе, как у export,
+    missing, left и no_path."""
     source = _source(source)
     if conn.execute("SELECT count(*) FROM bib_export").fetchone()[0] >= MAX_FILES:
-        raise ExchangeError("bad_request", f"at most {MAX_FILES} remembered files")
-    text, _ = text_of(conn, source, fmt, with_paths=with_paths)
+        raise ExchangeError("export_full", f"at most {MAX_FILES} remembered files")
+    text, _, apart = text_of(conn, source, fmt, with_paths=with_paths)
     file = _free(Path(folder), _base(source), FORMATS[fmt][0])
     _write(file, text)
     where = places.form(file)
@@ -155,12 +172,13 @@ def remember(conn, folder: Path, source, fmt: str, *, with_paths: bool = False) 
         f"VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {COLUMNS}",
         (uuid7(), where.value, where.host, fmt, Jsonb({"source": source, "paths": with_paths}), _hash(text),
          datetime.now(timezone.utc))).fetchone()
-    return _view(row)
+    return {**_view(row), **_apart(apart)}
 
 
 def refresh(conn, file_id, how: str | None = None) -> dict:
     """«Обновить»: записать файл заново. Файл на диске изменён не amemo — ExchangeError export_changed, пока человек
-    не выбрал how: replace («Заменить») или beside («Сохранить рядом» — новое имя, файл человека цел)."""
+    не выбрал how: replace («Заменить») или beside («Сохранить рядом» — новое имя, файл человека цел). В ответе, как
+    у export, missing, left и no_path."""
     row = conn.execute("SELECT place, host, format, selection, written_hash FROM bib_export WHERE id = %s",
                        (file_id,)).fetchone()
     if row is None:
@@ -183,13 +201,13 @@ def refresh(conn, file_id, how: str | None = None) -> dict:
             if how == "beside":
                 stem = file.stem
                 file = _free(file.parent, re.sub(r"-\d+$", "", stem), file.suffix)
-    text, _ = text_of(conn, selection["source"], fmt, with_paths=bool(selection.get("paths")))
+    text, _, apart = text_of(conn, selection["source"], fmt, with_paths=bool(selection.get("paths")))
     _write(file, text)
     where = places.form(file)
     row = conn.execute(
         "UPDATE bib_export SET place = %s, host = %s, written_hash = %s, written_at = %s WHERE id = %s "
         f"RETURNING {COLUMNS}", (where.value, where.host, _hash(text), datetime.now(timezone.utc), file_id)).fetchone()
-    return _view(row)
+    return {**_view(row), **_apart(apart)}
 
 
 def forget(conn, file_id) -> None:

@@ -145,6 +145,12 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/objects/:id/around", () => HttpResponse.json({ around: null })),
   // nobody else is here: the stream answers without a body, and the page does not ask again
   http.get("/api/v1/live", () => new HttpResponse(null, { status: 204 })),
+  // the look before «Не найден»: the service searches for the bytes of the version and answers 404 without them
+  http.head("/api/v1/objects/:id/versions/:n/content", ({ params }) => {
+    const versions = (db.objects[String(params.id)]?.versions ?? []) as { n: number; state?: string }[];
+    const version = versions.find((v) => v.n === Number(params.n));
+    return new HttpResponse(null, { status: !version || version.state === "not_found" ? 404 : 200 });
+  }),
   http.get("/api/v1/objects/:id/versions/:n/content", async ({ params }) => {
     if (params.id !== MANUAL) return problem(415, "Нет превью в браузере");
     return HttpResponse.arrayBuffer(await pdf(), { headers: { "content-type": "application/pdf" } });

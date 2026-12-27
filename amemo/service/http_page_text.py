@@ -5,13 +5,15 @@ POST /documents/text/forget-unused — «Забыть лишний».
 GET /documents/text — сколько места занимает текст страниц: «Текст: 1,2 ГБ».
 GET /objects/{id}/around?version=&page=&quote= — окружение цитаты из хранимого текста страницы. Отдельный адрес, а не
   поле источника: в теле записи, свидетельстве, подборке, экспорте и ответе облачному вызову окружения нет (П7.4).
+  Файл цитаты потерян, а она стоит в другом файле той же карточки — other: этот файл и страница
+  (same_quotes.beside).
 Всё — только человек своей службы; на сервере команды нет."""
 from __future__ import annotations
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import objects, page_text, team
+from .. import objects, page_text, same_quotes, team
 from ..catalyst.dispatch import Refused
 from . import problems, session
 from .app import API
@@ -78,11 +80,11 @@ async def around_endpoint(request):
 
     def call(conn):
         if team.initialised(conn):
-            return None
-        return page_text.around(conn, oid, version, page, quote)
+            return {"around": None}
+        other = same_quotes.beside(conn, request.app.state.store, oid, version, page, quote)
+        return {"around": page_text.around(conn, oid, version, page, quote), **({"other": other} if other else {})}
 
-    got = await _call(request, call)
-    return JSONResponse({"around": got}, headers={"Cache-Control": "no-store, private"})
+    return JSONResponse(await _call(request, call), headers={"Cache-Control": "no-store, private"})
 
 
 ROUTES = [

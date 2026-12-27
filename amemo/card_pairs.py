@@ -42,14 +42,13 @@ def _card(conn, atom_id) -> dict | None:
 
 
 def _files(conn, payload: dict) -> dict[str, str | None]:
-    """Собственные файлы карточки: отпечаток → нормализованный текст (text_hash) или None."""
+    """Собственные файлы карточки, какими они лежат сейчас (cards.present): отпечаток → нормализованный текст
+    (text_hash) или None."""
     out: dict[str, str | None] = {}
     for src in payload.get("sources") or []:
         if src.get("quote") or not isinstance(src.get("object"), str) or not src["object"].startswith("obj:"):
             continue
-        digest = src.get("digest") or (conn.execute(
-            "SELECT digest FROM object_version WHERE object_id = %s ORDER BY (n = %s) DESC, n DESC LIMIT 1",
-            (src["object"][4:], src.get("object_version") or 0)).fetchone() or [None])[0]
+        digest = cards.present(conn, src["object"][4:], src.get("object_version"))[1] or src.get("digest")
         if digest:
             row = conn.execute("SELECT coalesce(e.same_as, %s), f.text_hash FROM (SELECT 1) one "
                                "LEFT JOIN object_text_equal e ON e.digest = %s LEFT JOIN object_facts f "

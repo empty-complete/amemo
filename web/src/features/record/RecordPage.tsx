@@ -38,12 +38,14 @@ import { mayDeviate, useKindsOf } from "../team-work/allowed";
 import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
-import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
+import { readRecord } from "../write/afterOwnSaves";
+import { draftKey, draftMark, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import {
   type Draft,
   type FieldIssues,
   fromPayload,
+  saysNothingNew,
   type Template,
   toProposal,
   typedSlots,
@@ -432,10 +434,25 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
+  // no issues: a draft that comes back from a merge, not from a refused save
   const [rejected, setRejected] = useState<{
     draft: Draft;
-    issues: FieldIssues;
+    issues: FieldIssues | null;
   } | null>(null);
+  // the form of the card is open under the note: the editor would close it with what is typed there. The text of a
+  // refused save waits until it is closed
+  const cardForm = useRef(false);
+  const refusedText = useRef(false);
+  refusedText.current = !!rejected && !editing;
+  const onCardForm = useCallback((open: boolean) => {
+    cardForm.current = open;
+    if (open || !refusedText.current) return;
+    setNote("");
+    setEditing(true);
+  }, []);
+  useEffect(() => {
+    if (editing || mode !== "human") cardForm.current = false;
+  }, [editing, mode]);
   const templates = useQuery({
     ...q.templates("atom", view.crystal?.id),
     enabled: person,
@@ -486,25 +503,62 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setRejected(null);
     setEditing(false);
   };
-  // a reading already begun goes first: without a network it is paused, and the service may be on this computer
-  const readNow = async () => {
-    const record = q.record(view.ref);
-    await qc.cancelQueries({ queryKey: record.queryKey, exact: true });
-    return qc.fetchQuery({ ...record, staleTime: 0, retry: false, networkMode: "always" });
+  const readNow = () => readRecord(qc, view.ref);
+  /** The draft of another revision than this one: the editor would open with a comparison. */
+  const oldDraft = (now: number) => {
+    const left = rejected ? null : loadDraft(editKey);
+    return left?.revision && left.revision !== now ? { ...left, revision: left.revision } : null;
+  };
+  /** The window was closed before the answer to «Записать», or others wrote the shared text since: the record says all
+   * the draft does, and there is nothing to compare. Any doubt (no answer, a link not there): the draft stays. */
+  const dropSaid = async (now: View) => {
+    const mark = draftMark(editKey);
+    const left = oldDraft(now.revision);
+    const form = templates.data?.find((x) => x.code === left?.kind);
+    if (!left || !form) return;
+    const ask = { retry: false, networkMode: "always" } as const;
+    const compare = async () => {
+      const [was, known] = await Promise.all([
+        qc.fetchQuery({ ...q.recordAt(view.ref, left.revision), ...ask }),
+        qc.fetchQuery({ ...q.links(view.ref), ...ask }),
+      ]);
+      // a record named in «О чём» gets no link of its own
+      const linked = (ref: string, rel?: string) =>
+        known.some((l) => l.direction === "out" && l.other.ref === ref && (!rel || l.rel === rel)) ||
+        (!rel && !!now.about?.some((a) => a.ref === ref));
+      return saysNothingNew(left, form, was.payload as never, now.payload as never, linked);
+    };
+    if (
+      await within(
+        compare().catch(() => false),
+        CATCH_UP_MS,
+        false,
+      )
+    )
+      dropDraft(editKey, mark);
   };
   const openEditor = async () => {
     pressed.current += 1;
     const mine = pressed.current;
     // a save already answered counts until the record is read again: the screen still shows the text before it
-    if (!landing(uuid) && !qc.getQueryState(q.record(view.ref).queryKey)?.isInvalidated)
+    if (!landing(uuid) && !qc.getQueryState(q.record(view.ref).queryKey)?.isInvalidated) {
+      if (oldDraft(saved.revision)) {
+        setOpening({ n: null });
+        await dropSaid(saved);
+        if (pressed.current !== mine) return;
+        setOpening(null);
+      }
       return setEditing(true);
+    }
     setNote("");
     setOpening({ n: null });
     const land = async () => {
-      const kept = await landSaves(uuid);
+      const { kept } = await landSaves(uuid);
       // refused: the editor is open again with its text, and nothing is read under it
       if (pressed.current !== mine) return null;
-      return { kept, now: await readNow().catch(() => null) };
+      const now = await readNow().catch(() => null);
+      if (now) await dropSaid(now);
+      return { kept, now };
     };
     const found = await within(land(), OPEN_MS, "late" as const);
     if (pressed.current !== mine || !found) return;
@@ -572,7 +626,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
   // again: the refusal itself asks for the comparison
   const conflict =
-    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues.stale)
+    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues?.stale)
       ? draft
       : null;
   // «Записать» over a revision another wrote meanwhile (spec «Правка по-старому рядом»): three texts are joined, and
@@ -606,7 +660,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     );
     if ("go" in found) return found.go;
     if (pressed.current !== mine) return null; // left meanwhile: no comparison over what is on the screen now
-    setRejected({ draft: found.ask, issues: { fields: {}, sources: {}, other: [] } });
+    setRejected({ draft: found.ask, issues: null });
     setMergeNow(true);
     return null;
   };
@@ -961,7 +1015,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                       }
                     : { ...conflict, revision: saved.revision };
                   saveDraft(editKey, current);
-                  setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
+                  setRejected({ draft: current, issues: null });
                   // the editor opens again on the merged text, from the revision it was merged with
                   setFrom(fromOf(saved));
                   setMergeNow(false);
@@ -1019,6 +1073,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 catchUp={catchUp}
                 waits={saveWaits}
                 issues={rejected?.issues}
+                refused={!!rejected?.issues}
                 onQueued={closeEditor}
                 onCancel={closeEditor}
                 onRejected={(draft, issues) => {
@@ -1029,7 +1084,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   pressed.current += 1;
                   setOpening(null);
                   setRejected({ draft, issues });
-                  setEditing(true);
+                  if (cardForm.current) setNote(t("live.not_saved"));
+                  else setEditing(true);
                 }}
               />
             )}
@@ -1075,7 +1131,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 {/* a document with a text of its own: the note, and its bibliography under the text */}
                 {kind === "document" && ownService(session.data) && (
                   <Suspense fallback={null}>
-                    <CardPage view={view} inNote />
+                    <CardPage view={view} inNote onEditing={onCardForm} />
                   </Suspense>
                 )}
                 <div className="widgets">

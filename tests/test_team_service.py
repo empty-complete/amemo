@@ -273,7 +273,8 @@ def test_member_and_their_model_write_with_the_person(server_, world, kb):
 
 def test_reader_cannot_write_through_http_or_mcp(server_, world):
     client = server_()
-    assert refused(client.post(f"{V1}/submit", json=batch(fact()), headers=auth(world, "reader")))
+    answer = client.post(f"{V1}/submit", json=batch(fact()), headers=auth(world, "reader"))
+    assert refused(answer) and answer.json()["reason"] == "role"
     headers = {**MCP_HEADERS, **auth(world, "reader")}
     response = client.post("/mcp", json=INIT, headers=headers)
     assert response.status_code == 200, response.text

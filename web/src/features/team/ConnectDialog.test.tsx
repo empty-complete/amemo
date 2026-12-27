@@ -323,6 +323,7 @@ test.each([
   [problem(502, "http_502"), ru.team.error.unreachable],
   [problem(409, "identity_remote"), ru.team.error.identity_remote],
   [problem(400, "bad_request"), ru.team.error.bad_name],
+  [problem(400, "too_long"), ru.team.error.bad_name],
   [problem(400, "hidden_character"), ru.team.error.hidden_character],
 ])("у каждого отказа своя строка (F10, F3, client-10)", async (answer, text) => {
   serve();
@@ -498,4 +499,52 @@ test("этот amemo уже под другим id на том сервере: �
   expect(screen.getByText("Кухня: другой id")).toBeInTheDocument();
   expect(screen.getAllByText(ru.team.error.identity_remote)).toHaveLength(1);
   expect(screen.queryByText(ru.team.pair.new_link)).not.toBeInTheDocument();
+});
+
+/** The answers of «Подключить» by the link of a second computer, one for each press. */
+function servePair(...answers: Record<string, string>[]) {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/remotes/pair", async ({ request }) => {
+      sent.push(await request.json());
+      const states = answers[Math.min(sent.length, answers.length) - 1] ?? {};
+      return HttpResponse.json({
+        name: "Анна",
+        crystals: Object.entries(states).map(([name, state]) => ({ crystal: name, name, state })),
+      });
+    }),
+  );
+  return sent;
+}
+
+test("«ждёт первого компьютера» — «Повторить» той же ссылкой, потом остаётся «Закрыть» (a20)", async () => {
+  const sent = servePair(
+    { Лаборатория: "connected", Кухня: "waits" },
+    { Лаборатория: "connected", Кухня: "connected" },
+  );
+  const link = secondLink();
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(link);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText("Кухня: ждёт первого компьютера")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: ru.team.close })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.team.cancel })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: ru.team.retry }));
+  expect(await screen.findByText("Кухня: подключён")).toBeInTheDocument();
+  expect(sent).toEqual([{ link }, { link }]);
+  expect(screen.queryByRole("button", { name: ru.team.retry })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: ru.team.close })).toBeInTheDocument();
+});
+
+test.each([
+  ["нет связи ни с одним", { Лаборатория: "unreachable", Кухня: "waits" }, true],
+  ["ждать не через что", { Лаборатория: "refused", Кухня: "waits" }, false],
+])("%s: «Повторить» или «Нужна новая ссылка.», не оба (a20)", async (_, states, again) => {
+  servePair(states);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(secondLink());
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText("Кухня: ждёт первого компьютера")).toBeInTheDocument();
+  expect(screen.queryAllByRole("button", { name: ru.team.retry })).toHaveLength(again ? 1 : 0);
+  expect(screen.queryAllByText(ru.team.pair.new_link)).toHaveLength(again ? 0 : 1);
 });

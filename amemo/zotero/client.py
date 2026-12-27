@@ -1,8 +1,9 @@
 """Клиент местного API Zotero (спецификация 2026-12-24-amemo-literature-design, разделы 9.1–9.4; план, lit-33).
 
-Только GET: state — есть ли Zotero и какой; pages — элементы страницами; versions — ключи и версии; children —
-вложения и заметки элемента; file_url — адрес файла вложения; fulltext — текст файла по страницам. Записи в Zotero
-здесь нет: «Отправить» — свой модуль (lit-37), запросов PUT, PATCH и DELETE в amemo нет вовсе (раздел 9.7).
+Только GET: state — есть ли Zotero и какой; pages — элементы страницами; groups — группы человека; versions — ключи и
+версии; children — вложения и заметки элемента; file_url — адрес файла вложения; fulltext — текст файла по страницам.
+Записи в Zotero здесь нет: «Отправить» — свой модуль (lit-37), запросов PUT, PATCH и DELETE в amemo нет вовсе
+(раздел 9.7).
 
 Как зовёт (раздел 9.1):
 - адрес — постоянная ZOTERO_URL; настройки адреса в продукте нет, другой адрес передаёт только тест (параметр base);
@@ -227,6 +228,24 @@ def pages(path: str = "items", params: dict | None = None, *, library: str = "us
         if len(items) < limit:
             return
         start += len(items)
+
+
+def groups(*, base: str = ZOTERO_URL, server_id: str | None = None) -> list[dict]:
+    """Группы человека: [{id, name}] (документация: /users/<id>/groups). Как местный API пишет одну группу, на
+    настоящем Zotero не смотрели: номер и имя берутся из самой строки или из её data, строка без номера пропускается."""
+    found: dict[int, str] = {}
+    for page in pages("groups", base=base, server_id=server_id):
+        before = len(found)
+        for row in page.items:
+            if not isinstance(row, dict):
+                continue
+            data = row["data"] if isinstance(row.get("data"), dict) else {}
+            number = str(row.get("id") or data.get("id"))
+            if re.fullmatch("[0-9]+", number):
+                found.setdefault(int(number), str(data.get("name") or row.get("name") or number))
+        if len(found) == before:            # start не принят: те же строки пришли бы без конца
+            break
+    return [{"id": number, "name": name} for number, name in found.items()]
 
 
 def versions(path: str = "items", *, library: str = "users/0", since: int | None = None, base: str = ZOTERO_URL,

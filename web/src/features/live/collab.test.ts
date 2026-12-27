@@ -674,7 +674,8 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
   const own = { ...start, label: { ru: "Аннино" } };
   const turn = () => new Promise((r) => setTimeout(r, 0));
   /** A text open in the room R with Борис. answer: otherwise than ok. */
-  const withBoris = (over: Body = {}, answer?: (body: Body, e: SharedText) => RoomAnswer | undefined) => {
+  type Answer = (body: Body, e: SharedText) => RoomAnswer | Promise<RoomAnswer> | undefined;
+  const withBoris = (over: Body = {}, answer?: Answer) => {
     const sent: Body[] = [];
     const e: SharedText = shared({
       post: async (body) => {
@@ -795,6 +796,125 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(sets()).toHaveLength(1);
   });
 
+  /** Анна sends her title and the answer is lost; then she types on. */
+  const unanswered = async (fail: (e: SharedText) => void = () => {}) => {
+    let down = true;
+    const all = withBoris({}, (body, e) => {
+      if (body.type !== "room.set" || !down) return undefined;
+      down = false;
+      fail(e);
+      return no(0, "offline");
+    });
+    expect(await all.e.putFields(own, { live: true })).toBe("lost");
+    const later = { ...own, label: { ru: "Аннино новое" } };
+    const opens = (label: unknown) => all.opens({ version: 2, fields: { ...start, label } });
+    return { ...all, later, opens };
+  };
+
+  it("a set without an answer, and the room has its value: what was typed since goes in", async () => {
+    const { e, opens, sets, later } = await unanswered();
+    opens(own.label);
+    expect(e.wrote).toBe(true); // it is in no record yet: «Выйти» asks
+    expect(await e.putFields(later)).toBe("together");
+    expect(sets()).toEqual([own.label, later.label]);
+    expect(e.aside).toEqual({});
+  });
+
+  it("a set without an answer that never came to the room goes again", async () => {
+    const { e, opens, sets } = await unanswered();
+    opens(start.label);
+    expect(e.wrote).toBe(false);
+    expect(await e.putFields(own)).toBe("together");
+    expect(sets()).toEqual([own.label, own.label]);
+  });
+
+  it("a set without an answer and another's value in the room: the own one waits", async () => {
+    const { e, opens, sets, later } = await unanswered();
+    opens({ ru: "Борино" });
+    expect(await e.putFields(later)).toBe("moved");
+    expect([e.fields.label, e.aside]).toEqual([{ ru: "Борино" }, { label: later.label }]);
+    expect(sets()).toHaveLength(1);
+  });
+
+  it("the event of a set comes, its answer never does: the value is the own one", async () => {
+    const event = (e: SharedText) =>
+      e.receive("room.set", { room: "R", key: "label", value: own.label, version: 2, from: 1 });
+    const { e, opens, sets, later } = await unanswered(event);
+    opens(own.label);
+    expect(await e.putFields(later)).toBe("together");
+    expect(sets()).toEqual([own.label, later.label]);
+    // the same when it comes after the lost answer
+    const after = await unanswered();
+    event(after.e);
+    after.opens(own.label);
+    expect(await after.e.putFields(after.later)).toBe("together");
+    expect(after.e.aside).toEqual({});
+  });
+
+  it("the room opens again before the answer: only a value seen in it counts as set", async () => {
+    const waiting: ((a: RoomAnswer) => void)[] = [];
+    let slow = true;
+    const { e, opens, sets } = withBoris({}, (body) =>
+      body.type === "room.set" && slow ? new Promise<RoomAnswer>((done) => waiting.push(done)) : undefined,
+    );
+    const put = e.putFields(own, { live: true });
+    await turn();
+    slow = false;
+    opens(); // the title is not in it
+    waiting[0]?.(no(0, "offline"));
+    await put;
+    expect(e.start.label).toEqual(start.label); // a change of this person still: the form keeps it
+    expect(e.unsent(own)).toEqual(["label"]);
+    opens();
+    expect(await e.putFields(own)).toBe("together");
+    expect(sets()).toEqual([own.label, own.label]);
+  });
+
+  it("a good answer after the room opened again: the event is waited for, the value stays", async () => {
+    const waiting: ((a: RoomAnswer) => void)[] = [];
+    const { e, opens, sets } = withBoris({}, (body) =>
+      body.type === "room.set" ? new Promise<RoomAnswer>((done) => waiting.push(done)) : undefined,
+    );
+    const put = e.putFields({ ...start, about: ["atm:own"] }, { live: true });
+    await turn();
+    opens();
+    waiting[0]?.(ok({}));
+    await turn();
+    expect(e.start.about).toEqual(start.about);
+    e.receive("room.set", { room: "R", key: "about", value: ["atm:cloud"], version: 2, from: 1 });
+    expect(await put).toBe("together");
+    expect([e.fields.about, e.start.about, e.wrote]).toEqual([["atm:cloud"], ["atm:own"], true]);
+    expect(sets()).toHaveLength(1);
+  });
+
+  it("a tag sent without an answer and taken out again does not come back", async () => {
+    let down = true;
+    const { e, opens, sets } = withBoris({}, (body) => {
+      if (body.type !== "room.set" || !down) return undefined;
+      down = false;
+      return no(503, "live_off");
+    });
+    await e.putFields({ ...start, about: ["atm:1", "atm:2"] }, { live: true });
+    opens({ fields: { ...start, about: ["atm:1", "atm:2"] } });
+    expect(await e.putFields(start)).toBe("together");
+    expect(sets().at(-1)).toEqual(["atm:1"]);
+  });
+
+  it("«Ваше» pressed without an answer: the line goes once the room has the value", async () => {
+    let down = true;
+    const { e, opens } = withBoris({}, (body) => {
+      if (body.type !== "room.set" || !down) return undefined;
+      down = false;
+      return no(0, "offline");
+    });
+    boris(e);
+    await e.putFields(own);
+    expect(await e.choose("label", own.label)).toBe(false);
+    expect(e.aside).toEqual({ label: own.label });
+    opens({ fields: structuredClone(own) });
+    expect(e.aside).toEqual({});
+  });
+
   it("a list another changed just before the hold gets the own items on top of theirs", async () => {
     let first = true;
     const { e, sets } = withBoris({}, (body, e) => {
@@ -846,6 +966,14 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.aside).toEqual({ label: { ru: "Аннино" } });
     opens({ room: "R3" });
     expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+  });
+
+  it("the own value the server listed for everyone is shown once, and still asked about", async () => {
+    const { e, opens } = withBoris();
+    await e.putFields(own);
+    const place = { field: "label", revision: null, by: null, name: null, value: own.label };
+    opens({ room: "R2", fields: { ...start, label: { ru: "Верино" } }, left: [place] });
+    expect([e.left, e.aside, e.wrote]).toEqual([[place], {}, true]);
   });
 
   it("a revision of before the own value comes after the answer: the value stays (read-24)", async () => {
@@ -907,6 +1035,22 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(sets().at(-1)).toEqual([...mine, q("height", "12 м")]);
   });
 
+  it("one value of the content both changed: the rest goes in, «Ваше» keeps what came since", async () => {
+    const v = (property: string, amount: number) => ({ property, amount });
+    const was = { values: [v("strength", 5), v("thickness", 4)] };
+    const { e, sets } = withBoris({ fields: { ...start, content: was } });
+    const theirs = (version: number, ...values: unknown[]) =>
+      e.receive("room.set", { room: "R", key: "content", value: { values }, version, from: 2 });
+    theirs(2, v("strength", 7), v("thickness", 4));
+    const mine = { values: [v("strength", 6), v("thickness", 3)] };
+    expect(await e.putFields({ ...start, content: mine })).toBe("moved");
+    expect(sets()).toEqual([{ values: [v("strength", 7), v("thickness", 3)] }]);
+    expect(e.aside).toEqual({ content: mine });
+    theirs(3, v("strength", 7), v("thickness", 2));
+    expect(await e.choose("content", e.aside.content)).toBe(true);
+    expect(sets().at(-1)).toEqual({ values: [v("strength", 6), v("thickness", 2)] });
+  });
+
   it("a field another is in stops no other one, and is asked for again when they leave it", async () => {
     const { e, holds, sets } = withBoris({ held: { label: 2 } });
     e.into("label");
@@ -933,6 +1077,38 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.wrote).toBe(true);
     saved(6);
     expect(e.wrote).toBe(false);
+  });
+
+  it("another's save holds the letters typed before it was frozen, never those on their way", async () => {
+    const changes: Body[] = [];
+    const { e } = withBoris({}, (body) => {
+      if (body.type === "room.change") changes.push(body);
+      return undefined;
+    });
+    const saved = (written?: number) => {
+      e.receive("room.saved", { room: "R", revision: 6, base_id: "rev6", version: 9, written });
+      return !e.mine;
+    };
+    const back = (n: number, version: number) =>
+      e.receive("room.change", { room: "R", update: changes[n]?.update, version, from: 1 });
+    type(e, 0, "а");
+    expect(saved(4)).toBe(false); // not sent yet
+    await e.flush();
+    expect(saved(4)).toBe(false); // taken, its step is not known
+    back(0, 5);
+    expect([saved(4), saved()]).toEqual([false, false]);
+    expect(saved(5)).toBe(true);
+    // the other editor of the same person: its change says nothing of the letters typed here
+    type(e, 0, "б");
+    await e.flush();
+    const other = new Y.Doc();
+    Y.applyUpdate(other, unb64(changes[0]?.update));
+    other.getText("body").insert(0, "в");
+    const update = b64(Y.encodeStateAsUpdate(other));
+    e.receive("room.change", { room: "R", update, version: 6, from: 1 });
+    expect(saved(6)).toBe(false);
+    back(1, 7);
+    expect([saved(6), saved(7)]).toEqual([false, true]);
   });
 
   it("«Сейчас» in place of the own value: nothing has to be sent", async () => {
@@ -1023,6 +1199,102 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     e.written("Анна");
     expect(e.mine).toBe(true);
     expect(e.saved).toMatchObject({ revision: 5, by: "Анна" });
+  });
+});
+
+describe("a shared text with nothing to write («Записать» is inactive)", () => {
+  const rev5 = { kind: "note", label: { ru: "Мачта" }, body: { ru: "Отвес\r\nцел", en: "Plumb" } };
+  /** A text open over that revision, opened by the editor with the one of this id. */
+  const opened = (over: Body = {}, id = "rev5") => {
+    const changes: Body[] = [];
+    const e = shared({
+      from: () => rev5,
+      fromId: () => id,
+      post: async (body) => {
+        if (body.type === "room.change") changes.push(body);
+        return ok({});
+      },
+    });
+    const update = docOf("Отвес\nцел");
+    const room = { room: "R", origin: "O", update, version: 1, base: 5, base_id: "rev5", slot: "ru", you: 1 };
+    const fields = { kind: "note", label: { ru: "Мачта" }, body: { en: "Plumb" } };
+    const opens = () => e.receive("room.open", { ...room, fields: { ...fields }, ...over });
+    opens();
+    /** The event of the n-th own change of the text. */
+    const back = (n: number, version: number) =>
+      e.receive("room.change", { room: "R", update: changes[n]?.update, version, from: 1 });
+    const set = (value: string, version: number) =>
+      e.receive("room.set", { room: "R", key: "label", value: { ru: value }, version, from: 2 });
+    const saved = (written: number, version = written) =>
+      e.receive("room.saved", { room: "R", revision: 6, base_id: "rev6", version, written });
+    return { e, opens, back, set, saved };
+  };
+
+  it("a letter or a field of anyone is something to write; taken back, it is not", async () => {
+    const { e, set } = opened();
+    expect(e.nothing).toBe(true); // the line ends of the record are no change
+    type(e, 0, "а");
+    expect(e.nothing).toBe(false);
+    await e.flush();
+    expect(e.nothing).toBe(false);
+    e.text.delete(0, 1);
+    await e.flush();
+    expect(e.nothing).toBe(true);
+    set("Борино", 2);
+    expect(e.nothing).toBe(false);
+    set("Мачта", 3);
+    expect(e.nothing).toBe(true);
+  });
+
+  it("over a revision this editor does not know there may be something to write", () => {
+    expect(opened({ base: 6, base_id: "rev6" }).e.nothing).toBe(false);
+    expect(opened({ base_id: undefined }).e.nothing).toBe(false);
+    const { e, opens } = opened();
+    e.receive("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6", left: ["label"] });
+    expect(e.nothing).toBe(false);
+    opens();
+    expect(e.nothing).toBe(true); // back on the known one
+  });
+
+  it("the own text once written is nothing to write, until the next letter", async () => {
+    const { e, saved } = opened();
+    type(e, 0, "а");
+    await e.flush();
+    e.sends({ version: 2, payload: e.roomPayload() });
+    expect(e.nothing).toBe(false);
+    saved(2); // before the answer
+    e.written("Анна");
+    expect(e.nothing).toBe(true);
+    type(e, 0, "б");
+    await e.flush();
+    e.sends({ version: 3, payload: e.roomPayload() });
+    e.sends(null); // refused
+    expect(e.nothing).toBe(false);
+    e.sends({ version: 3, payload: e.roomPayload() });
+    e.written("Анна", true); // the record had it already
+    expect(e.nothing).toBe(true);
+  });
+
+  it("another's save holds what is here only when nothing of this person is on its way", async () => {
+    const { e, back, set, saved } = opened();
+    set("Борино", 2);
+    saved(2);
+    expect(e.nothing).toBe(true);
+    type(e, 0, "а");
+    await e.flush();
+    saved(2); // taken by the room, and its event has not come
+    expect(e.nothing).toBe(false);
+    back(0, 3);
+    saved(2, 3);
+    expect(e.nothing).toBe(false); // frozen before that letter
+    saved(3);
+    expect(e.nothing).toBe(true);
+    await e.putFields({ ...rev5, tags: ["ветер"] });
+    saved(3);
+    expect(e.nothing).toBe(false); // the own tag is set, and its event has not come
+    e.receive("room.set", { room: "R", key: "tags", value: ["ветер"], version: 4, from: 1 });
+    saved(4);
+    expect(e.nothing).toBe(true);
   });
 });
 

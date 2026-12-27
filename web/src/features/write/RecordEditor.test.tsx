@@ -1016,6 +1016,7 @@ async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEd
     me: { name: "Анна", color: "#000", colorLight: "#0003" },
     slot: "ru",
     from: () => base,
+    fromId: () => "rev5",
     onChange: () => again.draw(),
     post: async (body) => {
       sent.push(body);
@@ -1070,7 +1071,7 @@ async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEd
   const room = (event: string, data: Record<string, unknown>) =>
     act(() => shared.receive(event, { room: "R", ...data }));
   const sets = () => sent.filter((b) => b.type === "room.set").map((b) => [b.key, b.value]);
-  return { shared, together, title, room, sets };
+  return { shared, together, title, room, sets, sent };
 }
 
 /** An editor drawn again with every change of its shared text, as useTogether does it. */
@@ -1138,6 +1139,43 @@ test("a #tag taken out of the field after it stood there does not come back from
   shared.leave();
 });
 
+test("«Записать» is active only while there is something to write", async () => {
+  const user = userEvent.setup();
+  const { shared, together, title, room } = await besideBoris();
+  const button = () => screen.getByRole("button", { name: "Записать" });
+  expect(button()).toBeEnabled(); // the text of Борис is in no record yet
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
+  expect(button()).toBeDisabled();
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(together.save).not.toHaveBeenCalled();
+  room("room.set", { key: "label", value: { ru: "Борино" }, version: 3, from: 2 });
+  expect(button()).toBeEnabled();
+  room("room.saved", { revision: 7, base_id: "rev7", version: 3, written: 3 });
+  expect(button()).toBeDisabled();
+  await user.type(title, " 2");
+  expect(button()).toBeEnabled();
+  shared.leave();
+});
+
+test("a record picked for a [[Name]] here is not in another's save: «Записать» stays active", async () => {
+  const draft = { ...emptyDraft(), label: "Мачта", body: "до общего", wiki: { мачта: N1 } };
+  const { shared, together, room } = await besideBoris({}, { initial: draft });
+  const button = () => screen.getByRole("button", { name: "Записать" });
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(shared.doc));
+  doc.getText("body").insert(0, "[[Мачта]] ");
+  const update = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.change", { update, version: 3, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 3, written: 3 });
+  expect(button()).toBeEnabled();
+  await userEvent.setup().click(button());
+  await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(button()).toBeDisabled());
+  shared.leave();
+});
+
 test("a title typed just before «Выйти» goes to the others; one that cannot go is asked about", async () => {
   const user = userEvent.setup();
   const onCancel = vi.fn();
@@ -1161,6 +1199,54 @@ test("another wrote the text with what was changed here: the ordinary draft goes
   room("room.set", { key: "label", value: { ru: "Мачта М-2" }, version: 2, from: 1 });
   room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
   await waitFor(() => expect(loadDraft("beside-boris")).toBeFalsy());
+  shared.leave();
+});
+
+test("another wrote everything typed here: «Выйти» asks nothing, but asks about a later letter", async () => {
+  const user = userEvent.setup();
+  const onCancel = vi.fn();
+  const { shared, room, sent } = await besideBoris({}, { onCancel });
+  const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  if (!view) throw new Error("Missing CodeMirror editor");
+  /** One letter, taken by the server and back. */
+  const type = async (version: number) => {
+    act(() => view.dispatch({ changes: { from: 0, insert: "и" }, userEvent: "input.type" }));
+    await waitFor(() => expect(shared.dirty).toBe(false));
+    const { update } = sent.findLast((b) => b.type === "room.change") ?? {};
+    room("room.change", { update, version, from: 1 });
+  };
+  await type(2);
+  room("room.people", { people: [{ uid: "a", name: "Анна", n: 1, color: 0 }], held: {} });
+  await user.click(screen.getByRole("button", { name: "Выйти" }));
+  await user.click(await screen.findByRole("button", { name: "Остаться" })); // written nowhere yet
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2, by: "Борис" });
+  await user.click(screen.getByRole("button", { name: "Выйти" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  await type(3);
+  await user.click(screen.getByRole("button", { name: "Выйти" }));
+  expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  shared.leave();
+});
+
+test("another wrote the text without the own title: «Выйти» asks while it waits in «Не вошло»", async () => {
+  const user = userEvent.setup();
+  const onCancel = vi.fn();
+  const { shared, title, room } = await besideBoris({}, { onCancel });
+  await user.type(title, " М-2");
+  room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
+  await user.click(screen.getByLabelText("Суть"));
+  await screen.findByRole("button", { name: "Ваше Мачта М-2" });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2, by: "Борис" });
+  room("room.people", { people: [{ uid: "a", name: "Анна", n: 1, color: 0 }], held: {} });
+  await user.click(screen.getByRole("button", { name: "Выйти" }));
+  await user.click(await screen.findByRole("button", { name: "Остаться" }));
+  expect(onCancel).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Сейчас Борино" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Ваше/ })).toBeNull());
+  await user.click(screen.getByRole("button", { name: "Выйти" }));
+  expect(onCancel).toHaveBeenCalledTimes(1);
   shared.leave();
 });
 

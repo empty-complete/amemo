@@ -128,19 +128,23 @@ def _has(conn, table: str) -> bool:
     return conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is not None
 
 
-def refusal(conn: psycopg.Connection, crystal: uuid.UUID) -> str | None:
-    """Почему человек этой базы не пишет в кристалл crystal (None — пишет): подключённый командный кристалл с ролью
-    reader или с отозванной связью. Сам кристалл (есть ли, не влит ли) проверяет запись."""
+def refusal(conn: psycopg.Connection, crystal: uuid.UUID) -> Exception | None:
+    """Отказ (api.Forbidden), если человек этой базы не пишет в кристалл crystal (None — пишет): подключённый
+    командный кристалл с ролью reader или с отозванной связью. Сам кристалл (есть ли, не влит ли) проверяет запись."""
     if not _has(conn, "remote"):
         return None
     row = conn.execute("SELECT role, sync_state FROM remote WHERE crystal = %s", (crystal,)).fetchone()
     if row is None:
         return None
+    from . import api
+
     role, state = row
     if state in ("revoked", "detached"):
-        return f"the connection to this team crystal is {state}: records cannot be written into it"
+        return api.Forbidden(f"the connection to this team crystal is {state}: records cannot be written into it",
+                             reason="access")
     if role not in ("member", "admin"):
-        return f"your role in this team crystal is {role or 'unknown'}: you can only read it"
+        return api.Forbidden(f"your role in this team crystal is {role or 'unknown'}: you can only read it",
+                             reason="role")
     return None
 
 
@@ -297,7 +301,7 @@ def bind(conn: psycopg.Connection, folder, crystal, *, agent: str, force: bool =
         raise crystals.CrystalError("Catalyst's memory crystal takes no project records", code="service")
     why = refusal(conn, crystal_id)
     if why is not None:
-        raise api.Forbidden(why)
+        raise why
     unreadable = None
     try:
         current = read(root)
@@ -315,7 +319,7 @@ def bind(conn: psycopg.Connection, folder, crystal, *, agent: str, force: bool =
         try:
             written = write(root, crystal_id, name, force=True)
         except (BindingError, OSError) as e:
-            raise api.BadRequest(f"{FILE} cannot be written in {root}: {e}") from None
+            raise api.BadRequest(f"{FILE} cannot be written in {root}: {e}", code="binding_unwritable") from None
     with conn.transaction():
         if current is not None and current.crystal != crystal_id:
             conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), current.crystal))
@@ -346,7 +350,7 @@ def unbind(conn: psycopg.Connection, root, crystal, *, agent: str) -> dict:
         try:
             (Path(root) / FILE).unlink()
         except OSError as e:
-            raise api.BadRequest(f"{FILE} cannot be removed from {root}: {e}") from None
+            raise api.BadRequest(f"{FILE} cannot be removed from {root}: {e}", code="binding_unwritable") from None
     if _has(conn, "project_trust"):
         conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), crystal_id))
     return {"root": _key(root), "crystal": str(crystal_id), "removed": state == "removed", "file": state}

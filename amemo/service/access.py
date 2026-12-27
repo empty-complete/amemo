@@ -349,7 +349,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # своя визитка (net-12): черновик, «Показать», «Убрать»
     ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
     ("POST", f"{V}/people/me/remove"): LOC, ("POST", f"{V}/people/me/deny"): LOC,
-    ("DELETE", f"{V}/people/me/before"): LOC, ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,
+    ("DELETE", f"{V}/people/me/former"): LOC, ("DELETE", f"{V}/people/me/before"): LOC,
+    ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/people"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/people"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
@@ -371,7 +372,8 @@ HTTP: dict[tuple[str, str], Rule] = {
         ("POST", "/oauth/revoke"), ("GET", f"{V}/cloud-access"), ("POST", f"{V}/cloud-access/start"),
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
-        ("GET", f"{V}/cloud-access/grants"), ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
+        ("GET", f"{V}/cloud-access/grants"), ("PATCH", f"{V}/cloud-access/grants/{{id}}"),
+        ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
 }
 
 # Что интерфейс прячет на сервере команды: имя возможности → маршрут таблицы HTTP, который её даёт. Session.off — те
@@ -425,6 +427,17 @@ class Refusal:
     status: int
     code: str
     detail: str
+    reason: str | None = None       # расширение reason ответа
+
+    @property
+    def extra(self) -> dict:
+        return {"reason": self.reason} if self.reason else {}
+
+
+def _by_role(detail: str) -> Refusal:
+    """Отказ человеку: мала роль или дело чужое. Код тот же, что у «это делает человек, а не модель», — forbidden, его
+    знают программы 0.1.0a19; отличает их reason, и по нему экран выбирает слова."""
+    return Refusal(403, "forbidden", detail, reason="role")
 
 
 def route_of(app, scope) -> tuple[tuple[str, str] | None, dict]:
@@ -454,7 +467,7 @@ def decide(rule: Rule | None, principal: team.Principal | None, *, model: bool, 
         return Refusal(401, "auth_required", "sign-in is required: the header Authorization: Bearer <token>")
     have = ROLE.get(principal.role, NONE)
     if have < rule.role:
-        return Refusal(403, "forbidden", f"{what} needs the role {NAMES[rule.role]}; your role is {principal.role}")
+        return _by_role(f"{what} needs the role {NAMES[rule.role]}; your role is {principal.role}")
     if rule.person and model:
         return Refusal(403, "forbidden", f"{what} is done by the person, not by a model (X-Amemo-Agent)")
     return None
@@ -500,8 +513,9 @@ def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
     if need is None:
         return Refusal(403, "off_for_cloud", f"the tool {name} is not available to cloud chats")
     if need == CLOUD_WRITE and not write:
-        return Refusal(403, "insufficient_scope", f"the tool {name} writes: this cloud chat has read-only access; "
-                       "the person can reconnect it with write access")
+        return Refusal(403, "insufficient_scope", f"the tool {name} writes, and this cloud chat only reads. The person "
+                       "allows it in amemo, without a new sign-in: Settings → Connections, the switch «Read and write» "
+                       "at this chat («Настройки → Подключения», «Чтение и запись»)")
     return None
 
 
@@ -555,7 +569,7 @@ def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | No
         return None                                   # неверный id разберёт обработчик (400)
     row = conn.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()
     if row is None or row[0] != principal.person:
-        return Refusal(403, "forbidden", "a member reverts only their own batches; an administrator reverts any")
+        return _by_role("a member reverts only their own batches; an administrator reverts any")
     return None
 
 
@@ -571,7 +585,7 @@ def own_proposal(conn, principal: team.Principal, item_id) -> Refusal | None:
     row = conn.execute("SELECT details->>'person' FROM review_item WHERE id = %s AND reason = 'divergence' "
                        "AND details->>'proposal' = 'true'", (iid,)).fetchone()
     if row is None or row[0] != str(principal.person):
-        return Refusal(403, "forbidden", "a member withdraws only their own version; an administrator withdraws any")
+        return _by_role("a member withdraws only their own version; an administrator withdraws any")
     return None
 
 
@@ -586,7 +600,7 @@ def own_merge(conn, principal: team.Principal, merge_id) -> Refusal | None:
         return None                                   # неверный id разберёт обработчик (400)
     row = conn.execute("SELECT agent FROM record_merge WHERE id = %s", (mid,)).fetchone()
     if row is None or row[0] != principal.agent:
-        return Refusal(403, "forbidden", "a member undoes only their own merges; an administrator undoes any")
+        return _by_role("a member undoes only their own merges; an administrator undoes any")
     return None
 
 
@@ -604,7 +618,7 @@ def own_merge_record(conn, principal: team.Principal, ref) -> Refusal | None:
     row = conn.execute("SELECT agent FROM record_merge WHERE retired = %s AND undone_at IS NULL",
                        (rid,)).fetchone() if rid else None
     if row is None or row[0] != principal.agent:
-        return Refusal(403, "forbidden", "a member undoes only their own merges; an administrator undoes any")
+        return _by_role("a member undoes only their own merges; an administrator undoes any")
     return None
 
 

@@ -16,6 +16,7 @@ const base = {
   way: null,
   conflict: null,
   paste: null,
+  write: null,
 } satisfies Partial<Row>;
 
 const rows = (): Row[] => [

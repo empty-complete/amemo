@@ -48,7 +48,8 @@ def note_atom(label="@a", **kw) -> dict:
 
 
 def note_entity(label="@e") -> dict:
-    return entity(label, sources=[source_md(NOTE)])
+    """Объект другого вида, чем документ: источник без цитаты у карточки документа — её собственный файл."""
+    return entity(label, cls="project", sources=[source_md(NOTE)])
 
 
 def changed(kb, revision_id) -> list[tuple]:

@@ -19,7 +19,7 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 | `amemo_get(refs)` | Step 3: full records with body, sources, status and open items; up to 20 references per call |
 | `amemo_browse(query? \| ref?, revision?, crystal?)` | Find records, or open one with its neighbours |
 | `amemo_card(ref)` | Properties of a record by its kind's profile, `amem.card/2` |
-| `amemo_references(refs? \| keys? \| text?, style?, order?, language?, latin?, format?)` | A reference list, as the **List** window makes it, for the cards the records cite, for cite labels or for the labels `[@a]` and `\cite{a}` in a text. `style`: `elsevier-with-titles` (default), `elsevier-harvard`, `apa`, `ieee`, `nlm-citation-sequence`, `chicago-author-date`, `gost-2018`, `gost-2003`, `gost-2008`; another one answers `style_unknown`. `format: bibtex`, `ris` or `csl` gives the cards as a file, without paths |
+| `amemo_references(refs? \| keys? \| text?, style?, order?, language?, latin?, format?)` | A reference list, as the **List** window makes it, for the cards the records cite, for cite labels or for the labels `[@a]` and `\cite{a}` in a text. `style`: `elsevier-with-titles` (default), `elsevier-harvard`, `apa`, `ieee`, `nlm-citation-sequence`, `chicago-author-date`, `gost-2018`, `gost-2003`, `gost-2008`; another one answers `style_unknown`. `format: bibtex`, `ris` or `csl` gives the cards as a file, without paths; `missing` and `left` name what is not in it |
 | `amemo_document(ref?, pages?, cursor?)` | A document card: fields with their origin, open proposals, facts of the file. Page text only for a file under the documents folder or one ticked **For AI**: at most 5 pages and 20,000 characters a call, by default the first two and the last. Without `ref`: the next 20 draft cards to fill through `amemo_submit` |
 | `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through the automatic check. Without `crystal` it goes to the crystal the project is bound to (`.amemo.toml`), otherwise to the crystal for notes from agents (named **From AI** by default, «От AI» on a Russian screen; change it in Settings → Catalyst → Where notes go) |
 | `amemo_news(crystal?, topic?, limit?, everything?)` | What other people and their models did since the person last read the crystal; never marks it read |
@@ -262,7 +262,8 @@ Claude Code):
 
 In Settings → Catalyst choose the provider and the model: Claude (through Claude Code), OpenAI (through Codex) or
 OpenCode. The model is picked from the provider's list. In the chat the model has no tools; in background work it has
-only the amemo tools. `amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
+only the amemo tools. If OpenCode goes on without them, amemo starts it once more and then names the reason.
+`amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
 
 Settings → Catalyst lists each provider's accounts. **Claude Code sign-in** is the program's own sign-in on this
 computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from every Claude

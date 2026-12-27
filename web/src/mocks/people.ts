@@ -60,8 +60,11 @@ type Own = {
   id: string | null;
   draft: { about?: string; where?: string[]; was?: string[] };
   card: { name: string | null; about: string | null; at: string | null; gone: boolean } | null;
-  crystals: { remote: string; crystal: string; want: boolean; result: string | null }[];
+  /** former — only the card of a former id lies there: «старая визитка» */
+  crystals: { remote: string; crystal: string; want: boolean; result: string | null; former?: boolean }[];
   name_changed: boolean;
+  /** the removal is signed already: «Убрать» needs no password */
+  revocable?: boolean;
   /** the secret is locked: «Показать» without a password answers 409 key_needed */
   locked?: boolean;
   /** «Убрать» came with the password: the revocation is signed and reaches the others */
@@ -177,6 +180,7 @@ export const peopleHandlers = [
       );
     o.id = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
     o.card = { name: db.person.name, about: o.draft.about ?? null, at: "2026-12-24", gone: false };
+    o.revocable = true;
     for (const c of o.crystals) c.want = (o.draft.where ?? []).includes(c.remote);
     return HttpResponse.json(ownView());
   }),
@@ -202,10 +206,22 @@ export const peopleHandlers = [
     o.signed = !!body.opener;
     // a removal that waited for connection goes again with the same press and arrives
     for (const c of o.crystals) if (c.result === "remove" || c.result === "unshow") c.result = null;
+    for (const c of o.crystals) c.former = undefined;
     // a server kept the card: the revocation signed with the password goes to it again
     for (const c of o.crystals) if (c.result === "held" && body.opener?.password) c.result = "remove";
     if (o.card) o.card = { ...o.card, gone: true };
     for (const c of o.crystals) c.want = false;
+    return HttpResponse.json(ownView());
+  }),
+  // the card of a former id leaves one crystal: the first press meets no connection, the same press again arrives
+  http.delete("/api/v1/people/me/former", async ({ request }) => {
+    const { remote } = (await request.json()) as { remote: string };
+    for (const c of peopleMock.own.crystals) {
+      if (c.remote !== remote || c.want) continue;
+      const again = c.result === "remove" || c.result === "unshow";
+      if (again) Object.assign(c, { result: null, former: undefined });
+      else if (c.former) c.result = "unshow";
+    }
     return HttpResponse.json(ownView());
   }),
   // like the service: q reads the name, «Имя у меня» and «О себе» of everybody, limit cuts the rows, not the counts

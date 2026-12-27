@@ -66,8 +66,8 @@ STATE = """CASE
   WHEN o.kind <> 'file' THEN NULL
   WHEN EXISTS (SELECT 1 FROM object_copy c WHERE c.digest = v.digest) THEN 'copy'
   WHEN EXISTS (SELECT 1 FROM object_held h WHERE h.digest = v.digest) THEN 'no_place'
-  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path' AND p.gone_at IS NULL)
-    THEN 'in_place'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.n = v.n AND p.kind = 'path'
+      AND p.gone_at IS NULL) THEN 'in_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'zotero' AND p.gone_at IS NULL)
     THEN 'in_zotero'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind IN ('path', 'zotero'))
@@ -87,8 +87,9 @@ RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current
 
 # Строки двух родов. Карточка, старая запись document и редакция без текущей edition_of (5.9): объект — первый
 # собственный источник-файл. Облачная копия своей карточки (cards.publish_copy) и вторая облачная версия одной
-# карточки строкой не идут ({shown} — shown): одна работа — одна строка (глава 3). cloud — карточка облачного
-# кристалла: её статус ставит сервер, «Верно» у неё нет (5.7).
+# карточки строкой не идут ({shown} — shown): одна работа — одна строка (глава 3). version — версия файла сейчас
+# (cards.present_sql): файл, изменённый на своём месте, — тот же файл карточки. cloud — карточка облачного кристалла:
+# её статус ставит сервер, «Верно» у неё нет (5.7).
 ROWS = """
 WITH held AS (""" + HELD + """), attached AS (""" + ATTACHED + """),
 d AS (
@@ -97,13 +98,15 @@ d AS (
     r.payload->'bib' AS bib, a.status AS status, r.payload ? 'bib' AS is_card,
     EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) AS cloud
   FROM atom a JOIN atom_current r ON r.atom_id = a.id
-  LEFT JOIN LATERAL (SELECT s.object_id, s.object_version FROM source s WHERE s.atom_revision_id = r.id
+  LEFT JOIN LATERAL (SELECT s.object_id, """ + cards.present_sql("s.object_id", "s.object_version") + """
+      AS object_version FROM source s WHERE s.atom_revision_id = r.id
     AND s.quote IS NULL AND s.object_id IS NOT NULL ORDER BY s.position LIMIT 1) own ON true
   WHERE (a.kind = 'document' OR (a.kind = 'edition' AND NOT EXISTS (SELECT 1 FROM edition e
       JOIN atom ea ON ea.id = e.edition_of WHERE e.atom_id = a.id AND ea.status <> ALL(%(retired)s))))
     AND a.status <> ALL(%(retired)s) AND {atoms} AND ({shown} OR {only_here})
   UNION ALL
-  SELECT o.id, NULL, o.id, (SELECT max(n) FROM object_version mv WHERE mv.object_id = o.id),
+  SELECT o.id, NULL, o.id, """ + cards.present_sql(
+      "o.id", "(SELECT max(mv.n) FROM object_version mv WHERE mv.object_id = o.id)") + """,
     coalesce(o.original_name, o.url, ''), NULL, NULL, false, false
   FROM object o
   WHERE o.id NOT IN (SELECT object_id FROM held)
@@ -264,7 +267,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
         raise Refused("invalid_filter", 422)
     q = " ".join((q or "").split())
     if len(q) > 200:
-        raise Refused("invalid_query", 422)
+        raise Refused("too_long", 422)
     n = _limit(limit)
     args: dict = {"retired": RETIRED, "limit": n + 1, "link_files": list(LINK_FILES)}
     where = ["true"]
@@ -340,8 +343,9 @@ def card(conn, store, oid) -> dict | None:
         got = conn.execute(
             "SELECT o.id, o.kind, coalesce(o.original_name, o.url, ''), v.n, v.size, v.digest, f.pages "
             "FROM object o JOIN object_version v ON v.object_id = o.id LEFT JOIN object_facts f ON f.digest = v.digest "
-            "WHERE o.id = %s AND v.n = coalesce(%s, (SELECT max(n) FROM object_version WHERE object_id = o.id))",
-            (obj[4:], ref.get("object_version"))).fetchone()
+            "WHERE o.id = %(o)s AND v.n = coalesce(" + cards.present_sql("o.id", "%(n)s::integer")
+            + ", (SELECT max(n) FROM object_version WHERE object_id = o.id))",
+            {"o": obj[4:], "n": ref.get("object_version")}).fetchone()
         if got is None:
             continue
         object_id, kind, name, n, size, digest, pages = got

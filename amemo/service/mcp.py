@@ -32,6 +32,7 @@ scope["user"], SDK запоминает на initialize и чужому вход
 (их отвергает SDK до инструмента) — тоже isError с problem+json bad_request (_Server.call_tool). Явные amemo_search и amemo_similar пишут
 строку журнала запросов (amemo/journal.py), как /search службы.
 """
+import base64
 import collections
 import contextlib
 import hashlib
@@ -43,6 +44,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from importlib import resources
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -52,7 +54,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp_types import CallToolResult, TextContent, ToolAnnotations
+from mcp_types import CallToolResult, Icon, TextContent, ToolAnnotations
 from psycopg.pq import TransactionStatus
 from pydantic import Field, ValidationError
 from starlette.datastructures import Headers
@@ -63,6 +65,7 @@ from .. import __version__, api, identity, journal, private, tasks, updates, use
 from .. import lang as lang_
 from .. import settings as settings_
 from ..agents import hook_tool, seen
+from ..agents.cowork import HOMEPAGE
 from ..ids import uuid7
 from . import mcp_explorer, mcp_skills, problems
 
@@ -463,10 +466,19 @@ def _quiet_root_logger():
         root.removeHandler(stub)
 
 
+def _icon() -> Icon:
+    """Значок amemo у панели в чате: web/public/favicon.svg, снятый в PNG 64×64. Ссылку и SVG Claude не берёт, а
+    протокол 2026-07-28 повторяет serverInfo в каждом ответе, поэтому картинка мала."""
+    raw = (resources.files("amemo.service") / "icon.png").read_bytes()
+    return Icon(src="data:image/png;base64," + base64.b64encode(raw).decode("ascii"), mime_type="image/png",
+                sizes=["64x64"])
+
+
 def build(runtime: Runtime) -> MCPServer:
     """Сервер MCP с инструментами amemo_* над runtime."""
     with _quiet_root_logger():
-        server = _Server("amemo", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING",
+        server = _Server("amemo", title="amemo", version=__version__, website_url=HOMEPAGE, icons=[_icon()],
+                         instructions=INSTRUCTIONS, log_level="WARNING",
                          warn_on_duplicate_tools=True, extensions=[mcp_skills.Skills()])
     mcp_skills.add_prompts(server)          # команды плагина — подсказки сервера (тонкий плагин)
 
@@ -657,10 +669,11 @@ def build(runtime: Runtime) -> MCPServer:
                 from .. import exchange, reference_list
                 source = {k: v for k, v in (("refs", refs), ("keys", keys), ("text", text)) if v}
                 try:
-                    out, count = exchange.text_of(conn, source, format)
+                    out, count, apart = exchange.text_of(conn, source, format)
                 except exchange.ExchangeError as e:
                     raise http_references._refuse(reference_list.ListError(e.code, str(e), **e.details)) from None
-                return {"format": format, "text": out, "count": count}
+                return {"format": format, "text": out, "count": count, "missing": apart["missing"],
+                        "left": apart["left"]}
             body = {"refs": refs, "keys": keys, "text": text, "style": style or "elsevier-with-titles",
                     "order": order, "language": language, "latin": latin}
             try:

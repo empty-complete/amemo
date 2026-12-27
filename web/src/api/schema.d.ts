@@ -134,7 +134,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print; 413 too_large — more than 20 000 refs or keys. Off on a team server */
         post: operations["makeReferenceList"];
         delete?: never;
         options?: never;
@@ -220,7 +220,7 @@ export interface paths {
         /** The remembered export files, newest first. Only the person of this amemo; off on a team server */
         get: operations["listExportFiles"];
         put?: never;
-        /** Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo */
+        /** Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. At most 100 files are remembered: then 409 export_full. Only the person of this amemo */
         post: operations["rememberExportFile"];
         delete?: never;
         options?: never;
@@ -649,7 +649,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found; the person accepts them by documentFindApply. */
+        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found, or have every quote the records took from it; the person accepts them by documentFindApply. */
         post: operations["documentFind"];
         delete?: never;
         options?: never;
@@ -1549,7 +1549,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The collections of the personal Zotero library, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
+        /** The collections of the personal Zotero library and the groups of the person, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
         get: operations["getZoteroCollections"];
         put?: never;
         post?: never;
@@ -1568,7 +1568,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pick collections, or the whole library (whole: true clears the picked collections). Sends Zotero nothing. Only the person of the app; off on a team server */
+        /** Pick collections, or the whole library (whole: true clears the picked collections), and tick groups; what is not sent stays as it was. Sends Zotero nothing. Only the person of the app; off on a team server */
         post: operations["pickZotero"];
         delete?: never;
         options?: never;
@@ -2262,9 +2262,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server */
+        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body, else the one signed at «Show» is taken (OwnCard: revocable); without it a threshold stays here and the servers drop the card by the token. The old cards of former ids go with it. A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server */
         post: operations["removeOwnCard"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/me/former": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Remove» at «old card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange; a removal that already waits for a crystal in brief goes there again. no-store. Only the person of the app; off on a team server */
+        delete: operations["removeFormerCard"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3942,8 +3959,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Снова попробовать откатившееся обновление (без тела); только человек (person:) с правом записи
-         * @description Снимает метку отката (rolled_back): версия пробуется снова. Откатило приложение для Windows — метка снимается в его state.json, и служба завершается: приложение поднимает её заново и переходит на свой комплект. Откатила служба — версия уходит из списка не вставших, затем проверка релизов. Отката нет — 409 no_update.
+         * Снова попробовать обновление, которое не встало (без тела); только человек (person:) с правом записи
+         * @description Снимает метку (rolled_back): версия пробуется снова. Метка приложения для Windows — в его state.json, и служба завершается: приложение поднимает её заново и переходит на свой комплект. Метка службы — версия уходит из списка не вставших, затем проверка релизов. Метки нет — 409 no_update.
          */
         post: operations["retryUpdate"];
         delete?: never;
@@ -3999,7 +4016,7 @@ export interface paths {
         };
         /**
          * Usage of each signed-in provider account against its limits; only the signed-in vault owner.
-         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again.
+         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3 seconds; one that is still silent is read on in the background and stands as reading.
          */
         get: operations["getProviderUsage"];
         put?: never;
@@ -6579,7 +6596,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code */
+        /** Sign-ins of cloud chats that wait for the person's decision; the confirm code comes only with the approval */
         get: operations["listCloudSignIns"];
         put?: never;
         post?: never;
@@ -6598,7 +6615,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person */
+        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person */
         post: operations["decideCloudSignIn"];
         delete?: never;
         options?: never;
@@ -6637,7 +6654,8 @@ export interface paths {
         delete: operations["revokeCloudGrant"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person */
+        patch: operations["changeCloudGrant"];
         trace?: never;
     };
     "/records/{ref}/versions": {
@@ -6920,6 +6938,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The quotes of the records from the files of the card that are not found here, looked for word for word in the stored text of the files just added. Absent when there is nothing to say: no such quotes, or the new file has no text. No verdict of a source changes */
+        QuotesFound: {
+            found: number;
+            total: number;
+        };
         FarList: {
             items: {
                 /** Format: uuid */
@@ -7522,6 +7545,8 @@ export interface components {
                  * @enum {string}
                  */
                 state?: "in_place" | "no_place";
+                /** @description With no_place: not every folder was searched, a limit stopped it */
+                cut?: boolean;
             }[];
             refused: {
                 name: string;
@@ -8203,7 +8228,6 @@ export interface components {
             name_unverified: boolean;
             /** @description The host of the client's metadata document; null for a registered client */
             client_host: string | null;
-            write_requested: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -8796,10 +8820,15 @@ export interface components {
             amemo_version: string;
             last_seen: string | null;
             actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check" | "disconnect")[];
-            /** @enum {string|null} */
-            reason: "needs_cloud" | "no_mcp" | null;
+            /**
+             * @description Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready
+             * @enum {string|null}
+             */
+            reason: "needs_cloud" | "address_wait" | "no_mcp" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
             paste: string | null;
+            /** @description A connected cloud chat: true — reads and writes, false — only reads; null for every other row */
+            write: boolean | null;
             /** @description two descriptions of amemo: the person's and amemo's, shown before a replace */
             conflict: null | {
                 theirs: string;
@@ -8826,7 +8855,7 @@ export interface components {
         ZoteroSendChoice: {
             /** @description Карточки документов; без поля — все */
             records?: string[];
-            /** @description user или group:<id> */
+            /** @description Только user: отправка в группу не в этом выпуске */
             library?: string;
             /** @enum {string} */
             files?: "stored" | "linked" | "none";
@@ -8834,6 +8863,8 @@ export interface components {
         ZoteroSent: {
             created?: number;
             there?: number;
+            /** @description Сколько файлов ушло по «Передать файлы», «Ссылками» или «Без файлов» */
+            files?: number;
             not_sent: number;
             not_linked: number;
             /** @description Zotero запомнил разрешение: видна «Передать файлы» */
@@ -8863,6 +8894,8 @@ export interface components {
             groups: {
                 library: string;
                 enabled: boolean;
+                /** Format: date-time */
+                read_at: string | null;
             }[];
             job: null | {
                 /** Format: uuid */
@@ -8972,12 +9005,13 @@ export interface components {
             ru?: string;
             en?: string;
         };
-        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок…) */
+        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
         Problem: {
             type: string;
             title: string;
             status: number;
             detail?: string;
+            /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows */
             code?: string;
             /** @description у check_rejected — все замечания отчёта */
             issues?: components["schemas"]["CheckIssue"][];
@@ -9287,6 +9321,8 @@ export interface components {
                  * @description The crystal of this connection
                  */
                 crystal_id?: string | null;
+                /** @description A card shown with a former own id lies there and the new one does not: «old card» with «Remove» (DELETE /people/me/former); with result unshow its removal waits for connection */
+                former?: boolean;
             }[];
             name_changed: boolean;
             /** @description Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF» */
@@ -9298,6 +9334,8 @@ export interface components {
             proven?: string[];
             /** @description Cards that name the own id as former: «Claim to be you: 2» */
             claims?: number;
+            /** @description The revocation of this card is signed already (at «Show», kept on this computer only): «Remove» reaches everybody without a password */
+            revocable?: boolean;
         };
         PeopleSettings: {
             pass?: boolean;
@@ -9839,7 +9877,7 @@ export interface components {
             revision: string | null;
             /** @description The text that leaves: without import and origin fields of provenance */
             body: Record<string, never>;
-            /** @description Fields that do not leave, such as provenance.import_path */
+            /** @description Fields that do not leave, such as provenance.import_path; folder — the own folder of the record: it comes back with it */
             removed: string[];
             /** @description Why the record may not leave; empty — it may */
             refused: ("private_record" | "person_record" | "private_mark" | "personal_reference" | "no_record")[];
@@ -10720,6 +10758,8 @@ export interface components {
                 label: string;
                 part: string | null;
                 short: string;
+                /** @description A card of a cloud crystal: it takes no pages and no file from here; absent for an own card */
+                cloud?: boolean;
             }[];
             /** @description У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API */
             zotero?: {
@@ -11234,10 +11274,10 @@ export interface components {
             name: string;
             client: string;
             /**
-             * @description unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+             * @description unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read); reading — the client has not answered yet (windows are the last read), ask again in a few seconds
              * @enum {string}
              */
-            state: "ok" | "unsupported" | "unavailable";
+            state: "ok" | "unsupported" | "unavailable" | "reading";
             windows: {
                 /**
                  * @description session — the short window (5 hours); week — the weekly window; model — the weekly window of one model (scope)
@@ -11570,7 +11610,7 @@ export interface components {
             checked_at: string | null;
             /** @description Словами: что произошло и что делать */
             message: string;
-            /** @description Обновление до версии новее текущей откатилось, и причина — ошибка, с которой упала установка; null — такого нет. by: app — откатило приложение для Windows (метка skipped_runtime в его state.json), service — сама служба (версия в списке не вставших). POST /updates/retry снимает метку. */
+            /** @description Обновление до версии новее текущей не встало, и причина — ошибка, с которой упал его шаг (бэкап, загрузка, установка); null — такого нет. by: app — приложение для Windows (метка skipped_runtime в его state.json), service — сама служба (версия в списке не вставших). POST /updates/retry снимает метку. */
             rolled_back?: {
                 version: string;
                 /** @description Ошибка установки как есть (текст службы или приложения) */
@@ -12469,6 +12509,12 @@ export interface components {
             name: string;
             mime: string;
             count: number;
+            /** @description Labels of the text that no card has; absent when none */
+            missing?: string[];
+            /** @description Names of the cited files whose work is not in the export; absent when none */
+            left?: string[];
+            /** @description With paths: cards with a file of their own that went out without a path; absent when none */
+            no_path?: number;
         };
         ImportUnread: {
             /** @description the line of the file where the entry starts (CSL-JSON: the number of the item) */
@@ -12527,6 +12573,12 @@ export interface components {
             written_at?: string | null;
             /** @description false — this computer cannot reach the folder (another side) */
             reachable: boolean;
+            /** @description When the file was written now: labels of the text that no card has; absent when none */
+            missing?: string[];
+            /** @description When the file was written now: names of the cited files whose work is not in the export; absent when none */
+            left?: string[];
+            /** @description When the file was written now with paths: cards with a file of their own that went out without a path; absent when none */
+            no_path?: number;
         };
         StyleTableChange: {
             styles: components["schemas"]["ReferenceStyle"][];
@@ -13779,6 +13831,7 @@ export interface operations {
                     "application/json": {
                         /** @description false — the card already had this file */
                         added: boolean;
+                        quotes?: components["schemas"]["QuotesFound"];
                     };
                 };
             };
@@ -14031,7 +14084,7 @@ export interface operations {
                         found?: number;
                         /** @description Documents that were not found (lit-9) */
                         total?: number;
-                        /** @description The search of a held file stopped at the limit of a folder: a narrower folder is needed */
+                        /** @description The search stopped at a limit (entries of the folder, time), or only the first files of other are offered: a narrower folder is needed */
                         cut?: boolean;
                         /** @description «Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour */
                         other?: {
@@ -14071,6 +14124,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         added: number;
+                        quotes?: components["schemas"]["QuotesFound"];
                     };
                 };
             };
@@ -14173,6 +14227,8 @@ export interface operations {
                     "application/json": {
                         not_found: number;
                         changed: number;
+                        /** @description Files are not found and not every folder was searched, a limit stopped it */
+                        cut?: boolean;
                     };
                 };
             };
@@ -15592,6 +15648,8 @@ export interface operations {
                     enabled?: boolean;
                     picked?: string[];
                     whole?: boolean;
+                    /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
+                    groups?: string[];
                     /** @description the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
                     notes?: boolean;
                 };
@@ -15631,6 +15689,11 @@ export interface operations {
                             name: string;
                             parent: string | null;
                         }[];
+                        /** @description By name; null — Zotero did not give them, the collections still stand */
+                        groups: {
+                            library: string;
+                            name: string;
+                        }[] | null;
                     };
                 };
             };
@@ -15649,6 +15712,8 @@ export interface operations {
                 "application/json": {
                     picked?: string[];
                     whole?: boolean;
+                    /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
+                    groups?: string[];
                 };
             };
         };
@@ -16463,8 +16528,6 @@ export interface operations {
                 "application/json": {
                     /** @description The one-time value of POST /identity/window */
                     window: string;
-                    /** @description Only these crystals; none — all */
-                    crystals?: string[];
                     opener?: components["schemas"]["KeyOpener"];
                 };
             };
@@ -16991,6 +17054,36 @@ export interface operations {
             content: {
                 "application/json": {
                     opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCard"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeFormerCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    remote: string;
                 };
             };
         };
@@ -19176,6 +19269,14 @@ export interface operations {
                             before: string;
                             after: string;
                         };
+                        /** @description Only when the file of the quote is not found here: another file of the same card, which is here and has the quote word for word. The verdict of the source stays about its own file */
+                        other?: {
+                            /** Format: uuid */
+                            object: string;
+                            version: number;
+                            page: number;
+                            name: string;
+                        };
                     };
                 };
             };
@@ -19244,6 +19345,18 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": string;
+                };
+            };
+            /** @description The file is not here. A plain line for a tab of the browser and for a file of a cloud crystal */
+            404: {
+                headers: {
+                    /** @description A limit stopped the search for the moved file, as the extension cut of the problem says: HEAD has no body */
+                    "X-Amemo-Cut"?: "1";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                    "text/plain": string;
                 };
             };
             default: components["responses"]["Problem"];
@@ -22653,7 +22766,7 @@ export interface operations {
                     name?: string;
                     note?: string;
                     via?: string;
-                    /** @description To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); any other id — as without a proof */
+                    /** @description To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); by any other id — an author of records here is named as a claim (proven: false), anybody else as without a proof */
                     proof?: {
                         join?: Record<string, never>;
                         keys?: Record<string, never>[];
@@ -25566,7 +25679,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         requests: components["schemas"]["CloudSignIn"][];
-                        /** @description The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records */
+                        /** @description The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records */
                         crystals: {
                             id: string;
                             name: string;
@@ -25594,7 +25707,7 @@ export interface operations {
                     /** @enum {string} */
                     decision: "approve" | "deny";
                     write?: boolean;
-                    /** @description The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals */
+                    /** @description The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed */
                     crystals?: string[];
                 };
             };
@@ -25660,6 +25773,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeCloudGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true — read and write; false — read only */
+                    write?: boolean;
+                    /** @description The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals */
+                    crystals?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudGrant"];
+                };
             };
             default: components["responses"]["Problem"];
         };

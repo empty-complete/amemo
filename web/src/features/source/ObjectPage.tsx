@@ -17,6 +17,7 @@ import { useCopy } from "../../ui/useCopy";
 import { FileBlock } from "../documents/FileBlock";
 import { fileVersion } from "../documents/fileVersion";
 import { Highlights } from "../documents/Highlights";
+import { useLook } from "../documents/useLook";
 import { Body } from "../record/Body";
 import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
@@ -136,6 +137,9 @@ function ObjectView_({ o }: { o: Obj }) {
   // file that a cloud drive keeps only online waits for «Открыть»: a preview would start its download
   const online = last?.state === "not_downloaded";
   const file = last && last.state !== "not_found" && !online ? last : undefined;
+  const look = useLook(o.id, last?.n ?? 1, own && last?.state === "not_found");
+  // «Файла здесь нет» is said after the owner's look; until it is known who reads, nobody has looked
+  const looking = last?.state === "not_found" && (session.isLoading || look.isLoading);
   const path = o.logical_paths?.[0] ?? o.url ?? null;
   const cited = o.cited_by ?? [];
   const ranges: CitedRange[] = useMemo(
@@ -246,7 +250,8 @@ function ObjectView_({ o }: { o: Obj }) {
 
         <section className="widget" aria-label={t("source.preview")}>
           <h2>{t("source.preview")}</h2>
-          {last && !file && (
+          {looking && <RegionState state="loading" />}
+          {last && !file && !looking && (
             <p className="muted">{t(online ? "source.state.not_downloaded" : "source.state.not_here")}</p>
           )}
           {file && kind === "pdf" ? (

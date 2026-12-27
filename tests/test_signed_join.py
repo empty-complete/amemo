@@ -234,9 +234,36 @@ def test_an_active_member_who_asks_is_here_already(kb, world):
     assert (e.value.code, e.value.status) == ("member", 409) and _rows(kb) == []
 
 
-def test_an_id_that_is_not_accepted_leaves_the_request_unsigned(kb, world):
-    """Naming the uid of a member with an own key says nothing: «Называет себя: Анна», no uid, no «Вы уже здесь»."""
-    _ask(kb, world, world["member"]["uid"], Who(64))
+@pytest.mark.parametrize("state", ["bundle", "stranger", "service"])
+def test_an_id_that_is_not_accepted_only_claims_the_author_and_one_answer_lets_them_in(kb, world, state):
+    """A server made again from a bundle holds only ids of the bundle: the row is «Называет себя автором N записей» at
+    once, and after «Это автор» the same code joins at the first «Подключить», without a second round."""
+    olga, who = _author(kb, 69)
+    if state == "bundle":
+        kb.execute("UPDATE person_key SET by = 'import' WHERE id = %s", (who.id,))
+    if state == "service":                                    # a person of the server: an agent, but no member
+        kb.execute("INSERT INTO agent (id) VALUES ('person:olga')")
+        kb.execute("UPDATE person SET agent = 'person:olga' WHERE uid = %s", (olga,))
+    signer = who if state == "bundle" else Who(70)
+    code, _, out = _ask(kb, world, olga, signer)
+    assert out == {"state": "waiting"}                        # the asker learns nothing of what the server knows
+    (row,) = _rows(kb)
+    assert (row["name"], row["uid"], row["known"], row["proven"]) == ("Анна", str(olga), "author", False)
+    with pytest.raises(asks.AskError):                        # a claim is not taken for a new person
+        asks.answer(kb, row["id"], {"accept": True, "role": "member"}, actor=_admin(world))
+    asks.answer(kb, row["id"], {"accept": True, "role": "member", "as": "author"}, actor=_admin(world))
+    came = _join(kb, code, olga, _proof(kb, olga, signer, code))
+    assert (came["member"]["uid"], came["member"]["role"]) == (str(olga), "member") and _rows(kb) == []
+
+
+@pytest.mark.parametrize("state", ["member", "removed"])
+def test_an_id_that_is_not_accepted_names_no_member(kb, world, state):
+    """Naming the uid of a member with an own key says nothing: «Называет себя: Анна», no uid, no «Вы уже здесь». A
+    removed one stays unnamed too."""
+    boris = world["member"]["uid"]
+    if state == "removed":
+        team.remove(kb, boris, actor=_admin(world))
+    _ask(kb, world, boris, Who(64))
     (row,) = _rows(kb)
     assert "uid" not in row and "proven" not in row
 

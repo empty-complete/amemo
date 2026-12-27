@@ -4,8 +4,10 @@ POST /documents/add с телом application/octet-stream (?name=…&source=dro
 выбранного в браузере файла: amemo ищет файл на диске или придерживает байты (amemo/held.py).
 POST /documents/find — «Указать папку»: билет окна выбора (вид folder) или путь папки человека; придержанные
   файлы, найденные там, получают место. С object (файл, у которого нажали «Найти») — и второй шаг: other, файлы той же
-  работы по DOI (moved.same_work). Путей в ответе нет: служба помнит предложенные файлы час по их id.
-POST /documents/find/apply — «Принять»: {ids} из other → файлы становятся файлами своих карточек: {"added": 1}.
+  работы по DOI и по цитатам записей (moved.same_work). Путей в ответе нет: служба помнит предложенные файлы час по их
+  id.
+POST /documents/find/apply — «Принять»: {ids} из other → файлы становятся файлами своих карточек: {"added": 1}; quotes —
+  сколько цитат из потерянных файлов этих карточек стоит в новых (same_quotes.compare).
 POST /documents/held/save — «Сохранить»: придержанные байты → «Загрузки» папки документов.
 DELETE /documents/held/{digest} — «Удалить»: стереть придержанные байты; файл, который цитируют записи, — 409
   records с числом записей.
@@ -20,7 +22,7 @@ from pathlib import Path
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import cards_fill, held, lang, lookup, moved, objects, places, team, visibility
+from .. import cards_fill, held, lang, lookup, moved, objects, places, same_quotes, team, visibility
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from . import problems, session, tickets
@@ -142,11 +144,15 @@ async def endpoint(request):
             bound = held.bind_folder(conn, store, Path(folder), agent=agent, cut=cut)
             # «Найти» (lit-9): documents that are not found, by their fingerprint: «Найдено 214 из 230»
             left: list = []
-            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left)
+            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left, cut=cut)
             other = []
-            if also is not None:                # the second step (6.5): files that name the DOI of their card
-                works = moved.same_work(conn, Path(folder), left, forbidden=_forbidden(settings), cut=cut)
+            if also is not None:                # the second step (6.5): files with the DOI or the quotes of their card
+                works = moved.same_work(conn, Path(folder), left, first=also, forbidden=_forbidden(settings), cut=cut)
+                if len(works) > OFFERS:
+                    cut.append(True)
                 other = _offer(conn, works[:OFFERS])
+                if len(works) > OFFERS:         # the rest is not offered: a narrower folder shows it
+                    cut.append(True)
             return {"bound": bound, "found": found, "total": total, "cut": bool(cut),
                     **({"other": other} if other else {})}
         if path.endswith("/save"):
@@ -183,21 +189,24 @@ async def apply_endpoint(request):
         if team.initialised(conn):
             raise Refused("unavailable", 403)
         store = request.app.state.store
-        added, failed = 0, None
+        added: dict[str, list] = {}             # card → its new files
+        failed = None
         with visibility.using([row[0] for row in conn.execute("SELECT id FROM crystal")]):
             for offer in offers:
                 try:
                     file = places.allowed(str(offer["file"]), forbidden=_forbidden(settings))
-                    added += moved.accept_work(conn, store, file, offer["digest"], offer["card"], agent=agent)
+                    got = moved.accept_work(conn, store, file, offer["digest"], offer["card"], agent=agent)
+                    if got is not None:
+                        added.setdefault(offer["card"], []).append(got)
                 except places.PathRefused as e:
                     failed = failed or Refused(e.code, 422)
                 except objects.ObjectError as e:
                     failed = failed or Refused(e.code or "not_readable", 422)
                 except (Refused, moved.MovedError) as e:
                     failed = failed or e
-        if failed is not None and not added:
-            raise failed
-        return {"added": added}
+            if failed is not None and not added:
+                raise failed
+            return {"added": sum(map(len, added.values())), **same_quotes.counted(conn, store, added)}
 
     try:
         result = await _call(request, call)

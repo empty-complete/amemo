@@ -10,7 +10,9 @@ import { errorText, LocalError } from "../../../api/errors";
 import { FileButton } from "../../../ui/FileButton";
 import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
+import { landOwnSaves } from "../../write/afterOwnSaves";
 import { addBytes } from "../addBytes";
+import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
 
 type Chosen = { ticket: string } | { paths: string[] };
@@ -30,12 +32,13 @@ export function AnotherFile({ card, known }: { card: string; known?: Chosen }) {
       const [file] = added;
       if (!file) throw new LocalError(t("error.code.not_readable"));
       const body = { object: file.id, version: file.version };
+      await landOwnSaves(`atm:${card}`);
       return data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
     },
     onError: () => setGiven(undefined),
     // the card has a new revision, and the spare card of the file may have joined it
     onSettled: () => {
-      for (const key of ["record", "object", "document-card", "documents", "card-records"])
+      for (const key of ["record", "object", "document-card", "documents", "card-records", "around"])
         void client.invalidateQueries({ queryKey: [key] });
     },
   });
@@ -49,7 +52,13 @@ export function AnotherFile({ card, known }: { card: string; known?: Chosen }) {
       else throw e;
     }
   };
-  if (add.data) return <p role="status">{t("docs.added", { count: add.data.added ? 1 : 0 })}</p>;
+  if (add.data)
+    return (
+      <>
+        <p role="status">{t("docs.added", { count: add.data.added ? 1 : 0 })}</p>
+        <QuotesFound quotes={add.data.quotes} />
+      </>
+    );
   return (
     <>
       {given || inDesktop() ? (

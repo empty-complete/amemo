@@ -11,6 +11,7 @@ import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { IconButton } from "../../../ui/IconButton";
 import { Icon } from "../../../ui/icons";
+import { landOwnSaves } from "../../write/afterOwnSaves";
 import { DATES, dateText, fieldKey, languageName, NAMES, names, parseField, plainText } from "./bib";
 import { NamesView } from "./Names";
 import "../i18n/load";
@@ -129,8 +130,10 @@ export function Proposals({ card, code, onChanged }: { card: string; code: strin
     onChanged();
   };
   const accept = useMutation({
-    mutationFn: async (items: Accept[]) =>
-      data(await api.POST("/documents/proposals/accept", { body: { items } })),
+    mutationFn: async (items: Accept[]) => {
+      await landOwnSaves(`atm:${card}`);
+      return data(await api.POST("/documents/proposals/accept", { body: { items } }));
+    },
     onSuccess: done,
   });
   const decline = useMutation({

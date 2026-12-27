@@ -51,6 +51,45 @@ test("the answer of «Найти» stays after the file it found is bound", asyn
   expect(screen.getByText("Найдено 1 из 3")).toBeTruthy();
 });
 
+test("«Ещё файл» stays for an own card of a file sent to a cloud, not for a cloud card", async () => {
+  server.use(
+    http.post("*/api/v1/objects/:id/versions/:n/place", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "other", status: 409, code: "other_file" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const cloud = {
+    crystal: "Лаборатория",
+    crystal_id: "0190a000-0000-7000-8000-000000000001",
+    remote: "lab",
+    stored: false,
+    mine: true,
+    sender: null,
+    may_take_back: false,
+    cached: false,
+    taken: 0,
+  };
+  const id = "atm:0190a000-0000-7000-8000-0000000000c1";
+  const card = { id, label: "Работа", part: null, short: "Работа" };
+  const user = userEvent.setup();
+  const locate = async (o: ObjectView) => {
+    const page = await renderWithApp(<FileBlock o={o} type="PDF" owner />);
+    await user.click(await screen.findByRole("button", { name: ru.docs.file.do.locate }));
+    await user.type(screen.getByLabelText(ru.docs.path), "/home/me/b.pdf");
+    await user.click(screen.getAllByRole("button", { name: ru.docs.file.do.locate }).at(-1) as HTMLElement);
+    await screen.findByText(ru.docs.file.other);
+    return page;
+  };
+  const own = await locate({ ...view("not_found"), cloud, cards: [card] });
+  // beside «Это другой файл.» and in the block of the cards
+  expect(screen.getAllByRole("button", { name: ru.docs.file.do.another_file })).toHaveLength(2);
+  own.unmount();
+  await locate({ ...view("not_found"), cloud: { ...cloud, mine: false }, cards: [{ ...card, cloud: true }] });
+  expect(screen.queryByRole("button", { name: ru.docs.file.do.another_file })).toBeNull();
+});
+
 test("«Найти» offers other files of the same work: the only one of a card is ticked, «Принять» adds the ticked", async () => {
   const asked: unknown[] = [];
   const offer = (n: number, card: number, name: string) => ({
@@ -67,7 +106,7 @@ test("«Найти» offers other files of the same work: the only one of a card
     }),
     http.post("*/api/v1/documents/find/apply", async ({ request }) => {
       asked.push(await request.json());
-      return HttpResponse.json({ added: 2 });
+      return HttpResponse.json({ added: 2, quotes: { found: 7, total: 9 } });
     }),
   );
   await renderWithApp(<Page />);
@@ -83,6 +122,7 @@ test("«Найти» offers other files of the same work: the only one of a card
   await user.click(within(group).getByRole("checkbox", { name: "snow.pdf · Работа 2" }));
   await user.click(within(group).getByRole("button", { name: "Принять" }));
   expect(await screen.findByText("Добавлено: 2")).toBeTruthy();
+  expect(screen.getByText("Цитаты: 7 из 9")).toBeTruthy();
   expect(asked.at(-1)).toEqual({ ids: [offer(1, 1, "").id, offer(2, 2, "").id] });
   expect(screen.queryByRole("group", { name: "Другой файл той же работы" })).toBeNull();
 });

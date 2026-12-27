@@ -59,12 +59,24 @@
   grid-template-rows: auto minmax(0, 1fr);
 }
 /* in a low window a long quote does not squeeze the view to a strip: the view keeps its height, the panel scrolls */
-.srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview)) {
+.srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview, .srcpanel__other)) {
   grid-template-rows: auto minmax(19rem, 1fr) auto;
 }
 /* .tabs: the sheets of a table */
 .srcpanel:has(> .srcpanel__view > :is(.textfrag, .mdfile, .tabs)) {
   grid-template-rows: auto minmax(10rem, 1fr) auto;
+}
+.srcpanel__other {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-xs);
+  margin-top: var(--s-sm);
+}
+.srcpanel__other > p {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  flex-wrap: wrap;
 }
 .srcpanel__foot {
   display: flex;

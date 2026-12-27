@@ -399,11 +399,12 @@ def _edition_file(conn, docs: Path | None, object_id: uuid.UUID, row, forbidden:
 
 
 def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
-           among: list | None = None, online: bool = False) -> Path:
+           among: list | None = None, online: bool = False, cut: list | None = None) -> Path:
     """Файл версии n: копия в хранилище, потом файл папки документов с тем же размером и отпечатком (правила — выше).
     among — объекты, у которых можно взять те же байты (None — любые с этим digest); сама версия — всегда. Нет
     версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere; файл облачного
-    диска есть только в сети — тоже NotHere, кроме online (человек нажал «Открыть»: диск скачает файл)."""
+    диска есть только в сети — тоже NotHere, кроме online (человек нажал «Открыть»: диск скачает файл). cut — отметка,
+    что переехавший файл искали не везде (moved.relocate)."""
     object_id = object_uuid(object_id)
     found, how = _find(conn, store, object_id, n, among=among, ask_zotero=True, online=online)
     if how == "not_downloaded" and not online:
@@ -414,7 +415,7 @@ def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | 
         # folder and the folders of other known files (lit-9, 6.5); only outside a transaction: it writes the place
         from . import moved
         try:
-            found = moved.relocate(conn, store, object_id, n)
+            found = moved.relocate(conn, store, object_id, n, cut=cut)
         except (moved.MovedError, OSError):
             found = None
     if found is None:
@@ -601,7 +602,7 @@ def keep_bytes(conn, store: ObjectStore, object_id: uuid.UUID, n: int, file: Pat
         return
     if to_uploads(conn, store.docs, object_id, Path(file), name or "file", digest, at) is None:
         raise ObjectError(f"{name}: the file is known, but its bytes could not be kept (no copy of version {n} "
-                          "and no documents folder to put it in)")
+                          "and no documents folder to put it in)", code="docs_unavailable")
 
 
 def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, *, agent: str) -> Version:
@@ -625,7 +626,7 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
             st = os.fstat(f.fileno())
             size = st.st_size
     except OSError as e:
-        raise ObjectError(f"{path}: the file is not readable ({e.strerror or e})") from e
+        raise ObjectError(f"{path}: the file is not readable ({e.strerror or e})", code="not_readable") from e
     if (before.st_size, before.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
         # файл записывали, пока считался digest: такого содержимого не было ни у одного файла
         raise ObjectError(f"{path}: the file is changing — cite it again when it is written")
@@ -987,7 +988,7 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
             digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
             size = os.fstat(f.fileno()).st_size
     except OSError as e:
-        raise ObjectError(f"{name}: the file is not readable ({e.strerror or e})") from e
+        raise ObjectError(f"{name}: the file is not readable ({e.strerror or e})", code="not_readable") from e
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)
@@ -1055,7 +1056,7 @@ def upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, part
     - по пути уже лежит тот же файл (тот же digest) — его ingest, part не нужен;
     - по пути лежит другой файл или папка — ObjectError(path_taken), файл на диске не тронут;
     - иначе part становится файлом по пути одним шагом (os.link — не затирает того, кто успел раньше; где ссылок
-      нет, NO_LINKS, — os.replace после проверки; длинное имя — ObjectError(invalid), прочий сбой — ObjectError) и
+      нет, NO_LINKS, — os.replace после проверки; длинное имя — too_long, прочий сбой — docs_unavailable) и
       разбирается ingest; сбой ingest удаляет записанный файл. Если то же содержимое уже есть у объекта по другому
       пути, ingest новой версии не создаёт — второй элемент ответа False (200, а не 201).
     part удаляется в любом случае."""
@@ -1084,7 +1085,8 @@ def upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, part
         except (FileExistsError, NotADirectoryError) as e:
             raise ObjectError(f"{key}: a part of the path is a file, not a folder", code="path_taken") from e
         except OSError as e:
-            raise ObjectError(f"{key}: the folder for the file cannot be created ({e.strerror or e})") from e
+            raise ObjectError(f"{key}: the folder for the file cannot be created ({e.strerror or e})",
+                              code="docs_unavailable") from e
         try:
             os.link(part, target)                     # не затирает файл, который успел появиться
         except FileExistsError:
@@ -1093,9 +1095,10 @@ def upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, part
             return ingest(conn, store, root, key, agent=agent), False
         except OSError as e:
             if e.errno == errno.ENAMETOOLONG:
-                raise ObjectError(f"{key}: the file name or the path is too long", code="invalid") from None
+                raise ObjectError(f"{key}: the file name or the path is too long", code="too_long") from None
             if e.errno not in NO_LINKS:
-                raise ObjectError(f"{key}: the file cannot be written to the documents folder ({e.strerror or e})") from None
+                raise ObjectError(f"{key}: the file cannot be written to the documents folder ({e.strerror or e})",
+                                  code="docs_unavailable") from None
             if same():                                # в этой файловой системе нет жёстких ссылок
                 return ingest(conn, store, root, key, agent=agent), False
             os.replace(part, target)

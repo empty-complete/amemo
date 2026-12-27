@@ -458,9 +458,7 @@ class Hub:
             if update is not None:
                 self._to_room(room, "room.change", {"room": room.id, "update": live_room.b64(update),
                                                     "version": room.version, "from": 0}, but=stream.id)
-            for name, value in room.later(share).items():
-                self._to_room(room, "room.set", {"room": room.id, "key": name, "value": value,
-                                                 "version": room.version, "from": 0}, but=stream.id)
+            self._later(stream, room, share, base or {})
         number = body.get("try")                          # which try of the editor this room.open answers
         self._put(stream, "room.open", room.state(stream.id) | ({} if room.origin == origin else {"moved": True})
                   | ({"try": number} if isinstance(number, int) else {}))
@@ -481,6 +479,8 @@ class Hub:
         slot = live_room.slot_of(start["payload"], share.get("slot"))
         room = live_room.Room.again(record, start, state, share.get("fields"), slot, self.clock(), key=key,
                                     origin=origin)
+        if isinstance(share.get("room"), str) and isinstance(share.get("version"), int):
+            room.copy = live_room.Copy(share["room"], share["version"], dict(room.fields), start["n"], start["payload"])
         if start is not current:                           # another revision was written since: it comes in
             room.merge_in(current["payload"], self._held(room, share, base.get("last")), live_room.BASE,
                           revision=current.get("n"), by=current.get("by"), name=current.get("name"))
@@ -488,9 +488,35 @@ class Hub:
             room.version = 0
             room.changed.clear()                           # counted in the steps of before
             room.renew(None if base.get("shared") else start["n"], client)
-        elif isinstance(share.get("room"), str) and isinstance(share.get("version"), int):
-            room.copy = (share["room"], share["version"], dict(room.fields))
         return room
+
+    def _later(self, stream: Stream, room: live_room.Room, share: dict, base: dict) -> None:
+        """The fields of a copy that went further in the room this one was made again from (Room.later): the others get
+        what went in as room.set, and what both sides changed as «Не вошло». Nothing is taken when that room was saved
+        at the step of the copy or after it: who saved it had all of the copy on the screen, and a value that is not
+        there was taken out."""
+        last, version = base.get("last") or {}, share.get("version")
+        made, since, held = last.get("together") or {}, base.get("since"), base.get("ancestor")
+        if isinstance(made.get("version"), int) and isinstance(version, int):
+            if made["version"] >= version:
+                return
+            if not made.get("alone"):                      # else it has a field the room did not have
+                since, held = last.get("n"), last.get("payload")
+        try:
+            went, left = room.later(share, since, held)
+        except Exception as e:                       # noqa: BLE001 — fields that do not join stay with their person
+            log.warning("live: the fields of a later copy stay outside the room: %s: %s", type(e).__name__, e)
+            return
+        for name, value in went.items():
+            self._to_room(room, "room.set", {"room": room.id, "key": name, "value": value,
+                                             "version": room.version, "from": 0}, but=stream.id)
+        if left:
+            self._to_room(room, "room.revision", {"room": room.id, "left": left, "places": room.places(),
+                                                  "variants": room.variants,
+                                                  "by": {"uid": stream.who.person, "name": stream.who.name},
+                                                  "revision": room.base.get("n"),
+                                                  "base_id": live_room.id_of(room.base), "version": room.version,
+                                                  "fields": room.fields}, but=stream.id)
 
     @staticmethod
     def _has(share: dict, current: dict) -> bool:
@@ -686,7 +712,7 @@ def base_rows(conn, record: str, share_base=None, share_room=None) -> dict:
     """For a yes and room.resume: the current main revision of the record (with who wrote it and the room it came
     from) and the body and number of share.base (a revision of this record the server knows). Either unknown — None
     in its place (409 base_unknown). shared — a revision after share.base was written from a shared text; last — the
-    last one of them written from share.room: its payload and together."""
+    last one of them written from share.room: its payload, together and number."""
     # together from the table: the view atom_current was made before the column (0065)
     row = conn.execute("SELECT r.id::text, r.n, r.payload, a.together, c.person::text, p.name FROM atom_current r "
                        "JOIN atom_revision a ON a.id = r.id JOIN changeset c ON c.id = r.changeset_id "
@@ -706,10 +732,10 @@ def base_rows(conn, record: str, share_base=None, share_room=None) -> dict:
                                "WHERE r.id = %s AND r.atom_id = %s", (wanted, record)).fetchone()
             ancestor, since, shared = hit if hit else (None, None, False)
         if shared:
-            row = conn.execute("SELECT payload, together FROM atom_revision WHERE atom_id = %s AND n > %s "
+            row = conn.execute("SELECT payload, together, n FROM atom_revision WHERE atom_id = %s AND n > %s "
                                "AND together->>'room' = %s ORDER BY n DESC LIMIT 1",
                                (record, since, str(share_room))).fetchone()
-            last = {"payload": row[0], "together": row[1]} if row else None
+            last = {"payload": row[0], "together": row[1], "n": row[2]} if row else None
     return {"current": current, "ancestor": ancestor, "since": since, "shared": shared, "last": last}
 
 

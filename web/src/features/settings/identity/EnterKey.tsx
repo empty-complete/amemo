@@ -22,13 +22,15 @@ import { KeyDialog } from "./KeyDialog";
 type File = { text: string; id: string };
 type Join = NonNullable<KeyFound["join"]>[number];
 /** what «Подключить» of a crystal of the file gave: connected, the server waits for the administrator (restored),
- * no connection, access closed, or the file must be opened again (its ten minutes ran out) */
-type Outcome = "done" | "admin" | "no_link" | "closed" | "again";
+ * no connection, access closed, the clock of this computer is wrong, or the file must be opened again (its ten minutes
+ * ran out) */
+type Outcome = "done" | "admin" | "no_link" | "closed" | "clock" | "again";
 
 export function outcomeOf(e: unknown): Outcome {
   if (!(e instanceof ApiError)) return "no_link";
   if (e.code === "restored") return "admin";
   if (e.code === "address_unknown") return "again";
+  if (e.code === "proof_invalid" && e.extra.reason === "clock") return "clock";
   if (e.code === "unreachable" || e.code === "bad_answer" || e.status >= 500) return "no_link";
   return "closed";
 }
@@ -192,8 +194,8 @@ export function EnterKey({
           {joined.rows.map((row) => {
             const got = row.connected ? "done" : outcomes[row.id];
             const crystal = row.name || row.url;
-            // no connection: the same press tries once more
-            const press = got === undefined || got === "busy" || got === "no_link";
+            // no connection or a wrong clock: the same press tries once more
+            const press = got === undefined || ["busy", "no_link", "clock"].includes(got);
             return (
               <li key={row.id}>
                 <span role="status">

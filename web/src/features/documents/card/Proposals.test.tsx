@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
+import { waitingSave } from "../../../test/waitingSave";
+import { resetQueue } from "../../write/submitQueue";
 import { Proposals } from "./Proposals";
 
 const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c1";
@@ -43,6 +45,8 @@ function mock(asked: { path: string; body: unknown }[]) {
   );
 }
 
+afterEach(resetQueue);
+
 test("П5.4: «Принять» without a change sends the proposal as it is; a value changed first goes as the person's edit", async () => {
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
@@ -77,6 +81,17 @@ test("«Нет» closes one proposal; «Принять все» takes every open
   expect(asked.at(-1)).toEqual({ path: "decline", body: { ids: [P1] } });
   await user.click(screen.getByRole("button", { name: "Принять все" }));
   expect(asked.at(-1)).toEqual({ path: "accept", body: { items: [{ id: P1 }, { id: P2 }] } });
+});
+
+test("a refused save of the text of the card stops «Принять»: nothing is written past it", async () => {
+  const asked: { path: string; body: unknown }[] = [];
+  mock(asked);
+  const sent = waitingSave(`atm:${CARD}`, true);
+  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Принять все" }));
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(sent).toHaveLength(1);
+  expect(asked).toEqual([]);
 });
 
 test("proposed tags from Zotero show as one line «Теги: 2»", async () => {

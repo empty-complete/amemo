@@ -5,7 +5,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api } from "../../api/client";
-import type { ApiError } from "../../api/errors";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FileLink } from "../../ui/FileLink";
@@ -156,8 +156,7 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
       });
       if (r.data) setRes(r.data as Result);
     } catch (e) {
-      const a = e as ApiError;
-      setErr(a.detail ? `${a.title}: ${a.detail}` : (a.title ?? String(e)));
+      setErr(errorText(e, t("region.offline")));
     } finally {
       setBusy(false);
     }

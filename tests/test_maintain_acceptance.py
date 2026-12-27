@@ -328,7 +328,7 @@ def test_real_opencode_uses_scoped_mcp_tools(kb, menv, monkeypatch):
             returned = any(i.get("type") == "function_call_output" for i in body["input"])
             calls.append((names, returned))
             tool = next((name for name in names if name.endswith("amemo_link_changes")), None)
-            if tool and not returned and len(calls) == 1:
+            if tool and not returned:           # a later request too: the first start may go on without the tools
                 item = {"type": "function_call", "name": tool, "arguments": '{"limit":2}',
                         "status": "completed", "id": "fc_fixture", "call_id": "call_fixture"}
             else:

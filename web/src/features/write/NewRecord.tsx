@@ -1,21 +1,32 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { type LangString, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../records/RecordList";
-import { quoteDraftKey } from "../source/toRecord";
-import { draftKey, loadDraft, saveDraft } from "./drafts";
+import { draftKey, draftsBeside, hasText, loadDraft, ownDraftKey, saveBeside, saveDraft } from "./drafts";
 import type { FieldIssues } from "./proposal";
 
-/** Замечания проверки, пришедшие после окна отмены: человек уже ушёл со страницы — вернём его в /new с ними. */
-let rejected: { key: string; issues: FieldIssues } | null = null;
+/** Замечания проверки, пришедшие после окна отмены: человек уже ушёл со страницы — вернём его в /new с ними. Лежат
+ * по ключу черновика, пока его не отправят снова или не бросят; n — номер отказа: с ним редактор открывается заново. */
+const refusals = new Map<string, { n: number; issues: FieldIssues | null }>();
+const watchers = new Set<() => void>();
+const watch = (fn: () => void) => {
+  watchers.add(fn);
+  return () => watchers.delete(fn);
+};
+function refuse(key: string, issues: FieldIssues | null) {
+  const was = refusals.get(key);
+  if (!issues && !was?.issues) return;
+  refusals.set(key, { n: (was?.n ?? 0) + (issues ? 1 : 0), issues });
+  for (const fn of watchers) fn();
+}
 
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { deviationStartFrom, handOver } from "../team-work/handoff";
+import { deviationStartFrom, handOver, keepForms } from "../team-work/handoff";
 import { emptyDraft, NEW_REF } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import "../record/record.css";
@@ -23,8 +34,6 @@ import "../record/record.css";
 const DeviationForm = lazy(() =>
   import("../team-work/DeviationForm").then((m) => ({ default: m.DeviationForm })),
 );
-
-const peekIssues = (key: string) => (rejected?.key === key ? rejected.issues : null);
 
 /** Хлебные крошки новой заметки, как в Obsidian: папка, куда она ляжет, и «Новая заметка». */
 function NewCrumbs({ folder }: { folder: string }) {
@@ -69,7 +78,7 @@ export function NewRecord({
   issue?: string;
   /** Папка из меню дерева: путь или «-» — корень. */
   folder?: string;
-  /** Черновик «В запись» (lit-19). */
+  /** Черновик со своим ключом: «В запись» (lit-19) или второй текст того же места. */
   draft?: string;
   /** Отклонение: что было (страница записи, «Записать отклонение»). */
   was?: string;
@@ -104,7 +113,7 @@ function GenericNew({
   issue,
   folder,
   answers,
-  draft: quoteId,
+  draft: ownId,
 }: {
   about?: string;
   kind?: string;
@@ -123,12 +132,14 @@ function GenericNew({
   // «о чём» — любая запись: объект — атом предустановленного вида (objects-as-atoms)
   const about = subject;
   const related = linkTarget;
-  const key = quoteId ? quoteDraftKey(quoteId) : draftKey("new", answers ?? related ?? about ?? null);
-  const [issuesNow] = useState(() => peekIssues(key));
-  // забираем после монтирования: StrictMode зовёт инициализатор дважды
-  useEffect(() => {
-    if (rejected?.key === key) rejected = null;
-  }, [key]);
+  const plain = draftKey("new", answers ?? related ?? about ?? null);
+  // обычный черновик места пуст — берём отложенный рядом с ним: больше его нигде не видно
+  const own = useMemo(
+    () => ownId ?? (hasText(loadDraft(plain)) ? undefined : draftsBeside(plain)[0]?.id),
+    [ownId, plain],
+  );
+  const key = own ? ownDraftKey(own) : plain;
+  const refusal = useSyncExternalStore(watch, () => refusals.get(key));
   const aboutRec = useQuery({ ...q.record(about ?? ""), enabled: !!about });
   const question = useQuery({ ...q.record(answers ?? ""), enabled: !!answers });
   const { writeId, inbox } = useCrystal();
@@ -154,6 +165,7 @@ function GenericNew({
   const questionLabel =
     text((question.data?.payload as { label?: LangString } | undefined)?.label) || undefined;
   const back = () => {
+    if (!loadDraft(key)) refuse(key, null); // черновик брошен — замечания к нему больше не нужны
     if (fromMap && canGoBack) return router.history.back();
     const ref = answers ?? about ?? related;
     return ref ? navigate(recordPath(ref)) : navigate({ to: "/" });
@@ -163,7 +175,7 @@ function GenericNew({
       <NewCrumbs folder={folder === undefined ? newNoteFolder() : folder === "-" ? "" : folder} />
       <RecordEditor
         crystal={crystal}
-        key={key}
+        key={`${key}:${refusal?.n ?? 0}`}
         initial={initial}
         labels={{
           ...(about && aboutLabel ? { [about]: aboutLabel } : {}),
@@ -173,7 +185,8 @@ function GenericNew({
         writeTo={answers ? question.data?.crystal?.id : undefined}
         extraLinks={related ? [{ src: NEW_REF, dst: related, rel: "see_also" }] : []}
         folder={folder === undefined ? undefined : folder === "-" ? "" : folder}
-        issues={issuesNow ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
+        issues={refusal?.issues ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
+        refused={!!refusal?.issues}
         onKind={(code, draft) => {
           if (code !== "deviation") return false;
           const start = deviationStartFrom({ related, about, draft });
@@ -181,12 +194,18 @@ function GenericNew({
           void navigate({ to: "/new", search: { kind: "deviation", was: start.was, about: start.about } });
           return true;
         }}
-        onQueued={back}
+        onQueued={() => {
+          refuse(key, null);
+          back();
+        }}
         onCancel={back}
-        onRejected={(d, issues) => {
-          saveDraft(key, d);
-          rejected = { key, issues };
-          navigate({ to: "/new", search: { about, related, kind: d.kind, folder, answers, draft: quoteId } });
+        onRejected={(d, issues, newer) => {
+          // под этим ключом уже набрано другое: оно остаётся, а отказанный текст открывается под своим
+          const id = newer ? saveBeside(plain, d) : own;
+          if (!newer) saveDraft(key, d);
+          refuse(id ? ownDraftKey(id) : plain, issues);
+          keepForms();
+          navigate({ to: "/new", search: { about, related, kind: d.kind, folder, answers, draft: id } });
         }}
       />
     </article>

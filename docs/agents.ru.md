@@ -18,7 +18,7 @@
 | `amemo_get(refs)` | Шаг 3: полные записи — тело, источники, статус, открытые пункты; до 20 ссылок за вызов |
 | `amemo_browse(query? \| ref?, revision?, crystal?)` | Найти записи или открыть одну вместе с соседями |
 | `amemo_card(ref)` | Свойства записи по профилю её вида, `amem.card/2` |
-| `amemo_references(refs? \| keys? \| text?, style?, order?, language?, latin?, format?)` | Список литературы, как в окне «Список»: по карточкам, на которые ссылаются записи, по меткам карточек или по меткам `[@a]` и `\cite{a}` в тексте. `style`: `elsevier-with-titles` (по умолчанию), `elsevier-harvard`, `apa`, `ieee`, `nlm-citation-sequence`, `chicago-author-date`, `gost-2018`, `gost-2003`, `gost-2008`; другой — отказ `style_unknown`. `format: bibtex`, `ris` или `csl` отдаёт карточки файлом, без путей |
+| `amemo_references(refs? \| keys? \| text?, style?, order?, language?, latin?, format?)` | Список литературы, как в окне «Список»: по карточкам, на которые ссылаются записи, по меткам карточек или по меткам `[@a]` и `\cite{a}` в тексте. `style`: `elsevier-with-titles` (по умолчанию), `elsevier-harvard`, `apa`, `ieee`, `nlm-citation-sequence`, `chicago-author-date`, `gost-2018`, `gost-2003`, `gost-2008`; другой — отказ `style_unknown`. `format: bibtex`, `ris` или `csl` отдаёт карточки файлом, без путей; `missing` и `left` называют, чего в нём нет |
 | `amemo_document(ref?, pages?, cursor?)` | Карточка документа: поля с происхождением, открытые предложения, сведения о файле. Текст страниц — только у файла под папкой документов или с галочкой «Для AI»: не больше 5 страниц и 20 000 знаков за вызов, по умолчанию первые две и последняя. Без `ref` — следующие 20 черновиков карточек, чтобы заполнить их через `amemo_submit` |
 | `amemo_submit(proposals, links?, reason?, crystal?)` | Записать пакет через автопроверку. Без `crystal` — в кристалл, к которому привязан проект (`.amemo.toml`), иначе в кристалл для записей агентов («От AI»; меняется в «Настройки → Каталист → Куда идут записи») |
 | `amemo_news(crystal?, topic?, limit?, everything?)` | Что сделали другие люди и их модели с прошлого прочтения кристалла; отметку «прочитано» не двигает |
@@ -258,7 +258,8 @@ Claude Code и OpenAI с ключом API. Вход Codex и OpenCode модел
 
 В «Настройки → Каталист» выберите провайдера и модель: Claude (через Claude Code), OpenAI (через Codex) или OpenCode.
 Модель выбирается из списка провайдера. В чате у модели нет инструментов, в фоновой работе — только инструменты
-amemo. `amemo install opencode` подключает интерактивный OpenCode глобально или с `--project DIR`.
+amemo. Если OpenCode начал без них, amemo запускает его ещё один раз, а потом называет причину.
+`amemo install opencode` подключает интерактивный OpenCode глобально или с `--project DIR`.
 
 В «Настройки → Каталист» у каждого провайдера свои аккаунты. «Вход Claude Code» — вход самой программы на этом
 компьютере, то есть ваша подписка. amemo убирает `ANTHROPIC_API_KEY` и `ANTHROPIC_AUTH_TOKEN` из окружения каждого

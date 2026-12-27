@@ -77,67 +77,58 @@ test.each([
   },
 );
 
+const LIMITED = {
+  ru: "GitHub просит подождать, проверим позже",
+  en: "GitHub asks to wait; amemo checks later",
+};
+const FAILED = {
+  ru: "Обновления не проверены, проверим позже",
+  en: "Updates not checked; amemo tries later",
+};
 test.each([
-  [
-    "ru",
-    "Обновление сейчас не выполняется",
-    "обновлений нет",
-    "Обновления не проверены (GitHub: HTTP 403 (rate limit)). Служба повторит позже",
-  ],
-  [
-    "en",
-    "No update in progress",
-    "no updates",
-    "Update check failed (GitHub: HTTP 403 (rate limit)). The service retries later",
-  ],
-] as const)(
-  "idle in %s with a past check shows the failed check in the interface language",
-  async (locale, summary, incorrect, failed) => {
-    await changeLocale(locale);
-    const raw = "Update check failed: GitHub: HTTP 403 (rate limit). Will retry at the next scheduled check.";
-    resetUpdates({ state: "idle", latest: null, message: raw });
-    await renderWithApp(<UpdatesSection />);
-    expect(await screen.findByText(failed)).toBeVisible();
-    // «idle» draws no state line: it would repeat the lines below
-    expect(screen.queryByText(summary)).toBeNull();
-    expect(screen.queryByText(new RegExp(incorrect, "i"))).toBeNull();
-    expect(screen.queryByText(raw)).toBeNull();
-  },
-);
+  ["ru", "GitHub: HTTP 403 (rate limit)", LIMITED],
+  ["en", "GitHub: HTTP 429 (rate limit)", LIMITED],
+  ["ru", "api.github.com: [Errno 11001] getaddrinfo failed", FAILED],
+  ["en", "PyPI: HTTP 503", FAILED],
+] as const)("a failed check in %s is one plain line without «%s»", async (locale, reason, text) => {
+  await changeLocale(locale);
+  const message = `Update check failed: ${reason}. Will retry at the next scheduled check.`;
+  resetUpdates({ state: "idle", latest: null, message });
+  const { container } = await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByText(text[locale])).toBeVisible();
+  // «idle» draws no state line: it would repeat the lines below
+  expect(screen.queryByText(/^(Обновление сейчас не выполняется|No update in progress)$/)).toBeNull();
+  expect(screen.queryByText(/обновлений нет|no updates/i)).toBeNull();
+  expect(container).not.toHaveTextContent(/HTTP|rate limit|getaddrinfo|Will retry/);
+});
 
 test.each([
-  ["ru", "Обновляться автоматически", "Автообновление выключено настройкой", "Сведения службы"],
-  ["en", "Update automatically", "Automatic updates are switched off in the settings", "Service details"],
-] as const)(
-  "failed setting change in %s keeps the service recovery instruction",
-  async (locale, label, title, details) => {
-    await changeLocale(locale);
-    const user = userEvent.setup();
-    await renderWithApp(<UpdatesSection />);
-    const sw = await screen.findByRole("switch", { name: label });
-    await user.click(sw);
-    await waitFor(() => expect(sw).not.toBeChecked());
-    const detail =
-      "Enable auto_update in amemo.toml or set AMEMO_AUTO_UPDATE to true to allow automatic updates.";
-    server.use(http.put("/api/v1/updates", () => problem409("auto_update_off", detail)));
-    await user.click(sw);
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(title)).toBeVisible();
-    expect(within(alert).getByText(details)).toBeVisible();
-    expect(within(alert).getByText(detail)).toBeVisible();
-  },
-);
+  ["ru", "Обновляться автоматически", "Автообновление выключено в amemo.toml или AMEMO_AUTO_UPDATE."],
+  ["en", "Update automatically", "Automatic updates are off in amemo.toml or AMEMO_AUTO_UPDATE."],
+] as const)("failed setting change in %s says where to turn it on", async (lang, label, text) => {
+  await changeLocale(lang);
+  const user = userEvent.setup();
+  await renderWithApp(<UpdatesSection />);
+  const sw = await screen.findByRole("switch", { name: label });
+  await user.click(sw);
+  await waitFor(() => expect(sw).not.toBeChecked());
+  const detail =
+    "Enable auto_update in amemo.toml or set AMEMO_AUTO_UPDATE to true to allow automatic updates.";
+  server.use(http.put("/api/v1/updates", () => problem409("auto_update_off", detail)));
+  await user.click(sw);
+  expect((await screen.findByRole("alert")).textContent).toBe(text);
+});
 
 test.each([
-  ["ru", "Обновление до 0.1.0a17 откатилось: pack core 2.0.0: already loaded", "Попробовать снова"],
-  ["en", "The update to 0.1.0a17 was rolled back: pack core 2.0.0: already loaded", "Try again"],
-] as const)("откат обновления: причина и «Попробовать снова» (%s)", async (lang, text, retry) => {
+  ["ru", "Обновление до 0.1.0a17 не встало: pack core 2.0.0: already loaded", "Попробовать снова"],
+  ["en", "The update to 0.1.0a17 failed: pack core 2.0.0: already loaded", "Try again"],
+] as const)("обновление не встало: причина и «Попробовать снова» (%s)", async (lang, text, retry) => {
   await changeLocale(lang);
   resetUpdates({
     install: "pip",
     latest: null,
     state: "idle",
-    message: "The update to 0.1.0a17 was rolled back: pack core 2.0.0: already loaded\nNo updates available.",
+    message: "The update to 0.1.0a17 failed: pack core 2.0.0: already loaded\nNo updates available.",
     rolled_back: { version: "0.1.0a17", reason: "pack core 2.0.0: already loaded", by: "app" },
   });
   const user = userEvent.setup();
@@ -148,6 +139,34 @@ test.each([
   expect(screen.getAllByText(/0\.1\.0a17/)).toHaveLength(1);
   await user.click(within(alert).getByRole("button", { name: retry }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+test("приложение для Windows не перешло на новую версию: значок, без «Обновить сейчас»", async () => {
+  const version = "0.1.0a2";
+  resetUpdates({
+    auto_locked: true,
+    install: "source",
+    state: "available",
+    rolled_back: { version, reason: "amemo backup create --json: no space left", by: "app" },
+  });
+  vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
+  try {
+    await renderWithApp(
+      <>
+        <UpdatesSection />
+        <UpdateBadge />
+      </>,
+    );
+    expect(await screen.findByRole("link", { name: "Обновление не встало" })).toHaveAttribute(
+      "data-kind",
+      "failed",
+    );
+    expect(screen.getByRole("button", { name: "Попробовать снова" })).toBeInTheDocument();
+    // приложение уже этой версии: «Обновить сейчас» ответила бы «Обновлений нет»
+    expect(screen.queryByRole("button", { name: "Обновить сейчас" })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("Docker: кнопки установки нет, объяснение — как обновить", async () => {

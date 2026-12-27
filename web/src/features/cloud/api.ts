@@ -1,14 +1,39 @@
 // Доступ из облачных чатов (OAuth службы): состояние, включение, адрес, ожидающие входы и выданный доступ.
 // Тот же GET /cloud-access читает мастер «Подключения» (feat/connections): 404 — шаг скрыт.
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 
 export type CloudAccess = components["schemas"]["CloudAccess"];
 export type CloudSignIn = components["schemas"]["CloudSignIn"];
 export type CloudGrant = components["schemas"]["CloudGrant"];
 export type CloudCrystal = { id: string; name: string; main: boolean; team: boolean };
+/** Права выданного доступа; неназванное остаётся как было. */
+export type GrantRights = { write?: boolean; crystals?: string[] };
+
+/** Имя чата по адресу, куда уходит вход (как oauth.KNOWN_HOSTS): имени, которым чат назвал себя, не верим. */
+const CHATS: Record<string, string> = {
+  "claude.ai": "Claude",
+  "claude.com": "Claude",
+  "chatgpt.com": "ChatGPT",
+};
+export const chatName = (host: string): string => CHATS[host] ?? host;
+
+/** Страница Claude, где имя и адрес нового коннектора уже заполнены; добавляет его сам человек. */
+const CLAUDE_PAGE = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=amemo";
+export const claudeLink = (url: string): string => `${CLAUDE_PAGE}&connectorUrl=${encodeURIComponent(url)}`;
+/** У ChatGPT такой ссылки нет: открывается его страница, адрес человек вставляет сам. */
+export const CHATGPT_PAGE = "https://chatgpt.com/plugins";
+
+export const POLL = 3000; // мс: вход из чата, пропавший адрес и новый доступ видны сами, пока экран открыт
+
+/** Решает и меняет только человек своей службы; прочим показано то же, но кнопки недоступны. */
+export function usePerson(): boolean {
+  const session = useQuery(q.session()).data;
+  return !!session?.agent.startsWith("person:") && session.can_write !== false;
+}
 
 /** null — доступа из облака у этой службы нет (сервер команды, общая служба): раздел это говорит. */
 export const cloudAccess = queryOptions({
@@ -49,6 +74,8 @@ export const decideSignIn = async (
       body: { decision, write, ...(decision === "approve" ? { crystals } : {}) },
     }),
   );
+export const changeGrant = async (id: string, to: GrantRights) =>
+  data(await api.PATCH("/cloud-access/grants/{id}", { params: { path: { id } }, body: to }));
 export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
 }

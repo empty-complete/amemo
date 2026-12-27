@@ -205,6 +205,21 @@ test("объект: «Добавить заметку» — строка не п
   expect(loadDraft(draftKey("new", E3))?.label).toBe("Решили поставить козырёк");
 });
 
+test("объект: вторая «Добавить заметку» не заменяет незаконченную — в списке обе", async () => {
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<PropertyView recordRef={E3} />, `/atom/${E3}`);
+  for (const text of ["Первая мысль", "Вторая мысль"]) {
+    await user.type(await screen.findByRole("textbox", { name: "Добавить заметку" }), `${text}{Enter}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/new"));
+    await act(() => router.navigate({ to: "/atom/$ref", params: { ref: E3 } }));
+  }
+  expect(loadDraft(draftKey("new", E3))?.label).toBe("Первая мысль");
+  const notes = await screen.findByRole("region", { name: "Заметки и решения" });
+  expect(within(notes).getByRole("link", { name: "Первая мысль" })).toBeVisible();
+  const second = within(notes).getByRole("link", { name: "Вторая мысль" });
+  expect(second.getAttribute("href")).toMatch(/[?&]draft=[^&]*[0-9a-f]{16}/);
+});
+
 test("the submit carries the composer's phase durations for the service's slow-request log", async () => {
   const seen: string[] = [];
   server.use(

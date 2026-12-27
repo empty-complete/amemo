@@ -16,7 +16,7 @@ POST шлют только «Отправить» и «Передать файл
 
 Выключатели сбоев (атрибуты FakeZotero): closed (close()), drop, status, no_version, zotero_version,
 server_id (new_server_id()), short_list, bump_after, redirect_to, no_minus_note, break_after_create, wrong_md5;
-запись — window, remembered, windows_per_minute.
+запись — window, remembered, windows_per_minute. Группы человека — add_group(): без неё список групп пуст.
 """
 from __future__ import annotations
 
@@ -72,6 +72,9 @@ class FakeZotero:
     # запись (документация)
     window: str = "allow"              # что человек нажмёт в окне разрешения: allow, always, deny
     windows_per_minute: int = 5
+    # группы (документация): номер группы — её библиотека по тем же адресам под groups/<номер>
+    groups: dict = field(default_factory=dict)
+    group: int | None = None           # у самой группы — её номер
     requests: list = field(default_factory=list)
     violations: list = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -117,6 +120,15 @@ class FakeZotero:
         with self._lock:
             self.library["libraryVersion"] = self.version + 1
             self.library["items"] = [i for i in self.library["items"] if i["key"] != key]
+
+    def add_group(self, number: int, name: str, items: list | None = None, files: dict | None = None) -> "FakeZotero":
+        """Библиотека группы: change, remove и items — как у своей."""
+        group = FakeZotero(self.root / "groups" / str(number), {
+            "name": name, "libraryVersion": max((i["version"] for i in items or []), default=1), "collections": [],
+            "items": copy.deepcopy(items or [])}, copy.deepcopy(files or {}), group=number)
+        _write_files(group)
+        self.groups[number] = group
+        return group
 
     def file_path(self, key: str) -> Path:
         item = self.items()[key]
@@ -233,9 +245,10 @@ def _wire(fake: FakeZotero, item: dict, base: str) -> dict:
     """Элемент так, как его шлёт Zotero: пустые поля не присылаются (живая проверка), library, links, meta."""
     data = {k: v for k, v in item["data"].items() if v not in ("", None)}
     data["key"], data["version"] = item["key"], item["version"]
-    library = f"users/{fake.user_id}"
+    kind, number, name = ("group", fake.group, fake.library["name"]) if fake.group else ("user", fake.user_id, "fake")
+    library = f"{kind}s/{number}"
     out = {"key": item["key"], "version": item["version"],
-           "library": {"type": "user", "id": fake.user_id, "name": "fake", "links": {}},
+           "library": {"type": kind, "id": number, "name": name, "links": {}},
            "links": {"self": {"href": f"{base}{library}/items/{item['key']}", "type": "application/json"}},
            "meta": {}, "data": data}
     if data.get("itemType") == "attachment" and data.get("filename"):
@@ -263,6 +276,7 @@ def _matches(item: dict, item_type: str | None, fake: FakeZotero) -> bool:
 
 class _Handler(http.server.BaseHTTPRequestHandler):
     fake: FakeZotero
+    asked: FakeZotero                  # библиотека, о которой этот запрос чтения: своя или группа
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *a):
@@ -381,8 +395,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         kind, number = library.split("/")
         if kind == "users" and int(number) not in (0, fake.user_id):
             return self._send(400, "Invalid user ID")           # живая проверка: другой номер — 400
+        self.asked = fake
         if kind == "groups":
-            return self._send(404, "Group not found")           # в библиотеке групп нет
+            if int(number) not in fake.groups:
+                return self._send(404, "Group not found")       # документация: незнакомая группа — 404
+            fake = self.asked = fake.groups[int(number)]
         base = self._base()
         items = fake.items()
         live = [i for i in fake.library["items"] if not i["data"].get("deleted")]
@@ -416,7 +433,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._list(request, q, fake.library["collections"], wire=lambda c: {**c, "data": {
                 **c["data"], "key": c["key"], "version": c["version"]}})
         cm = re.fullmatch(r"collections/([A-Z0-9]{8})/items(/top)?", rest)
-        if cm:                                                   # документация
+        if cm:                                                   # документация; убранная коллекция — 404
+            if cm.group(1) not in {c["key"] for c in fake.library["collections"]}:
+                return self._send(404, "Collection not found")
             chosen = [i for i in live if cm.group(1) in i["data"].get("collections", [])
                       and not (cm.group(2) and i["data"].get("parentItem"))]
             return self._list(request, q, chosen)
@@ -425,7 +444,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._list(request, q, [{"tag": t, "meta": {"type": 0}} for t in tags], wire=lambda t: t,
                               versioned=False)
         if rest == "groups":
-            return self._list(request, q, [], wire=lambda g: g, versioned=False)
+            named = [{"id": n, "version": g.version, "data": {"id": n, "version": g.version, "name": g.library["name"]}}
+                     for n, g in fake.groups.items()]
+            return self._list(request, q, named, wire=lambda g: g, versioned=False)
         if rest == "fulltext":                                   # живая проверка: ключи и версии
             since = int(q.get("since") or 0)
             known = {k: items[k]["version"] for k, spec in fake.files.items()
@@ -438,7 +459,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         return self.fake.base
 
     def _list(self, request: Request, q: dict, chosen: list, *, wire=None, versioned: bool = True) -> None:
-        fake = self.fake
+        fake = self.asked
         with fake._lock:
             fake._lists += 1
             if fake.bump_after is not None and fake._lists > fake.bump_after:
@@ -477,7 +498,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         return ", ".join(links)
 
     def _fulltext(self, key: str) -> None:
-        fake = self.fake
+        fake = self.asked
         spec = fake.files.get(key)
         if not spec or not spec.get("fulltext", True):
             return self._send(404, "Not found")                  # у нового файла текста ещё нет

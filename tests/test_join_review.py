@@ -223,6 +223,28 @@ def test_a_device_link_for_another_id_is_refused_before_the_code_is_spent_when_c
     assert _unused(kb, made) and identity.show(pg2, "person:gleb")["uid"] == mine
 
 
+def test_an_author_invitation_advises_the_key_file_only_where_it_brings_the_id(server_, world, kb, store, docs, pg2,
+                                                                              monkeypatch):
+    """a20: on a computer connected under its own id the entered key would become a former one and the join would be
+    refused all the same, so the answer is «another id», not the key file."""
+    http = server_()
+    db.prepare(pg2)
+    monkeypatch.setattr(remote, "_request", _through(http))
+    olga = uuid7()
+    authored(kb, store, docs, olga, "Кронштейн")
+    made = team.invite(kb, role="member", author=str(olga))
+    with pytest.raises(remote.RemoteError) as refused:
+        remote.add(pg2, URL, made["code"], agent="person:gleb")
+    assert refused.value.code == "identity_mismatch" and "key file" in str(refused.value)
+    pg2.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role, state, sync, member) VALUES "
+                "(%s, 'other', 'https://other.example.org', 'amt_x', %s, 'Другой', 'member', 'connected', true, %s)",
+                (uuid7(), uuid7(), identity.show(pg2, "person:gleb")["uid"]))
+    with pytest.raises(remote.RemoteError) as refused:
+        remote.add(pg2, URL, made["code"], agent="person:gleb")
+    assert refused.value.code == "identity_remote" and "key file" not in str(refused.value)
+    assert _unused(kb, made)
+
+
 def test_amemo_remote_add_takes_another_id_only_when_told_so(server_, world, kb, pg2, monkeypatch):
     # review-train-1 [server]: the command line changed this base's id without showing or asking
     http = server_()

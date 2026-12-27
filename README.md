@@ -189,8 +189,8 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
   up. Save the key to a password-protected file and write down the 12 words; it never goes to a server. On a second
   computer press **Enter** beside **Private key** and choose the key file or type the 12 words. Or press **Add
   computer** on the first one, copy the link and paste it on the second in Settings → Crystals → **Connect a crystal**:
-  it joins all cloud crystals and works for 24 hours. Then the first computer asks **Is “Laptop” yours?** — compare the
-  code on both and answer **Yes**.
+  it joins all cloud crystals and works for 24 hours. The second computer must not be connected to a crystal under an
+  id of its own yet. Then the first computer asks **Is “Laptop” yours?** — compare the code on both and answer **Yes**.
 - **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → **People**: who wrote in the cloud crystals of this computer. **My name for
@@ -244,10 +244,12 @@ first and to record its findings at the end.
 
 **Cloud chats.** Claude and ChatGPT in the browser and on the phone cannot see programs on your computer; they need an
 address on the internet. **Allow access** in Connections → Cloud chats gets one through your [Tailscale](https://tailscale.com/)
-account; your own HTTPS address works too. Paste the address into the chat as your own connector, press **Connect a
-chat** in amemo, tick the crystals the chat can see and type the code from amemo on the sign-in page. Access is off by
-default. A chat works while the computer is on and amemo is running. Cloud chats have not been tried on real accounts
-yet.
+account; your own HTTPS address works too. **Add to Claude** opens Claude with the name and the address filled in;
+**Open ChatGPT** copies the address and opens the page to paste it into; for another chat press **Connect a chat** and
+copy the address. When the chat asks for access, allow it in Connections and type the code from amemo on the sign-in
+page. A chat you allow reads and writes in every crystal that is open to AI; you can let it only read or untick
+crystals, then or later. Access is off by default. A chat works while the computer is on and amemo is running. ChatGPT
+has not been tried on a real account yet.
 
 MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md).
 

@@ -117,6 +117,28 @@ test("у модели без уровней усилия поля «Усилие
   expect(screen.queryByRole("button", { name: /Усилие$/ })).toBeNull();
 });
 
+test("список моделей не пришёл: причина словами amemo, без английской подробности службы", async () => {
+  const user = userEvent.setup();
+  serve();
+  server.use(
+    http.get("/api/v1/chat/providers/claude/models", () =>
+      HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Service Unavailable",
+          status: 503,
+          code: "models_unavailable",
+          detail: "the provider answered 500",
+        },
+        { status: 503, headers: { "Content-Type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<KeeperSettings />);
+  await chooseProvider(user, "Claude");
+  expect(await screen.findByText("Провайдер не отдал список моделей.")).toBeInTheDocument();
+});
+
 test("список, который клиент не обновил, так и подписан", async () => {
   const user = userEvent.setup();
   serve();

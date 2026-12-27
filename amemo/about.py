@@ -42,11 +42,11 @@ def _crystal(conn) -> tuple[uuid.UUID, str]:
 
 
 def _row(conn, crystal) -> dict:
-    row = conn.execute("SELECT about, topics, counted, owner, updated_at FROM crystal_about WHERE crystal = %s",
-                       (crystal,)).fetchone()
-    return {"about": row[0], "topics": list(row[1] or []), "counted": row[2], "owner": row[3],
-            "updated_at": row[4]} if row else {"about": None, "topics": [], "counted": None, "owner": None,
-                                               "updated_at": None}
+    row = conn.execute("SELECT about, topics, counted, owner, updated_at, moved_n FROM crystal_about "
+                       "WHERE crystal = %s", (crystal,)).fetchone()
+    return {"about": row[0], "topics": list(row[1] or []), "counted": row[2], "owner": row[3], "updated_at": row[4],
+            "moved_n": row[5]} if row else {"about": None, "topics": [], "counted": None, "owner": None,
+                                            "updated_at": None, "moved_n": None}
 
 
 def _count(conn, crystal, stored: dict | None) -> dict:
@@ -127,10 +127,19 @@ def _topics(chosen: list[str], counted: dict) -> list[dict]:
     return out[:TOPICS_MAX * 2]
 
 
-def page_hash(crystal, name: str, row: dict) -> str:
-    """16 characters of the hash of the page without the exact number: GET /sync/state carries it."""
+def page_hash(crystal, name: str, row: dict, owner: dict | None = None, near: list[dict] | None = None) -> str:
+    """16 characters of the hash of the page without the numbers and the frequent topics: GET /sync/state carries it,
+    and a member reads the page again only when it changed. So every other part belongs here: the name and the id of
+    the owner, the statement of a new address, the neighbours. A part the crystal does not have adds nothing: its hash
+    stays the one of 0.1.0a19."""
     doc = {"crystal": str(crystal), "name": name, "about": row["about"], "chosen": row["topics"],
            "owner": str(row["owner"]) if row["owner"] else None}
+    if owner:
+        doc["owner_name"], doc["owner_id"] = owner["name"], owner["id"]
+    if row["moved_n"] is not None:
+        doc["moved"] = row["moved_n"]
+    if near:
+        doc["neighbours"] = [n["id"] for n in near]          # a changed neighbour is a new row with its own id
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
@@ -140,7 +149,8 @@ def state_hash(conn) -> str | None:
         crystal, name = _crystal(conn)
     except AboutError:
         return None
-    return page_hash(crystal, name, _row(conn, crystal))
+    row = _row(conn, crystal)
+    return page_hash(crystal, name, row, _owner(conn, row["owner"], crystal), neighbours(conn))
 
 
 def page(conn: psycopg.Connection, *, agent: bool = False) -> dict:
@@ -149,12 +159,13 @@ def page(conn: psycopg.Connection, *, agent: bool = False) -> dict:
     crystal, name = _crystal(conn)
     row = _row(conn, crystal)
     counted = _count(conn, crystal, row["counted"])
+    owner, near = _owner(conn, row["owner"], crystal), neighbours(conn)
     out = {"crystal": {"id": str(crystal), "name": name}, "about": row["about"], "chosen": row["topics"],
            "topics": _topics(row["topics"], counted), "records": counted["records"],
-           "counted_at": counted["at"], "owner": _owner(conn, row["owner"], crystal), "moved": moved_get(conn),
-           "hash": page_hash(crystal, name, row)}
+           "counted_at": counted["at"], "owner": owner, "moved": moved_get(conn),
+           "hash": page_hash(crystal, name, row, owner, near)}
     if not agent:
-        out["neighbours"] = neighbours(conn)
+        out["neighbours"] = near
     return out
 
 
@@ -201,7 +212,8 @@ def put(conn: psycopg.Connection, about, topics, *, actor, address=None) -> dict
     """«Изменить»: what it is about (up to 500 characters) and the chosen topics (up to 20)."""
     from . import names
     if about is not None and (not isinstance(about, str) or len(about) > ABOUT_MAX):
-        raise AboutError(f"about: a text up to {ABOUT_MAX} characters", code="bad_request")
+        raise AboutError(f"about: a text up to {ABOUT_MAX} characters",
+                         code="too_long" if isinstance(about, str) else "bad_request")
     if not isinstance(topics, list) or len(topics) > TOPICS_MAX or not all(
             isinstance(t, str) and 0 < len(t) <= 200 for t in topics):
         raise AboutError(f"topics: up to {TOPICS_MAX} names", code="bad_request")
@@ -228,7 +240,8 @@ def link_create(conn: psycopg.Connection, label=None, *, actor, address=None) ->
     """«Создать ссылку»: the code is shown once, only its hash stays."""
     from . import names
     if label is not None and (not isinstance(label, str) or len(label) > LABEL_MAX):
-        raise AboutError(f"label: up to {LABEL_MAX} characters", code="bad_request")
+        raise AboutError(f"label: up to {LABEL_MAX} characters",
+                         code="too_long" if isinstance(label, str) else "bad_request")
     if conn.execute("SELECT count(*) FROM about_link WHERE closed_at IS NULL").fetchone()[0] >= limits.ABOUT_LINKS:
         raise AboutError(f"at most {limits.ABOUT_LINKS} open links", code="too_many", status=429)
     code = secrets.token_urlsafe(24)
@@ -276,13 +289,13 @@ def neighbour_add(conn: psycopg.Connection, body: dict, *, actor, address=None) 
         raise AboutError("body: an object is required", code="bad_request")
     url, link_ = body.get("url"), body.get("link")
     if not isinstance(url, str) or not url.startswith("https://") or len(url) > 400:
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     if not isinstance(link_, str) or not 0 < len(link_) <= 400:
         raise AboutError("link: the crystal link is required", code="bad_request")
     crystal = _uuid(body.get("crystal"), "crystal")
     own, _ = _crystal(conn)
     if crystal == own:
-        raise AboutError("this is the crystal itself", code="bad_request")
+        raise AboutError("this is the crystal itself", code="crystal_itself")
     if conn.execute("SELECT count(*) FROM neighbour WHERE removed_at IS NULL").fetchone()[0] >= limits.NEIGHBOURS:
         raise AboutError(f"at most {limits.NEIGHBOURS} neighbours", code="too_many", status=429)
     topics = [names.plain(t) for t in body.get("topics") or [] if isinstance(t, str)][:TOPICS_MAX]
@@ -370,7 +383,7 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
     except Exception:                              # noqa: BLE001 — any address amemo would not connect to
         address = None
     if not address or not address.startswith("https://") or address != claim["url"].rstrip("/"):
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     if url is not None and base_url(url) != address:
         raise AboutError("the statement names another address", code="other_address", status=409)
     at = _at(claim)
@@ -539,7 +552,7 @@ def _pasted(text) -> dict:
             env = None
         if isinstance(env, dict):
             return env
-    raise AboutError("statement: the text of the owner's statement is required", code="bad_request")
+    raise AboutError("statement: the text of the owner's statement is required", code="bad_statement")
 
 
 def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -> dict | None:
@@ -558,13 +571,13 @@ def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -
         judge_moved(env, owner_id=row[1], crystal=cid, moved_n=row[4])
         return _keep_pasted(conn, cid, env)
     if not isinstance(url, str) or len(url) > 400:
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     try:
         base = remote.base_url(url)
     except Exception:                              # noqa: BLE001
-        raise AboutError("url: an https address is required", code="bad_request") from None
+        raise AboutError("url: an https address is required", code="bad_address") from None
     if not base.startswith("https://"):
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     row = _remembered(conn, cid)
     if row is None:
         raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)
@@ -592,13 +605,13 @@ def moved_sign(conn: psycopg.Connection, crystal_id, url, secret: bytes) -> dict
     from . import keyfile, keys, remote
     cid = _uuid(crystal_id, "crystal")
     if not isinstance(url, str) or len(url) > 400:
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     try:
         base = remote.base_url(url)
     except Exception:                              # noqa: BLE001
-        raise AboutError("url: an https address is required", code="bad_request") from None
+        raise AboutError("url: an https address is required", code="bad_address") from None
     if not base.startswith("https://"):
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     row = _remembered(conn, cid)
     if row is None:
         raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)

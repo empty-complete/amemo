@@ -40,8 +40,8 @@ export interface Pending {
 let items: Pending[] = [];
 /** Batches whose answer has not come yet. */
 const underWay = new Map<Pending, Promise<Submitted | null>>();
-/** Saves of a shared text: they go past the queue, and the pencil waits for them as for the others. */
-const together = new Map<Promise<unknown>, string>();
+/** Saves of a shared text (true: written): they go past the queue, and the pencil waits for them as for the others. */
+const together = new Map<Promise<boolean>, string>();
 const subs = new Set<() => void>();
 const emit = () => {
   items = [...items];
@@ -205,7 +205,7 @@ const saves = (p: Pending, recordId: string) =>
 
 /** A shared text of this record is on its way to the service. */
 export function landsTogether(recordId: string, going: Promise<unknown>) {
-  const end = going.catch(() => undefined);
+  const end = going.then((done) => done === "saved" || done === "same").catch(() => false);
   together.set(end, recordId);
   void end.then(() => together.delete(end));
 }
@@ -214,20 +214,29 @@ export function landsTogether(recordId: string, going: Promise<unknown>) {
 export const landing = (recordId: string) =>
   [...underWay.keys(), ...items].some((p) => saves(p, recordId)) || [...together.values()].includes(recordId);
 
-/** Send what waits for this record now; resolves when each of its saves has an answer. true: the service kept one
- * beside the record, it waits for a decision and the text of the record stays as it was. */
-export async function landSaves(recordId: string): Promise<boolean> {
+/** What became of the saves that waited. kept: the service put one beside the record, it waits for a decision and the
+ * text of the record stays as it was. refused: one is not written, or has no answer. */
+export interface Landed {
+  kept: boolean;
+  refused: boolean;
+}
+
+/** Send what waits for this record now; resolves when each of its saves has an answer. */
+export async function landSaves(recordId: string): Promise<Landed> {
   for (const p of items.filter((x) => saves(x, recordId))) {
     if (p.timer) clearTimeout(p.timer);
     void send(p);
   }
-  await Promise.all([...together].filter(([, id]) => id === recordId).map(([going]) => going));
-  const answers = await Promise.all(
-    [...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going),
-  );
+  const [shared, answers] = await Promise.all([
+    Promise.all([...together].filter(([, id]) => id === recordId).map(([going]) => going)),
+    Promise.all([...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going)),
+  ]);
   type Written = { record_id?: string; review_state?: string };
   const written = answers.flatMap((a) => (a?.records ?? []) as Written[]);
-  return written.some((r) => r.record_id === recordId && r.review_state === "pending");
+  return {
+    kept: written.some((r) => r.record_id === recordId && r.review_state === "pending"),
+    refused: shared.includes(false) || answers.includes(null),
+  };
 }
 
 const subscribe = (fn: () => void) => {

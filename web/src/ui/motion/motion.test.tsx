@@ -24,6 +24,7 @@ const { drawFrame, stillLanes, laneCount } = await import("./spectrum");
 const { ThinkingMark } = await import("./ThinkingMark");
 const { CatalystAvatar } = await import("./CatalystAvatar");
 const { canWave, playSaveWave } = await import("./saveWave");
+const { waveAt } = await import("./fieldWave");
 
 function Broken(): never {
   throw new Error("lost context");
@@ -270,11 +271,31 @@ describe("save wave", () => {
     expect(canWave()).toBe(false);
   });
 
-  it("does nothing and reports so when it cannot run", async () => {
+  it("does nothing and says so when it cannot run", () => {
     setEffectsChoice("off");
     const root = document.createElement("main");
-    const run = playSaveWave(root, document.createElement("div"), new DOMRect(0, 0, 32, 32));
-    await expect(run.started).resolves.toBe(false);
+    expect(playSaveWave(root, document.createElement("form"))).toBe(false);
+    // allowed, but the drawing context does not come: the static path stays as well
+    setEffectsChoice("all");
+    reduceMotion(false);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    expect(playSaveWave(root, document.createElement("form"))).toBe(false);
     expect(root.querySelector("canvas")).toBeNull();
+  });
+
+  it("starts at the outline of the field and ends out of sight", () => {
+    const first = waveAt(0, 900, true);
+    expect(first.front).toBe(0);
+    // the line on the outline shows from the first frame: nothing waits for the band to build up
+    expect(first.line).toBeGreaterThan(0.3);
+    const last = waveAt(1, 900, true);
+    expect(last.front).toBe(900);
+    expect(last.band + last.line).toBe(0);
+    let before = -1;
+    for (let at = 0; at <= 1; at += 0.05) {
+      const { front } = waveAt(at, 900, false);
+      expect(front).toBeGreaterThan(before);
+      before = front;
+    }
   });
 });

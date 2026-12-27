@@ -5,7 +5,7 @@
 import { Button } from "@heroui/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
@@ -17,7 +17,7 @@ import type { LinkProposal, Proposal } from "../write/proposal";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { useSubmit } from "../write/useSubmit";
 import { useAllowedKinds } from "./allowed";
-import { takeOver } from "./handoff";
+import { holdForm, keepForms, takeOver } from "./handoff";
 import { type Picked, RecordPick } from "./RecordPick";
 import "./parts.css";
 import "./team-work.css";
@@ -154,11 +154,33 @@ function Area({
   );
 }
 
-/** Отказ проверки приходит после окна отмены, когда человек уже ушёл: форма открывается снова с тем же текстом. */
-let rejected: { was?: string; input: DeviationInput; text: boolean; issues: string[] } | null = null;
+/** Отказ проверки приходит после окна отмены, когда человек уже ушёл: форма открывается снова с тем же текстом. В
+ * открытой форме к этому времени может быть набрано другое — оно ждёт следующего открытия под отказанным. По «было». */
+type Kept = { input: DeviationInput; text: boolean; issues: string[] };
+const kept = new Map<string, Kept[]>();
+/** Номер отказа по «было»: с ним открытая форма собирается заново. */
+const refusals = new Map<string, number>();
+const watchers = new Set<() => void>();
+const watch = (fn: () => void) => {
+  watchers.add(fn);
+  return () => watchers.delete(fn);
+};
+const keep = (place: string, form: Kept) => kept.set(place, [...(kept.get(place) ?? []), form]);
+function refuse(place: string, form: Kept) {
+  keepForms();
+  keep(place, form);
+  refusals.set(place, (refusals.get(place) ?? 0) + 1);
+  for (const fn of watchers) fn();
+}
 
 /** /new?kind=deviation[&was=<ref>] — форма отклонения. */
-export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; about?: string }) {
+export function DeviationForm(p: { was?: string; about?: string }) {
+  const place = p.was ?? "";
+  const n = useSyncExternalStore(watch, () => refusals.get(place) ?? 0);
+  return <Form key={`${place}:${n}`} {...p} />;
+}
+
+function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const navigate = useNavigate();
@@ -168,16 +190,22 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const isFile = (ref?: string | null) => !!ref?.startsWith("obj:");
   const source = useQuery({ ...q.record(wasRef ?? ""), enabled: !!wasRef && !isFile(wasRef) });
   const sourceFile = useQuery({ ...q.object((wasRef ?? "").slice(4)), enabled: isFile(wasRef) });
-  const [back0] = useState(() => (rejected && rejected.was === wasRef ? rejected : null));
+  const place = wasRef ?? "";
+  // текст из общей формы открывается первым, отложенный ждёт дальше
+  const [start] = useState(() => {
+    const failed = takeOver();
+    return { failed, back: failed ? undefined : kept.get(place)?.at(-1) };
+  });
+  const back0 = start.back;
   useEffect(() => {
-    if (rejected && rejected === back0) rejected = null;
-  }, [back0]);
+    if (back0) kept.set(place, kept.get(place)?.filter((x) => x !== back0) ?? []);
+  }, [place, back0]);
   const [v, setV] = useState<DeviationInput>(
     () =>
       back0?.input ?? {
         was: null,
         wasText: "",
-        failed: takeOver() ?? "",
+        failed: start.failed ?? "",
         decided: "",
         about: null,
         label: "",
@@ -290,13 +318,12 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
         if (ref) void navigate(recordPath(ref));
       },
       onIssues: (list, message) => {
-        sending.current = false;
-        rejected = {
-          was: wasRef,
+        refuse(place, {
           input: { ...v, label: labelEdited ? v.label : "" },
           text: textMode,
           issues: list.length ? list.map((x) => issueText(x)) : [message],
-        };
+        });
+        sending.current = false;
         void navigate({ to: "/new", search: { kind: "deviation", was: wasRef } as never });
       },
     });
@@ -306,8 +333,16 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   // поле, которого не хватает, отмечено, когда форму уже начали заполнять
   // «было», подставленное со страницы записи или файла, — ещё не заполнение
   const prefilled = !!wasRef && v.was?.ref === wasRef;
-  const touched =
-    tried || !!((v.was && !prefilled) || v.wasText.trim() || v.failed.trim() || v.decided.trim());
+  const filled = !!((v.was && !prefilled) || v.wasText.trim() || v.failed.trim() || v.decided.trim());
+  const touched = tried || filled;
+  // чужой отказ уведёт со страницы или соберёт форму заново: набранное откладывается, один раз
+  const hold = useRef(() => {});
+  hold.current = () => {
+    if (!filled || sending.current) return;
+    sending.current = true;
+    keep(place, { input: { ...v, label: labelEdited ? v.label : "" }, text: textMode, issues });
+  };
+  useEffect(() => holdForm(() => hold.current()), []);
   const bad = (x: string) => touched && lack === x;
   return (
     <form

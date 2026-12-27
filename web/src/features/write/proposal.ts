@@ -16,6 +16,7 @@ import {
   withText,
 } from "../../ui/lang";
 import { same } from "../live/fields";
+import { bodyTags } from "./tokens";
 
 export type Template = components["schemas"]["TemplateView"];
 export type FormField = components["schemas"]["FormField"];
@@ -79,6 +80,8 @@ export interface Draft {
   /** Links the kind asks for (Template.links) and a preset one such as `answers`: rel → the records picked. Only
    * new links are sent; an existing link is withdrawn in link review. */
   links?: Record<string, string[]>;
+  /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
+  beside?: string;
 }
 export interface Proposal {
   target: "atom" | "entity";
@@ -343,6 +346,45 @@ export function withSummary<T extends { proposals: Proposal[] }>(body: T): T {
       return { ...p, payload: { ...p.payload, summary_plain: { ...pl.label } } };
     }),
   };
+}
+
+/** The body of a stored record in all its language slots; a new record has none. */
+export function storedBodies(base: Record<string, unknown> | undefined): string[] {
+  const b = base?.body;
+  if (typeof b === "string") return [b];
+  if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
+  return [];
+}
+
+/** A draft left behind (the window was closed after «Записать», or others wrote the shared text since) over the record
+ * as it is now. True: each field it changed since its own revision (was) stands in the record so, with what a save adds
+ * (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order, language or
+ * letter is news. */
+export function saysNothingNew(
+  d: Draft,
+  t: Template,
+  was: Record<string, unknown>,
+  now: Record<string, unknown>,
+  linked: (ref: string, rel?: string) => boolean,
+): boolean {
+  const named = new Set([...d.body.matchAll(WIKI)].map((m) => wikiKey((m[1] ?? "").split("|")[0] ?? "")));
+  const picks = Object.entries(d.wiki ?? {}).filter(([label]) => named.has(label));
+  const links = Object.entries(d.links ?? {}).flatMap(([rel, refs]) => refs.map((ref) => ({ rel, ref })));
+  if (!picks.every(([, ref]) => linked(ref)) || !links.every((l) => linked(l.ref, l.rel))) return false;
+  const field = (d.values.tags as string[] | undefined) ?? [];
+  const before = new Set([...field, ...storedBodies(was).flatMap(bodyTags)].map((x) => x.toLowerCase()));
+  const written = (now.tags as string[] | undefined) ?? [];
+  // a save writes a tag as the pool spells it
+  const tags = [...field, ...bodyTags(d.body).filter((x) => !before.has(x.toLowerCase()))].map(
+    (x) => written.find((y) => y.toLowerCase() === x.toLowerCase()) ?? x,
+  );
+  const draft = tags.length ? { ...d, values: { ...d.values, tags } } : d;
+  const { proposal } = toProposal(draft, t, { recordId: NEW_REF, base: was });
+  const mine = proposal.payload;
+  const sent = withSummary({ proposals: [proposal] }).proposals[0]?.payload ?? mine;
+  const keys = new Set([...Object.keys(was), ...Object.keys(mine)]);
+  keys.delete("ref");
+  return [...keys].every((k) => same(mine[k], was[k]) || same(sent[k], now[k]));
 }
 
 export interface FieldIssues {

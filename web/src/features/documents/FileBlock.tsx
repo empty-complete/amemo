@@ -8,13 +8,13 @@
 // «Убрать копию» (lit-10a): a copy only by a press; it goes only when the same file lies in a place that counts.
 // A file of a cloud crystal (lit-31) has the part CloudFile: who sent it, «Открыть» from the cloud, «Забрать файл».
 import { Button } from "@heroui/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { contentUrl } from "../../api/queries";
+import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { desktop } from "../../ui/desktop";
@@ -28,6 +28,7 @@ import { CloudFile } from "./CloudFile";
 import { Parts } from "./card/Parts";
 import { FindFiles } from "./FindFiles";
 import { fileVersion } from "./fileVersion";
+import { useLook } from "./useLook";
 import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
@@ -57,10 +58,16 @@ export function FileBlock({
   const [more, setMore] = useState(false);
   // a file put back to earlier bytes: the version at its path stands for the file (documents-pages-6)
   const last = fileVersion(o);
+  // «Не найден» only after the service looked for the file and at what lies in its place now
+  const lost = last?.state === "not_found";
+  const look = useLook(o.id, last?.n ?? 1, owner && lost);
+  // only the owner's look asks the service: until it is known who reads, nothing is said either
+  const who = useQuery(q.session());
+  const state = lost && (who.isLoading || look.isLoading) ? null : last?.state;
   // «Указать» and «Найти» stay once the file was not found: the file they bind is «На месте» at once, and their
   // answer («Найдено 1 из 3») must still be read
   const [finding, setFinding] = useState(false);
-  if (last?.state === "not_found" && !finding) setFinding(true);
+  if (state === "not_found" && !finding) setFinding(true);
   const open = useMutation({
     mutationFn: async (version: number) => {
       const ticket = data(
@@ -126,14 +133,15 @@ export function FileBlock({
   const info = o.pages ? t("docs.file.info", { type, pages: o.pages, size }) : `${type} · ${size}`;
   const app = Boolean(desktop()) && owner;
   const err = open.error ?? reveal.error ?? agents.error ?? forget.error ?? copy.error;
-  // the card of the whole file; a card of a cloud crystal takes no file from here
-  const card = o.cloud ? undefined : o.cards?.find((c) => !c.part)?.id.replace(/^atm:/, "");
+  // the own card of the whole file, also when the file itself was sent to a cloud crystal; a card of a cloud crystal
+  // takes no file from here
+  const card = o.cards?.find((c) => !c.part && !c.cloud)?.id.replace(/^atm:/, "");
   return (
     <section className="widget file-block" aria-label={t("docs.file.title")}>
       <h2>{t("docs.file.title")}</h2>
       <p className="file-block__info">
         <span>{info}</span>
-        <FileState state={last.state} />
+        <FileState state={state} />
       </p>
       {owner && finding && <FindFiles id={o.id} version={last.n} card={card} />}
       {o.cloud && <CloudFile o={o} owner={owner} />}
@@ -172,7 +180,7 @@ export function FileBlock({
         </Button>
       </div>
       {owner && <Parts o={o} />}
-      {AWAY.has(last.state ?? "") && linkLine}
+      {AWAY.has(state ?? "") && linkLine}
       {o.zotero?.trash && (
         // the trash is the last moment the file is whole (spec 9.4): «Хранить копию» stands beside the line
         <p className="file-block__trash">

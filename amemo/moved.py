@@ -1,20 +1,22 @@
 """Файл переехал или изменился (литература, lit-9; спецификация, разделы 6.5 и 6.6).
 
-  relocate(conn, store, object_id, n, agent=…) — при открытии место не отвечает: файл с тем же именем и размером,
-    потом с тем же отпечатком — в той же папке, в папке документов, в папках других известных файлов. Нашёл —
-    новое место, старое помечено ушедшим. Путь к файлу или None.
+  relocate(conn, store, object_id, n, agent=…, cut=…) — при открытии место не отвечает: файл с тем же именем и
+    размером, потом с тем же отпечатком — в той же папке, в папке документов, в папках других известных файлов.
+    Нашёл — новое место, старое помечено ушедшим. Путь к файлу или None; искал не везде (held.SEARCH_MAX,
+    held.FOLDERS_MAX) — отметка в cut.
   bind(conn, store, object_id, n, file, agent=…) — «Указать»: тот же отпечаток — место записано; другой — MovedError
     other_file («Это другой файл.»).
   find_folder(conn, store, folder, agent=…, also=…) — «Найти», первый шаг: по отпечатку; (найдено, искали):
     «Найдено 214 из 230». also — файл, у которого нажали «Найти»: он ищется, даже когда пришёл из облачного кристалла и
     места здесь не имел.
-  same_work(conn, folder, objects) — «Найти», второй шаг, для файлов, которых не нашёл первый: PDF этой папки, который
-    сам называет DOI их карточки (издатели штампуют каждую скачанную копию, отпечатки не сходятся). Только предлагает;
-    привязывает accept_work — «Принять»: файл становится ещё одним файлом карточки («Ещё файл»).
+  same_work(conn, folder, objects) — «Найти», второй шаг, для файлов, которых не нашёл первый (издатели штампуют каждую
+    скачанную копию, отпечатки не сходятся): PDF этой папки, который сам называет DOI их карточки, потом PDF, где
+    дословно стоят все цитаты записей (same_quotes). Только предлагает; привязывает accept_work — «Принять»: файл
+    становится ещё одним файлом карточки («Ещё файл»).
   new_version(conn, store, object_id, file, agent=…) — тот же путь, новые байты: новая версия того же объекта, без
     копии; тот же текст (same_text) — пунктов нет, иначе source_changed.
   check_all(conn, store, agent=…) — «Проверить файлы»: все места по нажатию; быстрая проверка (размер и время),
-    отпечаток заново только у изменившихся. {"not_found": 3, "changed": 1}."""
+    отпечаток заново только у изменившихся. {"not_found": 3, "changed": 1}, и "cut": True, если искали не везде."""
 from __future__ import annotations
 
 import logging
@@ -26,7 +28,8 @@ from pathlib import Path
 
 import psycopg
 
-from . import cards, copies, held, objects, places, review, same_text
+from . import cards, copies, held, objects, places, review, same_quotes, same_text
+from .doc_jobs import FOLDER_MAX
 from .ocfl_store import ObjectStore
 
 log = logging.getLogger(__name__)
@@ -54,7 +57,7 @@ def _version(conn, object_id, n):
 def _gone_folders(conn, object_id, n) -> list[Path]:
     out = []
     for host, value in conn.execute("SELECT host, value FROM object_place WHERE object_id = %s AND n = %s AND "
-                                    "kind = 'path' ORDER BY added_at DESC LIMIT 20", (object_id, n)).fetchall():
+                                    "kind = 'path' ORDER BY added_at DESC", (object_id, n)).fetchall():
         path = places.path_of(host, value)
         if path is not None and Path(path).parent.is_dir():
             out.append(Path(path).parent)
@@ -71,21 +74,25 @@ def _note(conn, object_id, n, file: Path, agent: str) -> None:
         places.note(conn, object_id, n, file, added_by=agent, at=at)
 
 
+def _once(folders: list[Path]) -> list[Path]:
+    unique: dict[str, Path] = {}
+    for folder in folders:
+        unique.setdefault(os.path.normcase(str(folder)), folder)
+    return list(unique.values())
+
+
 def relocate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
-             agent: str = "person:local") -> Path | None:
+             agent: str = "person:local", cut: list | None = None) -> Path | None:
     object_id = objects.object_uuid(object_id)
     digest, size, name = _version(conn, object_id, n)
     if size is None:
         return None
-    folders = _gone_folders(conn, object_id, n) + held._folders(conn, store.docs)
-    seen, unique = set(), []
-    for folder in folders:
-        key = os.path.normcase(str(folder))
-        if key not in seen:
-            seen.add(key)
-            unique.append(folder)
-    found = held._search(unique, name or "", size, digest)
+    stopped: list = []
+    folders = _once(_gone_folders(conn, object_id, n) + held._folders(conn, store.docs, cut=stopped))
+    found = held._search(folders, name or "", size, digest, cut=stopped)
     if found is None:
+        if stopped and cut is not None:
+            cut.append(True)
         return None
     _note(conn, object_id, n, found, agent)
     return found
@@ -145,12 +152,15 @@ def put_back(conn, object_id, n: int) -> int | None:
 
 
 def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str,
-                also: uuid.UUID | None = None, left: list | None = None) -> tuple[int, int]:
-    """left получает id файлов, которых в папке не нашлось: их ищет второй шаг (same_work)."""
+                also: uuid.UUID | None = None, left: list | None = None, cut: list | None = None) -> tuple[int, int]:
+    """left получает id файлов, которых в папке не нашлось: их ищет второй шаг (same_work). Папку назвал человек:
+    предел — doc_jobs.FOLDER_MAX, поиск, остановленный на нём, отмечается в cut."""
     missing = _not_found(conn, store, also)
+    there = held._search_all([Path(folder)], [(digest, name or "", size or 0) for _, _, digest, size, name in missing],
+                             limit=FOLDER_MAX, cut=cut)
     found = 0
-    for object_id, n, digest, size, name in missing:
-        file = held._search([Path(folder)], name or "", size or 0, digest)
+    for object_id, n, digest, _, _ in missing:
+        file = there.get(digest)
         if file is not None:
             _note(conn, object_id, n, file, agent)
             _recheck_quietly(conn, store, digest, agent=agent)
@@ -160,10 +170,11 @@ def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
     return found, len(missing)
 
 
-# --- «Найти», the second step (6.5): another file of the same work, by the DOI the file itself names ---
+# --- «Найти», the second step (6.5): another file of the same work, by the DOI the file itself names, then by the
+# quotes of the records ---
 
-WORK_FILES = 2_000              # PDFs opened for one press; more — «Укажите папку точнее»
-WORK_SECONDS = 60
+WORK_FILES = 2_000              # PDFs opened for one look at the folder; more — «Укажите папку точнее»
+WORK_SECONDS = 60               # for the whole second step
 
 
 def _works(conn, files: list) -> dict[str, list[tuple[str, set]]]:
@@ -210,38 +221,73 @@ def _named_doi(file: Path) -> str | None:
     return patterns.find(*pages, xmp=xmp).get("DOI") if pages else None
 
 
-def same_work(conn: psycopg.Connection, folder: Path, files: list, *, forbidden: tuple = (),
-              cut: list | None = None) -> list[dict]:
-    """[{card, file, digest}] — PDFs of the folder that name the trusted DOI of a card of one of these files (object
-    ids) and that the card does not hold yet. Nothing is written. A search stopped at its limit is marked in cut."""
-    works = _works(conn, files) if files else {}
-    if not works:
-        return []
+def _quoted(conn, files: list, first, offered: set[str]) -> list[list]:
+    """What same_quotes.fitting looks for: [((card, the digests it holds), its quotes)] of the person's own cards that
+    hold one of these files whole; first the cards of the file on whose page «Найти» was pressed, then the rest. A card
+    of some pages of a file, one with too little quoted (same_quotes.needed) and an offered one are not here."""
+    out: list[list] = [[], []]
+    for card, object_id, payload, digests in conn.execute(
+            "SELECT DISTINCT a.id, s.object_id, r.payload, ARRAY(SELECT v.digest FROM source f JOIN object_version v "
+            "ON v.object_id = f.object_id WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND v.digest IS NOT NULL "
+            "ORDER BY 1) FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = ANY(%s) AND s.quote IS NULL "
+            "AND a.kind = 'document' AND r.payload ? 'bib' "
+            "AND a.status <> ALL(%s) AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
+            "ORDER BY a.id, s.object_id", (files, list(cards.RETIRED))).fetchall():
+        if str(card) in offered or cards.part_of(payload, object_id) is not None:
+            continue
+        quotes = same_quotes.needed([q for q in same_quotes.of_card(conn, card) if q.object_id == object_id])
+        if quotes:
+            out[0 if object_id == first else 1].append(((str(card), set(digests)), quotes))
+    return out
+
+
+def same_work(conn: psycopg.Connection, folder: Path, files: list, *, first: uuid.UUID | None = None,
+              forbidden: tuple = (), cut: list | None = None) -> list[dict]:
+    """[{card, file, digest}] — PDFs of the folder that a card of one of these files (object ids) does not hold yet and
+    that name its trusted DOI or, for a card with no such PDF, have every quote of the records from the file. The DOI
+    is looked for in the whole folder first: reading for the quotes takes only the time that is left, first for the
+    file `first`. Nothing is written. A search stopped at its limit is marked in cut."""
     out, seen, until = [], set(), time.monotonic() + WORK_SECONDS
-    for opened, file in enumerate(_pdfs(Path(folder), forbidden)):
-        if opened >= WORK_FILES or time.monotonic() > until:
-            if cut is not None:
-                cut.append(True)
-            break
-        fit = works.get(_named_doi(file) or "")
-        digest = held._sha(file) if fit else None
-        for card, known in fit or ():
-            if digest is not None and digest not in known and (card, digest) not in seen:
-                seen.add((card, digest))
-                out.append({"card": card, "file": file, "digest": digest})
+    stopped = False
+
+    def look(fitting) -> None:
+        nonlocal stopped
+        for opened, file in enumerate(_pdfs(Path(folder), forbidden)):
+            if opened >= WORK_FILES or time.monotonic() > until:
+                stopped = True
+                return
+            fit = fitting(file)
+            digest = held._sha(file) if fit else None
+            for card, known in fit:
+                if digest is not None and digest not in known and (card, digest) not in seen:
+                    seen.add((card, digest))
+                    out.append({"card": card, "file": file, "digest": digest})
+
+    works = _works(conn, files) if files else {}
+    if works:
+        look(lambda file: works.get(_named_doi(file) or "", []))
+    for waiting in _quoted(conn, files, first, {one["card"] for one in out}) if files else ():
+        if waiting:
+            look(lambda file, waiting=waiting: same_quotes.fitting(file, waiting, until=until))
+    if cut is not None and (stopped or time.monotonic() > until):
+        cut.append(True)
     return out
 
 
 def accept_work(conn: psycopg.Connection, store: ObjectStore, file: Path, digest: str, card: str, *,
-                agent: str) -> bool:
-    """«Принять» of one offer of same_work: the file is added from its place and becomes one more file of the card.
-    False — the card holds it already. The bytes are not the offered ones — MovedError other_file."""
+                agent: str) -> tuple[uuid.UUID, int] | None:
+    """«Принять» of one offer of same_work: the file is added from its place and becomes one more file of the card: its
+    (object_id, version). None — the card holds it already. The bytes are not the offered ones — MovedError
+    other_file."""
     from . import cards_fill
     if held._sha(file) != digest:
         raise MovedError("the file changed after it was offered", "other_file")
     got = objects.add_file(conn, store, file, agent=agent)
     held.settle(conn, file, got.version.digest, file.name)
-    return cards_fill.second_file(conn, store, card, str(got.version.object_id), got.version.n, agent=agent)
+    if not cards_fill.second_file(conn, store, card, str(got.version.object_id), got.version.n, agent=agent):
+        return None
+    return got.version.object_id, got.version.n
 
 
 UNCONFIRMED = ("fuzzy", "not_found", "no_file")       # the own check of an import did not confirm the place
@@ -385,9 +431,22 @@ def look_again(conn: psycopg.Connection, store: ObjectStore, *, agent: str, only
 
 
 def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> dict:
+    """Описание модуля. Потерянные файлы ищутся там же, где при открытии (relocate), но все за один обход папок,
+    поэтому предел папки — как у «Найти»."""
     changed = look_again(conn, store, agent=agent)
+    lost = _not_found(conn, store)
+    cut: list = []
+    found: dict[str, Path] = {}
+    if lost:
+        folders = [folder for object_id, n, _, _, _ in lost for folder in _gone_folders(conn, object_id, n)]
+        found = held._search_all(
+            _once(folders + held._folders(conn, store.docs, cut=cut)),
+            [(digest, name or "", size) for _, _, digest, size, name in lost if size is not None],
+            limit=FOLDER_MAX, cut=cut)
     not_found = 0
-    for object_id, n, _, _, _ in _not_found(conn, store):
-        if relocate(conn, store, object_id, n, agent=agent) is None:
+    for object_id, n, digest, _, _ in lost:
+        if digest in found:
+            _note(conn, object_id, n, found[digest], agent)
+        else:
             not_found += 1
-    return {"not_found": not_found, "changed": changed}
+    return {"not_found": not_found, "changed": changed, **({"cut": True} if cut and not_found else {})}

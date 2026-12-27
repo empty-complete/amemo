@@ -1029,7 +1029,7 @@ async function fakeTeam(
               label: { ru: row?.label ?? "Погрешность влажности В-2: ±2 %" },
               summary_plain: { ru: "Погрешность нормируется от 10 до 90 %." },
             },
-            removed: i === 0 ? ["provenance.import_path"] : [],
+            removed: i === 0 ? ["provenance.import_path", "folder"] : [],
             refused: [],
             new_tags: i === 0 ? ["влажность"] : [],
             files:
@@ -1372,6 +1372,7 @@ function connectionRows() {
     way: null,
     conflict: null,
     paste: null,
+    write: null,
   };
   const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
   return [
@@ -1490,18 +1491,19 @@ function connectionRows() {
   ];
 }
 
-// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off or not ready: «needs cloud»;
-// on: not connected until a grant for that chat's host exists, then connected with the last use
+// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off: «needs cloud»; not ready: the
+// address waits; on: not connected until a grant for that chat's host exists, then connected with its right and last use
 const CLOUD_HOSTS = {
   chatgpt: ["chatgpt.com", "openai.com"],
   "claude-web": ["claude.ai", "claude.com"],
   alice: ["yandex.ru", "yandex.com", "yandex.net", "ya.ru"],
 };
 function withCloud(programs, cloud, grants) {
-  if (cloud?.state !== "on") return programs;
+  if (!cloud?.enabled) return programs;
   return programs.map((p) => {
     const hosts = CLOUD_HOSTS[p.id];
     if (!hosts) return p;
+    if (cloud.state !== "on") return { ...p, reason: "address_wait" };
     const mine = grants.filter((g) => hosts.some((h) => g.host === h || g.host.endsWith(`.${h}`)));
     const used = mine
       .map((g) => g.last_used_at)
@@ -1513,6 +1515,7 @@ function withCloud(programs, cloud, grants) {
       reason: null,
       way: "address",
       last_seen: used.at(-1) ?? null,
+      write: mine.length ? mine.some((g) => g.write) : null,
     };
   });
 }
@@ -2039,8 +2042,9 @@ const scenes = {
     await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
     await wizard.waitFor({ state: "detached" });
   },
-  // 40. «Подключения → Облачные чаты»: один блок — доступ включён, окно «Подключить чат» открыто, вход ждёт
-  // решения (кристаллы, командный отмечен), выданный доступ; затем «Пустить» показывает код для страницы входа
+  // 40. «Подключения», доступ включён: первым — «Чат просит доступ» (отмечены все кристаллы, главная кнопка «Читать
+  // и писать»); блок «Облачные чаты» с чатом прежней версии (только читает, один кристалл, «Разрешить всё»);
+  // затем код для страницы входа
   async "40-connections-cloud"(page) {
     const soon = new Date(Date.now() + 8 * 60_000).toISOString();
     const now = new Date().toISOString();
@@ -2059,7 +2063,7 @@ const scenes = {
         own_address: false,
         cloud_port: 8768,
       },
-      grants: [{ host: "chatgpt.com", last_used_at: now }],
+      grants: [{ host: "chatgpt.com", write: false, last_used_at: now }],
     });
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/cloud-access/requests"),
@@ -2073,7 +2077,6 @@ const scenes = {
               known: true,
               name_unverified: false,
               client_host: null,
-              write_requested: true,
               created_at: now,
               expires_at: soon,
               age_seconds: 20,
@@ -2113,8 +2116,8 @@ const scenes = {
           id: "01900000-0000-7000-8000-0000000000bb",
           decision: "approved",
           confirm: "K7M-2QX",
-          scope: "amemo.read",
-          crystals: [main],
+          scope: "amemo.read amemo.write",
+          crystals: [main, "01900000-0000-7000-8000-0000000000cc"],
         }),
     );
     await open(page, "/ui/");
@@ -2123,14 +2126,18 @@ const scenes = {
       .locator(".setview__sec")
       .filter({ hasText: t("connections.title") })
       .click();
+    const ask = page.locator(".cloud-asks");
+    await ask.getByRole("button", { name: t("cloud.allow_write"), exact: true }).waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "40-connections-cloud-ask");
     const block = page.locator(".cloud-set");
     await block.waitFor();
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
     await shot(page, "40-connections-cloud");
-    await block.getByRole("button", { name: t("cloud.allow_read"), exact: true }).click();
-    await block.getByText(t("cloud.never_share")).waitFor();
-    await block.scrollIntoViewIfNeeded();
+    await ask.getByRole("button", { name: t("cloud.allow_write"), exact: true }).click();
+    await ask.getByText(t("cloud.never_share")).waitFor();
+    await ask.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "40-connections-cloud-code");
   },

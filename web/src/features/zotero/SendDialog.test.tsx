@@ -49,3 +49,23 @@ test("разрешение не запомнено: ждущим файлам о
   expect(screen.getByRole("button", { name: "Ссылками" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Передать файлы" })).toBeNull();
 });
+
+test.each([
+  ["Передать файлы", "stored", "Файлы переданы: 5."],
+  ["Ссылками", "linked", "Ссылки добавлены: 5."],
+  ["Без файлов", "none", "Без файлов: 5."],
+])("«%s»: все ждущие файлы ушли, и окно говорит сколько", async (button, files, line) => {
+  const sent: unknown[] = [];
+  server.use(
+    preview(true),
+    http.post("*/api/v1/zotero/send/files", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ files: 5, not_sent: 0, not_linked: 0, remember: true });
+    }),
+  );
+  await renderWithApp(<SendDialog onClose={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: button }));
+  expect(await screen.findByText(line)).toBeInTheDocument();
+  expect(sent).toEqual([{ library: "user", files }]);
+  expect(screen.queryByText(/^Файлы не/)).toBeNull();
+});

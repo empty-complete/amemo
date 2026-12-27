@@ -1,4 +1,5 @@
 """Файлы без пути (литература, lit-8; спецификация, раздел 6.3): П6.8, П6.9, П6.4 (/documents/find), П10.36."""
+import hashlib
 import json
 import os
 
@@ -265,15 +266,78 @@ def test_a_document_over_the_old_limit_is_taken_and_one_over_the_upload_limit_re
 
 
 def test_a_search_that_stops_at_the_limit_says_so(tmp_path):
-    """no-path-7: the walk of a large folder stops at its limit and says so («Укажите папку точнее»)."""
+    """no-path-7: the walk of a large folder stops at its limit and says so («Укажите папку точнее»); a folder walked
+    to its end does not, however many files lie in it."""
     from amemo import held
 
     for k in range(5):
         (tmp_path / f"{k}.txt").write_bytes(b"x")
+    flat: list = []
+    assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=2, cut=flat) is None and flat == []
+    deep = tmp_path / "глубже" / "нет.pdf"
+    deep.parent.mkdir()
+    deep.write_bytes(b"pdf")
+    digest = held._sha(deep)
     cut: list = []
-    assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=2, cut=cut) is None and cut == [True]
-    whole: list = []
-    assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=10, cut=whole) is None and whole == []
+    assert held._search([tmp_path], "нет.pdf", 3, digest, limit=2, cut=cut) is None and cut == [True]
+    found: list = []
+    assert held._search([tmp_path, deep.parent], "нет.pdf", 3, digest, limit=2, cut=found) == deep and found == []
+    assert held._search([tmp_path], "нет.pdf", 3, digest, limit=10, cut=found) == deep and found == []
+
+
+def test_many_files_are_looked_for_in_one_walk_of_the_folder(tmp_path, monkeypatch):
+    from amemo import held
+
+    data = {name: _pdf(name) for name in ("a", "b", "c")}
+    for name in ("a", "b"):
+        (tmp_path / f"{name}.pdf").write_bytes(data[name])
+    (tmp_path / "b.pdf").rename(tmp_path / "другое имя.pdf")
+    wanted = [("sha256:" + hashlib.sha256(d).hexdigest(), f"{n}.pdf", len(d)) for n, d in data.items()]
+    walks, walk = [], os.walk
+    monkeypatch.setattr(os, "walk", lambda top, *a, **kw: walks.append(top) or walk(top, *a, **kw))
+    got = held._search_all([tmp_path], wanted, limit=10)
+    assert {d: f.name for d, f in got.items()} == {wanted[0][0]: "a.pdf", wanted[1][0]: "другое имя.pdf"}
+    assert walks == [tmp_path]
+
+
+def test_a_folder_past_the_limit_of_folders_is_named_unless_a_taken_one_holds_it(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from amemo import held
+
+    monkeypatch.setattr(held, "FOLDERS_MAX", 2)
+    monkeypatch.setattr(held, "_remembered", list)
+    docs, inside, hidden, far, farther = (tmp_path / p for p in ("docs", "docs/статьи", "docs/.old", "far", "farther"))
+    for folder in (docs, inside, hidden, far, farther):
+        folder.mkdir()
+
+    def look(*known):
+        def execute(sql):
+            forms = [places.form(p) for p in known]
+            rows = [("object_place",)] if "to_regclass" in sql else [(f.host, f.value + "/") for f in forms]
+            return SimpleNamespace(fetchone=lambda: rows[0], fetchall=lambda: rows)
+        cut: list = []
+        return held._folders(SimpleNamespace(execute=execute), docs, cut=cut), cut
+    assert look(far, inside) == ([docs, far], [])
+    assert look(inside, far) == ([docs, far], [])               # the walk of docs reads the inner one too
+    assert look(far, farther) == ([docs, far], [True])
+    assert look(far, hidden) == ([docs, far], [True])           # the walk of docs passes a hidden folder by
+
+
+def test_a_drop_that_was_not_looked_for_everywhere_says_so_and_its_bytes_are_held(serve, pg, tmp_path, monkeypatch):
+    from amemo import held
+
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs" / "глубже").mkdir(parents=True)
+    (tmp_path / "docs" / "а.txt").write_bytes(b"x")
+    (tmp_path / "docs" / "глубже" / "б.pdf").write_bytes(_pdf("b"))
+    client = _client(serve, tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(held, "SEARCH_MAX", 0)
+        got = _drop(client, "б.pdf", _pdf("b"))
+    assert (got["state"], got.get("cut")) == ("no_place", True) and len(_held_files(tmp_path)) == 1
+    everywhere = _drop(client, "в.pdf", _pdf("c"))
+    assert everywhere["state"] == "no_place" and "cut" not in everywhere
 
 
 def test_a_document_picked_in_a_temporary_folder_is_held_and_let_go_when_it_has_a_place(

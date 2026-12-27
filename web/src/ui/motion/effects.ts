@@ -95,10 +95,10 @@ export const stillVoice = (): number | null => {
   const v = raw === null || raw === "" ? Number.NaN : Number(raw);
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null;
 };
-/** Where the still save wave is held, 0–1 of its run (test hook: the stored number, else 0.3). */
+/** Where the still save wave is held, 0–1 of its run (test hook: the stored number, else 0.12). */
 export const stillWavePoint = () => {
   const v = Number(read(STILL_KEY));
-  return v > 0 && v < 1 ? v : 0.3;
+  return v > 0 && v < 1 ? v : 0.12;
 };
 
 /** True while the window is shown. Effects unmount their canvases when it is hidden. */

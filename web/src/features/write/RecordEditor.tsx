@@ -32,6 +32,7 @@ import {
   type FieldIssues,
   issuesToFields,
   type Proposal,
+  storedBodies,
   type Template,
   toProposal,
   wikiKey,
@@ -86,8 +87,11 @@ export interface RecordEditorProps {
   onCancel: () => void;
   onConfigure?: () => void;
   issues?: FieldIssues | null;
-  /** Отказ проверки после окна отмены — вернуть человека в правку с замечаниями. */
-  onRejected?: (d: Draft, issues: FieldIssues) => void;
+  /** The text comes back from a refused save: it is in no record, and «Отмена» asks from the start. */
+  refused?: boolean;
+  /** Отказ проверки после окна отмены — вернуть человека в правку с замечаниями. newer: под тем же ключом черновика
+   * лежит уже другой, более новый текст. */
+  onRejected?: (d: Draft, issues: FieldIssues, newer: boolean) => void;
   /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
   extraLinks?: { src: string; dst: string; rel: string }[];
   /** Write into this crystal, not the chosen one: a decision goes where its question is. */
@@ -247,14 +251,6 @@ async function runMenu(key: string, e: BodyEditorApi) {
   }
 }
 
-/** The body of a stored record in all its language slots; a new record has none. */
-function storedBodies(base: Record<string, unknown> | undefined): string[] {
-  const b = base?.body;
-  if (typeof b === "string") return [b];
-  if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
-  return [];
-}
-
 /** Правка записи (разд. 5.4) — тот же экран, что чтение: заголовок, вид, свойства, тело, источники. */
 export function RecordEditor(p: RecordEditorProps) {
   const { t, i18n } = useTranslation();
@@ -301,7 +297,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const [picking, setPicking] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [cutFailed, setCutFailed] = useState(false);
-  const dirty = useRef(false);
+  const dirty = useRef(!!p.refused);
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
@@ -364,11 +360,21 @@ export function RecordEditor(p: RecordEditorProps) {
     const { links } = latest.current;
     return links !== sentLinks.current && Object.values(links ?? {}).some((refs) => refs.length > 0);
   };
+  // the same of the records picked for a [[Name]] of the text: another's save links it by the name alone
+  const sentPicks = useRef<Draft["wiki"]>(undefined);
+  const picksWait = () => {
+    const { wiki, body } = latest.current;
+    if (!wiki || wiki === sentPicks.current) return false;
+    const text = body.toLowerCase();
+    return Object.keys(wiki).some((label) => text.includes(`[[${label}`));
+  };
   const writtenAt = sharedText?.saved?.at ?? 0;
   const settled = useRef(() => {});
   settled.current = () => {
-    if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait()) return;
+    if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait() || picksWait())
+      return;
     settleDraft(sharedText, false);
+    dirty.current = sharedText.mine; // «Выйти» asks only about what is in no record
   };
   useEffect(() => {
     if (writtenAt) settled.current();
@@ -568,6 +574,12 @@ export function RecordEditor(p: RecordEditorProps) {
     );
     return [...field, ...added];
   };
+  /** The shared text and every field stand in the record as they are here: «Записать» has nothing to write. */
+  const idle = () => {
+    if (!sharedText?.nothing || source || fields.rest() || linksWait() || picksWait()) return false;
+    const now = latest.current;
+    return tagsOf(now).length === ((now.values.tags as string[] | undefined) ?? []).length;
+  };
   const own = p.own;
   const ownText: OwnTextNow = async () => {
     const now = latest.current;
@@ -576,6 +588,7 @@ export function RecordEditor(p: RecordEditorProps) {
     return together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
   };
   const save = async () => {
+    if (idle()) return;
     // Ctrl+Enter in a shared text: the person goes on typing where they were
     const inText = !!document.activeElement?.closest(".bodyedit");
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
@@ -655,6 +668,7 @@ export function RecordEditor(p: RecordEditorProps) {
         // everyone stays in the text (spec «Сейчас», «Общий редактор»); «Выйти» closes it
         dirty.current = text.mine;
         sentLinks.current = draft.links;
+        sentPicks.current = draft.wiki;
         settleDraft(text, false, mark);
         setSharedNote(null);
         if (inText) requestAnimationFrame(() => editor.current?.focus());
@@ -687,7 +701,8 @@ export function RecordEditor(p: RecordEditorProps) {
         onIssues: (list, message) => {
           const f = issuesToFields(list, tpl);
           if (!list.length) f.other.push(message);
-          p.onRejected?.(draft, f);
+          const now = draftMark(p.draftKey);
+          p.onRejected?.(draft, f, now !== null && now !== mark);
         },
       },
     );
@@ -706,7 +721,8 @@ export function RecordEditor(p: RecordEditorProps) {
     // the text goes on with the others who stay in it: only the last one is asked
     const others =
       sharedText?.state === "open" && sharedText.people.some((person) => person.n !== sharedText.you);
-    if (!others && (dirty.current || sharedText?.wrote)) return setAsking(true);
+    const waits = !!sharedText && Object.keys(sharedText.aside).length > 0; // «Не вошло»: written nowhere
+    if (!others && (dirty.current || sharedText?.wrote || waits)) return setAsking(true);
     if (!others || !(fields.rest() || linksWait())) return leave();
     // a field typed just now goes to the others first; what cannot go there is asked about
     leaving.current = true;
@@ -859,7 +875,7 @@ export function RecordEditor(p: RecordEditorProps) {
                       own={own && { ...own, make: () => own.make(ownText) }}
                     />
                   )}
-                  {sharedNote && <p className="muted">{sharedNote}</p>}
+                  {sharedNote && !idle() && <p className="muted">{sharedNote}</p>}
                   <BodyEditor
                     key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
                     shared={shared}
@@ -932,7 +948,11 @@ export function RecordEditor(p: RecordEditorProps) {
       <div className={p.recordId ? "editor__foot editor__foot--stick" : "editor__foot"}>
         {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
         {/* a shared text that is over here cannot be written: the bar above offers «Своя версия» */}
-        <Button className="pillbtn" onPress={save} isDisabled={busy || sharedText?.state === "closed"}>
+        <Button
+          className="pillbtn"
+          onPress={save}
+          isDisabled={busy || sharedText?.state === "closed" || idle()}
+        >
           {t("edit.save")}
         </Button>
         <Button variant="ghost" onPress={cancel}>

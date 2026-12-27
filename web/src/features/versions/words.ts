@@ -104,7 +104,8 @@ export function versionError(e: unknown, t: T): string {
   }
   const code = e.code ? (ALIAS[e.code] ?? e.code) : undefined;
   if (code && CODES.has(code)) return tt(t)(`versions.error.${code}`);
-  if (e.code && i18n.exists(`error.code.${e.code}`)) return tt(t)(`error.code.${e.code}`);
+  // the title is the words of the code; for forbidden it also tells a role from «only for a person»
+  if (e.code && i18n.exists(`error.code.${e.code}`)) return e.title;
   return tt(t)("versions.error.failed");
 }
 

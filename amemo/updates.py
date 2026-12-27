@@ -38,12 +38,12 @@ IDLE секунд и ни одного занятого соединения п�
 сменилась — ready и перезапуск в простое. Код всего пакета служба импортирует при старте (preload): до перезапуска
 она работает на коде из памяти, а /ui отдаёт из копии прежней сборки.
 
-Откат (rolled_back в статусе): версия, которая не встала, и причина — ошибка, с которой упала установка. Ставит службу
-приложение для Windows — откат записывает оно: skipped_runtime и skipped_reason в state.json приложения
-(desktop/src-tauri/src/upgrade.rs; папка приложения — AMEMO_APP_HOME или запускатель AMEMO_LAUNCHER). Ставит сама
-служба — rolled_back в updates.json. «Повторить» (retry) снимает метку: версия пробуется снова; у приложения служба
-затем завершается, и приложение поднимает её заново — с переходом на свой комплект. Следующая версия пробуется и без
-этого: метка держит только ту версию, что откатилась.
+Не встало (rolled_back в статусе): версия и причина — ошибка, с которой упал шаг обновления. Ставит службу
+приложение для Windows — метки пишет оно: skipped_runtime, skipped_reason и skipped_retry (попробует само при
+следующем запуске) в своём state.json (desktop/src-tauri/src/upgrade.rs; папка — AMEMO_APP_HOME или AMEMO_LAUNCHER).
+Ставит сама служба — rolled_back в updates.json. «Повторить» (retry) снимает метки: версия пробуется снова; у
+приложения служба затем завершается, и приложение поднимает её заново — с переходом на свой комплект. Следующая версия
+пробуется и без этого: метка держит только ту версию, что не встала.
 
 Состояние — AMEMO_STATE/updates.json (замок updates.json.lock, запись — временный файл и переименование): переключатель
 auto из веба, ETag и список релизов, итог проверки, последняя доступная версия, не вставшие версии, журнал (что,
@@ -634,7 +634,7 @@ class Updater:
             message = self._describe(state, latest, data)
         rolled = self.rolled_back(data)
         if rolled is not None and rolled["by"] == "app":     # у службы причина уже в её сообщении «Update to X failed»
-            line = f"The update to {rolled['version']} was rolled back: {' '.join(rolled['reason'].split())}"
+            line = f"The update to {rolled['version']} failed: {' '.join(rolled['reason'].split())}"
             message = f"{line}\n{message}"
         return {"current": self.current, "latest": {"version": latest["version"], "url": latest.get("url")}
                 if latest else None, "channel": channel(self.current), "install": self.kind.kind,
@@ -651,8 +651,9 @@ class Updater:
         return data if isinstance(data, dict) else {}
 
     def rolled_back(self, data: dict | None = None) -> dict | None:
-        """Версия новее текущей, установка которой откатилась, и причина: {version, reason, by} (by — app или service);
-        нет — None. Метку приложения для Windows (skipped_runtime) читает из его state.json."""
+        """Версия новее текущей, которая не встала, и причина: {version, reason, by} (by — app или service); нет — None.
+        Метку приложения для Windows (skipped_runtime: переход откатился или не дошёл до миграций) читает из его
+        state.json."""
         app = self._app_state()
         version = app.get("skipped_runtime")
         if _newer(version, self.current):
@@ -668,15 +669,16 @@ class Updater:
         return None
 
     def retry(self) -> dict:
-        """Снять метку отката: версия пробуется снова. Метка приложения — в его state.json, и служба завершается
-        (приложение поднимет её заново и перейдёт на свой комплект); метка службы — из списка failed, затем проверка."""
+        """Снять метку версии, которая не встала: она пробуется снова. Метка приложения — в его state.json, и служба
+        завершается (приложение поднимет её заново и перейдёт на свой комплект); метка службы — из списка failed,
+        затем проверка."""
         rolled = self.rolled_back()
         if rolled is None:
             raise UpdateError("no_update", "No rolled back update to try again.")
         if rolled["by"] == "app":
             app = self._app_state()
-            app.pop("skipped_runtime", None)
-            app.pop("skipped_reason", None)
+            for mark in ("skipped_runtime", "skipped_reason", "skipped_retry"):
+                app.pop(mark, None)
             tmp = self.app_state.with_name(f".{self.app_state.name}.{os.getpid()}.tmp")
             tmp.write_text(json.dumps(app, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(tmp, self.app_state)

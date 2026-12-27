@@ -13,7 +13,7 @@ import synthetic from "../maintenance/synthetic.json";
 import { useSettingsWindow } from "../settings/store";
 import { StatusBar } from "./StatusBar";
 import { UsageFigure } from "./UsageFigure";
-import { untilReset, usagePolling } from "./usage";
+import { type ProviderUsage, pollEvery, untilReset, usagePolling } from "./usage";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
@@ -81,8 +81,8 @@ test("Catalyst shows its state and opens the panel; the model opens Catalyst set
   const user = userEvent.setup();
   const onChat = vi.fn();
   const { bar: footer } = await bar(onChat);
-  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: AI not connected/ });
-  expect(within(footer).getByRole("status")).toHaveTextContent("AI not connected");
+  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: Not connected/ });
+  expect(within(footer).getByRole("status")).toHaveTextContent("Not connected");
   await user.click(catalyst);
   expect(onChat).toHaveBeenCalledOnce();
   expect(within(footer).queryByRole("button", { name: /^Catalyst model/ })).toBeNull();
@@ -176,6 +176,31 @@ test("usage per provider: mark, bar, percent and time to reset; refresh reads ag
   expect(within(footer).getByRole("button", { name: /OpenAI limit usage/ })).toHaveTextContent("44% 4d 13h");
   await user.click(within(footer).getByRole("button", { name: "Refresh limit usage" }));
   await waitFor(() => expect(refreshed).toBe(1));
+});
+
+test("a silent client does not hide the figures of the other and is asked again soon", async () => {
+  const claude: ProviderUsage = {
+    provider: "claude",
+    name: "Claude",
+    client: "claude-code",
+    state: "ok",
+    windows: [{ kind: "week", percent: 33, resets_at: null, minutes: 10080, scope: null }],
+    read_at: null,
+  };
+  const codex: ProviderUsage = {
+    provider: "openai",
+    name: "OpenAI",
+    client: "codex",
+    state: "reading",
+    windows: [],
+    read_at: null,
+  };
+  server.use(http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [claude, codex] })));
+  const { bar: footer } = await bar();
+  expect(await within(footer).findByRole("button", { name: /Claude limit usage/ })).toHaveTextContent("33%");
+  expect(within(footer).queryByRole("button", { name: /OpenAI limit usage/ })).toBeNull();
+  expect(pollEvery([claude, codex])).toBe(3_000);
+  expect(pollEvery([claude, { ...codex, state: "ok" }])).toBe(300_000);
 });
 
 test("usage is hidden when nothing is known or reading is off", async () => {

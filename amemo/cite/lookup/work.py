@@ -58,18 +58,16 @@ def _cards(conn, ids: list) -> dict[uuid.UUID, tuple]:
 
 
 def facts(conn, payload: dict) -> tuple[str | None, int | None]:
-    """(текст первой страницы, число страниц) собственного файла карточки; без файла или текста — None."""
+    """(текст первой страницы, число страниц) собственного файла карточки, каким он лежит сейчас (cards.present); без
+    файла или текста — None."""
     for src in payload.get("sources") or []:
         ref = src.get("object")
         if not (isinstance(ref, str) and ref.startswith("obj:")) or src.get("quote"):
             continue
-        row = conn.execute(
-            "SELECT v.digest, f.pages FROM object_version v LEFT JOIN object_facts f ON f.digest = v.digest "
-            "WHERE v.object_id = %s ORDER BY (v.n = %s) DESC, v.n DESC LIMIT 1",
-            (ref[4:], src.get("object_version") or 0)).fetchone()
-        if row is None:
+        n, digest = cards.present(conn, ref[4:], src.get("object_version"))
+        if n is None:
             continue
-        digest, pages = row
+        pages = (conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (digest,)).fetchone() or (None,))[0]
         text = conn.execute("SELECT text FROM object_text WHERE digest = %s AND page = 1", (digest,)).fetchone()
         if pages is None:
             pages = conn.execute("SELECT max(page) FROM object_text WHERE digest = %s", (digest,)).fetchone()[0]

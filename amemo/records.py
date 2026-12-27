@@ -72,7 +72,12 @@ _KEY = re.compile(r"[a-z0-9][a-z0-9_.]*")
 
 
 class RecordError(ValueError):
-    pass
+    """Запись не принята. code — у отказа, до которого человек доходит на экране: у кода есть свои слова
+    (error.code.*); без кода у службы — 400 bad_request."""
+
+    def __init__(self, message: str = "", *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class PersonalFile(RecordError):
@@ -313,6 +318,25 @@ def follow(conn: psycopg.Connection, record_id: uuid.UUID) -> uuid.UUID:
     return record_id
 
 
+def follow_many(conn: psycopg.Connection, ids) -> dict[uuid.UUID, uuid.UUID]:
+    """follow для многих записей: запрос на шаг переадресации, а не на запись. {id: конец переадресации}."""
+    from . import visibility
+
+    ends = {i: i for i in ids}
+    asked = list(ends)
+    for _ in range(REDIRECT_HOPS):
+        if not asked:
+            break
+        moved = dict(conn.execute(
+            "SELECT DISTINCT ON (l.src_atom) l.src_atom, l.dst_atom FROM link l JOIN atom a ON a.id = l.src_atom "
+            f"AND a.status = 'superseded' WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
+            "AND l.rel = 'merged_into' AND l.src_atom = ANY(%s) AND l.retired_at IS NULL "
+            "ORDER BY l.src_atom, l.created_at DESC", (asked,)).fetchall())
+        ends = {i: moved.get(at, at) for i, at in ends.items()}
+        asked = list(set(moved.values()))
+    return ends
+
+
 def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None, *,
             follow_merge: bool = False, preserving: bool = False) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
@@ -339,6 +363,25 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
         raise RecordNotFound(f"{ref}: no such record" if record_id is not None
                              else f"{ref}: no record with the key {key}")
     return "atom", (follow(conn, row[0]) if follow_merge else row[0])
+
+
+def resolve_many(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, uuid.UUID]:
+    """resolve(follow_merge=True) для многих ссылок: запрос на UUID, запрос на ключи и follow_many. {ссылка: запись};
+    ссылки, записи которой нет, в ответе нет, не та ссылка — RecordError."""
+    from . import visibility
+
+    asked = {ref: parse_ref(ref)[1:] for ref in refs}
+    ids = list({i for i, _ in asked.values() if i is not None})
+    keys = list({k for _, k in asked.values() if k is not None})
+    seen = visibility.sql("atom")
+    there = {r[0] for r in conn.execute(f"SELECT id FROM atom WHERE id = ANY(%s) AND {seen}", (ids,))} if ids else set()
+    # the order of resolve: the main crystal, the own ones, the copies of team crystals, the least id
+    named = dict(conn.execute(
+        f"SELECT DISTINCT ON (key) key, id FROM atom WHERE key = ANY(%s) AND {seen} ORDER BY key, "
+        f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id", (keys,)).fetchall()) if keys else {}
+    ends = follow_many(conn, there | set(named.values()))
+    found = {ref: i if i is not None else named.get(k) for ref, (i, k) in asked.items()}
+    return {ref: ends[i] for ref, i in found.items() if i in ends}
 
 
 def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crystal: uuid.UUID | None = None) -> str:
@@ -787,10 +830,11 @@ def _refresh_many(conn, target: Target, record_ids) -> None:
                 conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
                              (record_id, edition_of, valid))
         except psycopg.errors.UniqueViolation as e:
-            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") \
-                from e
+            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal",
+                              code="key_taken") from e
         except psycopg.errors.ExclusionViolation as e:
-            raise RecordError("the validity period overlaps another edition of the same document") from e
+            raise RecordError("the validity period overlaps another edition of the same document",
+                              code="edition_overlap") from e
 
 
 def _log_status(conn, target, record_id, status, agent, reason, at) -> None:
@@ -1125,7 +1169,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             raise RecordError(f"the changeset {cs} was rejected by the check: it wrote nothing to revert")
         if row[2] == authorship.TAG_REPORT:
             # a general revert would reset the status of each record and close its review items
-            raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead")
+            raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead",
+                              code="tag_rename")
         made_at = row[1]
         revisions = [("atom", *r) for r in conn.execute(
             "SELECT atom_id, id, n, review_state FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchall()]

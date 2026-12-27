@@ -84,6 +84,27 @@ def test_a_text_under_my_uid_written_elsewhere_is_not_mine(signing):
     assert text_signatures.check(a.conn, rev) is None
 
 
+def test_a_text_under_my_former_uid_needs_the_same_proof(signing):
+    """Прежний uid (person_was) — тоже я, но назвать его может и сервер: без признаков текст не в «Моих»."""
+    import uuid
+    from test_text_signatures import _published
+    from sync_support import doc
+    a, b = signing["a"], signing["b"]
+    a.conn.execute("INSERT INTO person_was (uid) VALUES (%s)", (b.uid,))
+    _published(b, doc("Под прежним uid"))
+    a.exchange()
+    rev = _revision_of(a.conn, "Под прежним uid")
+
+    def writer():
+        return a.conn.execute("SELECT writer, person->>'uid' FROM catalyst_credit WHERE revision = %s",
+                              (rev,)).fetchone()
+    assert writer()[0].endswith("." + uuid.UUID(str(b.uid)).hex[:8]) and writer()[1] == str(b.uid)
+    assert text_signatures.check(a.conn, rev)["why"] == "not_yours"
+    cs = a.conn.execute("SELECT changeset_id FROM atom_revision WHERE id = %s", (rev,)).fetchone()[0]
+    text_signatures.written(a.conn, cs, "sent")
+    assert text_signatures.reclaim(a.conn) == 1 and writer() == (a.agent, str(a.uid))
+
+
 def test_my_text_from_this_computer_stays_mine(signing):
     from test_text_signatures import _published
     from sync_support import doc

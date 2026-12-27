@@ -597,7 +597,9 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   await within(dialog).findByText(ru.team.publish.none);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
   const out = within(dialog).getByRole("list", { name: ru.team.publish.out.title });
-  expect(within(out).getByText("Останутся у вас: откуда запись пришла при переносе")).toBeInTheDocument();
+  expect(
+    within(out).getByText("Останутся у вас: откуда запись пришла при переносе, папка"),
+  ).toBeInTheDocument();
   expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
   expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
   expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
@@ -791,31 +793,53 @@ test("«Перейти» by key: one press, no code, the service takes the check
   expect(screen.getByDisplayValue("https://new.example.org")).toBeInTheDocument();
 });
 
-test("«Перейти»: any refusal of the new server opens the code window with its reason, no connection only a line", async () => {
-  const user = userEvent.setup();
-  let answer = { status: 400, code: "proof_invalid" };
+/** The login by key is refused with this answer. */
+const refuseKey = (answer: { status: number; code: string; reason?: string }) =>
   server.use(
     http.post(`/api/v1/crystals/${TEAM}/remote/key`, () =>
       HttpResponse.json(
-        { type: "about:blank", title: answer.code, status: answer.status, code: answer.code },
+        { type: "about:blank", title: answer.code, ...answer },
         { status: answer.status, headers: { "content-type": "application/problem+json" } },
       ),
     ),
   );
+
+test("«Перейти»: a refusal of the new server opens the connect window, no connection — a line", async () => {
+  const user = userEvent.setup();
   connectTeam({ moved: { url: "https://new.example.org", host: "new.example.org", n: 1, from: "server" } });
-  for (const refused of [
-    { status: 400, code: "proof_invalid" },
-    { status: 409, code: "restored" },
-    { status: 503, code: "unreachable" },
-  ]) {
-    answer = refused;
+  for (const [refused, line] of [
+    // a server made again from a bundle has another crystal id: the window says what to do, nothing else is said
+    [{ status: 400, code: "proof_invalid" }, null],
+    [{ status: 400, code: "proof_invalid", reason: "clock" }, "Проверьте часы компьютера."],
+    [{ status: 409, code: "restored" }, "Сервер восстановлен, ждёт администратора."],
+    [{ status: 503, code: "unreachable" }, "Нет связи с сервером."],
+  ] as const) {
+    refuseKey(refused);
     const { unmount } = await renderWithApp(<CrystalsSection />);
     await user.click(within(await teamRow()).getByRole("button", { name: "Перейти" }));
-    expect(await within(await teamRow()).findByRole("alert", { hidden: true })).toBeInTheDocument();
+    if (line)
+      expect(await within(await teamRow()).findByRole("alert", { hidden: true })).toHaveTextContent(line);
     if (refused.status < 500) {
       expect(await screen.findByRole("dialog")).toBeInTheDocument();
       expect(screen.getByDisplayValue("https://new.example.org")).toBeInTheDocument();
     } else expect(screen.queryByRole("dialog")).toBeNull();
+    if (!line) expect(within(await teamRow()).queryByRole("alert", { hidden: true })).toBeNull();
     unmount();
   }
+});
+
+test("«Подключить» at a server made again asks for a new link, a wrong clock is only a line", async () => {
+  const user = userEvent.setup();
+  connectTeam({ state: "revoked" });
+  refuseKey({ status: 400, code: "proof_invalid" });
+  const { unmount } = await renderWithApp(<CrystalsSection />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Подключить" }));
+  expect(await within(await screen.findByRole("dialog")).findByText(ru.team.ask_invite)).toBeInTheDocument();
+  expect(within(await teamRow()).queryByRole("alert", { hidden: true })).toBeNull();
+  unmount();
+  refuseKey({ status: 400, code: "proof_invalid", reason: "clock" });
+  await renderWithApp(<CrystalsSection />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Подключить" }));
+  expect(await within(await teamRow()).findByRole("alert")).toHaveTextContent("Проверьте часы компьютера.");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

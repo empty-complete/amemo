@@ -49,7 +49,7 @@ from typing import Any
 
 import pycrdt
 
-from . import limits, private
+from . import limits, merges, private
 from .versions import merge as merge_
 
 TEXT = "body"                                   # the root Text of the document
@@ -251,6 +251,17 @@ class Old:
     client: Any                                   # the Yjs client id of the editor that brought it
 
 
+@dataclass
+class Copy:
+    """A copy that came back: the one a room was made again from, or the last one that brought its fields. The id of
+    the room it is of, the last step of that room it has, its fields and the revision they are based on."""
+    room: str
+    step: int
+    fields: dict
+    n: int | None
+    payload: dict
+
+
 class Room:
     """One shared text of one record. base: {"id", "n", "payload"} of the current main revision on the server.
     origin — the lineage of the document: a room made again keeps it, a room made from a revision has a new one."""
@@ -281,8 +292,7 @@ class Room:
         self.numbers = 0
         self.saving = 0                           # saves of this text under way: its own revision is not a foreign one
         self.old: Old | None = None               # the document before renew
-        # the copy this room was made again from: the id and the step of the room it was of, and its fields
-        self.copy: tuple[str, int, dict] | None = None
+        self.copy: Copy | None = None             # see later
 
     @classmethod
     def again(cls, record: str, base: dict, state: bytes, fields, slot: str, now: float, *, key: str,
@@ -313,30 +323,50 @@ class Room:
         self.doc, self.text = _document()
         self.text += text
 
-    def later(self, share: dict) -> dict:
+    def later(self, share: dict, since=None, held: dict | None = None) -> tuple[dict, list[str]]:
         """The fields of a copy that went further in the room this one was made again from: what was set there after
-        the copy it was made from. Such a value goes in where nobody changed the field since or is in it now: the
-        later copy of one room is the right one. {field: value} of those that went in, None — taken away."""
-        room, step, fields = self.copy or (None, 0, {})
-        version = share.get("version")
-        if room is None or share.get("room") != room or not isinstance(version, int) or version <= step:
-            return {}
+        the copy it was made from is joined with what the room has now, as a revision is (merge_in). since, held — the
+        number and the body of the last revision that copy holds: one that the first copy lacked is joined with its
+        fields before, and the changes are counted from there. Where both sides changed one place, or somebody is in
+        the field, the room keeps its value and the other one is listed (left), of nobody in particular.
+        ({field: value} of those that went in, None — taken away; the names of the fields listed, to say it again)."""
+        copy, version = self.copy, share.get("version")
+        if copy is None or share.get("room") != copy.room or not isinstance(version, int) or version <= copy.step:
+            return {}, []
         try:
             given = self._given(share.get("fields"))
         except Refused:
-            return {}
-        out = {}
-        for name in sorted({*fields, *given} - NOT_SET):
-            value = given.get(name)
-            if fields.get(name) == value or self.fields.get(name) != fields.get(name) or name in self.held:
-                continue
-            self.fields = {k: v for k, v in self.fields.items() if k != name} | ({} if value is None else {name: value})
+            return {}, []
+        was = copy.fields
+        if held is not None and isinstance(since, int) and isinstance(copy.n, int) and since > copy.n:
+            was = _merged(*(_without_slot(p, self.slot) for p in (copy.payload, was, held))).body
+        else:
+            since, held = copy.n, copy.payload
+        names = {k for k in {*was, *given} - NOT_SET if was.get(k) != given.get(k)}
+        if names & set(merges.BIB):
+            names |= set(merges.BIB)                       # one card: its three fields are chosen together
+        was, own, came = ({k: v for k, v in fields.items() if k in names} for fields in (was, self.fields, given))
+        result = _merged(was, own, came)
+        theirs = _theirs(was, own, came, result, self.slot)
+        disputed = {p.path.split(".")[0].split("~")[0] for p in result.places} | self.held.keys()
+        went = {k: result.body.get(k) for k in sorted(names - self.held.keys()) if result.body.get(k) != own.get(k)}
+        fields = {k: v for k, v in (self.fields | went).items() if v is not None}
+        if len(json.dumps(fields, ensure_ascii=False).encode("utf-8")) > limits.LIVE_FIELDS:
+            return {}, []
+        out = [k for k in sorted(names & disputed) if theirs.get(k) != fields.get(k)]
+        for name in {*went, *out}:                         # the copy had what was left out by then, and went on
+            n = self.left[name]["revision"] if name in self.left else None
+            if n is None or (since is not None and n <= since):
+                self.left.pop(name, None)
+        self.fields = fields
+        for name in went:
             self._field(name, UNKNOWN)
             self.version += 1
             self.changed[name] = (self.version, None)
-            out[name] = value
-        self.copy = (room, version, given)
-        return out
+        for name in out:
+            self.left.setdefault(name, {"revision": None, "by": None, "name": None, "value": theirs.get(name)})
+        self.copy = Copy(copy.room, version, given, since, held)
+        return went, sorted({*went, *out} & self.left.keys())
 
     def _given(self, fields) -> dict:
         """The fields of a document that comes back, checked as room.set checks them; the ones a room never takes

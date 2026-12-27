@@ -240,7 +240,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/list:
     post:
-      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
+      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print; 413 too_large — more than 20 000 refs or keys. Off on a team server"
       operationId: makeReferenceList
       tags: [references]
       requestBody:
@@ -250,10 +250,10 @@ paths:
             schema:
               type: object
               properties:
-                refs: { type: array, items: { type: string }, maxItems: 5000, description: "Records (atm: or keys), one of refs, folder, tag, keys" }
+                refs: { type: array, items: { type: string }, maxItems: 20000, description: "Records (atm: or keys), one of refs, folder, tag, keys" }
                 folder: { type: string, description: "A folder: its records and those of the folders below" }
                 tag: { type: string, description: "A tag: the records that carry it" }
-                keys: { type: array, items: { type: string }, maxItems: 5000, description: "Labels of cards (citation keys)" }
+                keys: { type: array, items: { type: string }, maxItems: 20000, description: "Labels of cards (citation keys)" }
                 text: { type: string, maxLength: 2000000, description: "«Из текста»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
                 all: { type: boolean, const: true, description: "true — every card of «Документы» («Список» under «Ещё»)" }
                 latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
@@ -323,7 +323,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
     post:
-      summary: "Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo"
+      summary: "Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. At most 100 files are remembered: then 409 export_full. Only the person of this amemo"
       operationId: rememberExportFile
       tags: [references]
       requestBody:
@@ -524,7 +524,7 @@ paths:
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["object"], "properties": {"object": {"type": "string"}, "version": {"type": "integer", "minimum": 1}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "boolean", "description": "false — the card already had this file"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "boolean", "description": "false — the card already had this file"}, "quotes": {"$ref": "#/components/schemas/QuotesFound"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/proposals/accept:
     post:
@@ -600,12 +600,12 @@ paths:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["removed"], "properties": {"removed": {"type": "integer"}}}}}}
   /documents/find:
     post:
-      summary: "«Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found; the person accepts them by documentFindApply."
+      summary: "«Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found, or have every quote the records took from it; the person accepts them by documentFindApply."
       operationId: documentFind
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}, "object": {"type": "string", "format": "uuid"}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}, "cut": {"type": "boolean", "description": "The search of a held file stopped at the limit of a folder: a narrower folder is needed"}, "other": {"type": "array", "description": "«Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour", "items": {"type": "object", "additionalProperties": false, "required": ["id", "card", "label", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "name": {"type": "string"}}}}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}, "cut": {"type": "boolean", "description": "The search stopped at a limit (entries of the folder, time), or only the first files of other are offered: a narrower folder is needed"}, "other": {"type": "array", "description": "«Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour", "items": {"type": "object", "additionalProperties": false, "required": ["id", "card", "label", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "name": {"type": "string"}}}}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/find/apply:
     post:
@@ -614,7 +614,7 @@ paths:
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string", "format": "uuid"}}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "integer"}, "quotes": {"$ref": "#/components/schemas/QuotesFound"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/held:
     get:
@@ -648,7 +648,7 @@ paths:
       operationId: documentCheck
       tags: [maintenance]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}, "cut": {"type": "boolean", "description": "Files are not found and not every folder was searched, a limit stopped it"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/copies:
     get:
@@ -1358,6 +1358,7 @@ paths:
                 enabled: { type: boolean }
                 picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
                 whole: { type: boolean }
+                groups: { type: array, maxItems: 1000, items: { type: string, pattern: "^group:[0-9]+$" }, description: "All the ticked group libraries; a group left out is unticked, its cards stay" }
                 notes: { type: boolean, description: "the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
@@ -1366,7 +1367,7 @@ paths:
     get:
       tags: [zotero]
       operationId: getZoteroCollections
-      summary: "The collections of the personal Zotero library, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
+      summary: "The collections of the personal Zotero library and the groups of the person, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
       responses:
         "200":
           description: OK
@@ -1374,7 +1375,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [collections]
+                required: [collections, groups]
                 properties:
                   collections:
                     type: array
@@ -1385,12 +1386,16 @@ paths:
                         key: { type: string }
                         name: { type: string }
                         parent: { type: [string, "null"] }
+                  groups:
+                    type: [array, "null"]
+                    description: "By name; null — Zotero did not give them, the collections still stand"
+                    items: { type: object, required: [library, name], properties: { library: { type: string }, name: { type: string } } }
         default: { $ref: "#/components/responses/Problem" }
   /zotero/pick:
     post:
       tags: [zotero]
       operationId: pickZotero
-      summary: "Pick collections, or the whole library (whole: true clears the picked collections). Sends Zotero nothing. Only the person of the app; off on a team server"
+      summary: "Pick collections, or the whole library (whole: true clears the picked collections), and tick groups; what is not sent stays as it was. Sends Zotero nothing. Only the person of the app; off on a team server"
       requestBody:
         required: true
         content:
@@ -1401,6 +1406,7 @@ paths:
               properties:
                 picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
                 whole: { type: boolean }
+                groups: { type: array, maxItems: 1000, items: { type: string, pattern: "^group:[0-9]+$" }, description: "All the ticked group libraries; a group left out is unticked, its cards stay" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -1851,7 +1857,6 @@ paths:
               required: [window]
               properties:
                 window: { type: string, description: "The one-time value of POST /identity/window" }
-                crystals: { type: array, items: { type: string, format: uuid }, description: "Only these crystals; none — all" }
                 opener: { $ref: "#/components/schemas/KeyOpener" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
@@ -2131,10 +2136,24 @@ paths:
     post:
       tags: [session]
       operationId: removeOwnCard
-      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server"
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body, else the one signed at «Show» is taken (OwnCard: revocable); without it a threshold stays here and the servers drop the card by the token. The old cards of former ids go with it. A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server"
       requestBody:
         required: false
         content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/former:
+    delete:
+      tags: [session]
+      operationId: removeFormerCard
+      summary: "«Remove» at «old card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange; a removal that already waits for a crystal in brief goes there again. no-store. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [remote], properties: { remote: { type: string, format: uuid } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -3369,7 +3388,7 @@ paths:
       tags: [objects]
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "query", "required": true, "schema": {"type": "integer"}}, {"name": "page", "in": "query", "schema": {"type": "integer"}}, {"name": "quote", "in": "query", "required": true, "schema": {"type": "string"}}]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["around"], "properties": {"around": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["page", "before", "after"], "properties": {"page": {"type": "integer"}, "before": {"type": "string"}, "after": {"type": "string"}}}]}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["around"], "properties": {"around": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["page", "before", "after"], "properties": {"page": {"type": "integer"}, "before": {"type": "string"}, "after": {"type": "string"}}}]}, "other": {"type": "object", "additionalProperties": false, "description": "Only when the file of the quote is not found here: another file of the same card, which is here and has the quote word for word. The verdict of the source stays about its own file", "required": ["object", "version", "page", "name"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "page": {"type": "integer"}, "name": {"type": "string"}}}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/agents:
     put:
@@ -3393,6 +3412,13 @@ paths:
       responses:
         "200": { description: Файл, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         "206": { description: Часть файла, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404":
+          description: "The file is not here. A plain line for a tab of the browser and for a file of a cloud crystal"
+          headers:
+            X-Amemo-Cut: { schema: { type: string, const: "1" }, description: "A limit stopped the search for the moved file, as the extension cut of the problem says: HEAD has no body" }
+          content:
+            application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } }
+            text/plain: { schema: { type: string } }
         default: { $ref: "#/components/responses/Problem" }
 
   /objects/{id}/versions/{n}/text:
@@ -4217,11 +4243,11 @@ paths:
     post:
       tags: [updates]
       operationId: retryUpdate
-      summary: "Снова попробовать откатившееся обновление (без тела); только человек (person:) с правом записи"
+      summary: "Снова попробовать обновление, которое не встало (без тела); только человек (person:) с правом записи"
       description: >-
-        Снимает метку отката (rolled_back): версия пробуется снова. Откатило приложение для Windows — метка снимается
-        в его state.json, и служба завершается: приложение поднимает её заново и переходит на свой комплект. Откатила
-        служба — версия уходит из списка не вставших, затем проверка релизов. Отката нет — 409 no_update.
+        Снимает метку (rolled_back): версия пробуется снова. Метка приложения для Windows — в его state.json, и служба
+        завершается: приложение поднимает её заново и переходит на свой комплект. Метка службы — версия уходит из
+        списка не вставших, затем проверка релизов. Метки нет — 409 no_update.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4273,7 +4299,8 @@ paths:
       description: >-
         Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json`
         (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are
-        unsupported. A read is kept 5 minutes; refresh=true reads again.
+        unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3
+        seconds; one that is still silent is read on in the background and stands as reading.
       parameters:
         - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
       responses:
@@ -5371,7 +5398,7 @@ paths:
                 via: { type: string }
                 proof:
                   type: object
-                  description: "To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); any other id — as without a proof"
+                  description: "To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); by any other id — an author of records here is named as a claim (proven: false), anybody else as without a proof"
                   properties:
                     join: { type: object }
                     keys: { type: array, items: { type: object } }
@@ -6809,7 +6836,7 @@ paths:
     get:
       tags: [cloud]
       operationId: listCloudSignIns
-      summary: "Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code"
+      summary: "Sign-ins of cloud chats that wait for the person's decision; the confirm code comes only with the approval"
       responses:
         "200":
           description: OK
@@ -6822,7 +6849,7 @@ paths:
                   requests: { type: array, items: { $ref: "#/components/schemas/CloudSignIn" } }
                   crystals:
                     type: array
-                    description: "The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records"
+                    description: "The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records"
                     items:
                       type: object
                       required: [id, name, main, team]
@@ -6837,7 +6864,7 @@ paths:
     post:
       tags: [cloud]
       operationId: decideCloudSignIn
-      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person"
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -6850,7 +6877,7 @@ paths:
               properties:
                 decision: { type: string, enum: [approve, deny] }
                 write: { type: boolean }
-                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals" }
+                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed" }
       responses:
         "200":
           description: OK
@@ -6885,6 +6912,25 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
+    patch:
+      tags: [cloud]
+      operationId: changeCloudGrant
+      summary: "Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                write: { type: boolean, description: "true — read and write; false — read only" }
+                crystals: { type: array, items: { type: string }, description: "The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudGrant" } } } }
+        default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [cloud]
       operationId: revokeCloudGrant
@@ -7312,6 +7358,14 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    QuotesFound:
+      type: object
+      additionalProperties: false
+      description: "The quotes of the records from the files of the card that are not found here, looked for word for word in the stored text of the files just added. Absent when there is nothing to say: no such quotes, or the new file has no text. No verdict of a source changes"
+      required: [found, total]
+      properties:
+        found: { type: integer }
+        total: { type: integer }
     FarList:
       type: object
       required: [items, state]
@@ -8047,7 +8101,7 @@ components:
     ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_downloaded", "not_found", "no_place", "in_cloud", null]}, "digest": {"type": ["string", "null"]}}}
-    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
+    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}, "cut": {"type": "boolean", "description": "With no_place: not every folder was searched, a limit stopped it"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
     DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}, "cloud": {"type": "boolean", "description": "The card is a record of a cloud crystal: the server sets its status, so it has no «Верно» and is not among drafts. The cloud copy of an own card is no row"}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
     DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
     DocumentFile: {"type": "object", "additionalProperties": false, "required": ["object", "version", "name", "kind", "size", "pages", "digest", "state"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "digest": {"type": ["string", "null"]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}}}
@@ -8673,7 +8727,7 @@ components:
         cloud_port: { type: [integer, "null"], description: "The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened" }
     CloudSignIn:
       type: object
-      required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at, age_seconds, approved]
+      required: [id, redirect_host, client_name, known, name_unverified, client_host, created_at, expires_at, age_seconds, approved]
       properties:
         id: { type: string }
         redirect_host: { type: string, description: "Where the code goes after approval: the identity of the client" }
@@ -8681,7 +8735,6 @@ components:
         known: { type: boolean, description: "redirect_host is a client amemo knows (claude.ai, chatgpt.com)" }
         name_unverified: { type: boolean, description: "The name looks like a known client, but redirect_host is not its host" }
         client_host: { type: [string, "null"], description: "The host of the client's metadata document; null for a registered client" }
-        write_requested: { type: boolean }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         age_seconds: { type: integer, description: "Only a request younger than 120 s can be approved" }
@@ -9176,7 +9229,7 @@ components:
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
     ConnectionRow:
       type: object
-      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste]
+      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste, write]
       properties:
         id: { type: string }
         name: { type: string }
@@ -9191,8 +9244,9 @@ components:
         amemo_version: { type: string }
         last_seen: { type: [string, "null"] }
         actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check, disconnect] } }
-        reason: { type: [string, "null"], enum: [needs_cloud, no_mcp, null] }
+        reason: { type: [string, "null"], enum: [needs_cloud, address_wait, no_mcp, null], description: "Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready" }
         paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
+        write: { type: [boolean, "null"], description: "A connected cloud chat: true — reads and writes, false — only reads; null for every other row" }
         conflict:
           description: "two descriptions of amemo: the person's and amemo's, shown before a replace"
           oneOf:
@@ -9221,7 +9275,7 @@ components:
       additionalProperties: false
       properties:
         records: { type: array, items: { type: string }, description: "Карточки документов; без поля — все" }
-        library: { type: string, description: "user или group:<id>" }
+        library: { type: string, description: "Только user: отправка в группу не в этом выпуске" }
         files: { type: string, enum: [stored, linked, none] }
     ZoteroSent:
       type: object
@@ -9230,6 +9284,7 @@ components:
       properties:
         created: { type: integer }
         there: { type: integer }
+        files: { type: integer, description: "Сколько файлов ушло по «Передать файлы», «Ссылками» или «Без файлов»" }
         not_sent: { type: integer }
         not_linked: { type: integer }
         remember: { type: boolean, description: "Zotero запомнил разрешение: видна «Передать файлы»" }
@@ -9266,7 +9321,7 @@ components:
         read_at: { type: [string, "null"], format: date-time }
         groups:
           type: array
-          items: { type: object, required: [library, enabled], properties: { library: { type: string }, enabled: { type: boolean } } }
+          items: { type: object, required: [library, enabled, read_at], properties: { library: { type: string }, enabled: { type: boolean }, read_at: { type: [string, "null"], format: date-time } } }
         job:
           oneOf:
             - { type: "null" }
@@ -9378,13 +9433,13 @@ components:
       type: object
       required: [type, title, status]
       additionalProperties: true
-      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок…)"
+      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…)"
       properties:
         type: { type: string }
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        code: { type: string }
+        code: { type: string, description: "refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows" }
         issues: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — все замечания отчёта" }
         changeset_id: { type: string, description: "у check_rejected — отклонённый пакет (записан с отчётом)" }
         warnings: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — предупреждения службы (private_removed, secret_like)" }
@@ -9676,6 +9731,7 @@ components:
               result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection. After «Remove»: remove, unshow — the removal waits for connection, held — the server needs the revocation" }
               older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
               crystal_id: { type: [string, "null"], format: uuid, description: "The crystal of this connection" }
+              former: { type: boolean, description: "A card shown with a former own id lies there and the new one does not: «old card» with «Remove» (DELETE /people/me/former); with result unshow its removal waits for connection" }
         name_changed: { type: boolean }
         before:
           type: array
@@ -9683,6 +9739,7 @@ components:
           items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: [string, "null"] } } }
         proven: { type: array, items: { type: string }, description: "Former ids of the own card proven by their key: both cards name each other" }
         claims: { type: integer, description: "Cards that name the own id as former: «Claim to be you: 2»" }
+        revocable: { type: boolean, description: "The revocation of this card is signed already (at «Show», kept on this computer only): «Remove» reaches everybody without a password" }
 
     PeopleSettings:
       type: object
@@ -10165,7 +10222,7 @@ components:
         record: { type: string }
         revision: { type: [string, "null"], format: uuid }
         body: { type: object, description: "The text that leaves: without import and origin fields of provenance" }
-        removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
+        removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path; folder — the own folder of the record: it comes back with it" }
         refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
         new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
         files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time }, send: { type: boolean, description: "Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить файл», off by default, when the server takes a file without bytes; an older server and pictures of notes — true" }, digests: { type: array, items: { type: string }, description: "The cited versions of the file: the tick names the file by them in files of the preview and the publishing" } } }, description: "The files it cites, exactly as they leave" }
@@ -10988,6 +11045,7 @@ components:
               label: { type: string }
               part: { type: [string, "null"] }
               short: { type: string }
+              cloud: { type: boolean, description: "A card of a cloud crystal: it takes no pages and no file from here; absent for an own card" }
         zotero:
           type: object
           description: "У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API"
@@ -11447,8 +11505,8 @@ components:
         client: { type: string }
         state:
           type: string
-          enum: [ok, unsupported, unavailable]
-          description: unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+          enum: [ok, unsupported, unavailable, reading]
+          description: unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read); reading — the client has not answered yet (windows are the last read), ask again in a few seconds
         windows:
           type: array
           items:
@@ -11758,9 +11816,9 @@ components:
         rolled_back:
           type: [object, "null"]
           description: >-
-            Обновление до версии новее текущей откатилось, и причина — ошибка, с которой упала установка; null — такого
-            нет. by: app — откатило приложение для Windows (метка skipped_runtime в его state.json), service — сама
-            служба (версия в списке не вставших). POST /updates/retry снимает метку.
+            Обновление до версии новее текущей не встало, и причина — ошибка, с которой упал его шаг (бэкап, загрузка,
+            установка); null — такого нет. by: app — приложение для Windows (метка skipped_runtime в его state.json),
+            service — сама служба (версия в списке не вставших). POST /updates/retry снимает метку.
           required: [version, reason, by]
           properties:
             version: { type: string }
@@ -12522,6 +12580,9 @@ components:
         name: { type: string }
         mime: { type: string }
         count: { type: integer }
+        missing: { type: array, items: { type: string }, description: "Labels of the text that no card has; absent when none" }
+        left: { type: array, items: { type: string }, description: "Names of the cited files whose work is not in the export; absent when none" }
+        no_path: { type: integer, description: "With paths: cards with a file of their own that went out without a path; absent when none" }
     ImportUnread:
       type: object
       required: [line, reason]
@@ -12578,6 +12639,9 @@ components:
         source: { type: object, additionalProperties: true }
         written_at: { type: [string, "null"], format: date-time }
         reachable: { type: boolean, description: "false — this computer cannot reach the folder (another side)" }
+        missing: { type: array, items: { type: string }, description: "When the file was written now: labels of the text that no card has; absent when none" }
+        left: { type: array, items: { type: string }, description: "When the file was written now: names of the cited files whose work is not in the export; absent when none" }
+        no_path: { type: integer, description: "When the file was written now with paths: cards with a file of their own that went out without a path; absent when none" }
     StyleTableChange:
       type: object
       required: [styles, last]

@@ -27,8 +27,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
-    sync, sync_docs, team, updates, vocab
+from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, names, objects, records, review, \
+    sync, sync_docs, tasks, team, updates, vocab
 from .. import remote as remote_mod
 from ..canon import CanonError
 from ..check import CheckError
@@ -102,12 +102,15 @@ MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), 
         "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
           "not_sent": (404, "not_sent"), "not_downloaded": (409, "not_downloaded"),
-          "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable")}
+          "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable"),
+          "too_long": (400, "too_long"), "not_readable": (422, "not_readable")}
 TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claimed": (409, "task_claimed"),
         "forbidden": (403, "forbidden"), "invalid": (400, "bad_request")}
 MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid"),
              "empty": (422, "migration_empty"), "path": (422, "path_invalid"), "no_folder": (404, "folder_not_found")}
 HTTP = {404: "not_found", 405: "method_not_allowed"}
+# предел остановил поиск переехавшего файла (api.CopyMissing.cut) — то же, что расширение cut: у ответа HEAD нет тела
+CUT = {"X-Amemo-Cut": "1"}
 
 
 class Problem(Exception):
@@ -147,7 +150,7 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, api.ReceiptConflict):
         return Problem(409, "client_key_reused", message)
     if isinstance(exc, api.Forbidden):
-        return Problem(403, "forbidden", message)
+        return Problem(403, "forbidden", message, **({"reason": exc.reason} if exc.reason else {}))
     if isinstance(exc, api.RunCredentialRequired):
         return Problem(401, "run_credential_required", message)
     if isinstance(exc, api.Conflict):
@@ -224,11 +227,17 @@ def to_problem(exc: BaseException) -> Problem:
         problem = Problem(422, exc.code or "bundle_invalid", message)
         problem.extra = dict(exc.details)        # ключи деталей — любые, в том числе detail и headers
         return problem
+    if isinstance(exc, api.CopyMissing) and exc.cut:
+        return Problem(404, "not_found", message, headers=CUT, cut=True)
     if isinstance(exc, objects.ObjectError):
         status, code = OBJECT.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
-    if isinstance(exc, (api.BadRequest, records.RecordError, CheckError, db.BaseNameError, vocab.VocabError,
-                        CanonError, PackError)):
+    if isinstance(exc, (api.BadRequest, records.RecordError)):  # code — предел, до которого доходит человек (too_long)
+        return Problem(400, exc.code or "bad_request", message)
+    if isinstance(exc, names.NotPlain):         # код знака и его место — только в журнале службы
+        log.info("a text refused: %s", message)
+        return Problem(400, "hidden_character", "the text has a hidden character")
+    if isinstance(exc, (CheckError, db.BaseNameError, vocab.VocabError, CanonError, PackError)):
         return Problem(400, "bad_request", message)
     if isinstance(exc, embed.EmbeddingError):
         return Problem(503, "semantic_unavailable", f"semantic search is unavailable: {message}")
