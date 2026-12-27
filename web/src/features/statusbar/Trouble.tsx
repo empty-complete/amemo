@@ -13,7 +13,7 @@ import { checkCloud, cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
 import { settingsWindow } from "../settings/store";
 import type { Crystal } from "../team/state";
-import { canInstall, type UpdateStatus, useUpdateActions, useUpdates } from "../updates/updates";
+import { canInstall, readMessage, type UpdateStatus, useUpdateActions, useUpdates } from "../updates/updates";
 import { usePoint } from "./points";
 import { Meter, type Place, Row, SmallWindow } from "./SmallWindow";
 import { type Entry, rank, words } from "./troubleRows";
@@ -45,7 +45,7 @@ function useOffline(crystals: Crystal[]) {
 }
 
 type Answer = "busy" | "watch" | "done" | "failed";
-type Reply = { entry: Entry; answer: Answer };
+type Reply = { entry: Entry; answer: Answer; reason?: string };
 
 function useTrouble(local: boolean) {
   const qc = useQueryClient();
@@ -71,7 +71,8 @@ function useTrouble(local: boolean) {
     if (!order || ((order === 4 || order === 7) && !offline(crystal.id))) continue;
     entries.push({ id: crystal.id, order, crystal });
   }
-  if (s?.state === "failed" || rolled) entries.push({ id: "update", order: 3 });
+  if (s?.state === "failed" || rolled)
+    entries.push({ id: "update", order: 3, version: s?.rolled_back?.version ?? s?.latest?.version });
   else if (s?.state === "available" && s.latest && (desktop() || canInstall(s)))
     entries.push({ id: "update", order: 9, version: s.latest.version });
   if (local && cloud?.enabled && cloud.state === "error") entries.push({ id: "cloud", order: 5 });
@@ -88,8 +89,8 @@ function useTrouble(local: boolean) {
       for (const timer of pending) clearTimeout(timer);
     };
   }, []);
-  const reply = useCallback((entry: Entry, answer: Answer) => {
-    setReplies((old) => ({ ...old, [entry.id]: { entry, answer } }));
+  const reply = useCallback((entry: Entry, answer: Answer, reason?: string) => {
+    setReplies((old) => ({ ...old, [entry.id]: { entry, answer, reason } }));
     if (answer !== "done") return;
     const timer = window.setTimeout(() => {
       timers.current.delete(timer);
@@ -101,13 +102,25 @@ function useTrouble(local: boolean) {
     }, 1200);
     timers.current.add(timer);
   }, []);
+  const updateReply = useCallback(
+    (entry: Entry, result: UpdateStatus) => {
+      const { state, current, rolled_back: rollback, message } = result;
+      if (state === "installing" || state === "checking") return reply(entry, "watch");
+      const installed =
+        state === "ready" || state === "restarting" || (state === "idle" && current === entry.version);
+      const reason = rollback?.version === entry.version ? rollback?.reason : undefined;
+      if (installed && !reason) return reply(entry, "done");
+      reply(entry, "failed", reason || readMessage(message).raw);
+    },
+    [reply],
+  );
   const watching = replies.update?.answer === "watch" ? replies.update.entry : null;
   useEffect(() => {
     if (!watching || !s || qc.getQueryData<UpdateStatus>(["updates"])?.state !== s.state) return;
     if (updates.isError) return reply(watching, "failed");
     if (s.state === "installing" || s.state === "checking") return;
-    reply(watching, s.state === "failed" || rolled ? "failed" : "done");
-  }, [watching, s, rolled, reply, qc, updates.isError]);
+    updateReply(watching, s);
+  }, [watching, s, updateReply, reply, qc, updates.isError]);
 
   const act = async (e: Entry) => {
     const last = replies[e.id];
@@ -126,17 +139,14 @@ function useTrouble(local: boolean) {
         qc.setQueryData(cloudAccess.queryKey, result);
         ok = result.state === "on";
       } else if (rolled) {
-        const result = await actions.retry.mutateAsync();
-        if (result.state === "installing" || result.state === "checking") return reply(e, "watch");
-        ok = !result.rolled_back && result.state !== "failed";
+        return updateReply(e, await actions.retry.mutateAsync());
       } else if (desktop()) {
         ok = !!(await updateNow());
         await updates.refetch();
       } else if (s) {
         const result =
           s.latest && canInstall(s) ? await actions.install.mutateAsync() : await actions.check.mutateAsync();
-        if (result.state === "installing" || result.state === "checking") return reply(e, "watch");
-        ok = result.state !== "failed";
+        return updateReply(e, result);
       }
       reply(e, ok ? "done" : "failed");
     } catch {
@@ -234,7 +244,7 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
     <Line first={first} count={count} place={place}>
       {entries.map((e) => {
         const row = words(t, e, i18n.language, !!desktop());
-        const answer = replies[e.id]?.answer;
+        const { answer, reason } = replies[e.id] ?? {};
         const done = answer === "done";
         const busy = answer === "busy" || answer === "watch";
         const aside = e.point?.aside;
@@ -246,7 +256,12 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
             </h3>
             {row.sentence && <p>{row.sentence}</p>}
             {e.moving && <Meter percent={row.progress} />}
-            {answer === "failed" && <p role="alert">{t("statusbar.again")}</p>}
+            {answer === "failed" && (
+              <p role="alert">
+                {t("statusbar.again")}
+                {reason && ` · ${reason}`}
+              </p>
+            )}
             {row.deed && (
               <div className="small__buttons">
                 <Button

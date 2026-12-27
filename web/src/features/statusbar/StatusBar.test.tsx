@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import session from "../../mocks/fixtures/session.json";
+import update from "../../mocks/fixtures/updates.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
@@ -538,6 +539,33 @@ test("the browser waits for the install result before saying Done", async () => 
   await win.findByRole("button", { name: "Done" }, { timeout: 4_000 });
   expect(button).not.toHaveAttribute("data-busy");
   expect(button).toHaveFocus();
+});
+
+test("an install postponed by the service gives the reason and keeps Update available", async () => {
+  const user = userEvent.setup();
+  const message = "Update to 0.1.0a2 postponed: PyPI is unavailable";
+  resetUpdates();
+  server.use(
+    http.post("/api/v1/updates/install", () => {
+      resetUpdates({ state: "available", message });
+      return HttpResponse.json({ ...update, state: "installing" }, { status: 202 });
+    }),
+  );
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Update to 0.1.0a2" }));
+  const win = within(await screen.findByRole("dialog"));
+  const button = win.getByRole("button", { name: "Update" });
+  await user.click(button);
+  await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["updates"] });
+  });
+  const alert = await win.findByRole("alert");
+  expect(alert).toHaveTextContent("It did not work again");
+  expect(alert).toHaveTextContent(message);
+  expect(button).toHaveFocus();
+  expect(button).not.toHaveAttribute("data-busy");
+  expect(win.queryByRole("button", { name: "Done" })).toBeNull();
 });
 
 test("the app updates only from the action in the window and shows a refusal there", async () => {
