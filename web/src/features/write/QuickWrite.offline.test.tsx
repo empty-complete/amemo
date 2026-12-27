@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { continueFromList } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
+import { drainOutbox } from "./outbox";
+import { captureScope, readQuickDrafts } from "./quickDrafts";
 import { resetQueue } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
@@ -136,23 +139,23 @@ test("a retry after a lost response reuses the delivery key and the base keeps o
     }),
   );
   const text = "Одна мысль\n\n  второй абзац  ";
-  await renderWithApp(<TopBar />);
+  const { client } = await renderWithApp(<TopBar />);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: text } });
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
-  const sheet = screen.getByRole("dialog");
-  const retry = await within(sheet).findByRole("button", { name: "Повторить" });
-  await userEvent.click(retry);
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await screen.findByText("Ждёт связи: 1");
+  expect(field).toHaveValue("");
+  fireEvent.change(field, { target: { value: "Следующая мысль" } });
+  await act(() => drainOutbox(client, captureScope(session)));
+  expect(field).toHaveValue("Следующая мысль");
+  expect(readQuickDrafts().map((d) => d.text)).toEqual(["Следующая мысль"]);
   expect(first).not.toBeNull();
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
   const id = puts[0]?.id;
   expect(keys[0]).toBe(`draft:${id}:${sha16(text)}`);
-  // «Готово» and «Повторить» are decisions: the service may deliver these copies by itself
-  expect(puts.map((p) => p.typing)).toEqual([undefined, undefined]);
+  expect(puts[0]?.typing).toBeUndefined();
   await waitFor(() => expect(deletes).toContain(id));
-  expect(await screen.findByText("Сохранено в кристалле")).toBeVisible();
 });
 
 test("the copy of a saved thought names the same records as its submission", async () => {
@@ -175,8 +178,7 @@ test("the copy of a saved thought names the same records as its submission", asy
   const field = await startCapture();
   fireEvent.change(field, { target: { value: "@Глеб и @Анна про [[Точка росы]]" } });
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
-  // no answer: the service may deliver the copy at its next start, and «Повторить» must be the same batch
-  await within(screen.getByRole("dialog")).findByRole("button", { name: "Повторить" });
+  await screen.findByText("Ждёт связи: 1");
   expect(puts).toHaveLength(1);
   expect(puts[0]).toMatchObject({ about: gleb, also: [anna], links: [dew] });
   expect(puts[0]?.typing).toBeUndefined();

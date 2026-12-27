@@ -79,21 +79,21 @@ test.each(["confirmed", "offline"])("only explicit public copy reaches transport
   ]);
   expect(JSON.stringify(requests)).not.toMatch(/paper kite|blue paint|private|pr[İı]vate/i);
   if (outcome === "confirmed") await screen.findByText(saved);
-  else await screen.findByRole("alert");
+  else await screen.findByText("Ждёт связи: 1");
   expect(readQuickDrafts()).toMatchObject([
     {
       id: stored?.id,
       text: original,
-      delivery: outcome === "confirmed" ? "published" : "unconfirmed",
+      delivery: outcome === "confirmed" ? "published" : "queued",
     },
   ]);
-  // A page reload brings the original back for both outcomes: a saved public copy from the drafts list, an
-  // unconfirmed one in the home field, where it is still the current draft.
+  // The queued original must not reopen as a second, editable copy.
   cleanup();
   if (outcome === "confirmed") expect(await reopenDraft("Garden")).toHaveValue(original);
   else {
     await renderWithApp(<DraftsOrHome />);
-    expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue(original);
+    expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue("");
+    await screen.findByText("Ждёт связи: 1");
   }
   expect(requests).toHaveLength(1);
 });

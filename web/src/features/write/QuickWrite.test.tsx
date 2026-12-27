@@ -131,17 +131,15 @@ test("an untouched empty capture closes even when the browser denies storage", a
   expect(db.submits).toBe(0);
 });
 
-test("a service failure keeps the draft accessible with an unconfirmed status", async () => {
+test("a missing answer queues the exact text and frees the sheet for another thought", async () => {
   server.use(http.post("/api/v1/submit", () => HttpResponse.error()));
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: "Оставить черновик" } });
   await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
-  await screen.findByRole("alert");
-  expect(screen.getAllByText(/Ответа нет, черновик сохранён/)).toHaveLength(1);
-  expect(readQuickDrafts()[0]?.delivery).toBe("unconfirmed");
-  expect(screen.getByRole("button", { name: "Повторить" })).not.toHaveAttribute("title", "Ctrl+Enter");
-  expect(field).toHaveValue("Оставить черновик");
+  await screen.findByText("Ждёт связи: 1");
+  expect(readQuickDrafts()[0]).toMatchObject({ text: "Оставить черновик", delivery: "queued" });
+  expect(field).toHaveValue("");
   expect(db.submits).toBe(0);
 });
 

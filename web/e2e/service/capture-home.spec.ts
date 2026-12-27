@@ -41,14 +41,11 @@ test("a thought without an answer keeps its link over a reload and is saved once
   await composer.getByRole("textbox").fill("Сверить с психрометром [[Погрешность влажности В-2: ±2 %]]");
   await page.route("**/api/v1/submit", (route) => route.abort("failed"), { times: 1 });
   await composer.getByRole("button", { name: "Запомнить", exact: true }).click();
-  const retry = composer.getByRole("button", { name: "Повторить", exact: true });
-  await expect(retry).toBeVisible();
-  // a page that loads delivers what the device holds, but not the thought its own field still shows
-  const delivered = page.waitForResponse((r) => r.url().endsWith("/api/v1/drafts/deliver"));
-  await page.reload();
-  await delivered;
+  await expect(composer.getByText("Ждёт связи: 1")).toBeVisible();
+  await expect(composer.getByRole("textbox")).toHaveValue("");
+  // Only the browser replays its own queued thought, with exactly the same links.
   const submitted = page.waitForResponse((r) => r.url().endsWith("/api/v1/submit"));
-  await retry.click();
+  await page.reload();
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(200);
   const saved = await response.json();

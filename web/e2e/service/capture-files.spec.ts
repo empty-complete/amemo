@@ -104,18 +104,15 @@ test("file-only mobile capture safely retries a lost reply and reuses the upload
     await route.abort("failed");
   });
   await save.click();
-  const retry = form(page).getByRole("button", { name: "Retry", exact: true });
-  await expect(retry).toBeVisible();
-  await page.reload();
-  await expect(selectValue(selectButton(form(page), `Role for ${file.name}`))).toHaveValue("attachment");
+  await expect(form(page).getByText("Waiting for connection: 1")).toBeVisible();
   const replay = page.waitForResponse((r) => r.url().endsWith("/api/v1/submit"));
-  await retry.click();
+  await page.reload();
   expect(await (await replay).json()).toMatchObject({ replayed: true, records: [{ ref: savedRef }] });
   expect(uploads).toBe(1);
   const record = await (await page.request.get(`/api/v1/records/${savedRef}`)).json();
   expect(record.payload.label.en).toBe(file.name);
   expect(record.attachments[0].label).toBe(file.name);
-  await expect(page.getByRole("link", { name: "Open note", exact: true })).toBeVisible();
+  await expect(form(page).getByText("Waiting for connection: 1")).toHaveCount(0);
 });
 
 test("if the device already delivered the text, saving its attachment updates that same note", async ({
