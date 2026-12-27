@@ -844,8 +844,14 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         made = _join(url, asked, opener)
     except RemoteError as e:
         if e.code == "identity_mismatch":
-            # приглашение устройства другого человека: этот amemo — тот же человек под другим id. Отказ — до того,
-            # как код потрачен: после «Ввести ключ» с файлом ключа первого устройства тот же код подходит
+            from . import keyfile
+            # приглашение сделано для другого id (второе устройство, автор записей). Код цел: после «Ввести ключ» с
+            # файлом ключа того id он подходит. Но если файл здесь uid уже не принесёт, а введённый id стал бы
+            # прежним, совет о файле вредит: нужно приглашение для нового участника
+            if not keyfile.takes_uid(conn):
+                raise RemoteError("this invitation is for another id, and this computer is known under its own one "
+                                  "already: ask for an invitation for a new member (the code is not spent)",
+                                  code="identity_remote", status=409) from None
             raise RemoteError("this invitation is for another device of a person with another id: enter the key file "
                               "of the first device here first (Settings, Profile: Enter key), then connect again "
                               "with the same code", code="identity_mismatch", status=409) from None

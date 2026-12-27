@@ -827,6 +827,17 @@ def _accepted(conn, id_: str) -> bool:
                         (id_,)).fetchone() is not None
 
 
+def takes_uid(conn) -> bool:
+    """Whether a key file entered here brings its uid (enter): not when the own id is accepted somewhere (the entered
+    one only becomes a former id) and not when a connected crystal knows this computer under the present uid."""
+    from . import identity
+
+    own = _own(conn)
+    if own is not None and _accepted(conn, own[0]):
+        return False
+    return not identity._remote_conflicts(conn, uuid.UUID(int=0))       # nobody's uid: every connected crystal counts
+
+
 def _former_here(conn, uid: uuid.UUID, id_: str) -> bool:
     """id, который эта база уже пометила replaced (потерян, украден, заменён): нынешним он снова не становится
     (общая страница, раздел 3: «Старый ключ нынешним не становится: возможно, он украден»)."""

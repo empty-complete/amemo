@@ -464,8 +464,10 @@ def test_entering_the_key_that_is_here_already(kb, state, me):
 def test_own_accepted_key_stays_and_the_entered_one_becomes_before(kb, state, me):
     keyfile.make(kb, state, me)
     own = doc(state)["person"]["id"]
+    assert keyfile.takes_uid(kb)                          # nobody has accepted the own id: a file brings its uid
     kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
                (me, uuid.uuid4(), own))
+    assert not keyfile.takes_uid(kb)
     entered = bytes([9]) * 16
     found = keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(entered)})
     assert found["case"] == "before" and found["own"]["needed"] is False
