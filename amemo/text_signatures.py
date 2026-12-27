@@ -115,42 +115,82 @@ def decide(*, typed: bool = False, writer: str | None = None, imported: bool = F
 
 
 def role(conn, revision) -> str | None:
-    """Роль ревизии, когда она уходит: признаки из базы → decide (строки 1, 2, 3–5, 6, 11). None — без подписи."""
-    row = conn.execute("SELECT r.atom_id, r.n, r.changeset_id, c.check_report, r.payload FROM atom_revision r "
-                       "JOIN changeset c ON c.id = r.changeset_id WHERE r.id = %s", (revision,)).fetchone()
-    if row is None:
-        return None
-    atom_id, n, changeset, report, payload = row
-    if isinstance(report, dict) and report.get("format") == authorship.TAG_REPORT \
-            or report == authorship.TAG_REPORT:
-        under = _under_rename(conn, atom_id, n)
-        return decide(rename=role(conn, under) if under is not None and under != revision else "sender")
+    """Роль одной ревизии, когда она уходит (roles). None — без подписи."""
+    revision = uuid.UUID(str(revision))
+    return roles(conn, [revision])[revision]
+
+
+def roles(conn, revisions: Iterable) -> dict[uuid.UUID, str | None]:
+    """Роль каждой ревизии, когда она уходит: признаки из базы → decide (строки 1, 2, 3–5, 6, 11). None — без
+    подписи. Спрашивается сразу для всех ревизий единицы: отчёт проверки пакета описывает все его записи, и чтение
+    его у каждой записи занимало больше времени, чем всё остальное в отправке. Здесь он читается раз на пакет, и
+    только его вид."""
     from . import keyfile
+
+    out: dict[uuid.UUID, str | None] = {uuid.UUID(str(r)): None for r in revisions}
+    rows = conn.execute("SELECT id, atom_id, n, changeset_id FROM atom_revision WHERE id = ANY(%s)",
+                        (list(out),)).fetchall()
+    if not rows:
+        return out
+    packages = {r[0]: r[1:] for r in conn.execute(
+        "SELECT id, person, CASE jsonb_typeof(check_report) WHEN 'object' THEN check_report->>'format' "
+        "WHEN 'string' THEN check_report #>> '{}' END FROM changeset WHERE id = ANY(%s)",
+        (list({r[3] for r in rows}),)).fetchall()}
+    renamed = _under_renames(conn, [r[0] for r in rows if packages[r[3]][1] == authorship.TAG_REPORT])
+    if renamed:                                         # 6: роль ревизии под переименованием
+        below = roles(conn, {under for rev, under in renamed.items() if under is not None and under != rev})
+        for rev, under in renamed.items():
+            out[rev] = decide(rename=below.get(under, "sender"))
+    left = {rev: changeset for rev, _, _, changeset in rows if rev not in renamed}
+    if not left:
+        return out
     own = keyfile._own(conn)
     me = own[1] if own else None
-    before = conn.execute("SELECT role FROM revision_signature WHERE revision = %s AND role <> 'none' "
-                          "AND person = %s ORDER BY first_seen LIMIT 1", (revision, me)).fetchone()
-    if before is not None:
-        return decide(before=before[0])                 # 11: роль моей прежней подписи
-    # текст другого человека (его подпись у ревизии или его пакет) — «передал, сам не писал»
-    if conn.execute("SELECT 1 FROM revision_signature WHERE revision = %(r)s AND role <> 'none' "
-                    "AND person IS DISTINCT FROM %(m)s UNION ALL SELECT 1 FROM changeset WHERE id = %(c)s "
-                    "AND person IS NOT NULL AND person IS DISTINCT FROM %(m)s",
-                    {"r": revision, "m": me, "c": changeset}).fetchone():
-        return "sender"
-    typed = conn.execute("SELECT 1 FROM written_here WHERE changeset = %s AND how = 'author'",
-                         (changeset,)).fetchone() is not None
-    credit = _credit(conn, revision)
-    imported = isinstance(report, dict) and report.get("format") == authorship.IMPORT_REPORT \
-        or report == authorship.IMPORT_REPORT
-    return decide(typed=typed, writer=credit.get("writer"), imported=imported,
-                  restored=bool(credit.get("restored_from")))
+    before = dict(conn.execute("SELECT DISTINCT ON (revision) revision, role FROM revision_signature "
+                               "WHERE revision = ANY(%s) AND role <> 'none' AND person = %s "
+                               "ORDER BY revision, first_seen", (list(left), me)).fetchall())
+    others = {r[0] for r in conn.execute("SELECT revision FROM revision_signature WHERE revision = ANY(%s) "
+                                         "AND role <> 'none' AND person IS DISTINCT FROM %s",
+                                         (list(left), me)).fetchall()}
+    typed = {r[0] for r in conn.execute("SELECT changeset FROM written_here WHERE changeset = ANY(%s) "
+                                        "AND how = 'author'", (list(set(left.values())),)).fetchall()}
+    unknown = []
+    for rev, changeset in left.items():
+        person = packages[changeset][0]
+        if rev in before:
+            out[rev] = decide(before=before[rev])       # 11: роль моей прежней подписи
+        elif rev in others or (person is not None and person != me):
+            out[rev] = "sender"                         # текст другого человека: «передал, сам не писал»
+        elif changeset in typed:
+            out[rev] = decide(typed=True)               # 1: кто записал текст, здесь уже не спрашивается
+        else:
+            unknown.append(rev)
+    credit = _credits(conn, unknown)
+    for rev in unknown:
+        got = credit.get(str(rev)) or {}
+        out[rev] = decide(writer=got.get("writer"), imported=packages[left[rev]][1] == authorship.IMPORT_REPORT,
+                          restored=bool(got.get("restored_from")))
+    return out
 
 
-def _under_rename(conn, atom_id, n) -> uuid.UUID | None:
-    sql = authorship.text_revision_sql("%(a)s::uuid", "%(n)s::int")
-    row = conn.execute(f"SELECT {sql}", {"a": atom_id, "n": n}).fetchone()
-    return row[0] if row else None
+def unit_roles(conn, server_state, revisions: Iterable) -> dict[uuid.UUID, str | None]:
+    """Роли ревизий одной единицы для sign_revision. Пусто — сервер подписей не берёт или роли не прочлись: тогда
+    каждая ревизия спросит свою сама."""
+    if not can_sign(server_state):
+        return {}
+    try:
+        return roles(conn, revisions)
+    except Exception:                                   # подпись не останавливает отправку текста
+        _log.info("the roles of a unit are not read together", exc_info=True)
+        return {}
+
+
+def _under_renames(conn, revisions: list) -> dict[uuid.UUID, uuid.UUID | None]:
+    """Ревизия с текстом под каждой ревизией переименования тега; None — такой нет."""
+    if not revisions:
+        return {}
+    return dict(conn.execute(f"SELECT x.id, {authorship.text_revision_sql('x.atom_id', 'x.n')} FROM atom_revision x "
+                             "WHERE x.id = ANY(%s)", (revisions,)).fetchall())
 
 
 def _credit(conn, revision) -> dict:
@@ -162,6 +202,16 @@ def _credit(conn, revision) -> dict:
     except Exception:                                   # чтение подписи автора не должно остановить отправку
         _log.debug("credit of %s is not read", revision, exc_info=True)
         return {}
+
+
+def _credits(conn, revisions: list) -> dict[str, dict]:
+    """_credit() сразу для многих ревизий: str(revision) → подпись автора."""
+    from .catalyst import credits
+
+    try:
+        return credits.revisions(conn, revisions)
+    except Exception:                                   # одна нечитаемая не лишает роли остальных
+        return {str(r): _credit(conn, r) for r in revisions}
 
 
 # --- подпись дома ---
@@ -211,13 +261,13 @@ def sign(conn, state, *, record: str, base: str | None, text: str, as_: str | No
 
 
 def sign_revision(conn, state, server_state, *, revision, record_wire, base_wire, wire_body, ids,
-                  crystal) -> dict | None:
+                  crystal, known: Mapping[uuid.UUID, str | None] | None = None) -> dict | None:
     """Подпись одной ревизии, которая уходит (sync._unit_body, sync.forward, sync.resend_lost). None — без подписи;
-    тело не трогается ни в каком случае."""
+    тело не трогается ни в каком случае. known — роли всей единицы, прочитанные вместе (unit_roles)."""
     if not can_sign(server_state):
         return None
     try:
-        as_ = role(conn, revision)
+        as_ = known[revision] if known and revision in known else role(conn, revision)
         if as_ is None:
             return None
         return sign(conn, state, record=str(record_wire), base=base_wire, as_=as_,
