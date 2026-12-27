@@ -7392,7 +7392,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two), every one of them: the service folds nothing, the browser folds long runs behind a button. revision names a dot that must be in the answer (wanted says whether it is). can[] says what the screen may offer at a dot (at most two); the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches */
+        /** The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two), every one of them: the service folds nothing, the browser folds long runs behind a button. revision names a dot that must be in the answer (wanted says whether it is). can[] says what the screen may offer at a dot, the main answers first; the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches */
         get: operations["getRecordVersions"];
         put?: never;
         post?: never;
@@ -7615,7 +7615,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer a proposal: accept — merge it with the main version of now (choices for every listed place; one call writes the merged revision and closes the item); take — «Взять целиком», the proposal's text replaces the current one, which stays a dot; branch — «Оставить веткой», the item closes and the text stays as a branch; withdraw — the author or an administrator takes it back. A member or administrator, a person; a reader and a model get 403. 409 version_moved — the main version moved since the preview. On a member's amemo the request goes to the server (needs a connection) */
+        /** Answer a proposal: accept — merge it with the main version of now (choices for every listed place; one call writes the merged revision and closes the item); without digest nothing was previewed: it is taken only while the crystal has no text the proposal does not come from, else 409 version_moved and nothing is written; take — «Взять целиком», the proposal's text replaces the current one, which stays a dot; branch — «Оставить веткой», the item closes and the text stays as a branch; reopen — a branch answer is taken back: the text waits again under a new item, named in proposal, so the answer and its undo may follow each other (a second reopen of the same item writes nothing; 409 review_closed — it was accepted or withdrawn, 409 review_stale — its author has sent a newer one; feature reopen of the server); withdraw — the author or an administrator takes it back. A member or administrator, a person; a reader and a model get 403. 409 version_moved — the main version moved since the preview. On a member's amemo the request goes to the server (needs a connection) */
         post: operations["answerProposal"];
         delete?: never;
         options?: never;
@@ -9595,7 +9595,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id} */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -11531,6 +11531,27 @@ export interface components {
             entity_class?: string;
             merged_into?: components["schemas"]["MergeTarget"];
         };
+        /** @description The other end of a link: a RefLabel with what a row of links shows of it. status, merged, tags and value from 0.1.0a20; a record this reader may not see has none of them */
+        LinkedRecord: {
+            ref: string;
+            label: string;
+            kind?: string;
+            entity_class?: string;
+            status?: components["schemas"]["Status"];
+            /** @description true: it was joined to another record (merged_into) */
+            merged?: boolean;
+            tags?: string[];
+            value?: components["schemas"]["ValuePieces"];
+        };
+        /** @description The first value of a record in the pieces of its body: the number or the text and the code of the unit apart, so the page writes them as in the record. Its condition is read in the record; absent when the record has no value or says there is none */
+        ValuePieces: {
+            value_text?: string;
+            amount?: number;
+            lower_bound?: number;
+            upper_bound?: number;
+            /** @description The UCUM code */
+            unit?: string;
+        };
         /** @description One record of a clear pair, with what tells the two apart at a glance */
         ClearSide: {
             ref: string;
@@ -11681,6 +11702,7 @@ export interface components {
             folder?: string | null;
             about?: components["schemas"]["RefLabel"][];
             tags?: string[];
+            value?: components["schemas"]["ValuePieces"];
             /** Format: date-time */
             recorded_at: string;
             /** @description Actor who recorded the revision */
@@ -11695,6 +11717,14 @@ export interface components {
             items: components["schemas"]["RecordSummary"][];
             next_cursor?: string | null;
             total?: number;
+            /** @description With about= of a record, without kind=, on the first page (from 0.1.0a20): the records about it by kind under the other filters, the most frequent kind first, so the closed lines of its page need one request. A record that a link ties to it is not counted: it stands among the links (GET /records/{ref}/links). Cards of documents are counted, though the list itself gives them with kind=document only; so the sum may differ from total */
+            kinds?: components["schemas"]["KindCount"][];
+        };
+        KindCount: {
+            kind: string;
+            count: number;
+            /** @description What is inside: the most frequent tags of these records, each on two of them at least, without the tags of the record itself */
+            tags: string[];
         };
         Folder: {
             path: string;
@@ -11742,6 +11772,7 @@ export interface components {
             verdict: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
             /** @description Где сверка нашла цитату */
             page?: number;
+            /** @description The words of the document at the place the check found. With fuzzy they are the nearest ones and differ from the quote, so they can be taken instead of it; with not_found there are none: the check keeps no place for a quote it did not find */
             anchor?: string;
             /** @description ent: редакции документа */
             edition?: string;
@@ -11813,6 +11844,8 @@ export interface components {
             /** @description Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into */
             redirected_from?: string;
             versions?: components["schemas"]["RecordVersions"];
+            /** @description How many versions «Версии» lists for this login, over all lines, without the technical ones (a service from 0.1.0a20). Here and not only in versions: a record without another version has no versions block */
+            version_count?: number;
         };
         LinkEnd: {
             /** @description atm: reference */
@@ -11905,7 +11938,7 @@ export interface components {
             rel: string;
             /** @enum {string} */
             direction: "out" | "in";
-            other: components["schemas"]["RefLabel"];
+            other: components["schemas"]["LinkedRecord"];
             /** @description Сохранённое пояснение: текст в ru и/или en, строка старой записи либо null. Хотя бы один языковой слот содержит строку, второй может отсутствовать или быть null. */
             note?: (string | null) | {
                 ru: string;
@@ -12530,6 +12563,11 @@ export interface components {
             broader?: string | null;
             /** @description Только словарь property: единица UCUM по умолчанию */
             unit?: string | null;
+            /** @description Only scheme rel (a service from 0.1.0a20): the words of the relation read from its other end; null: the vocabulary has none */
+            inverse_label?: {
+                ru?: string;
+                en?: string;
+            } | null;
             /**
              * @description Только у вида атома (scheme kind)
              * @enum {string}
@@ -13921,6 +13959,8 @@ export interface components {
         RecordVersions: {
             /** @description Versions (lines) this login may read, mine included */
             total: number;
+            /** @description RecordView.version_count */
+            count?: number;
             other: null | {
                 /** @description atm: reference of the other version */
                 ref: string;
@@ -14045,8 +14085,18 @@ export interface components {
             id: string;
             /** @description VersionLine.id */
             line: string;
-            /** @description Number within its line: the screen says «Моя 5», «Лаборатория 5», never a bare number */
+            /** @description Number within its line: calls and old links (?revision=n) name a version by it; it differs between the copies of a record, so the screen shows code */
             n: number;
+            /**
+             * Format: uuid
+             * @description The shared id of the revision, the same on every computer and on the server (a service from 0.1.0a20): a link to a version carries it
+             */
+            wire?: string;
+            /** @description The short name of the change (with wire): the last 7 signs of the shared id, longer while two versions of the record would have the same. It names a change, not a text: two codes never say that two texts are equal */
+            code?: string;
+            /** @description Only true: the program wrote this revision and its text is that of its only parent (an update of amemo changed the form). No version for a reader: not in the count, never named the current one; calls that carry a head still carry its id */
+            technical?: boolean;
+            event?: components["schemas"]["VersionEvent"];
             /** @description A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна» */
             together?: {
                 with: string[];
@@ -14081,13 +14131,28 @@ export interface components {
              * @description A proposal waiting on the server: its review item
              */
             proposal?: string | null;
-            /** @description What the screen may offer at this dot. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record */
+            /** @description What the screen may offer at this dot. accept — another's proposal, while the crystal has no text it does not come from: it may be answered without a preview and loses nothing; merge at a proposal — somebody wrote there since: the places are looked at first (…/proposals/{id}/preview); branch — do not accept, the text stays with its author; take at a proposal — its text into my own version. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there (not one kept in a form of an earlier release: it cannot be written again as the same text): /submit with restore_revision = n writes it again as a new revision of the cloud record */
             can: ("take" | "merge" | "own" | "send" | "accept" | "branch" | "withdraw" | "restore")[];
         };
+        /** @description How a version came about (a service from 0.1.0a20); absent — somebody just wrote it. created — the first version of its line; merge — two versions, or two records, were joined; taken — the text of another line was taken into mine (who — its author); accepted — a proposal was accepted (who — the author of the proposal); restored — an older text came back (from — that version, when it is in the answer's lines); declined — a person did not accept it: the text stays here, and the decision can be taken back (reopen) */
+        VersionEvent: {
+            /** @enum {string} */
+            kind: "created" | "merge" | "taken" | "accepted" | "restored" | "declined";
+            who?: components["schemas"]["VersionPerson"];
+            from?: {
+                /**
+                 * Format: uuid
+                 * @description VersionNode.id
+                 */
+                id: string;
+                /** Format: date-time */
+                at: string;
+            };
+        };
         VersionGraph: {
-            /** @description Only with the revision parameter */
+            /** @description Only with the revision or at parameter */
             wanted: null | {
-                /** @description The revision parameter as it was given */
+                /** @description The revision or at parameter as it was given */
                 revision: string;
                 /**
                  * Format: uuid
@@ -14099,7 +14164,7 @@ export interface components {
             };
             /**
              * Format: uuid
-             * @description The chosen dot (at), or my current revision
+             * @description The chosen dot (wanted.id), or my current revision
              */
             shown: string | null;
             versions: components["schemas"]["VersionLine"][];
@@ -14468,7 +14533,7 @@ export interface components {
             revision_id?: string | null;
             /**
              * Format: uuid
-             * @description Undo: POST /versions/undo with changeset
+             * @description Undo: POST /versions/undo with changeset. Of accept and take of a proposal (a service from 0.1.0a20): POST /changesets/{id}/revert — the text before it is back and the proposal waits again; null when somebody has written after it already
              */
             changeset_id: string | null;
             /**
@@ -14480,7 +14545,7 @@ export interface components {
             status: components["schemas"]["Status"] | null;
             /**
              * Format: uuid
-             * @description send: the review item of the proposal on the server
+             * @description send: the review item of the proposal on the server; an answer to a proposal: the item it is about, of reopen — the new one that waits
              */
             proposal?: string | null;
             /** @description own: the kind the own version got because the cloud kind is not allowed in the personal crystal (a deviation becomes note); null when the kind stayed */
@@ -28923,9 +28988,9 @@ export interface operations {
     getRecordVersions: {
         parameters: {
             query?: {
-                /** @description The chosen dot (revision id): the page that holds it is returned and shown is set to it */
+                /** @description The same as revision, when revision is not given */
                 at?: string;
-                /** @description A dot that must be in the answer: a revision id, or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision */
+                /** @description A dot that must be in the answer: a revision id, the shared id (VersionNode.wire), its last 7 signs or more when they fit one version only (both from 0.1.0a20), or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision */
                 revision?: string;
                 limit?: number;
                 cursor?: string;
@@ -29416,7 +29481,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    answer: "accept" | "take" | "branch" | "withdraw";
+                    answer: "accept" | "take" | "branch" | "withdraw" | "reopen";
                     heads?: components["schemas"]["VersionHeads"];
                     choices?: components["schemas"]["VersionChoice"][];
                     /** @description accept: VersionMergePreview.result.digest of the preview with these choices */

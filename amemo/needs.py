@@ -1297,7 +1297,7 @@ def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> Non
         if why in ("edit", "imported", "divergence") and (over or state in ("accepted", "declined")):
             changeset = changeset or records.new_changeset(conn, agent=call.agent, reason=reason, at=at)
             anew[about] = review.reopen(conn, "atom", record, review._wire(conn, "atom", about), agent=call.agent,
-                                        at=at, changeset_id=changeset, reason=why)
+                                        at=at, changeset_id=changeset, question=why)
         else:
             text = anew.get(about) or (about if state == "pending" else now)
             review.insert_item(conn, "atom", record, text, why, changeset_id=asked,

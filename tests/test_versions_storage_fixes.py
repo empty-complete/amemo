@@ -322,8 +322,8 @@ def test_the_base_walk_stops_at_an_old_style_accepted_proposal_that_was_main(ser
     records.decide(kb, "atom", uuid.UUID(d["revision"]), True, agent=world["admin"]["agent"])
     assert kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0] == \
         uuid.UUID(d["revision"])
-    base = review._base_body(kb, "atom", rid, {"base_revision_id": d["revision"]})
-    assert base["body"]["ru"] == "A\nB\nZ"                              # D itself, not the revision before it
+    texts, proven = review._texts(kb, "atom", rid, {"base_revision_id": d["revision"]})
+    assert proven and [text["body"]["ru"] for text in texts] == ["A\nB\nZ"]     # D itself, not the revision before it
 
 
 # --- fixes-server-5 ---

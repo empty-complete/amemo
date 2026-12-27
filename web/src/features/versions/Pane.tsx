@@ -12,6 +12,7 @@ import {
   type VersionActionResult,
   type VersionGraph,
   type VersionNode,
+  type VersionUndo,
   versionsApi,
   versionsQ,
 } from "../../api/queries/versions";
@@ -80,7 +81,7 @@ export function Pane({
   base?: "taken";
   onBack: () => void;
   /** An action was done: its sentence, its undo, and the dot it made (the new current one) to choose. */
-  onMoved: (done?: { text: string; undo?: { changeset?: string; answer?: string }; id?: string }) => void;
+  onMoved: (done?: { text: string; undo?: VersionUndo; id?: string }) => void;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -140,19 +141,16 @@ export function Pane({
       : null) ?? cloud;
   const offline = (line?.kind === "branch" ? line : cloudOf())?.connection === "offline";
 
-  const done = (r: VersionActionResult, text: string) => {
+  const done = (r: VersionActionResult, text: string, undo?: VersionUndo) => {
     refreshVersions(qc, ownRef);
-    onMoved({
-      text,
-      undo: r.changeset_id ? { changeset: r.changeset_id } : r.answer ? { answer: r.answer } : undefined,
-      id: r.revision_id ?? undefined,
-    });
+    const mine = r.changeset_id ? { changeset: r.changeset_id } : r.answer ? { answer: r.answer } : undefined;
+    onMoved({ text, undo: undo ?? mine, id: r.revision_id ?? undefined });
   };
-  const act = async (run: () => Promise<VersionActionResult>, text: string) => {
+  const act = async (run: () => Promise<VersionActionResult>, text: string, undo?: VersionUndo) => {
     setBusy(true);
     setFailure("");
     try {
-      done(await run(), text);
+      done(await run(), text, undo);
     } catch (e) {
       setFailure(versionError(e, t));
       refreshVersions(qc, ownRef);
@@ -276,7 +274,8 @@ export function Pane({
         } else take();
         return;
       case "merge":
-        setStep({ kind: "merge" });
+        // at a suggestion: somebody wrote in the crystal after it began, its own merge is looked at
+        setStep(node.proposal ? { kind: "proposal", item: node.proposal } : { kind: "merge" });
         return;
       case "own":
         if (needsExposure(exposes)) {
@@ -297,13 +296,17 @@ export function Pane({
       case "withdraw":
         if (node.proposal) {
           const item = node.proposal;
-          void act(() => versionsApi.answer(proposalRef, item, c), t(`versions.done.${c}`));
+          void act(
+            () => versionsApi.answer(proposalRef, item, c),
+            t(`versions.done.${c}`),
+            c === "branch" ? { declined: { ref: proposalRef, item } } : undefined,
+          );
         }
         return;
     }
   };
   const needsNet = (c: Can) =>
-    c === "send" || c === "accept" || c === "branch" || c === "withdraw" || c === "restore";
+    ["send", "accept", "branch", "withdraw", "restore"].includes(c) || (c === "merge" && !!node.proposal);
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape" && !step) {
       e.preventDefault();
@@ -344,7 +347,8 @@ export function Pane({
           onCancel={() => setStep(null)}
           onDone={(r, what) => {
             setStep(null);
-            done(r, t(`versions.done.${what}`));
+            const accepted = what !== "merge" && r.changeset_id ? { accepted: r.changeset_id } : undefined;
+            done(r, t(`versions.done.${what}`), accepted);
           }}
         />
       ) : (

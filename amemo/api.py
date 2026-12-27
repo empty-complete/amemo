@@ -44,8 +44,8 @@ from psycopg.types.json import Jsonb
 from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, rights, tasks, usefulness, vocab
-from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
-    tags, verbatim, visibility
+from . import attachments, crystals, duplicates, identity, legacy_entities, link_review, merges, migrate, news, \
+    notes_md, team, tags, verbatim, visibility
 from . import card_pairs, cards, cloud_file
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
@@ -322,11 +322,13 @@ def _object_id(value) -> uuid.UUID:
 
 # --- подписи ---
 
-def _labels(conn: psycopg.Connection, refs) -> dict[str, dict]:
+def _labels(conn: psycopg.Connection, refs, *, end: bool = False) -> dict[str, dict]:
     """RefLabel для ссылок (atm:/ent:) одним запросом: ref (ent: — как atm:), label, kind. Ключ ответа — ссылка
-    как пришла."""
+    как пришла. end — LinkedRecord: и статус, теги, первая величина, merged у объединённой; у записи, которой вызов не
+    видит, — только ссылка."""
     refs = list(dict.fromkeys(r for r in refs if isinstance(r, str)))
-    found = lookup.labels(conn, list(dict.fromkeys(_atm(r) for r in refs)), lang=lang.current()) if refs else {}
+    found = lookup.labels(conn, list(dict.fromkeys(_atm(r) for r in refs)), lang=lang.current(),
+                          more=end) if refs else {}
     out = {}
     for ref in refs:
         info = found.get(_atm(ref))
@@ -334,6 +336,10 @@ def _labels(conn: psycopg.Connection, refs) -> dict[str, dict]:
         code = (info or {}).get("kind") or (info or {}).get("entity_class")
         if code:
             label["kind"] = code
+        if end and info:
+            label |= {key: info[key] for key in ("status", "tags", "value") if key in info}
+            if info.get("merged_into"):
+                label["merged"] = True
         out[ref] = label
     return out
 
@@ -662,7 +668,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
                                cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
-                               crystal=_crystal(conn, crystal), with_credit=True)
+                               crystal=_crystal(conn, crystal), with_credit=True, with_kinds=True)
     items = [{**item, "author": authorship.classify_credit(item["credit"], owner)}
              for item in _summaries(conn, page["items"])]
     from .versions import view as versions_view
@@ -670,7 +676,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
     for item in items:
         if item["ref"] in marks:
             item["other_version"] = marks[item["ref"]]
-    return {"items": items, "next_cursor": page["next_cursor"], "total": page["total"]}
+    return {**page, "items": items}
 
 
 def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cursor=None,
@@ -773,7 +779,8 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
             shown["recorded_at"] = shown["recorded_at"].isoformat()
             changeset = shown["changeset_id"]
     # the author's exact code points (amemo.verbatim): the editor gets them back and the next revision keeps them
-    payload = verbatim.overlay(conn, target, shown["id"], shown["payload"])
+    # and a body written before 0029 reads in the form of today, as in the history and in «Версии»
+    payload = legacy_entities.as_atom_payload(verbatim.overlay(conn, target, shown["id"], shown["payload"]))
     canonical = f"atm:{record_id}"
     about = [_atm(r) for r in payload.get("about") or [] if isinstance(r, str)]
     chain = _ancestors(conn, about[0] if about else canonical)
@@ -808,16 +815,16 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
 
 
 def _versions_of(conn: psycopg.Connection, record_id: uuid.UUID, agent: str | None) -> dict:
-    """{"versions": RecordVersions} when the record has a version this call may read; a model or an agent sees it
-    but can do nothing with it (every can is false)."""
+    """version_count — the rows of «Версии» — and, when the record has a version this call may read, versions:
+    RecordVersions; a model or an agent sees it but can do nothing with it (every can is false)."""
     from .versions import view as versions_view
-    found = versions_view.record_versions(conn, record_id, agent=agent)
+    found, count = versions_view.of_record(conn, record_id, agent=agent)
     if found is None:
-        return {}
+        return {"version_count": count}
     if not str(agent or "").startswith("person:"):
         found = {**found, "can": {k: False for k in found["can"]}, "send_off": None}
         found.pop("exposes", None)
-    return {"versions": found}
+    return {"version_count": count, "versions": found}
 
 
 def record_for_agent(conn: psycopg.Connection, ref) -> dict:
@@ -1012,12 +1019,13 @@ def _cloud_links(conn: psycopg.Connection, link_ids) -> set:
         "JOIN sync_known k ON k.ref = l.id WHERE l.id = ANY(%s::uuid[])", (list(link_ids),)).fetchall()}
 
 
-def links(conn: psycopg.Connection, ref) -> list[dict]:
-    """LinkView[]: действующие связи записи с подписью другого конца; cloud — связь есть на облачном сервере."""
+def links(conn: psycopg.Connection, ref, *, ends: bool = True) -> list[dict]:
+    """LinkView[]: действующие связи записи с подписью другого конца; cloud — связь есть на облачном сервере. ends —
+    другой конец со статусом, тегами и величиной (LinkedRecord): строкам страницы не нужен запрос на каждую связь."""
     _, record_id = records.resolve(conn, _ref(ref))
     own = f"atm:{record_id}"
     rows = lookup.links(conn, record_id)
-    labels = _labels(conn, [row["dst"] if row["src"] == own else row["src"] for row in rows])
+    labels = _labels(conn, [row["dst"] if row["src"] == own else row["src"] for row in rows], end=ends)
     classes = {str(k): v for k, v in link_review.review_classes(conn, [row["id"] for row in rows]).items()}
     cloud = _cloud_links(conn, [row["id"] for row in rows])
     out = []
@@ -1076,7 +1084,7 @@ def timeline(conn: psycopg.Connection, ref, *, limit=None) -> dict:
     status, folder = conn.execute(f"SELECT status, folder FROM {target} WHERE id = %s", (record_id,)).fetchone()
     events = history(conn, own)["events"]
     return {"record": {**_labels(conn, [own])[own], "status": status, "folder": folder},
-            "events": events[-limit:], "total_events": len(events), "links": links(conn, own)}
+            "events": events[-limit:], "total_events": len(events), "links": links(conn, own, ends=False)}
 
 
 # rows read for a short list in all crystals: a record with versions is one entry, folded after the query and cut
@@ -3265,6 +3273,8 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
         view["proposed"] = {**pinned, **_signature_check(conn, row["revision_id"])}   # the one mark at the name
+        if (row["details"] or {}).get("reopened_from") and row["author"]:
+            view["proposed"]["agent"] = row["author"]       # it waits again: its author's, not who took the answer back
         if view["current"] is not None:
             view["proposed"]["changes"] = recipes.diff(view["current"]["payload"], view["proposed"]["payload"])
     elif row["reason"] == "source_changed":

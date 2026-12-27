@@ -356,7 +356,9 @@ def test_records_list_filters_and_about(serve, wind):
     assert [i["ref"] for i in listed(tag="ветер")["items"]] == [wind.w0]
     assert [i["ref"] for i in listed(tag=["ветер", "ветер"])["items"]] == [wind.w0]
     assert listed(tag=["ветер", "снег"])["total"] == 0         # несколько тегов — нужны все
-    assert {i["ref"] for i in listed(about=wind.sensor)["items"]} == {wind.w0, wind.gusts}
+    named = listed(about=wind.sensor)
+    assert {i["ref"] for i in named["items"]} == {wind.w0, wind.gusts}
+    assert named["kinds"] == [{"kind": kind, "count": 1, "tags": []} for kind in ("fact", "lesson")]
     assert {i["ref"] for i in listed(about="ent:sensor")["items"]} == {wind.w0, wind.gusts}
     assert [i["ref"] for i in listed(about=f"obj:{oid(wind.pdf)}")["items"]] == [wind.w0]   # цитирует объект
     assert [i["ref"] for i in listed(about=oid(wind.pdf))["items"]] == [wind.w0]
@@ -510,7 +512,8 @@ def test_record_links(serve, wind):
     client = serve()
     [link] = contract.check(client.get(f"{V1}/records/{wind.w0}/links"), "/records/{ref}/links")
     assert (link["rel"], link["direction"], link["note"], link["confidence"]) == ("depends_on", "in", "по замерам", 0.8)
-    assert link["other"] == {"ref": wind.gusts, "label": "Порывы сильнее среднего", "kind": "lesson"}
+    assert link["other"] == {"ref": wind.gusts, "label": "Порывы сильнее среднего", "kind": "lesson",
+                             "status": "draft", "tags": []}
     [up] = contract.check(client.get(f"{V1}/records/{wind.sensor}/links"), "/records/{ref}/links")
     assert (up["rel"], up["direction"], up["other"]["ref"]) == ("part_of", "out", wind.station)
     assert up["note"] is None and up["confidence"] is None
