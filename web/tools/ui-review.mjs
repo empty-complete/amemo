@@ -5683,6 +5683,29 @@ const scenes = {
     await page.locator(".prop .pill").first().waitFor();
     await shot(page, "68-decision-for-question");
   },
+  // one text with everything Markdown gives, read and then edited: the same sizes, edges and colours in both
+  async "68-text-look"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await page.route(
+      (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const view = await (await route.fetch()).json();
+        return json(route, { ...view, payload: { ...view.payload, body: { ru: MARKED_TEXT } } });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
+    await page.locator(".prose table").waitFor();
+    await shot(page, "68-text-look");
+    await page.locator(".prose pre").scrollIntoViewIfNeeded();
+    await shot(page, "68-text-look-end");
+    await page.keyboard.press("ControlOrMeta+e");
+    const code = page.locator(".cm--edit .cm-lp-pre").last();
+    await code.waitFor();
+    await shot(page, "68-text-look-editor");
+    await code.scrollIntoViewIfNeeded();
+    await shot(page, "68-text-look-editor-end");
+  },
   async "69-kinds-admin"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
     await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
@@ -6685,6 +6708,34 @@ async function kindsMock(page, crystal, allowed) {
       }),
   );
 }
+
+/** The text of scene 68-text-look: every block and mark a record can have. */
+const MARKED_TEXT = `## Что проверить
+
+Мачта стоит на трёх растяжках.
+Верхний хомут **заменён**, нижний _старый_; марка троса — \`ТК-6\`.
+
+- растяжки
+  - натяжение
+  - коуши
+- хомуты и [паспорт мачты](https://example.org/mast)
+
+### Замеры
+
+| Растяжка | Натяжение, кН | Норма, кН |
+| --- | --- | --- |
+| северная | 1,8 | 2,0 |
+| южная | 2,1 | 2,0 |
+
+> После бури натяжение проверяют заново.
+
+1. ослабить талреп
+2. снять показание
+
+\`\`\`
+растяжка;натяжение
+северная;1,8
+\`\`\``;
 
 /** Настройки → «Кристаллы» → значок «Виды записей» у кристалла name (null — у первого). */
 /** One open question of its own (no answer yet), made once per run. */
