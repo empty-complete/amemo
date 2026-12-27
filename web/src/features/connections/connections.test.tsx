@@ -141,6 +141,21 @@ test("«Кристаллы» в меню программы: её права; в
   expect(await screen.findByText("Подключена.")).toBeInTheDocument();
 });
 
+test("программа работает только в WSL: «Кристаллы» есть и в её строке, состояние прежнее", async () => {
+  const distros = [{ name: "Debian", inside: ["codex"], seen: { codex: "2026-12-15T09:00:00+03:00" } }];
+  const codex = agentRow({ id: "codex", name: "Codex", state: "not_connected", actions: ["connect"] });
+  resetConnections({ programs: [codex] }, { distros });
+  rightsMock.state.chosen.set("codex own", "read");
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionsSection />);
+  await user.click(await screen.findByRole("button", { name: "Ещё: Codex" }));
+  const rights = await screen.findByRole("menuitem", { name: "Кристаллы" });
+  expect(screen.getAllByRole("menuitem")).toEqual([rights]); // nothing of Windows to disconnect
+  await user.click(rights);
+  expect(await screen.findByRole("dialog", { name: "Кристаллы · Codex" })).toBeInTheDocument();
+  expect(screen.getByText("Не подключена.")).toBeInTheDocument();
+});
+
 test("«Обновить плагин» говорит, что вышло: обновлён, уже новый или не обновился", async () => {
   const code = agentRow({ way: "plugin", actions: ["update_plugin", "check"] });
   resetConnections({ programs: [code] });

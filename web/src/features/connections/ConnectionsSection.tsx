@@ -71,12 +71,15 @@ function ProgramRow({
   row,
   checked,
   all,
+  inWsl,
   onChat,
 }: {
   row: ConnectionRow;
   checked?: ConnectionCheck;
   /** The answer of «Подключить всё» about this row, whether its plugin was old then, and when it was pressed. */
   all?: { result: ConnectionResult; update: boolean; at: number };
+  /** The program works with amemo inside WSL: its rights are the same ones, whatever this row says of Windows. */
+  inWsl?: boolean;
   /** «Подключить чат» of a cloud chat: go to the block that connects it. */
   onChat?: (id: string) => void;
 }) {
@@ -84,7 +87,9 @@ function ProgramRow({
   const act = useConnectionActions();
   // a program that uses amemo has rights in crystals: what it lacks stands beside its state
   const seen = useSeen();
-  const linked = useSetsRights() && row.kind === "agent" && LINKED.includes(row.state);
+  const setsRights = useSetsRights();
+  const linked = setsRights && row.kind === "agent" && LINKED.includes(row.state);
+  const hasRights = linked || (setsRights && inWsl);
   const lacks = (linked && seen(row.id)) || [];
   // «Доступ открыт» of a cloud chat is not the minus of a program that is not connected
   const open = row.kind === "cloud" && row.state === "not_connected";
@@ -249,10 +254,10 @@ function ProgramRow({
             {t(`connections.action.${action}`)}
           </Button>
         )}
-        {(linked || leaves) && (
+        {(hasRights || leaves) && (
           <AppMenu
             name={row.name}
-            who={linked ? row.id : undefined}
+            who={hasRights ? row.id : undefined}
             leave={
               leaves ? { label: t("connections.disconnect.menu"), run: () => setLeaving(true) } : undefined
             }
@@ -389,7 +394,11 @@ export function ConnectionsSection() {
       />
     );
   if (!list.data) return <RegionState state="loading" />;
-  const rows = list.data.programs;
+  const { programs: rows, families } = list.data;
+  const inWsl = (id: string) =>
+    families.some((f) =>
+      f.places.some((p) => p.kind === "wsl" && p.program === id && p.menu.includes("crystals")),
+    );
   const found = rows.filter((r) => r.kind === "agent" && r.installed);
   const missing = rows.filter((r) => r.kind === "agent" && !r.installed);
   const cloud = rows.filter((r) => r.kind === "cloud");
@@ -429,7 +438,7 @@ export function ConnectionsSection() {
       )}
       <ul className="conn__list" aria-label={t("connections.found")}>
         {found.map((r) => (
-          <ProgramRow key={r.id} row={r} all={answerOf(r.id)} />
+          <ProgramRow key={r.id} row={r} all={answerOf(r.id)} inWsl={inWsl(r.id)} />
         ))}
         {!found.length && <li className="muted">{t("connections.none_found")}</li>}
       </ul>
@@ -447,7 +456,7 @@ export function ConnectionsSection() {
           {!folded && (
             <ul className="conn__list">
               {missing.map((r) => (
-                <ProgramRow key={r.id} row={r} />
+                <ProgramRow key={r.id} row={r} inWsl={inWsl(r.id)} />
               ))}
             </ul>
           )}
