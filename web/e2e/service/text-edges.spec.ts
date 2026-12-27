@@ -103,3 +103,58 @@ test("the four kinds show one text on one left edge: reading, editor, versions",
   await page.goto(`./atom/${was}`);
   await oneEdge(title, page.locator(".note > .tw-band"), read);
 });
+
+// The same text outside the page of a record. Each address is opened by itself: no other page has brought its styles
+test("a foreign record and a Markdown file have the look of a record, and a long line stays inside", async ({
+  page,
+}) => {
+  const text = `# Чехол ${RUN}\n\n${TEXT}\n\n- тент\n- колья\n\n\`\`\`\n${"тент;".repeat(80)}\n\`\`\`\n`;
+  const file = { name: `chehol-${RUN}.md`, mimeType: "text/markdown", buffer: Buffer.from(text) };
+  const read = page.locator(".prose");
+  const looksRead = async () => {
+    const ink = await read.evaluate((el) => getComputedStyle(el).color);
+    for (const part of [read.locator("h2"), read.locator("p")]) {
+      await expect(part).toHaveCSS("font-size", "17px");
+      await expect(part).toHaveCSS("color", ink);
+    }
+    await expect(read.locator("h2")).toHaveCSS("font-weight", "600");
+    await expect(read.locator("ul")).toHaveCSS("list-style-type", "disc");
+    expect(await read.evaluate((el) => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    expect(await read.locator("pre").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  };
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  await owner(page);
+  const sent = await page.request.post("/api/v1/objects", {
+    headers: { Origin: new URL(page.url()).origin },
+    multipart: { file },
+  });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  const id = ((await sent.json()).id as string).replace(/^obj:/, "");
+  await page.goto(`./object/${id}`);
+  await looksRead();
+
+  await page.goto("./new");
+  await page.getByRole("button", { name: "Добавить источник" }).click();
+  await page.locator('input[type="file"]').setInputFiles(file);
+  await looksRead();
+
+  const crystal = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b";
+  const wire = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5c";
+  await page.route(`**/api/v1/crystals/${crystal}/far/records/${wire}`, (route) =>
+    route.fulfill({
+      json: {
+        crystal: { id: crystal, name: "Палатки" },
+        wire,
+        page: { payload: { kind: "note", label: { ru: "Чехол" }, body: { ru: text } } },
+        state: "fresh",
+        kept: true,
+        opened_at: null,
+        own: null,
+      },
+    }),
+  );
+  await page.goto(`./far/${crystal}/${wire}`);
+  await looksRead();
+});

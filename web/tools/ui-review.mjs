@@ -5706,6 +5706,47 @@ const scenes = {
     await code.scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-end");
   },
+  // the same text away from the page of a record: a record of a foreign crystal and a Markdown file, each opened first
+  async "68-text-outside"(page) {
+    const crystal = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b";
+    const wire = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5c";
+    await page.route(
+      (u) => u.pathname.endsWith(`/far/records/${wire}`),
+      (route) =>
+        json(route, {
+          crystal: { id: crystal, name: "Кампус" },
+          wire,
+          page: { payload: { kind: "note", label: { ru: "Осмотр мачты" }, body: { ru: MARKED_TEXT } } },
+          state: "fresh",
+          kept: true,
+          opened_at: null,
+          own: null,
+        }),
+    );
+    await open(page, `/ui/far/${crystal}/${wire}`);
+    await page.locator(".prose table").waitFor();
+    await shot(page, "68-text-far");
+    const file = await page.evaluate(async () => {
+      const r = await fetch("/api/v1/objects?limit=1");
+      return String((await r.json()).items[0].id).replace(/^obj:/, "");
+    });
+    await page.route(
+      (u) => u.pathname.endsWith(`/objects/${file}`),
+      async (route) => {
+        const view = await (await route.fetch()).json();
+        const md = { original_name: "Осмотр мачты.md", media_type: "text/markdown" };
+        return json(route, { ...view, ...md, pages: null, sheets: null, cited_by: [] });
+      },
+    );
+    await page.route(
+      (u) => u.pathname.includes(`/objects/${file}/versions/`) && u.pathname.endsWith("/text"),
+      (route) => json(route, { pages: [`# Осмотр мачты\n\n${MARKED_TEXT}`] }),
+    );
+    await open(page, `/ui/object/${file}`);
+    await page.locator(".mdfile table").waitFor();
+    await page.locator(".mdfile").scrollIntoViewIfNeeded();
+    await shot(page, "68-text-file");
+  },
   async "69-kinds-admin"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
     await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
