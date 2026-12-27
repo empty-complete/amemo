@@ -35,7 +35,7 @@ export function CardStep({ onDone }: { onDone: () => void }) {
   const own = useQuery({ ...ownCard, retry: false });
   const profile = useProfileName();
   const clouds = useQuery(q.crystals()).data?.crystals.some((c) => c.remote);
-  // what was typed here goes over what the service has: a name of 0.1.0a19, «О себе» written before
+  // what was typed here goes over what the service has: a name of 0.1.0a19, «Чем занимаетесь» written before
   const [typed, setTyped] = useState<Partial<Record<CardLine, string>>>({});
   const [signed, setSigned] = useState<OwnCard | null>(null);
   const [busy, setBusy] = useState(false);
@@ -94,7 +94,7 @@ export function CardStep({ onDone }: { onDone: () => void }) {
     if (!(await keepName())) return;
     if (cannot) return leave();
     try {
-      // not read yet: «О себе» written earlier must not be lost under an empty line
+      // not read yet: «Чем занимаетесь» written earlier must not be lost under an empty line
       const from = own.data ?? (await qc.fetchQuery(ownCard));
       await keepDraft({ ...words(from), where: from.draft.where ?? [], was: from.draft.was });
       const mine = await signCard();

@@ -9769,7 +9769,7 @@ export interface components {
                 num: number | null;
                 crystal: string | null;
                 /**
-                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)
+                 * @description name — «Похожее имя»; address — «Тот же адрес» in «Чем занимаетесь», site or link (net-12)
                  * @enum {string}
                  */
                 why: "name" | "address";

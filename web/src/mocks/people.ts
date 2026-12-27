@@ -14,7 +14,7 @@ type Row = {
   met: { crystal: string; host: string | null }[];
   removed: boolean;
   one?: string | null;
-  /** «О себе» of the card: the search reads it */
+  /** «Чем занимаетесь» of the card: the search reads it */
   about?: string;
   /** the Pass Card of the person that lies here */
   card?: CardText & { id: string };
@@ -313,7 +313,7 @@ export const peopleHandlers = [
     }
     return HttpResponse.json(ownView());
   }),
-  // like the service: q reads the name, «Имя у меня» and «О себе» of everybody, limit cuts the rows, not the counts
+  // like the service: q reads the name, «Имя у меня» and the card of everybody, limit cuts the rows, not the counts
   http.get("/api/v1/people", ({ request }) => {
     const asked = new URL(request.url).searchParams;
     const needle = (asked.get("q") ?? "").toLocaleLowerCase();

@@ -10166,7 +10166,7 @@ components:
                     name: { type: [string, "null"] }
                     num: { type: [integer, "null"] }
                     crystal: { type: [string, "null"] }
-                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)" }
+                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «Чем занимаетесь», site or link (net-12)" }
                     since: { type: [string, "null"], format: date }
             same_id:
               description: "Only to an administrator of the crystal: another member of it holds the same id («Same id: Anna (2)»); otherwise null"

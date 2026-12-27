@@ -474,7 +474,7 @@ state)`: «в этом кристалле у человека этот id».
 | агент | пузырёк «AI», «Токен для AI», «AI · Claude · Лаборатория» | "AI", "Token for AI", "AI · Claude · Laboratory" |
 | вход | «Подключить», «Вы там: Анна», «Имя изменится везде.» | "Connect", "You are Anna there", "The name changes everywhere." |
 | исключение | «Вошли за 7 дней: 12», «приглашение: Борис» | "Joined within 7 days: 12", "invited by Boris" |
-| визитка | «Визитка», «Показать», «Убрать» | "Business card", "Show", "Remove" |
+| визитка | «Pass Card», «Показать», «Убрать» | "Pass Card", "Show", "Remove" |
 | люди | «Люди», «Знакомы», «Не встречались»; один id у двух участников — «Тот же id: Анна (2)» | "People", "Met", "Not met"; "Same id: Anna (2)" |
 | вместе | «Вместе», «вместе: Анна», «Анна правит», «Не вошло: 1» · «Показать» | "Together", "with: Anna", "Anna is editing", "Left out: 1" · "Show" |
 | своя версия | «Своя версия» | "Own version" |

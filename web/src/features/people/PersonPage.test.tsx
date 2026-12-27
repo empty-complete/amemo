@@ -193,7 +193,7 @@ test("«Мой прежний id» on a card of nobody here puts its id into the
   await waitFor(() => expect(peopleMock.own.draft.was).toEqual([OLD]));
 });
 
-test("тот же адрес в «О себе»: строка «Тот же адрес» называет другого человека", async () => {
+test("тот же адрес в «Чем занимаетесь»: строка «Тот же адрес» называет другого человека", async () => {
   const WHO = "K7QFyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyA";
   server.use(
     http.get(`*/api/v1/people/${WHO}`, () =>

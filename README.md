@@ -185,17 +185,19 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
 
 ## People and the private key
 
-- **Your own id.** Settings → Profile → **Private key** → **Make**: the id and the key are made here, without signing
-  up. Save the key to a password-protected file and write down the 12 words; it never goes to a server. On a second
-  computer press **Enter** beside **Private key** and choose the key file or type the 12 words. Or press **Add
-  computer** on the first one, copy the link and paste it on the second in Settings → Crystals → **Connect a crystal**:
-  it joins all cloud crystals and works for 24 hours. The second computer must not be connected to a crystal under an
-  id of its own yet. Then the first computer asks **Is “Laptop” yours?** — compare the code on both and answer **Yes**.
+- **Your Pass Card.** The first launch asks for your name, and **Done** makes the id and the key on this computer,
+  without signing up, and signs the card. Its portrait is drawn from the id. Add or change what you do, a site and a
+  link any time: Settings → Profile → **Edit**.
+- **Private key.** Save it to a password-protected file and write down the 12 words: Settings → Profile → **Private
+  key**. It never goes to a server. On a second computer press **I have one** at the first launch and choose the key
+  file or type the 12 words. Or press **Add computer** on the first one, copy the link and paste it there: it joins all
+  cloud crystals and works for 24 hours. The second computer must not be connected to a crystal under an id of its own
+  yet. Then the first computer asks **Is “Laptop” yours?** — compare the code on both and answer **Yes**.
 - **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
-- **Directory of people.** Settings → Profile → **People**: who wrote in the cloud crystals of this computer. **My name for
-  them**, **Remove** and **Same person as…** stay with you. Your card (name and **About**) is signed by your key, and
-  others see it only after **Show**. Cards of others travel between crystals only after **Turn on**.
+- **Directory of people.** Settings → Profile → **People**: who wrote in the cloud crystals of this computer. **My name
+  for them**, **Remove** and **Same person as…** stay with you. Others see your Pass Card only after **Show**. Pass
+  Cards of others travel between crystals only after **Turn on**.
 
 ## See it in action
 
@@ -336,7 +338,7 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
 - To a cloud crystal: a record, its card, quotes and attached pictures, for records written there or published; a
   document file only with the **Send file** tick. Publishing shows first what will leave; a record written there goes
   with the next exchange. Page text and file places never leave.
-- To the members: the id of a record after the pencil; your draft after **Together**; your card after **Show**.
+- To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
 - To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.

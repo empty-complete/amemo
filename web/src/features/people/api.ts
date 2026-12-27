@@ -12,7 +12,7 @@ export const PEOPLE = ["people"] as const;
 export const PAGE = 200;
 
 export const people = {
-  /** The service searches the name, «Имя у меня» and «О себе» of everybody, not only of the rows that came. */
+  /** The service searches the name, «Имя у меня» and «Чем занимаетесь» of everybody, not only the rows that came. */
   list: (q = "", limit = PAGE) => ({
     queryKey: [...PEOPLE, "list", q, limit],
     queryFn: async () =>
