@@ -74,6 +74,28 @@ test("разрешение публичного адреса: «Разрешит
   expect(screen.getByRole("button", { name: "Разрешить" })).toBeEnabled();
 });
 
+test("ожидание сказано словами: чего нет и что сделать", async () => {
+  // the details of the helper: gate/main.go
+  const approve = { enabled: true, state: "needs_approval", action_url: "https://login.tailscale.com/admin" };
+  const policy = "the permission has not reached this computer: the Tailscale policy may not cover it";
+  status({ ...approve, detail: policy });
+  const first = await renderWithApp(<CloudSection />);
+  expect(
+    await screen.findByText("Уже разрешили? Добавьте этот компьютер в правила Tailscale."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Разрешить" })).toBeEnabled();
+  first.unmount();
+  status({ ...approve, detail: "the tailnet asks its admin to approve a new computer" });
+  const second = await renderWithApp(<CloudSection />);
+  expect(
+    await screen.findByText("Одобрите новый компьютер в Tailscale и вернитесь сюда."),
+  ).toBeInTheDocument();
+  second.unmount();
+  status({ enabled: true, state: "starting", detail: "cannot reach Tailscale yet" });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByText("Tailscale не отвечает. Проверьте интернет.")).toBeInTheDocument();
+});
+
 test("готово: адрес для чата с копированием и «Подключить чат»", async () => {
   status({
     enabled: true,

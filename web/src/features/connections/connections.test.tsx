@@ -777,6 +777,33 @@ for (const [name, over] of [
   });
 }
 
+test("мастер: и ожидание, и ошибка названы словами, вместо вопроса об открытом доступе", async () => {
+  const shown = (over: Record<string, unknown>) =>
+    server.use(
+      http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, enabled: true, ...over })),
+    );
+  shown({
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/admin/acls",
+    detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
+  });
+  const user = userEvent.setup();
+  const first = await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  expect(
+    await screen.findByText("Уже разрешили? Добавьте этот компьютер в правила Tailscale."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Подтвердить" })).toBeEnabled();
+  first.unmount();
+  shown({ state: "error", detail: "the public address stopped working: amemo is trying again" });
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  expect(
+    await screen.findByText("Адрес перестал работать. amemo пробует вернуть его сам."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/через сторонний сервис Tailscale/)).toBeNull();
+});
+
 test("мастер, доступ был включён, но не работал: «Принять» не делает его открытым этим мастером", async () => {
   let state: Record<string, unknown> = {
     ...cloudOff,

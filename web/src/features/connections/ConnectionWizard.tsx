@@ -10,7 +10,7 @@ import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
-import { claudeLink, detailKey } from "../cloud/api";
+import { addressPending, CHECKING, claudeLink, detailKey, waitKey } from "../cloud/api";
 import { LinkFallback, useChatPage, useOpenLink } from "../cloud/OpenLink";
 import { ProfileConsent } from "../keeper/ProfileConsent";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
@@ -28,14 +28,13 @@ import {
   useConnections,
   useRowsFollowCloud,
 } from "./connections";
+import "../cloud/i18n/load";
 import "../write/write.css";
 import "./connections.css";
 // the team builder at the last step shows Catalyst refusals (team_changed, remote_refused) by their texts
 import "../chat/dialogue-i18n/CatalystTexts";
 
 type Step = "connect" | "cloud" | "done";
-/** The service's detail while it checks the helper's address from the internet (http_cloud.CHECKING). */
-const CHECKING = "checking the address from the internet";
 type Answer = "accepted" | "skipped";
 
 export function ConnectionWizard({ onClose }: { onClose: () => void }) {
@@ -104,8 +103,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const checking = !!s?.enabled && s.state === "starting" && s.detail === CHECKING;
   // access was opened by «Принять» in this wizard: only then may «Пропустить» or Escape close it again. Access that
   // was on before the wizard opened (a restart, a lost address coming back) is never closed here (recheck C2)
-  const waiting =
-    !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
+  const waiting = addressPending(s);
   const keep = waiting && !opened;
   const accept = () => {
     // only access that was off at the press counts as opened here: enabled with an error (a busy port, a lost
@@ -205,15 +203,13 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               <p id="connwiz-text" aria-live="polite">
                 {s.state === "on"
                   ? t("connections.wizard.cloud_on")
-                  : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval")
-                    ? t(`connections.wizard.cloud_${s.state}`)
-                    : s.enabled && s.state === "starting"
-                      ? t(checking ? "cloud.checking" : "connections.wizard.cloud_starting")
-                      : !s.enabled && s.detail
-                        ? t(`cloud.detail.${detailKey(s.detail)}`)
-                        : s.own_address
-                          ? t("connections.wizard.cloud_own")
-                          : t("connections.wizard.cloud")}
+                  : waiting
+                    ? t(waitKey(s, `connections.wizard.cloud_${s.state}`))
+                    : s.detail
+                      ? t(`cloud.detail.${detailKey(s.detail)}`)
+                      : s.own_address
+                        ? t("connections.wizard.cloud_own")
+                        : t("connections.wizard.cloud")}
               </p>
               {s.state === "on" && s.connector_url && (
                 <p className="connwiz__url">

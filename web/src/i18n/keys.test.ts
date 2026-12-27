@@ -2,6 +2,8 @@ import dialogueEn from "../features/chat/dialogue-i18n/en.json";
 import dialogueRu from "../features/chat/dialogue-i18n/ru.json";
 import chatEn from "../features/chat/i18n/en.json";
 import chatRu from "../features/chat/i18n/ru.json";
+import cloudEn from "../features/cloud/i18n/en.json";
+import cloudRu from "../features/cloud/i18n/ru.json";
 import aboutEn from "../features/crystals/about/i18n/en.json";
 import aboutRu from "../features/crystals/about/i18n/ru.json";
 import crystalsEn from "../features/crystals/i18n/en.json";
@@ -34,6 +36,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(en).sort()).toEqual(flat(ru).sort());
   expect(flat(keeperEn).sort()).toEqual(flat(keeperRu).sort());
   expect(flat(chatEn).sort()).toEqual(flat(chatRu).sort());
+  expect(flat(cloudEn).sort()).toEqual(flat(cloudRu).sort());
   expect(flat(crystalsEn).sort()).toEqual(flat(crystalsRu).sort());
   expect(flat(builderEn).sort()).toEqual(flat(builderRu).sort());
   expect(flat(dialogueEn).sort()).toEqual(flat(dialogueRu).sort());
@@ -50,6 +53,7 @@ test("ru и en имеют одинаковые ключи", () => {
     keeperEn,
     builderEn,
     chatEn,
+    cloudEn,
     crystalsEn,
     settingsEn,
     reviewEn,

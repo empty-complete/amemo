@@ -1,0 +1,9 @@
+{
+  "cloud": {
+    "detail": {
+      "not_covered": "Already allowed it? Add this computer to the Tailscale policy.",
+      "new_computer": "Approve the new computer in Tailscale, then come back here.",
+      "no_tailscale": "Tailscale does not answer. Check the internet connection."
+    }
+  }
+}

@@ -26,9 +26,11 @@ import {
   startCloud,
   stopCloud,
   usePerson,
+  waitKey,
 } from "./api";
 import { Grants } from "./Grants";
 import { LinkFallback, useChatPage, useOpenLink } from "./OpenLink";
+import "./i18n/load";
 import "./cloud.css";
 
 export function CloudSection() {
@@ -145,7 +147,7 @@ function Progress({ s, link }: { s: CloudAccess; link: ReturnType<typeof useOpen
     const sign = s.state === "needs_sign_in";
     return (
       <div className="cloud-set__row cloud-set__step">
-        <span>{t(sign ? "cloud.sign_in_hint" : "cloud.approve_hint")}</span>
+        <span>{t(waitKey(s, sign ? "cloud.sign_in_hint" : "cloud.approve_hint"))}</span>
         <Button size="sm" isDisabled={!s.action_url} onPress={() => s.action_url && link.open(s.action_url)}>
           <Icon name="external" />
           {t(sign ? "cloud.sign_in" : "cloud.approve")}
@@ -159,7 +161,7 @@ function Progress({ s, link }: { s: CloudAccess; link: ReturnType<typeof useOpen
         <span className="cloud-set__spin" aria-hidden="true">
           <Icon name="refresh" />
         </span>
-        {s.detail ? t("cloud.checking") : t("cloud.starting")}
+        {t(waitKey(s, "cloud.starting"))}
       </p>
     );
   return <StateLine s={s} />;

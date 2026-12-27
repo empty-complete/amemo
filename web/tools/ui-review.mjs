@@ -2143,7 +2143,7 @@ const scenes = {
   },
   // 50. «Облачные чаты» по шагам одной кнопки: выключено (одна кнопка и фраза о Tailscale) → получаем адрес → вход
   // → разрешение → проверка из интернета → готово (адрес, «Подключить чат», значок облака в строке состояния) →
-  // отказ одной фразой → без помощника: «Свой адрес» раскрыт
+  // отказ одной фразой → без помощника: «Свой адрес» раскрыт → разрешение не дошло до этого компьютера
   async "50-cloud-one-button"(page) {
     const off = {
       enabled: false,
@@ -2215,6 +2215,16 @@ const scenes = {
           address: "https://amemo.example.org",
           connector_url: "https://amemo.example.org/mcp",
           own_address: true,
+        },
+      ],
+      [
+        "13-not-covered",
+        {
+          ...off,
+          enabled: true,
+          state: "needs_approval",
+          action_url: "https://login.tailscale.com/admin/acls",
+          detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
         },
       ],
     ];

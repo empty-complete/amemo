@@ -56,6 +56,10 @@ export const cloudGrants = queryOptions({
   queryFn: async () => data(await api.GET("/cloud-access/grants")).grants,
 });
 
+/** Адрес ещё делается: человек сейчас, скорее всего, в браузере — входит в Tailscale или разрешает адрес. */
+export const addressPending = (s: CloudAccess | null | undefined): boolean =>
+  !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
+
 export const startCloud = async () => data(await api.POST("/cloud-access/start"));
 export const stopCloud = async () => data(await api.POST("/cloud-access/stop"));
 export const checkCloud = async () => data(await api.POST("/cloud-access/check"));
@@ -80,6 +84,16 @@ export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
 }
 
+/** Служба проверяет адрес помощника из интернета (http_cloud.CHECKING). */
+export const CHECKING = "checking the address from the internet";
+
+/** Слова ожидания: что его держит, если это известно, иначе plain — обычная фраза этого шага. */
+export function waitKey(s: CloudAccess, plain: string): string {
+  if (s.detail === CHECKING) return "cloud.checking";
+  const key = detailKey(s.detail);
+  return key === "unknown" ? plain : `cloud.detail.${key}`;
+}
+
 /** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст и сама фраза. */
 export function detailKey(detail: string | null): string {
   if (!detail) return "unknown";
@@ -89,6 +103,9 @@ export function detailKey(detail: string | null): string {
   if (detail.includes("not installed with this amemo")) return "not_shipped";
   if (detail.includes("is damaged")) return "damaged";
   if (detail.includes("does not allow public addresses")) return "funnel_off";
+  if (detail.includes("policy may not cover")) return "not_covered";
+  if (detail.includes("approve a new computer")) return "new_computer";
+  if (detail.includes("cannot reach Tailscale")) return "no_tailscale";
   if (
     detail.includes("helper stopped") ||
     detail.includes("did not start") ||
