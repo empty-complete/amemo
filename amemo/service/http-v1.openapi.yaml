@@ -3428,7 +3428,7 @@ paths:
     post:
       tags: ["maintenance"]
       operationId: undoCatalystDone
-      summary: "«Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone"
+      summary: "«Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer"
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"key": {"type": "string"}, "day": {"type": "string", "format": "date"}, "group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos"]}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NeedUndone"}}}}

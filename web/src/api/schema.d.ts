@@ -3509,7 +3509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone */
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;

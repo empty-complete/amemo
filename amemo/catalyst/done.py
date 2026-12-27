@@ -1,8 +1,10 @@
 """What Catalyst did by himself: the closed line «Каталист разобрал» of the page «Новое» (design of 27 December, 2.6).
 
 A view of the last 30 days over the tables his work already leaves: verdicts, links, merges and corrected words. Five
-kinds, each thing with why it was done and with a way back. Rows are data, the words are in the web. Only what he did
-in the own crystals: a record of a cloud crystal is decided about on its server.
+kinds, each thing with why it was done and with a way back. Rows are data, the words are in the web. Verdicts and
+merges are of the own crystals. Links and corrected words are also of the cloud ones he writes: their server has them,
+so the way back goes there and needs a connection. A correction a person of that crystal has still to decide about is
+not a thing done.
 
 A thing that is taken back leaves the list by itself: its question is asked again (undo_of), its link is retired, its
 merge is undone, the words stand as they stood before."""
@@ -15,7 +17,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 import psycopg
 
-from .. import lang, link_review, merges, needs, records, review, review_batch, vocab
+from .. import api, lang, link_review, merges, needs, records, review, review_batch, vocab
 from ..authorship import KEEPER_AGENT
 
 DAYS = 30
@@ -35,7 +37,7 @@ _VERDICTS = (
 _LINKS = (
     "SELECT 'linked', p.id, p.decided_at, a.id FROM link_proposal p JOIN link l ON l.id = p.link_id "
     "JOIN atom a ON a.id = l.src_atom WHERE p.state = 'published' AND p.link_created AND l.retired_at IS NULL "
-    f"AND {link_review.shown_sql()} AND p.decided_at >= %(since)s AND {_OWN}")
+    f"AND {link_review.shown_sql()} AND p.decided_at >= %(since)s")
 _MERGES = (
     "SELECT 'merged', m.id, m.created_at, a.id FROM record_merge m JOIN atom a ON a.id = m.survivor "
     f"WHERE m.agent = %(catalyst)s AND m.undone_at IS NULL AND m.created_at >= %(since)s AND {_OWN}")
@@ -43,8 +45,9 @@ _MERGES = (
 _TYPOS = (
     "SELECT 'typos', p.id, p.decided_at, a.id FROM enrich_proposal p JOIN atom a ON a.id = p.atoms[1] "
     "WHERE p.op = 'clarify' AND p.state = 'applied' AND p.body->>'field' IS DISTINCT FROM 'label' "
+    "AND NOT coalesce(p.result ? 'waits', false) "
     # taken back: the words from before it stood again after it, whatever was written since
-    f"AND p.decided_at >= %(since)s AND {_OWN} AND NOT EXISTS (SELECT 1 FROM atom_revision c JOIN atom_revision was "
+    "AND p.decided_at >= %(since)s AND NOT EXISTS (SELECT 1 FROM atom_revision c JOIN atom_revision was "
     "ON was.atom_id = c.atom_id AND was.n = (p.inputs->0->>'revision')::int WHERE c.atom_id = a.id "
     "AND c.n > (p.result->>'revision')::int AND c.review_state IN ('none', 'accepted') "
     "AND c.payload->'body' = was.payload->'body')")
@@ -157,7 +160,8 @@ def _rows(conn, things: list[tuple]) -> dict[uuid.UUID, dict]:
 
 def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None) -> dict:
     """Take back one thing (key) or a group of a day → {undone, skipped: [{key, ref, code: changed_since}]}: what was
-    changed since stays as it is now and is named."""
+    changed since stays as it is now and is named. A thing of a cloud crystal without a connection — SyncError
+    (needs_connection); what went back before it stays back."""
     if key is not None:
         found = KEY.fullmatch(key) if isinstance(key, str) else None
         if found is None or day is not None or group is not None:
@@ -177,7 +181,7 @@ def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None
         try:
             with conn.transaction():
                 back = _BACK[name](conn, id_, record, agent)
-        except (records.RecordError, merges.MergeError, link_review.LinkReviewError):
+        except (records.RecordError, merges.MergeError, link_review.LinkReviewError, api.Conflict):
             back = False                    # each of them says so when the thing is not what it was
         if back:
             done += 1
@@ -223,10 +227,8 @@ def _verdict_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
 
 def _link_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
     """The link goes and is not proposed again (the veto of link_review.withdraw)."""
-    rel, src, dst = conn.execute("SELECT l.rel, l.src_atom, l.dst_atom FROM link_proposal p "
-                                 "JOIN link l ON l.id = p.link_id WHERE p.id = %s", (id_,)).fetchone()
-    link_review.withdraw(conn, owner=agent, rel=rel, src=f"atm:{src}", dst=f"atm:{dst}",
-                         reason="what Catalyst did is taken back")
+    link, = conn.execute("SELECT link_id FROM link_proposal WHERE id = %s", (id_,)).fetchone()
+    api.link_withdraw(conn, link, agent=agent, can_write=True, owner=agent, reason="what Catalyst did is taken back")
     return True
 
 
@@ -238,7 +240,7 @@ def _merge_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
 def _words_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
     """The proposal stays applied: by that the same words are not corrected again (enrichment._clarify_body)."""
     package = conn.execute("SELECT result->>'changeset_id' FROM enrich_proposal WHERE id = %s", (id_,)).fetchone()[0]
-    return bool(records.revert(conn, package, agent=agent)["restored"])
+    return bool(api.revert_changeset(conn, package, agent=agent)["restored"])
 
 
 _BACK = {"compared": _verdict_back, "no_proof": _verdict_back, "linked": _link_back, "merged": _merge_back,
