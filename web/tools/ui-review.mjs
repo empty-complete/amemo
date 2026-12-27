@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
+import windowScenes from "./window-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
 const theme = process.argv[3] ?? "light";
@@ -7466,6 +7467,21 @@ const literature = await literatureScenes({
 Object.assign(scenes, literature.scenes);
 Object.assign(ONLY, literature.only);
 Object.assign(STORAGE, literature.storage);
+// the windows and cards of records that had no picture (window-scenes.mjs)
+const windows = windowScenes({
+  t,
+  open,
+  openMenu,
+  shot,
+  box,
+  find,
+  json,
+  phone,
+  team: { fake: fakeTeam, crystal: { id: teamId(0), name: NAMES[0] }, url: TEAM_URL, me: ME_UID },
+});
+for (const name of Object.keys(windows))
+  if (name in scenes) throw new Error(`the scene «${name}» is there twice`);
+Object.assign(scenes, windows);
 
 // tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
 // stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the
