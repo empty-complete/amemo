@@ -104,8 +104,8 @@ async function section() {
 test("the card shows the kind once, its pin state and the agents' suggestion with withdraw", async () => {
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   const kind = await section();
-  // the kind stands once, in the properties at the top
-  await waitFor(() => expect(document.querySelector(".pill.kind")).toHaveTextContent("Факт"));
+  // the kind stands once, in the properties at the top (the record of the mock base is a parameter)
+  await waitFor(() => expect(document.querySelector(".pill.kind")).toHaveTextContent("Параметр"));
   expect(within(kind).queryByText("Факт")).toBeNull();
   expect(within(kind).queryByText(/закреплён/)).toBeNull();
   const list = await within(kind).findByRole("list", { name: "Предложения AI" });

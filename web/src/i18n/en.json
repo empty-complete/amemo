@@ -1463,7 +1463,7 @@
       "below": "{{path}}: text below the amemo mark is not added, put it above the mark",
       "fresh": "{{path}}: there is no such record here, it becomes a new one",
       "other_versions": "Other versions of records left out: {{n}}",
-      "no_files": "Files not found and left out: {{n}}"
+      "no_files": "Not here, left out: {{list}}"
     },
     "ontology_template": "This is a schema template. Open “Settings → Crystals → Crystal ontology”."
   },

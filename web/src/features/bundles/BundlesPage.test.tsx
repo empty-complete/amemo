@@ -67,6 +67,6 @@ test("files left out of the bundle are named under the numbers", async () => {
   await renderWithApp(<ExportForm />, "/bundles");
   await user.click(await screen.findByRole("button", { name: "Собрать подборку" }));
   expect(await screen.findByText("Предупреждения")).toBeInTheDocument();
-  expect(screen.getByText("1 files are not here and are left out: отчёт.pdf v1")).toBeInTheDocument();
+  expect(screen.getByText("Нет на месте, не вошли: отчёт.pdf v1")).toBeInTheDocument();
   expect(screen.getByText("Не найдено: 1")).toBeInTheDocument(); // lit-31, under «Приложить файлы»
 });

@@ -159,7 +159,7 @@ test("the selected card discloses only mounted, directed links and follows a nei
   expect(outgoing).not.toHaveAccessibleDescription();
   expect(card.getByText(/ · сюда · см. также/i)).toHaveTextContent("Явная связь");
   expect(card.getByText(/отсюда · выведено из/i)).toHaveTextContent("Поле записи");
-  expect(card.getByText(/отсюда · о$/i)).toHaveTextContent("Поле записи");
+  expect(card.getByText(/отсюда · о чём$/i)).toHaveTextContent("Поле записи");
   expect(card.queryByText(/Скрытая запись|За рамками карты/)).toBeNull();
   expect(reads).toBe(1);
   incoming.focus();

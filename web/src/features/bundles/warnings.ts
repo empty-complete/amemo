@@ -23,7 +23,7 @@ const RULES: [RegExp, string, (m: RegExpMatchArray) => Record<string, string>][]
   [/^(.+): the text below the amemo marker is not brought in: /, "below", (m) => ({ path: m[1] ?? "" })],
   [/^(.+): записи \S+ в кристалле нет — загружается как новая$/, "fresh", (m) => ({ path: m[1] ?? "" })],
   [/^(\d+) other versions of records in the bundle /, "other_versions", (m) => ({ n: m[1] ?? "" })],
-  [/^(\d+) files are not here and are left out: /, "no_files", (m) => ({ n: m[1] ?? "" })],
+  [/^\d+ files are not here and are left out: (.+)$/, "no_files", (m) => ({ list: m[1] ?? "" })],
 ];
 
 function say(t: TFn, text: string): string {

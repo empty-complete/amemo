@@ -237,8 +237,10 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   expect(await within(dialog).findByText("Новые теги: #закалка")).toBeInTheDocument();
   expect(within(dialog).getByText(V.send.files_title)).toBeInTheDocument();
   expect(within(dialog).getByText("паспорт-стекла.pdf")).toBeInTheDocument();
-  // a page shows its name and its address, as in the publish window
-  expect(within(dialog).getByText(/ГОСТ 30698/)).toHaveTextContent("ГОСТ 30698 · страница · тип: text/html");
+  // a page shows its name, its kind and its address, as in the publish window
+  const page = within(dialog).getByText(/ГОСТ 30698/);
+  expect(page).toHaveTextContent("ГОСТ 30698 · страница · получено:");
+  expect(page).toHaveTextContent("https://example.org/gost-30698");
   expect(dialog).not.toHaveTextContent("[object Object]");
   expect(within(dialog).getByText(/Мой черновик/)).toBeInTheDocument();
   expect(calls("send")).toHaveLength(0);
