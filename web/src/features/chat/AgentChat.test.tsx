@@ -157,10 +157,8 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
     },
   );
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
-  expect(
-    within(bar).getByRole("button", { name: /^Catalyst model: OpenAI, gpt-5.5-codex/ }),
-  ).toBeInTheDocument();
-  expect(within(bar).queryByRole("button", { name: /^Catalyst model: Claude/ })).toBeNull();
+  expect(within(bar).getByRole("button", { name: /^OpenAI, gpt-5.5-codex/ })).toBeInTheDocument();
+  expect(within(bar).queryByRole("button", { name: /^Claude, / })).toBeNull();
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
   // the answer offers the predicted next question; choosing it sends it in the same chat

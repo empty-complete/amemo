@@ -43,8 +43,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await model.click();
   await page.getByRole("option", { name: /GPT-5\.5 Codex/ }).click();
   await expect(model).toContainText("gpt-5.5-codex");
-  await expect(bar.getByRole("button", { name: /^Модель Каталиста: OpenAI/ })).toBeVisible();
-  await expect(bar.getByRole("button", { name: /^Модель Каталиста: Claude/ })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /^OpenAI, / })).toBeVisible();
+  await expect(bar.getByRole("button", { name: /^Claude, / })).toHaveCount(0);
   // Escape must start inside the dialog, where a person's focus would be
   await model.focus();
   await page.keyboard.press("Escape");

@@ -85,7 +85,7 @@ test("Catalyst shows its state and opens the panel; the model opens Catalyst set
   expect(within(footer).getByRole("status")).toHaveTextContent("Not connected");
   await user.click(catalyst);
   expect(onChat).toHaveBeenCalledOnce();
-  expect(within(footer).queryByRole("button", { name: /^Catalyst model/ })).toBeNull();
+  expect(within(footer).queryByRole("button", { name: /^(Claude|OpenAI), / })).toBeNull();
 });
 
 test("not connected, the bar names the program the Catalyst is set to run", async () => {
@@ -139,7 +139,7 @@ test("a working Catalyst names its step; a failed read is an error", async () =>
   const user = userEvent.setup();
   const { bar: footer } = await bar();
   await within(footer).findByRole("button", { name: /^Catalyst: Organizing notes…/ });
-  const model = within(footer).getByRole("button", { name: /^Catalyst model: Claude, claude-opus-5-5/ });
+  const model = within(footer).getByRole("button", { name: /^Claude, claude-opus-5-5/ });
   await user.click(model);
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
 });
@@ -245,7 +245,7 @@ test("records waiting for review: the count opens the review queue", async () =>
   server.use(http.get("/api/v1/base", () => HttpResponse.json({ ...base, review_open: 3 })));
   const user = userEvent.setup();
   const { bar: footer, router } = await bar();
-  const review = await within(footer).findByRole("button", { name: "Waiting for review: 3. Open review" });
+  const review = await within(footer).findByRole("button", { name: "Waiting for review: 3" });
   expect(review).toHaveTextContent("3");
   await user.click(review);
   await waitFor(() => expect(router.state.location.pathname).toBe("/review"));
@@ -256,7 +256,7 @@ test("a pending update opens the update section; a failed one says so", async ()
   const user = userEvent.setup();
   const { bar: footer } = await bar();
   const update = await within(footer).findByRole("button", {
-    name: "Update 0.2.0 available. Open updates",
+    name: "Update 0.2.0 available",
   });
   await user.click(update);
   expect(screen.getByTestId("settings")).toHaveTextContent("updates");
@@ -265,7 +265,7 @@ test("a pending update opens the update section; a failed one says so", async ()
 test("a failed update says so", async () => {
   resetUpdates({ state: "failed", latest: null });
   const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: "The update did not install. Open updates" });
+  await within(footer).findByRole("button", { name: "The update did not install" });
 });
 
 test.each([
@@ -318,7 +318,7 @@ test("a migration in progress shows its progress", async () => {
   );
   const { bar: footer } = await bar();
   const item = await within(footer).findByRole("button", {
-    name: "25%: moving into “Vault”, 30 of 120. Open crystals",
+    name: "25%: moving into “Vault”, 30 of 120",
   });
   expect(item).toHaveTextContent("25%");
 });
@@ -446,7 +446,7 @@ test("cloud access on: a cloud icon that opens Connections; off — no icon", as
   );
   const { bar: footer } = await bar();
   const icon = await within(footer).findByRole("button", {
-    name: "Cloud chats can reach amemo. Open settings",
+    name: "Cloud chats can reach amemo",
   });
   // stays on narrow windows too (the narrow rule hides only items without data-attention); no warning tone
   expect(icon).toHaveAttribute("data-attention");
