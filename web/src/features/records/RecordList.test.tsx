@@ -302,5 +302,5 @@ test("Ctrl-щелчок по строке выбирает её, а не отк�
   await user.click(link);
   await user.keyboard("{/Control}");
   expect(screen.getByRole("checkbox", { name: `Выбрать «${first.label}»` })).toBeChecked();
-  expect(screen.getByText("Выбрана 1 запись")).toBeInTheDocument();
+  expect(screen.getByText("Выбрано 1")).toBeInTheDocument();
 });

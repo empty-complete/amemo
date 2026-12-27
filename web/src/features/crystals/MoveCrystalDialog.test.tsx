@@ -62,7 +62,8 @@ test("from the list: the selected rows, where they are now, every crystal offere
   );
   for (const label of ["Метеостанция МС-1", "Датчик температуры Т-1", "Датчик влажности В-2"])
     await user.click(await screen.findByRole("checkbox", { name: `Выбрать «${label}»` }));
-  await user.click(screen.getByRole("button", { name: "Перенести в кристалл" }));
+  const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
+  await user.click(within(bar).getByRole("button", { name: "В кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести 3 записи в кристалл" });
   expect(dialog).toHaveTextContent("Сейчас они в двух кристаллах: 2 записи в «Работа», 1 в «Основной».");
   expect(dialog).toHaveTextContent("Записи из выбранного кристалла останутся на месте.");
@@ -74,7 +75,7 @@ test("from the list: the selected rows, where they are now, every crystal offere
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();
 });
 
-test("from the list: a record of a cloud crystal is not offered «Перенести в кристалл»", async () => {
+test("from the list: a record of a cloud crystal is not offered «В кристалл»", async () => {
   seed();
   const TEAM = "0193b7c2-0000-7000-8000-00000000c003";
   db.crystals.push({
@@ -106,7 +107,9 @@ test("from the list: a record of a cloud crystal is not offered «Перенес
   const user = userEvent.setup();
   await renderWithApp(<RecordList folder={null} title="Все записи" onFilter={() => {}} />, "/records");
   await user.click(await screen.findByRole("checkbox", { name: "Выбрать «Датчик температуры Т-1»" }));
-  expect(await screen.findByRole("button", { name: "Перенести в кристалл" })).toBeInTheDocument();
+  const bar = await screen.findByRole("toolbar", { name: "Выбранные записи" });
+  expect(await within(bar).findByRole("button", { name: "В кристалл" })).toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: "Выбрать «Метеостанция МС-1»" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Перенести в кристалл" })).toBeNull());
+  await waitFor(() => expect(within(bar).queryByRole("button", { name: "В кристалл" })).toBeNull());
+  expect(within(bar).getByRole("button", { name: "В папку" })).toBeInTheDocument();
 });
