@@ -6,14 +6,14 @@ import { effectsLevel } from "./effects";
 type Place = { left: number; top: number };
 
 /** «move»: everything; «fade»: opacity only (the system asks for less motion); «still»: nothing. */
-function motion(): "move" | "fade" | "still" {
+export function motion(): "move" | "fade" | "still" {
   const set = document.documentElement.dataset.move;
   if (set) return set === "fade" || set === "still" ? set : "move";
   if (effectsLevel() === "off") return "still";
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "fade" : "move";
 }
 
-function play(el: HTMLElement, frames: Keyframe[], duration: number, token: string, add?: boolean) {
+export function play(el: HTMLElement, frames: Keyframe[], duration: number, token: string, add?: boolean) {
   const style = getComputedStyle(el);
   const word = (name: string) => style.getPropertyValue(name).trim();
   const easing = word(token) || word("--ease") || "ease-out";
