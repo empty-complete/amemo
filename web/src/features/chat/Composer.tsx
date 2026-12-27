@@ -2,7 +2,7 @@
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FieldRow } from "../field/FieldRow";
-import { sends, useEnterKey } from "../field/keys";
+import { pastedFiles, sends, useEnterKey } from "../field/keys";
 import { useFieldSpeech } from "../field/useFieldSpeech";
 import { AddFiles } from "../write/CaptureFiles";
 import { useAutoGrow } from "../write/useAutoGrow";
@@ -97,9 +97,10 @@ export function Composer({
       <textarea
         ref={field}
         onPaste={(e) => {
-          if (!add || !e.clipboardData.files?.length) return;
+          const pasted = pastedFiles(e.clipboardData);
+          if (!add || !pasted.length) return;
           e.preventDefault();
-          if (!sending) add(Array.from(e.clipboardData.files), true);
+          if (!sending) add(pasted, true);
         }}
         rows={1}
         aria-label={t("chat.question")}

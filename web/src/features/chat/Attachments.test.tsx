@@ -30,6 +30,17 @@ afterEach(async () => {
   await i18n.changeLanguage("ru");
 });
 
+test("copied cells keep their text and an item-only image becomes one chip", async () => {
+  await renderWithApp(<AgentChat />);
+  const field = await screen.findByRole("textbox");
+  const cells = { files: [picture()], getData: (type: string) => (type === "text/html" ? "<b>42</b>" : "42") };
+  expect(fireEvent.paste(field, { clipboardData: cells })).toBe(true);
+  expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  const items = [{ kind: "file", getAsFile: picture }];
+  expect(fireEvent.paste(field, { clipboardData: { items } })).toBe(false);
+  expect(await screen.findByRole("img", { name: "Picture" })).toBeVisible();
+});
+
 test("drop, pick and paste stay in the page until Send, then only ids travel with the question", async () => {
   const user = userEvent.setup();
   const ids: string[][] = [];
