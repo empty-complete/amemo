@@ -839,6 +839,40 @@ async function tagMocks(page, tags) {
   );
 }
 
+/** A title typed over the record and taken back by «Отменить» (scenes 116, 117); nothing goes to the service. The
+ * answer lays that text over the record again: in another state, as a window that is gone left it, or (null) as
+ * 0.1.0a19 did. */
+async function typedText(page, ref, shoot = false) {
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/submit"),
+    (route) => route.abort(),
+  );
+  await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+  await page.locator("h1").first().waitFor();
+  await page.keyboard.press("ControlOrMeta+e");
+  const typed = "Проверить крепление мачты и растяжки";
+  await page.getByRole("textbox", { name: t("edit.title") }).fill(typed);
+  if (shoot) await shot(page, "116-typed-editor", { foot: await box(page.locator(".editor__foot")) });
+  const key = `amemo.draft:edit:${ref}`;
+  const text = await page.evaluate((k) => localStorage.getItem(k), key);
+  await page.keyboard.press("ControlOrMeta+e");
+  await page.getByRole("heading", { level: 1, name: typed }).waitFor();
+  const toast = page.locator(".undo");
+  await toast.getByText(t("session.saved"), { exact: true }).waitFor();
+  if (shoot) await shot(page, "116-typed-saved");
+  await toast.getByRole("button", { name: t("write.undo") }).click();
+  await toast.getByText(t("session.undone"), { exact: true }).waitFor();
+  return (now) =>
+    page.evaluate(
+      ([k, was, over]) => {
+        const { session, ...draft } = JSON.parse(was);
+        const left = over && { session: { ...session, ...over, hand: "gone" } };
+        localStorage.setItem(k, JSON.stringify({ ...draft, ...left }));
+      },
+      [key, text, now],
+    );
+}
+
 /** A cloud record in the editor with a shared text open (scenes 113-115): the stream brings Борис's question,
  * «Вместе» answers it, the editor asks to enter, and the next connection of the stream opens the room with his name;
  * left: fields of a revision that could not join; revoked: the next letter is refused with 401. */
@@ -3910,48 +3944,66 @@ const scenes = {
     await shot(page, "115-access-ended", { strip: await box(strip) });
   },
   // 116. a text typed over a stored record: the editor with its one button, the text in its place at once after the
-  // pencil, then the line of a text that waits, on the page and over the versions. Nothing goes to the service
+  // pencil, then what is said of a text that waits: on its page, over the versions, in «Черновики» and in the lines
+  // for one who is elsewhere. Nothing goes to the service
   async "116-typed-text"(page) {
     const ref = await find("Проверить крепление мачты");
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/submit"),
-      (route) => route.abort(),
-    );
     const at = (view) => `/ui/atom/${encodeURIComponent(ref)}?view=${view}`;
-    await open(page, at("human"));
-    await page.locator("h1").first().waitFor();
-    await page.keyboard.press("ControlOrMeta+e");
-    const typed = "Проверить крепление мачты и растяжки";
-    await page.getByRole("textbox", { name: t("edit.title") }).fill(typed);
-    await shot(page, "116-typed-editor", { foot: await box(page.locator(".editor__foot")) });
-    const draft = `amemo.draft:edit:${ref}`;
-    const text = await page.evaluate((key) => localStorage.getItem(key), draft);
-    await page.keyboard.press("ControlOrMeta+e");
-    await page.getByRole("heading", { level: 1, name: typed }).waitFor();
-    const toast = page.locator(".undo");
-    await toast.getByText(t("session.saved"), { exact: true }).waitFor();
-    await shot(page, "116-typed-saved");
-    await toast.getByRole("button", { name: t("write.undo") }).click();
-    await toast.getByText(t("session.undone"), { exact: true }).waitFor();
+    const lay = await typedText(page, ref, true);
     const line = page.locator(".sessline");
-    for (const [name, view, now] of [
-      ["held", "human", { state: "held" }],
-      ["refused", "human", { state: "refused", why: t("session.why.source") }],
-      ["changed", "human", { state: "apart" }],
-      ["versions", "versions", { state: "held" }],
+    for (const [name, view, now, word] of [
+      ["old", "human", null, "save"],
+      ["refused", "human", { state: "refused", why: t("session.why.source") }, "fix"],
+      ["changed", "human", { state: "apart" }, "compare"],
+      ["failed", "human", { state: "ended" }, "again"],
+      ["versions", "versions", { state: "apart" }, "compare"],
     ]) {
       if (view === "versions")
         await fakeVersions(page, ref, { record: stripVersions("apart_same"), graph: "one" });
-      await page.evaluate(
-        ([key, was, over]) => {
-          const d = JSON.parse(was);
-          localStorage.setItem(key, JSON.stringify({ ...d, session: { ...d.session, ...over } }));
-        },
-        [draft, text, now],
-      );
+      await lay(now);
       await open(page, at(view), 600);
-      await line.waitFor();
+      await line.getByRole("button", { name: t(`session.${word}`), exact: true }).waitFor();
       await shot(page, `116-typed-${name}`, { line: await box(line), text: await line.textContent() });
+    }
+    // the text taken back by «Отменить» lies there beside the one that waits
+    await lay({ state: "refused", why: t("session.why.source") });
+    await open(page, "/ui/drafts", 600);
+    const rows = page.locator(".drafts .rows li");
+    await rows.nth(1).waitFor();
+    await shot(page, "116-typed-drafts", { rows: await rows.allTextContents() });
+    // a window was closed over the text, and the service did not take it: the red line leads to its record
+    const issues = [{ code: "source_unresolved", severity: "violation", message: "", ref: "@a", path: "" }];
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/submit"),
+      (route) => json(route, { title: "refused", status: 422, code: "check_rejected", issues }, 422),
+    );
+    await lay({ state: "ended" });
+    await open(page, "/ui/records", 600);
+    await page.locator(".undo-failed").waitFor();
+    await shot(page, "116-typed-lost", { text: await page.locator(".undo-failed").textContent() });
+    // the first start after 0.1.0a19
+    await lay(null);
+    await page.evaluate(() => localStorage.removeItem("amemo.session.found"));
+    await open(page, "/ui/records", 600);
+    await page.getByText(t("session.found", { n: 1 })).waitFor();
+    await shot(page, "116-typed-found");
+  },
+  // 117. the same over a record of a cloud crystal: the text waits for a press before others see it, for the server,
+  // or goes into a record of one's own where one may not write any more
+  async "117-typed-cloud"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const lay = await typedText(page, ref);
+    const line = page.locator(".sessline");
+    for (const [name, link, now, word] of [
+      ["held", "in_sync", { state: "held" }, "send"],
+      ["offline", "offline", { state: "ended" }, "again"],
+      ["closed", "revoked", { state: "held" }, "own"],
+    ]) {
+      await fakeTeam(page, { states: [{ state: link }], teamRefs: [ref] });
+      await lay(now);
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+      await line.getByRole("button", { name: t(`session.${word}`), exact: true }).waitFor();
+      await shot(page, `117-typed-${name}`, { line: await box(line), text: await line.textContent() });
     }
   },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
