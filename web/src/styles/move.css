@@ -157,3 +157,28 @@
     scale: 1;
   }
 }
+
+/* ---- windows (ui/Window.tsx) come out of the place of the press: it writes --from-x and --from-y, the way from the
+   middle of the window. The dimmed page under a window that leaves takes no press. ---- */
+.modal-overlay {
+  transition: opacity var(--dur-micro) ease-out;
+}
+.modal-overlay[data-entering] {
+  opacity: 0;
+}
+.modal-overlay[data-exiting] {
+  opacity: 0;
+  transition-timing-function: var(--mv-out);
+  pointer-events: none;
+}
+.modal-overlay > * {
+  transform-origin: calc(50% + var(--from-x, 0px)) calc(50% + var(--from-y, 0px));
+  transition: scale 460ms var(--sp-window);
+}
+.modal-overlay > [data-entering] {
+  scale: var(--mv-window);
+}
+.modal-overlay > [data-exiting] {
+  scale: calc((1 + var(--mv-window)) / 2);
+  transition: scale var(--dur-micro) var(--mv-out);
+}
