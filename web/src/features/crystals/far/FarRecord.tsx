@@ -20,6 +20,7 @@ import { placeText } from "../../source/SourcePanel";
 import { Exposure, needsExposure } from "../../versions/Exposure";
 import { farApi } from "./api";
 import "./i18n/load";
+import "../../record/record.css";
 import "./far.css";
 
 type Shown = components["schemas"]["FarRecord"];
