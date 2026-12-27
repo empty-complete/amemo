@@ -60,6 +60,10 @@ const refsOf = (value: unknown): string[] =>
         .filter((r): r is string => typeof r === "string")
     : [];
 
+/** What a save goes out with after another may have written: the joined text, the revision it goes over, and the draft
+ * begun from that revision when the text in the editor already holds it. */
+export type CaughtUp = Partial<Pick<Proposal, "payload" | "base_revision">> & { draft?: Draft };
+
 export interface RecordEditorProps {
   initial: Draft;
   onBodySelection?: (text: string, from: number, to: number) => void;
@@ -88,11 +92,8 @@ export interface RecordEditorProps {
   /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
   /** Another may have written the stored record since the text here began: the text joined with theirs and the revision
-   * it is joined with, {} to send it as it is, null when the person has to choose (nothing is sent then). */
-  catchUp?: (
-    payload: Record<string, unknown>,
-    draft: Draft,
-  ) => Promise<Partial<Pick<Proposal, "payload" | "base_revision">> | null>;
+   * it is joined with, {} to send it as it is, null when the person has to choose or left (nothing is sent then). */
+  catchUp?: (payload: Record<string, unknown>, draft: Draft) => Promise<CaughtUp | null>;
 }
 
 /** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
@@ -545,7 +546,12 @@ export function RecordEditor(p: RecordEditorProps) {
       setBusy(false);
       setJoining(false);
       if (!joined) return; // the merge step is on the screen, with this draft
-      going = { ...proposal, ...joined };
+      const { draft: begun, ...over } = joined;
+      going = { ...proposal, ...over };
+      if (begun) {
+        draft = begun;
+        saveDraft(p.draftKey, begun);
+      }
     }
     submit(
       { proposals: [going], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },

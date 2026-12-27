@@ -1,7 +1,7 @@
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -47,9 +47,9 @@ import {
   toProposal,
   typedSlots,
 } from "../write/proposal";
-import { RecordEditor } from "../write/RecordEditor";
+import { type CaughtUp, RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
-import { usePending } from "../write/submitQueue";
+import { landSaves, madeOver, type Pending, savesOf, usePending } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
 import { Body, type WikiTarget } from "./Body";
 import { type Content, RecordContent } from "./Content";
@@ -110,6 +110,9 @@ const unjoined = (payload: object): string => {
   const p = payload as Record<string, unknown> & { scope?: { visibility?: unknown } };
   return JSON.stringify([p.key, p.provenance, p.confidence, p.scope?.visibility]);
 };
+
+/** How long «Записать» waits for the text another wrote meanwhile; after it the text goes as it is. */
+const CATCH_UP_MS = 5000;
 
 /** A record of kind document opens as the card screen alone only when that screen shows all of it: a text, a quote, a
  * tag or another part a person wrote keeps the note, and the card is drawn inside it (lit-18, «Не сломать»). */
@@ -333,6 +336,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const held = view.versions?.held ?? [];
   const writer = !!session.data?.can_write && !!session.data?.agent.startsWith("person:");
   const ownOfCloud = team.remote && view.versions?.other?.mine ? view.versions.other.ref : null;
+  // the version of a connected cloud crystal: who edits it now is asked only there
+  const other = view.versions?.other;
+  const elsewhere = other && !other.mine && other.connection !== "disconnected" ? other : null;
   const [publishRef, setPublishRef] = useState<string | null>(null);
   const canPublish =
     publishTargets(crystals as never, held).length > 0 &&
@@ -422,10 +428,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
   const [editorGen, setEditorGen] = useState(0);
+  // the person's own saves that had not landed when the editor opened: the text in it was begun from them (read-20
+  // live-0). left: «Выйти без записи» while «Записать» still waits for an answer (live-3)
+  const begunFrom = useRef<Pending[]>([]);
+  const left = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the revision when the editor opened, not every later one
   useEffect(() => {
     setFrom(editing ? fromOf(saved, view.payload) : null);
     setMergeNow(false);
+    begunFrom.current = editing ? savesOf(uuid) : [];
+    if (editing) left.current = false;
   }, [editing]);
   // «Вместе»: in the open editor of a person, on a server that offers it; the first text goes out on «Вместе». In
   // reading: a shared text left on this computer, and «Вместе» as the pencil and the question in one press
@@ -467,6 +479,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     onOpen: person && !blocked ? () => setEditing(true) : undefined,
   });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
+  const ownSave = (over: number) => begunFrom.current.map((p) => madeOver(p, uuid, over)).find(Boolean);
+  const anotherSaved = changedMeanwhile && saved.revision_id !== ownSave(startRev);
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
   // again: the refusal itself asks for the comparison
   const conflict =
@@ -476,28 +490,40 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // «Записать» over a revision another wrote meanwhile (spec «Правка по-старому рядом»): three texts are joined, and
   // without a disputed place the result goes out in the same press, over exactly the revision it was joined with. A
   // disputed place opens the comparison. Any doubt (no answer, the record moved again): the text goes as it is, and
-  // the check of its revision decides, so nothing another person wrote is ever replaced
+  // the check of its revision decides, so nothing another person wrote is ever replaced. The person's own save the
+  // text was begun from is no other text: the new one goes over it, and a third text is joined from there
+  type Joined = { go: CaughtUp } | { ask: Draft };
+  const join = async (payload: Record<string, unknown>, typed: Draft, start: From): Promise<Joined> => {
+    await landSaves(uuid);
+    const record = { ...q.record(view.ref), staleTime: 0, retry: false, networkMode: "always" as const };
+    const now = await qc.fetchQuery(record);
+    if (now.revision === start.n) return { go: {} };
+    const began = ownSave(start.n) ?? start.id;
+    if (now.revision_id === began)
+      return { go: { base_revision: now.revision, draft: { ...typed, revision: now.revision } } };
+    const joined = data(
+      await api.POST("/records/{ref}/versions/draft/preview", {
+        params: { path: { ref: view.ref } },
+        body: { base_revision: began, payload },
+      }),
+    );
+    if (joined.heads.other !== now.revision_id) return { go: {} };
+    if (joined.places.length) return { ask: { ...typed, revision: joined.base?.n ?? start.n } };
+    return unjoined(now.payload) === unjoined(start.payload)
+      ? { go: { payload: joined.result.payload, base_revision: now.revision } }
+      : { go: {} };
+  };
   const catchUp = async (payload: Record<string, unknown>, typed: Draft) => {
     if (!from?.id || typed.revision !== from.n) return {};
-    try {
-      const record = { ...q.record(view.ref), staleTime: 0, retry: false, networkMode: "always" as const };
-      const now = await qc.fetchQuery(record);
-      if (now.revision === from.n) return {};
-      const joined = data(
-        await api.POST("/records/{ref}/versions/draft/preview", {
-          params: { path: { ref: view.ref } },
-          body: { base_revision: from.id, payload },
-        }),
-      );
-      if (joined.heads.other !== now.revision_id) return {};
-      if (!joined.places.length)
-        return unjoined(now.payload) === unjoined(from.payload)
-          ? { payload: joined.result.payload, base_revision: now.revision }
-          : {};
-    } catch {
-      return {};
-    }
-    setRejected({ draft: typed, issues: { fields: {}, sources: {}, other: [] } });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Joined>((done) => {
+      timer = setTimeout(() => done({ go: {} }), CATCH_UP_MS);
+    });
+    const found = await Promise.race([join(payload, typed, from).catch((): Joined => ({ go: {} })), late]);
+    clearTimeout(timer);
+    if (left.current) return null;
+    if ("go" in found) return found.go;
+    setRejected({ draft: found.ask, issues: { fields: {}, sources: {}, other: [] } });
     setMergeNow(true);
     return null;
   };
@@ -793,15 +819,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     : undefined
                 }
               />
-              {view.versions?.other && !view.versions.other.mine && !team.remote && (
+              {elsewhere && !team.remote && (
                 <LiveElsewhere
-                  crystal={view.versions.other.crystal.id}
-                  crystalName={view.versions.other.crystal.name}
-                  record={view.versions.other.ref}
+                  crystal={elsewhere.crystal.id}
+                  crystalName={elsewhere.crystal.name}
+                  record={elsewhere.ref}
                 />
               )}
               {/* a shared text takes the other's save in by itself */}
-              {changedMeanwhile && !conflict && !together.showing && (
+              {anotherSaved && !conflict && !together.showing && (
                 <ChangedLine name={creditName(view.credit, t)} onMerge={() => setMergeNow(true)} />
               )}
             </>
@@ -884,6 +910,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   setEditing(false);
                 }}
                 onCancel={() => {
+                  left.current = true;
                   setRejected(null);
                   setEditing(false);
                 }}

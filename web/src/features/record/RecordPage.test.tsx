@@ -496,6 +496,132 @@ test("«Записать» after another hid the record: that part is not joined
   expect(await screen.findByRole("region", CONFLICT)).toBeInTheDocument();
 });
 
+/** The title is changed and saved, and the editor opens again within the time to undo: the second text is begun from
+ * the first save. The service keeps the revisions; previews and sent: what it was asked. */
+async function editTwice(second: string) {
+  window.localStorage.clear(); // the draft of another test
+  const user = userEvent.setup();
+  const ids = [REV1, REV2, REV3];
+  const revisions: Record<string, unknown>[] = [views[N1].payload];
+  const seen = { revisions, previews: [] as unknown[], sent: [] as { base_revision?: number }[] };
+  const now = () => {
+    const n = revisions.length;
+    return { ...views[N1], revision: n, revision_id: ids[n - 1], payload: revisions[n - 1] };
+  };
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json(now())),
+    http.post("/api/v1/records/:ref/versions/draft/preview", async ({ request }) => {
+      const asked = (await request.json()) as { payload: Record<string, unknown> };
+      seen.previews.push(asked);
+      return HttpResponse.json({
+        base: null,
+        digest: "sha256:draft",
+        heads: { mine: REV2, other: now().revision_id },
+        joined: 1,
+        places: [],
+        result: { payload: asked.payload, changes: [], digest: "sha256:joined", open: 0 },
+        status: "draft",
+        exposes: { chats: [], catalyst: false },
+      });
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as {
+        proposals: { base_revision?: number; payload: Record<string, unknown> }[];
+      };
+      const [sent] = proposals;
+      if (sent) {
+        seen.sent.push(sent);
+        revisions.push(sent.payload);
+      }
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref: N1, record_id: N1.slice(4), revision_id: now().revision_id }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  const write = async (text: string) => {
+    await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+    const title = await screen.findByRole("textbox", { name: "Заголовок" });
+    await user.clear(title);
+    await user.type(title, text);
+  };
+  await write("Крепление мачты с опечаткай");
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await write(second);
+  return { ...seen, press: () => user.click(screen.getByRole("button", { name: "Записать" })) };
+}
+
+test("a second edit begun from one's own save goes over it, joined with nothing (read-20 live-0)", async () => {
+  const seen = await editTwice("Крепление мачты");
+  expect(seen.sent).toEqual([]); // the first save still waits for its time to undo: «Записать» sends it first
+  await seen.press();
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  flushAll();
+  await waitFor(() => expect(seen.sent).toHaveLength(2));
+  expect(seen.sent.map((x) => x.base_revision)).toEqual([1, 2]);
+  expect(seen.sent[1]).toMatchObject({ payload: { label: { ru: "Крепление мачты" } } });
+  expect(seen.previews).toEqual([]);
+});
+
+test("another's save after one's own is joined from one's own (read-20 live-0)", async () => {
+  const seen = await editTwice("Крепление мачты");
+  flushAll();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  // one's own save is no news in the open editor
+  expect(screen.queryByText(/^Запись изменилась/)).toBeNull();
+  seen.revisions.push({ ...seen.revisions[1], body: { ru: THEIRS } });
+  await seen.press();
+  await waitFor(() => expect(seen.previews).toHaveLength(1));
+  expect(seen.previews[0]).toMatchObject({ base_revision: REV2 });
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  flushAll();
+  await waitFor(() => expect(seen.sent).toHaveLength(2));
+  expect(seen.sent[1]).toMatchObject({ base_revision: 3 });
+});
+
+test("«Выйти без записи» while «Записать» waits for an answer: nothing is sent (read-20 live-3)", async () => {
+  window.localStorage.clear(); // the draft of another test
+  const user = userEvent.setup();
+  let answer: () => void = () => {};
+  const slow = new Promise<void>((done) => {
+    answer = done;
+  });
+  let waits = false;
+  let asked = 0;
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", async () => {
+      if (waits) {
+        asked += 1;
+        await slow;
+      }
+      return HttpResponse.json({ ...views[N1], revision_id: REV1 });
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push(await request.json());
+      return problem(500, "not expected");
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " и отвес");
+  waits = true;
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(asked).toBe(1));
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: "Выйти без записи" }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await act(async () => answer());
+  await act(async () => new Promise((done) => setTimeout(done, 50)));
+  flushAll();
+  expect(sent).toEqual([]);
+});
+
 /** N1 is a record of a cloud crystal whose server offers «Вместе», and Борис edits it; copy: a text left here.
  * Returns the messages of this page to the server. */
 function cloudNote(copy: Record<string, unknown> | null) {

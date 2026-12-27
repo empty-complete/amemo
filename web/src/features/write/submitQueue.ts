@@ -35,9 +35,13 @@ export interface Pending {
   timer: ReturnType<typeof setTimeout> | null;
   onDone?: (r: Submitted) => void;
   onIssues?: (issues: CheckIssue[], message: string) => void;
+  /** What the service answered: the batch is written. */
+  result?: Submitted;
 }
 
 let items: Pending[] = [];
+/** Batches whose answer has not come yet. */
+const underWay = new Map<Pending, Promise<void>>();
 const subs = new Set<() => void>();
 const emit = () => {
   items = [...items];
@@ -87,7 +91,13 @@ function fail(p: Pending, issues: CheckIssue[], e: unknown) {
 
 const url = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/submit`;
 
-async function send(p: Pending, keepalive = false) {
+function send(p: Pending, keepalive = false): Promise<void> {
+  const going = deliver(p, keepalive).finally(() => underWay.delete(p));
+  underWay.set(p, going);
+  return going;
+}
+
+async function deliver(p: Pending, keepalive: boolean) {
   items = items.filter((x) => x.id !== p.id);
   emit();
   if (p.run) {
@@ -108,6 +118,7 @@ async function send(p: Pending, keepalive = false) {
     });
     if (!res.ok) throw await problemFromResponse(res);
     const r = (await res.json()) as Submitted;
+    p.result = r;
     p.onDone?.(r);
   } catch (e) {
     mapBus.retract(p.id);
@@ -187,6 +198,30 @@ if (typeof window !== "undefined") {
   });
 }
 
+const saves = (p: Pending, recordId: string) =>
+  !p.apply && !p.run && p.body.proposals.some((x) => x.record_id === recordId);
+
+/** The saves of a record that wait for their time to undo or for an answer. */
+export function savesOf(recordId: string): Pending[] {
+  return [...underWay.keys(), ...items].filter((p) => saves(p, recordId));
+}
+
+/** Send what waits for this record now; resolves when each of its saves has an answer. */
+export async function landSaves(recordId: string) {
+  for (const p of items.filter((x) => saves(x, recordId))) {
+    if (p.timer) clearTimeout(p.timer);
+    void send(p);
+  }
+  await Promise.all([...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going));
+}
+
+/** The revision a save made of this record over revision `over`; undefined until it is written. */
+export function madeOver(p: Pending, recordId: string, over: number): string | undefined {
+  if (!p.body.proposals.some((x) => x.record_id === recordId && x.base_revision === over)) return undefined;
+  const made = (p.result?.records ?? []) as { record_id?: string; revision_id?: string }[];
+  return made.find((r) => r.record_id === recordId)?.revision_id;
+}
+
 const subscribe = (fn: () => void) => {
   subs.add(fn);
   return () => subs.delete(fn);
@@ -215,6 +250,7 @@ export function useFailures() {
 export function resetQueue() {
   for (const p of items) if (p.timer) clearTimeout(p.timer);
   items = [];
+  underWay.clear();
   failures = [];
   emit();
   emitFailures();
