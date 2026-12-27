@@ -42,9 +42,9 @@ body {
   --toggle-button-bg-selected-pressed: color-mix(in oklab, var(--foreground) 26%, var(--default));
   --toggle-button-fg-selected: var(--foreground);
 }
+/* a chosen text is seen on every ground of both themes and keeps its own colour */
 ::selection {
-  background: var(--select);
-  color: var(--foreground);
+  background: color-mix(in oklab, var(--focus) 30%, transparent);
 }
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--focus);
