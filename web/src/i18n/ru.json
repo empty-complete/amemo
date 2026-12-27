@@ -1901,7 +1901,6 @@
       "crystal_not_found": "Такого кристалла нет.",
       "crystal_invalid": "Имя кристалла не подходит.",
       "not_team": "Это не сервер amemo.",
-      "identifier_invalid": "Нужен DOI, ISBN, arXiv или адрес.",
       "invalid_request": "Неверный запрос.",
       "no_room": "Общий текст закрыт. Откройте запись снова.",
       "merge_not_found": "Такого объединения нет.",

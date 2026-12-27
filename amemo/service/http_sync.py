@@ -324,7 +324,8 @@ async def remotes_key(request: Request) -> JSONResponse:
     body = await _body(request)
     made = await _call(request, lambda conn: api.remotes_key(conn, body.get("url"), body.get("crystal"),
                                                              agent=request.state.agent))
-    _start_first(request.app, made["name"])
+    if made.get("keep") != "brief":
+        _start_first(request.app, made["name"])
     return JSONResponse(made, status_code=201)
 
 

@@ -21,22 +21,35 @@ from . import visibility
 RETIRED = ("rejected", "deprecated", "superseded")
 
 
+# the own card of a pair (version_pair vp); joined into another one it is that card now (documents-pages-5): the card
+# that stays took the file with its sources
+MINE = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_atom AND j.status = 'superseded' "
+        "WHERE l.src_atom = vp.mine AND l.rel = 'merged_into' AND l.retired_at IS NULL "
+        "ORDER BY l.created_at DESC LIMIT 1), vp.mine)")
+
+
+def or_joined(column: str, card: str) -> str:
+    """SQL: column names the card or a card joined into it. A merge leaves the rows of Zotero with the card they came
+    to, so that an undone merge finds them again; one step is enough, a merge leads the earlier links on."""
+    return (f"({column} = {card} OR {column} IN (SELECT oj.src_atom FROM link oj WHERE oj.rel = 'merged_into' "
+            f"AND oj.dst_atom = {card} AND oj.retired_at IS NULL))")
+
+
 def not_copy(alias: str = "a", source: str | None = "s") -> str:
     """SQL: the card {alias} is not the cloud copy of a live own card that holds the same file (read-5 pages-2).
     Publishing a record with its card (publish_copy) or «Ещё файл» leaves two cards on one file; the own card is the
     holder for every crystal — sync_ids.held translates it on sending. A copy with its own changes (different) counts.
-    source None — whatever the own card holds, when this call may read it: the list of documents, where a card may
-    have no file."""
+    source None — whatever the own card holds, when this call may read it and it still lies at home: the list of
+    documents, where a card may have no file."""
+    from .versions import view
+
     retired = ", ".join(f"'{r}'" for r in RETIRED)
-    # the own card joined into another one is that card now (documents-pages-5): it took the file with its sources
-    mine = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_atom AND j.status = 'superseded' "
-            "WHERE l.src_atom = vp.mine AND l.rel = 'merged_into' AND l.retired_at IS NULL "
-            "ORDER BY l.created_at DESC LIMIT 1), vp.mine)")
     same = (f" AND EXISTS (SELECT 1 FROM atom_current mr JOIN source ms ON ms.atom_revision_id = mr.id "
             f"WHERE mr.atom_id = m.id AND ms.object_id = {source}.object_id AND ms.quote IS NULL)" if source
-            else f" AND {visibility.sql('m')}")
-    return (f"NOT EXISTS (SELECT 1 FROM version_pair vp JOIN atom m ON m.id = {mine} "
+            else f" AND {visibility.sql('m')} AND {view._home('m')}")
+    return (f"NOT EXISTS (SELECT 1 FROM version_pair vp JOIN atom m ON m.id = {MINE} "
             f"WHERE vp.cloud = {alias}.id AND vp.different IS NULL AND m.status <> ALL(ARRAY[{retired}]){same})")
+
 
 BIB_FIELDS = ("bib", "bib_en", "bib_by")
 SERVICE = ("zotero", "import", "service")       # доверенные машины: Zotero, файл ссылок, ответ сети после «Верно»

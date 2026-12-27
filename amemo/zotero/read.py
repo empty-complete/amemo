@@ -704,8 +704,12 @@ def _remember(conn, library: str, plan: dict, *, at: datetime, totals: dict) -> 
         totals["attachments"] += 1
         object_id, n = (known[0], known[1]) if known else (None, None)
         item_key = child["key"] if plan["lone"] else item["key"]
+        # the snapshot of a web page is no document (9.4): its row says no link mode, so the card does not promise a
+        # file that amemo would refuse to open
+        page = str(data.get("contentType") or "").partition(";")[0].strip().lower() == "text/html"
         _item_row(conn, library, item_key, child["key"], atom, (object_id, n), child.get("version"),
-                  data.get("md5") if isinstance(data.get("md5"), str) else None, data.get("linkMode"), at)
+                  data.get("md5") if isinstance(data.get("md5"), str) else None,
+                  None if page else data.get("linkMode"), at)
         if known:
             totals["files_known"] += 1
             places.note_zotero(conn, known[0], known[1], library, child["key"], at=at)

@@ -224,7 +224,8 @@ def test_p6_21_a_pdf_of_the_capture_field_is_a_source_that_nothing_copies(serve,
     docs.mkdir()
     client = _client(serve, tmp_path)
     quote = "Ветровая нагрузка на фасад равна 0,6 кПа"
-    pages = [f"<p>{quote if n == 3 else 'Лист отчёта'}, страница {n}.</p>" for n in range(1, 6)]
+    other = "Лист отчёта о ветровой нагрузке на фасады этого здания"      # a page under 50 characters reads as a scan
+    pages = [f"<p>{quote if n == 3 else other}, страница {n}.</p>" for n in range(1, 6)]
     data = make_pdf(tmp_path / "made" / "отчёт.pdf", pages).read_bytes()
     (tmp_path / "made" / "отчёт.pdf").unlink()
     got = client.post(ADD, params={"name": "отчёт.pdf", "source": "capture"}, content=data, headers=BYTES)
@@ -257,7 +258,7 @@ def test_a_document_over_the_old_limit_is_taken_and_one_over_the_upload_limit_re
     (tmp_path / "docs").mkdir()
     client = _client(serve, tmp_path)
     assert http_held.UPLOAD_LIMIT > 1024**3
-    monkeypatch.setattr(http_held, "UPLOAD_LIMIT", 200)
+    monkeypatch.setattr(http_held, "UPLOAD_LIMIT", 100)
     got = client.post(ADD, params={"name": "атлас.pdf", "source": "capture"}, content=_pdf("atlas"), headers=BYTES)
     assert got.status_code == 413 and got.json()["code"] == "document_too_large"
     assert _held_files(tmp_path) == [] and not list((tmp_path / "state" / "held-incoming").iterdir())

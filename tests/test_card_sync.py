@@ -98,6 +98,27 @@ def test_p10_15_the_same_work_from_two_computers_becomes_one_pair(kb, store, doc
     assert other != theirs
 
 
+def test_a_colleagues_file_of_a_work_i_have_a_card_of_stays_in_the_list(kb, store, docs):
+    """My card has no file, the cloud card of the same work has a PDF: hidden behind mine, no list showed the PDF."""
+    from amemo import document_list, objects, visibility
+    from versions_support import cloud_crystal, twin, write
+    lab = cloud_crystal(kb)
+    file = docs / "wind.pdf"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"%PDF-1.4 wind loads")
+    version = objects.store_file(kb, store, file, "wind.pdf", agent="person:bob")
+    held = {"sources": [{"object": f"obj:{version.object_id}", "object_version": version.n, "digest": version.digest}]}
+    mine = write(kb, card())
+    theirs = twin(kb, mine, lab, card(**held))
+
+    def listed() -> dict:
+        with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+            return {r["card"]: r["object"] for r in document_list.rows(kb, store, limit=200)["items"]}
+    assert listed() == {str(mine): None, str(theirs): str(version.object_id)}
+    write(kb, card(**held), record_id=mine)                  # «Ещё файл»: the own card holds the same bytes now
+    assert listed() == {str(mine): str(version.object_id)}
+
+
 def test_export_lists_5_a_private_own_card_is_neither_counted_sent_nor_met(kb, store, docs, cloud_crystal):
     from versions_support import twin, write
     private = {"scope": {"visibility": "private"}}

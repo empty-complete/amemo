@@ -10,7 +10,7 @@ import pytest
 
 import contract
 import fake_zotero
-from amemo import check, doc_jobs, document_list, objects, visibility
+from amemo import check, doc_jobs, document_list, merges, objects, places, visibility
 from amemo.check import Proposal
 from amemo.zotero import files, read
 from amemo.zotero.client import ZoteroError
@@ -282,6 +282,46 @@ def test_a_linked_address_of_zotero_is_no_file(kb, store, docs, zotero):
     atom_id = read_cards(kb, store, docs, zotero)
     row, card = in_documents(kb, store, atom_id)
     assert row["state"] == "no_file" and card["unread"] is False
+
+
+def test_the_snapshot_of_a_web_page_is_no_file(kb, store, docs, zotero):
+    """amemo opens no .html: a card that promised it had only an «Открыть» that is always refused."""
+    zotero.change(FILE, linkMode="imported_url", contentType="text/html")
+    atom_id = read_cards(kb, store, docs, zotero)
+    row, card = in_documents(kb, store, atom_id)
+    assert row["state"] == "no_file" and card["unread"] is False
+
+
+def test_a_card_joined_into_an_older_one_brings_its_unread_file(kb, store, docs, zotero):
+    """zotero_item still names the joined card (an undone merge needs it): the card that stays said «Без файла»."""
+    made = check.submit(kb, store, docs, [Proposal("atom", {
+        "ref": "@old", "kind": "document", "label": {"en": "An older card"},
+        "bib": {"type": "report", "title": "An older card of the same work"}})], agent=PERSON)
+    assert made.state == "approved", made.report["issues"]
+    older = uuid.UUID(str(made.records[0]["record_id"]))
+    atom_id = read_cards(kb, store, docs, zotero)
+    bodies = [kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (x,)).fetchone()[0]
+              for x in (older, atom_id)]
+    conflicts = merges.plan(*bodies, f"atm:{older}", f"atm:{atom_id}")["conflicts"]
+    merges.merge(kb, older, atom_id, agent=PERSON, choices={c["field"]: "survivor" for c in conflicts})
+    row, card = in_documents(kb, store, older)
+    assert row["state"] == "in_zotero" and row["zotero"]["item"] == REPORT and card["unread"] is True
+    version = files.read_card(kb, store, older, agent=PERSON)
+    row, card = in_documents(kb, store, older)
+    assert [f["object"] for f in card["files"]] == [str(version.object_id)] and card["unread"] is False
+
+
+def test_a_file_only_online_is_read_by_the_press_of_the_person_and_stands_not_downloaded(kb, store, docs, zotero,
+                                                                                         monkeypatch):
+    path = zotero.file_path(FILE)
+    monkeypatch.setattr(places, "online_only", lambda file, st=None: Path(file).name == path.name)
+    atom_id = read_cards(kb, store, docs, zotero)
+    version = files.read_card(kb, store, atom_id, agent=PERSON)
+    assert version is not None
+    assert objects.file_state(kb, store, version.object_id, version.n) == "not_downloaded"
+    with pytest.raises(objects.NotHere):
+        objects.locate(kb, store, version.object_id, version.n)
+    assert objects.locate(kb, store, version.object_id, version.n, online=True) == path
 
 
 def test_the_first_opening_names_why_the_file_is_not_read(kb, store, docs, zotero):

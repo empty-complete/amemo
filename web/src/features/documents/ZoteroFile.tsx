@@ -12,6 +12,7 @@ import { desktop } from "../../ui/desktop";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
 import { ZoteroLink, type ZoteroPlace } from "../zotero/ZoteroLink";
+import { AnotherFile } from "./card/AnotherFile";
 import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
@@ -83,6 +84,8 @@ export function ZoteroFile({
           >
             {t("docs.file.do.open")}
           </Button>
+          {/* a file that Zotero no longer gives leaves the card with another way to get one */}
+          <AnotherFile card={card} />
         </div>
       )}
       {link && (

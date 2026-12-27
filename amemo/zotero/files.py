@@ -29,7 +29,7 @@ from pathlib import Path
 
 import psycopg
 
-from .. import doc_jobs, places
+from .. import cards, doc_jobs, places
 from ..agents import hostpath
 from . import client
 from .client import ZOTERO_URL, ZoteroError
@@ -57,12 +57,13 @@ def api_library(library: str) -> str:
     return "users/0" if library == "user" else f"groups/{library.split(':', 1)[1]}"
 
 
-def resolve(url: str, *, forbidden: tuple = (), local=hostpath.local) -> Path:
+def resolve(url: str, *, forbidden: tuple = (), local=hostpath.local, online: bool = False) -> Path:
     """Адрес из /file/view/url → путь, который открывает этот процесс. Принимается только file:/// без имени машины
     или с localhost, без запроса и якоря. Адрес сначала раскодируется (пробелы и кириллица записаны через %), потом
     его переводит hostpath.local (C:/… → /mnt/c/… в WSL; сама она file:/// и %20 не понимает). Готовый путь проходит
     ту же проверку, что добавленный человеком (places.allowed): документный тип по первым байтам, не папки amemo, без
-    частей на точку. Сетевой путь (//сервер/…) amemo сам не открывает."""
+    частей на точку. Сетевой путь (//сервер/…) amemo сам не открывает. online — принять и файл, который облачный диск
+    держит только в сети (нажатие человека; чтение его скачает)."""
     if not isinstance(url, str) or "\0" in url:
         raise FileRefused("no address", "path_invalid")
     parts = urllib.parse.urlsplit(url.strip())
@@ -88,7 +89,7 @@ def resolve(url: str, *, forbidden: tuple = (), local=hostpath.local) -> Path:
     if here.startswith("\\\\") and not here.lower().startswith("\\\\wsl.localhost\\"):
         raise FileRefused("a network path", "path_remote")
     try:
-        return places.allowed(here, forbidden=forbidden)
+        return places.allowed(here, forbidden=forbidden, online=online)
     except places.PathRefused as e:
         raise FileRefused(str(e), e.code) from None
 
@@ -129,27 +130,41 @@ def where(conn: psycopg.Connection, object_id: uuid.UUID, n: int) -> dict | None
     return {"library": library, "item": row[0], "attachment": key, "trash": row[1]}
 
 
-def items(conn: psycopg.Connection, cards: list, objects: list) -> tuple[dict, dict]:
+def items(conn: psycopg.Connection, card_ids: list, object_ids: list) -> tuple[dict, dict]:
     """Элементы Zotero строк «Документов» и карточки: ({карточка: место}, {файл: место}), место — {library, item,
     trash} для «В Zotero» (zotero://select) и строки «В корзине Zotero.». Карточка — прочитанная из Zotero или
     отправленная туда; файл — по своему вложению. Ушедший из Zotero элемент не назван; база до 0073 — пусто."""
-    if not (cards or objects) or conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
+    if not (card_ids or object_ids) or conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
         return {}, {}
     by_card: dict = {}
     by_object: dict = {}
+    joined = dict(conn.execute("SELECT src_atom, dst_atom FROM link WHERE rel = 'merged_into' AND retired_at IS NULL "
+                               "AND dst_atom = ANY(%s)", (list(card_ids),)).fetchall())
+    of_cards = [*card_ids, *joined]
+    by_joined: dict = {}
     for atom_id, object_id, library, item, trash in conn.execute(
             "SELECT atom_id, object_id, library, item_key, trashed_at IS NOT NULL FROM zotero_item "
             "WHERE gone_at IS NULL AND (atom_id = ANY(%s) OR object_id = ANY(%s)) ORDER BY seen_at",
-            (list(cards), list(objects))):
+            (of_cards, list(object_ids))):
         place = {"library": library, "item": item, "trash": trash}
         if atom_id is not None:
-            by_card[atom_id] = place
+            # the card's own item stands before the item of a card joined into it
+            if atom_id not in joined:
+                by_card[atom_id] = place
+            else:
+                by_joined[joined[atom_id]] = place
         if object_id is not None:
             by_object[object_id] = place
     for atom_id, library, item in conn.execute(
             "SELECT atom_id, library, item_key FROM zotero_sent WHERE sent_at IS NOT NULL AND atom_id = ANY(%s)",
-            (list(cards),)):
-        by_card.setdefault(atom_id, {"library": library, "item": item, "trash": False})
+            (of_cards,)):
+        sent = {"library": library, "item": item, "trash": False}
+        if atom_id in joined:
+            by_joined.setdefault(joined[atom_id], sent)
+        else:
+            by_card.setdefault(atom_id, sent)
+    for card, place in by_joined.items():
+        by_card.setdefault(card, place)
     return by_card, by_object
 
 
@@ -189,7 +204,9 @@ def _same(file: Path, digest: str, size: int | None, mtime_ns: int | None) -> bo
         st = file.stat()
     except OSError:
         return False
-    if size is not None and mtime_ns is not None and (st.st_size, st.st_mtime_ns) == (size, mtime_ns):
+    if size is not None and st.st_size != size:
+        return False                                        # другой размер — другие байты: читать незачем
+    if size is not None and mtime_ns is not None and st.st_mtime_ns == mtime_ns:
         return True
     try:
         return _digests(file)[0] == digest
@@ -197,7 +214,8 @@ def _same(file: Path, digest: str, size: int | None, mtime_ns: int | None) -> bo
         return False
 
 
-def _in_storage(folder: Path, digest: str, *, forbidden: tuple) -> Path | None:
+def _in_storage(folder: Path, digest: str, *, forbidden: tuple, size: int | None = None,
+                online: bool = False) -> Path | None:
     """Отпечаток в собственной папке хранения вложения (storage/<ключ>/): Zotero переименовал файл, пока был закрыт."""
     try:
         names = sorted(os.listdir(folder))
@@ -208,10 +226,10 @@ def _in_storage(folder: Path, digest: str, *, forbidden: tuple) -> Path | None:
             continue
         file = folder / name
         try:
-            places.allowed(str(file), forbidden=forbidden)
+            places.allowed(str(file), forbidden=forbidden, online=online)
         except places.PathRefused:
             continue
-        if _same(file, digest, None, None):
+        if _same(file, digest, size, None):
             return file
     return None
 
@@ -232,13 +250,26 @@ def _seen(conn, place_id, library: str, key: str, file: Path) -> None:
                  (str(file), library, key))
 
 
+def _away(away: list | None, file: Path, size: int | None) -> bool:
+    """Файл только в сети и по размеру может быть тем самым (другой размер — другой файл)."""
+    try:
+        same = size is None or file.stat().st_size == size
+    except OSError:
+        return False
+    if same and away is not None:
+        away.append(file)
+    return same
+
+
 def reach(conn: psycopg.Connection, digest: str, *, among: list | None = None, ask: bool = True,
-          forbidden: tuple = (), base: str | None = None) -> Path | None:
+          forbidden: tuple = (), base: str | None = None, online: bool = False,
+          away: list | None = None) -> Path | None:
     """Файл с байтами digest по живым местам Zotero (among — только у этих объектов) или None.
 
     ask — спросить Zotero, где файл (только при включённом переключателе); Zotero закрыт или молчит — подсказка, потом
     папка хранения вложения. ask=False — только подсказка, без запроса. Чужая машина, не документ, папка amemo — файл
-    не читается. Запрос Zotero — только здесь и в работе «Прочитать файлы»."""
+    не читается. Запрос Zotero — только здесь и в работе «Прочитать файлы». Файл, который облачный диск держит только в
+    сети, читается только с online (нажатие человека); иначе он попадает в away — «Не скачан», а не «Не найден»."""
     if conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
         return None
     where, args = ("AND p.object_id = ANY(%s)", (digest, list(among))) if among is not None else ("", (digest,))
@@ -256,9 +287,12 @@ def reach(conn: psycopg.Connection, digest: str, *, among: list | None = None, a
                 continue
             if url is not None:
                 try:
-                    file = resolve(url, forbidden=forbidden)
+                    file = resolve(url, forbidden=forbidden, online=True)
                 except FileRefused:
                     continue                                # адрес не принят: файл не читается, у строки «Не найден»
+                if not online and places.online_only(file):
+                    _away(away, file, size)
+                    continue
                 if _same(file, digest, size, mtime_ns):
                     _seen(conn, place_id, library, key, file)
                     return file
@@ -268,12 +302,15 @@ def reach(conn: psycopg.Connection, digest: str, *, among: list | None = None, a
             continue
         file = Path(seen)
         try:
-            places.allowed(seen, forbidden=forbidden)
-            if _same(file, digest, size, mtime_ns):
+            places.allowed(seen, forbidden=forbidden, online=True)
+            if not online and places.online_only(file):
+                if _away(away, file, size):
+                    continue
+            elif _same(file, digest, size, mtime_ns):
                 return file
         except places.PathRefused:
             pass
-        found = _in_storage(file.parent, digest, forbidden=forbidden) if ask else None
+        found = _in_storage(file.parent, digest, forbidden=forbidden, size=size, online=online) if ask else None
         if found is not None:
             _seen(conn, place_id, library, key, found)
             return found
@@ -293,9 +330,10 @@ def unread(conn: psycopg.Connection, card: uuid.UUID) -> list[list[str]]:
     if conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
         return []
     return [list(r) for r in conn.execute(
-        "SELECT library, item_key, attachment_key FROM zotero_item WHERE atom_id = %s AND attachment_key <> '' "
-        "AND object_id IS NULL AND gone_at IS NULL AND link_mode = ANY(%s) "
-        "ORDER BY library, item_key, attachment_key", (card, list(LINK_FILES)))]
+        "SELECT zi.library, zi.item_key, zi.attachment_key FROM zotero_item zi WHERE "
+        + cards.or_joined("zi.atom_id", "%(card)s::uuid") + " AND zi.attachment_key <> '' "
+        "AND zi.object_id IS NULL AND zi.gone_at IS NULL AND zi.link_mode = ANY(%(modes)s) "
+        "ORDER BY zi.library, zi.item_key, zi.attachment_key", {"card": card, "modes": list(LINK_FILES)})]
 
 
 # --- «Прочитать файлы» (работа zotero_files) ---
@@ -336,13 +374,14 @@ def _step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
     return i + 1, _hold(conn, ctx.store, library, item_key, key, file, version, agent=params["agent"])
 
 
-def _fetch(conn, store, library: str, key: str, *, agent: str, base: str, forbidden: tuple) -> tuple[Path, object]:
+def _fetch(conn, store, library: str, key: str, *, agent: str, base: str, forbidden: tuple,
+           online: bool = False) -> tuple[Path, object]:
     """(файл, версия) вложения: адрес у Zotero, проверка адреса, отпечатки и версия без текста, место Zotero."""
     from .. import objects
     url = client.file_url(key, library=api_library(library), base=base)
     if url is None:
         raise FileRefused("Zotero has no file of this attachment", "path_not_found")
-    file = resolve(url, forbidden=forbidden)
+    file = resolve(url, forbidden=forbidden, online=online)
     return file, objects.add_zotero_file(conn, store, file, agent=agent, library=library, key=key)
 
 
@@ -370,7 +409,9 @@ def read_card(conn: psycopg.Connection, store, card: uuid.UUID, *, agent: str, b
         try:
             if not _enabled(conn, library):
                 raise ReadError("zotero_off", "Zotero is off")
-            file, version = _fetch(conn, store, library, key, agent=agent, base=base or _base(), forbidden=forbidden)
+            # a press of the person: a cloud drive may download the file
+            file, version = _fetch(conn, store, library, key, agent=agent, base=base or _base(), forbidden=forbidden,
+                                   online=True)
             if not _hold(conn, store, library, item_key, key, file, version, agent=agent):
                 raise FileRefused("the check refused this file as a source of the card", "check_rejected")
         except (objects.ObjectError, OSError) as e:

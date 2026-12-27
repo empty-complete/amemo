@@ -1901,7 +1901,6 @@
       "crystal_not_found": "No such crystal.",
       "crystal_invalid": "The crystal name does not fit.",
       "not_team": "This is not an amemo server.",
-      "identifier_invalid": "A DOI, an ISBN, an arXiv id or an address is needed.",
       "invalid_request": "Bad request.",
       "no_room": "The shared text is closed. Open the record again.",
       "merge_not_found": "There is no such merge.",

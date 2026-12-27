@@ -59,7 +59,8 @@ LISTED = ("(o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source
 # их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл. Карточка
 # без файла, у которой есть непрочитанное вложение Zotero, — «В Zotero» (№ 7, то же условие — zotero.files.unread).
 STATE = """CASE
-  WHEN o.id IS NULL AND EXISTS (SELECT 1 FROM zotero_item zi WHERE zi.atom_id = d.card AND zi.attachment_key <> ''
+  WHEN o.id IS NULL AND EXISTS (SELECT 1 FROM zotero_item zi WHERE """ + cards.or_joined("zi.atom_id", "d.card") + """
+      AND zi.attachment_key <> ''
       AND zi.object_id IS NULL AND zi.gone_at IS NULL AND zi.link_mode = ANY(%(link_files)s)) THEN 'in_zotero'
   WHEN o.id IS NULL THEN 'no_file'
   WHEN o.kind <> 'file' THEN NULL
@@ -100,7 +101,7 @@ d AS (
     AND s.quote IS NULL AND s.object_id IS NOT NULL ORDER BY s.position LIMIT 1) own ON true
   WHERE (a.kind = 'document' OR (a.kind = 'edition' AND NOT EXISTS (SELECT 1 FROM edition e
       JOIN atom ea ON ea.id = e.edition_of WHERE e.atom_id = a.id AND ea.status <> ALL(%(retired)s))))
-    AND a.status <> ALL(%(retired)s) AND {atoms} AND {shown}
+    AND a.status <> ALL(%(retired)s) AND {atoms} AND ({shown} OR {only_here})
   UNION ALL
   SELECT o.id, NULL, o.id, (SELECT max(n) FROM object_version mv WHERE mv.object_id = o.id),
     coalesce(o.original_name, o.url, ''), NULL, NULL, false, false
@@ -133,6 +134,20 @@ def shown() -> str:
     from .versions import view
 
     return f"{view.folded_sql('a')} AND {cards.not_copy('a', None)}"
+
+
+def _only_here() -> str:
+    """SQL: the cloud card a (revision r) holds a file that neither the own card standing for it nor an earlier cloud
+    card of the same own card has (by the bytes: the same file may be two objects on two computers). A colleague's PDF
+    of a work the person has a card of without a file is a row of its own: hidden, no list would show the file."""
+    return ("EXISTS (SELECT 1 FROM source fs JOIN object_version fv ON fv.object_id = fs.object_id "
+            "AND fv.n = fs.object_version WHERE fs.atom_revision_id = r.id AND fs.quote IS NULL AND fv.digest IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM version_pair vp LEFT JOIN version_pair vq ON vq.mine = vp.mine "
+            f"AND vq.different IS NULL AND vq.cloud < a.id JOIN atom h ON h.id = {cards.MINE} OR h.id = vq.cloud "
+            "JOIN atom_current hc ON hc.atom_id = h.id JOIN source hs ON hs.atom_revision_id = hc.id "
+            "AND hs.quote IS NULL JOIN object_version hv ON hv.object_id = hs.object_id AND hv.n = hs.object_version "
+            "WHERE vp.cloud = a.id AND vp.different IS NULL AND hv.digest = fv.digest "
+            f"AND h.status <> ALL(%(retired)s) AND {visibility.sql('h')}))")
 
 
 def _first_family(bib: dict) -> str | None:
@@ -271,7 +286,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
                      "OR lower(coalesce(x.bib->>'number', '')) LIKE %(like)s "
                      "OR lower(coalesce(x.bib->'author'->0->>'family', '')) LIKE %(like)s "
                      "OR x.card IN (SELECT k.atom_id FROM card_key k WHERE k.value = ANY(%(keys)s)))")
-    sql = ROWS.format(atoms=visibility.sql("a"), shown=shown(), cited=visibility.sql("ca"),
+    sql = ROWS.format(atoms=visibility.sql("a"), shown=shown(), only_here=_only_here(), cited=visibility.sql("ca"),
                       objects=visibility.object_sql("o.id"), where=" AND ".join(where))
     if lost:
         found, after = _lost(conn, sql, {**args, "limit": SCAN}, n)

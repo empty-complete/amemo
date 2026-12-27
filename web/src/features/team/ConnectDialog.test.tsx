@@ -397,7 +397,10 @@ test.each([
 
 test("приглашение другого сервера внутри адреса из #open= не принимается", async () => {
   await renderWithApp(
-    <ConnectDialog offered="https://team.example.org/?to=https://other.example.org/join#c0de" onClose={() => {}} />,
+    <ConnectDialog
+      offered="https://team.example.org/?to=https://other.example.org/join#c0de"
+      onClose={() => {}}
+    />,
   );
   await userEvent.click(await screen.findByRole("button", { name: ru.team.go_on }));
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.not_https);

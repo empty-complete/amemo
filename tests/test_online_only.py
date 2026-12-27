@@ -79,3 +79,16 @@ def test_a_known_file_freed_by_the_drive_is_read_only_when_the_person_opens_it(s
     assert cloud.opened == []
     got = client.get(f"/api/v1/objects/{oid}/versions/1/content")     # «Открыть» of the person
     assert got.status_code == 200 and got.content == file.read_bytes()
+
+
+def test_a_file_changed_elsewhere_to_another_size_is_not_found_not_waiting(serve, pg, store, tmp_path, cloud):
+    """It said «Не скачан» for good: «Открыть» answered 404, and neither «Указать» nor «Найти» was offered."""
+    file = tmp_path / "OneDrive" / "review.pdf"
+    _pdf(file, 1, "review")
+    client = _person(serve, tmp_path)
+    oid = client.post(ADD, json={"paths": [str(file)]}).json()["added"][0]["id"]
+    file.write_bytes(file.read_bytes() + b"% changed on another computer")
+    cloud.names.add("review.pdf")
+    assert objects.file_state(pg, store, oid, 1) == "not_found"
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 1, "changed": 0}
+    assert cloud.opened == []

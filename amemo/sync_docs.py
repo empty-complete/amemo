@@ -250,6 +250,12 @@ def _ids(values) -> list[uuid.UUID]:
     return sorted({v for v in values if v is not None})
 
 
+def _attached(payload: dict) -> set[uuid.UUID]:
+    """The files a revision names as attachments (pictures of a note)."""
+    return {uuid.UUID(a["object"][4:]) for a in payload.get("attachments") or []
+            if isinstance(a, dict) and isinstance(a.get("object"), str) and a["object"].startswith("obj:")}
+
+
 def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], features=frozenset()) -> list[dict]:
     """Документы для указателей журнала refs (вид → id) с замыканием ссылок, в порядке ORDER."""
     atoms: set[uuid.UUID] = set(refs.get("atom", ()))
@@ -277,13 +283,16 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
     reviews = [r for r in reviews if r["revision"] in kept_revisions]
     links = [link for link in links if link["src"] in inside and link["dst"] in inside]
     records = _record_rows(conn, _ids(inside))
-    objects_ = set(refs.get("object", ()))
+    # a file belongs to the crystal when a revision of its records names it as a source or as an attachment: the
+    # picture of a note has no source, and without its document a member's copy sets the whole text aside
     objects_ = {r[0] for r in conn.execute(
-        "SELECT DISTINCT s.object_id FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id "
-        "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = ANY(%s) AND a.crystal = %s",
-        (_ids(objects_), crystal)).fetchall()}
+        "SELECT o.id FROM unnest(%s::uuid[]) AS o(id) WHERE EXISTS (SELECT 1 FROM source s JOIN atom_revision r "
+        "ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id WHERE s.object_id = o.id AND a.crystal = %s) "
+        "OR EXISTS (SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s AND "
+        "r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || o.id::text)))",
+        (_ids(refs.get("object", ())), crystal, crystal)).fetchall()}
     for r in rev_rows:
-        objects_ |= {uuid.UUID(s["object_id"]) for s in r["sources"]}
+        objects_ |= {uuid.UUID(s["object_id"]) for s in r["sources"]} | _attached(r["payload"])
     changesets = {r["changeset"] for r in rev_rows} | {r["changeset"] for r in links} \
         | {r["retired_by"] for r in links} | {r["changeset"] for r in reviews}
     cs_rows = _changeset_rows(conn, _ids(changesets))

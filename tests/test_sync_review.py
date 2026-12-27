@@ -293,6 +293,28 @@ def test_push_refuses_a_source_or_attachment_naming_an_object_of_another_crystal
                                  (source["id"], attached["id"])).fetchone()[0] == 0
 
 
+def test_push_refuses_a_file_that_a_record_of_another_crystal_only_attaches(two, tmp_path):
+    """The guard looked at sources alone: the picture of a closed note could be named and then downloaded."""
+    server = two["server"]
+    other = crystals.create(server, "Закрытый", agent="person:anna")["id"]
+    picture = tmp_path / "схема.png"
+    picture.write_bytes(b"\x89PNG closed picture")
+    made = objects.store_file(server, two["http"].app.state.store, picture, "схема.png", agent="person:anna")
+    named = {"attachments": [{"object": f"obj:{made.object_id}", "object_version": 1, "digest": made.digest}]}
+    records.commit(server, [records.Item("atom", {**doc("Закрытая"), **named})], agent="person:anna", crystal=other)
+    got = _push(two, _unit(_record({**doc("Чужая картинка"), **named}))).json()["units"][0]
+    assert got["state"] == "rejected"
+    # a picture that stands in both crystals already does not stop an edit of the note of this one
+    both = records.commit(server, [records.Item("atom", doc("Своя"))], agent="person:anna").revisions[0].record_id
+    own = tmp_path / "своя.png"
+    own.write_bytes(b"\x89PNG own picture")
+    mine = objects.store_file(server, two["http"].app.state.store, own, "своя.png", agent="person:anna")
+    shared = {"attachments": [{"object": f"obj:{mine.object_id}", "object_version": 1, "digest": mine.digest}]}
+    records.commit(server, [records.Item("atom", {**doc("Своя"), **shared}, both)], agent="person:anna")
+    records.commit(server, [records.Item("atom", {**doc("И там"), **shared})], agent="person:anna", crystal=other)
+    records.commit(server, [records.Item("atom", {**doc("Своя, правка"), **shared}, both)], agent="person:anna")
+
+
 # --- H3: запись, перенесённая в командный кристалл, и база, ставшая сервером ---
 
 def test_a_record_moved_into_the_team_crystal_arrives_with_its_revisions(two):

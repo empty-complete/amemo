@@ -333,9 +333,16 @@ def online_only(file: Path, st: os.stat_result | None = None) -> bool:
 
 
 def not_downloaded(place: Place) -> bool:
-    """The file at this place is only online."""
+    """The file at this place is only online and, by its size, may be the recorded one. A file of another size is
+    another file: downloading it brings nothing, the version is «Не найден» and can be looked for or pointed at."""
     path = path_of(place.host, place.value)
-    return path is not None and online_only(Path(path))
+    if path is None:
+        return False
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return False
+    return online_only(Path(path), st) and place.size in (None, st.st_size)
 
 
 def reach(place: Place, *, digest_of: Callable[[Path, int | None], str | None] | None = None,
@@ -468,13 +475,14 @@ def document_type(file: Path) -> bool:
 
 
 def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro: str | None = None,
-            folder: bool = False, chosen: bool = False) -> Path:
+            folder: bool = False, chosen: bool = False, online: bool = False) -> Path:
     """Путь, присланный человеком, по правилу раздела 6.2 → путь, который открывает этот процесс. forbidden — папки
     amemo (данные, состояние, настройки): ни путь, ни то, куда он ведёт, не внутри них. folder — папка допустима
     (её файлы проверяет вызывающий по document_type). Отказы (PathRefused.code): path_invalid — не абсолютный, пустой,
     с частью на точку или с другой стороны; path_not_found — нет такого файла или папки; path_not_document — файл не
     документного типа или папка там, где ждут файл; path_in_amemo — внутри папок amemo; not_downloaded — файл
-    облачного диска есть только в сети. chosen — файл выбран в системном окне (билет): допустимы и CHOSEN_TYPES."""
+    облачного диска есть только в сети (online — допустим: его открывает человек). chosen — файл выбран в системном
+    окне (билет): допустимы и CHOSEN_TYPES."""
     if not isinstance(path, str) or not path.strip() or "\0" in path:
         raise PathRefused("a path is required", "path_invalid")
     text = path.strip()
@@ -509,7 +517,7 @@ def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro
         return target
     if not real.is_file():
         raise PathRefused(f"{text}: not a regular file", "path_not_found")
-    if online_only(real):
+    if not online and online_only(real):
         raise PathRefused(f"{text}: the cloud drive keeps the file only online", "not_downloaded")
     if not document_type(real) and not (chosen and real.suffix.lower() in CHOSEN_TYPES):
         raise PathRefused(f"{text}: not a document (pdf, djvu, epub, doc, docx, rtf, odt, xls, xlsx, xlsm, ods, ppt, "

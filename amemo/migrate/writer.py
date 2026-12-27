@@ -895,7 +895,7 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         file_name = PurePosixPath(item.path).name
         if stays(conn, source, item.file):
             # its text is read when it is needed: a vault may hold thousands of documents
-            version = objects.add_file(conn, store, item.file, agent=agent, text=False).version
+            version = objects.add_file(conn, store, item.file, agent=agent, text=False, online=True).version
             held.settle(conn, item.file, version.digest, file_name)
             in_place += 1
         else:

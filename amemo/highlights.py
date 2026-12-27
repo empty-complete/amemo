@@ -25,7 +25,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import check, objects
+from . import cards, check, objects
 from .ocfl_store import ObjectStore
 
 KINDS = ("highlight", "underline")
@@ -177,10 +177,12 @@ def _files(conn, oid: uuid.UUID) -> tuple[list[uuid.UUID], list[tuple[str, str]]
                     files.append(uuid.UUID(ref[4:]))
                 except ValueError:
                     pass
+        own = cards.or_joined("atom_id", "%(card)s::uuid")      # with the rows of a card joined into this one
         attachments = [(r[0], r[1]) for r in conn.execute(
-            "SELECT library, attachment_key FROM zotero_item WHERE atom_id = %s AND attachment_key <> '' AND "
-            "gone_at IS NULL ORDER BY library, attachment_key", (oid,))]
-        for r in conn.execute("SELECT object_id FROM zotero_item WHERE atom_id = %s AND object_id IS NOT NULL", (oid,)):
+            "SELECT library, attachment_key FROM zotero_item WHERE " + own + " AND attachment_key <> '' AND "
+            "gone_at IS NULL ORDER BY library, attachment_key", {"card": oid})]
+        for r in conn.execute("SELECT object_id FROM zotero_item WHERE " + own + " AND object_id IS NOT NULL",
+                              {"card": oid}):
             files.append(r[0])
         return list(dict.fromkeys(files)), attachments, True
     if conn.execute("SELECT 1 FROM object_version WHERE object_id = %s LIMIT 1", (oid,)).fetchone() is None:

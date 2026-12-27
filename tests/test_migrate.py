@@ -188,6 +188,16 @@ def test_p6_22_an_embedded_pdf_stays_in_the_vault_and_a_picture_is_copied(kb, st
     assert kb.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (pdf[0],)).fetchone()[0] == 2
 
 
+def test_a_document_that_a_cloud_drive_keeps_online_does_not_stop_the_move(kb, store, docs, vault, own_folder,
+                                                                            monkeypatch):
+    """The person pressed the move: the drive downloads the document, as it does the notes and pictures beside it."""
+    monkeypatch.setattr(places, "online_only", lambda file, st=None: Path(file).name == "отчёт.pdf")
+    done = migrate(kb, store, docs, vault, name="Из Obsidian")
+    assert done["counts"]["in_place"] == 1 and len(atoms(kb, done["crystal"]["id"])) == 7
+    pdf = attached(kb, done["crystal"]["id"], WIND)["отчёт.pdf"]
+    assert objects.file_state(kb, store, *pdf) == "not_downloaded"
+
+
 def test_an_unpacked_archive_and_a_temporary_folder_keep_a_copy(kb, store, docs, vault, monkeypatch, own_folder):
     """Файлу архива негде остаться: распакованное amemo сотрёт. То же с папкой, которую чистит система, пока держать
     байты негде."""

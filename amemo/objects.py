@@ -335,9 +335,13 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
                 elif found is not None:
                     return found, "in_place"
             from .zotero import files as zotero_files
-            found = zotero_files.reach(conn, digest, among=kin, ask=ask_zotero, forbidden=(store.root,))
+            away: list = []
+            found = zotero_files.reach(conn, digest, among=kin, ask=ask_zotero, forbidden=(store.root,),
+                                       online=online, away=away)
             if found is not None:
                 return found, "in_place"
+            if away and waiting[1] is None:
+                waiting = (None, "not_downloaded")
         # сервер команды читает папку документов только для версий, записанных до режима команды, и только по
         # известному пути (object_path), никогда по пути из запроса (рецензия lost-3)
         found = _in_docs(conn, store.docs, digest, size, kin)
@@ -695,12 +699,13 @@ _NOT_READ = sources.Extracted(None)
 
 
 def _read_once(file: Path, only: tuple[int, ...] | None = None, suffix: str | None = None, *,
-               text: bool = True) -> tuple[str, os.stat_result, sources.Extracted | None]:
+               text: bool = True, online: bool = False) -> tuple[str, os.stat_result, sources.Extracted | None]:
     """Отпечаток и текст файла (раздел 6.1). До READ_IN_MEMORY байты читаются один раз в память, отпечаток — из
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
     текста. Файл менялся — текст None (вызывающий показывает «Меняется»); отпечаток — до чтения текста. text=False —
-    только отпечаток (_NOT_READ)."""
-    if places.online_only(file):
+    только отпечаток (_NOT_READ). online — файл, который облачный диск держит только в сети, тоже читать (чтение его
+    скачивает): только по нажатию человека."""
+    if not online and places.online_only(file):
         raise _online_only(file.name)
     try:
         with open(file, "rb") as f:
@@ -768,19 +773,21 @@ COVER_PAGES = (1, 2, -1)      # страницы карточки: первые 
 
 
 def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent: str,
-             only: tuple[int, ...] | None = None, text: bool = True) -> AddedFile:
+             only: tuple[int, ...] | None = None, text: bool = True, online: bool = False) -> AddedFile:
     """«Добавить»: файл из любой папки (путь уже прошёл places.allowed) → объект и версия (описание модуля). only —
     читать только эти страницы PDF (папка, lit-7: COVER_PAGES); остальные дочитывает extraction, когда нужны.
-    text=False — страниц сейчас не читать вовсе (перенос заметок, amemo.migrate): их прочтёт extraction."""
+    text=False — страниц сейчас не читать вовсе (перенос заметок, amemo.migrate): их прочтёт extraction. online — как
+    у _read_once: перенос нажал человек, и файл облачного диска скачивается, как заметки и картинки рядом с ним."""
     _require_autocommit(conn)
     _check_agent(agent)
     file = Path(file)
     name = _nfc(file.name)
-    digest, st, got = _read_once(file, only, text=text)
+    digest, st, got = _read_once(file, only, text=text, online=online)
     if not text and conn.execute(
             "SELECT EXISTS (SELECT 1 FROM object_place WHERE kind = 'path' AND key = %s AND gone_at IS NULL) AND NOT "
             "EXISTS (SELECT 1 FROM object_version WHERE digest = %s)", (places.form(file).key, digest)).fetchone()[0]:
-        digest, st, got = _read_once(file, only)     # an edited document: its text decides the questions below
+        # an edited document: its text decides the questions below
+        digest, st, got = _read_once(file, only, online=online)
     _remember(file, st, digest)
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))

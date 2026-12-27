@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import re
 import uuid
 from collections.abc import Iterator, Sequence
@@ -535,6 +536,23 @@ def _body_refs(body: dict) -> list[str]:
     return out
 
 
+def _attached_elsewhere(conn, body: dict, ref: str, home: uuid.UUID) -> bool:
+    """A record of another crystal attaches this file, and the body names a version no record of home names yet: the
+    server would give its bytes to the members of home. A version home already has stays in its records."""
+    attach = "r.payload->'attachments' @> %s::jsonb"
+    if conn.execute(f"SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE {attach} AND a.crystal <> %s "
+                    "LIMIT 1", (json.dumps([{"object": ref}]), home)).fetchone() is None:
+        return False
+    named = [a for a in [*(body.get("sources") or []), *(body.get("attachments") or [])]
+             if isinstance(a, dict) and a.get("object") == ref]
+    return any(conn.execute(
+        f"SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE {attach} AND a.crystal = %s UNION ALL "
+        "SELECT 1 FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
+        "WHERE s.object_id = %s AND s.object_version = %s AND a.crystal = %s LIMIT 1",
+        (json.dumps([{"object": ref, "object_version": a.get("object_version")}]), home, ref[4:],
+         a.get("object_version"), home)).fetchone() is None for a in named)
+
+
 def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> None:
     """Запись командного кристалла ссылается только внутрь него (спецификация синхронизации, «Связи между
     кристаллами»): записи (about, derived_from, edition_of, проект, редакция источника) — того же кристалла; объекты
@@ -563,8 +581,9 @@ def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> No
                     "SELECT 1 FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a "
                     "ON a.id = r.atom_id WHERE s.object_id = %s AND a.crystal <> %s LIMIT 1", (rest, home)).fetchone():
                 raise RecordError(f"{label}: cross_crystal: {ref} is a file of another crystal of this server")
+            elif _attached_elsewhere(conn, body, ref, home):
+                raise RecordError(f"{label}: cross_crystal: {ref} is attached in another crystal of this server")
     if scope[0] == "server":
-        import json
         if len(json.dumps(body, ensure_ascii=False).encode()) > TEAM_PAYLOAD_MAX:
             raise RecordError(f"{label}: the body is larger than {TEAM_PAYLOAD_MAX} bytes — members could not take it")
 

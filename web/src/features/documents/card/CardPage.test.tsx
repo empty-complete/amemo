@@ -134,13 +134,16 @@ function unreadCard(answers: { trash: boolean; refused?: string }) {
     http.post("/api/v1/zotero/read-file", async ({ request }) => {
       asked.push(`read ${((await request.json()) as { card: string }).card}`);
       if (answers.refused)
-        return HttpResponse.json({ status: 409, code: answers.refused, title: "refused" }, { status: 409 });
+        return HttpResponse.json(
+          { type: "about:blank", title: "refused", status: 409, code: answers.refused },
+          { status: 409, headers: { "content-type": "application/problem+json" } },
+        );
       read = true;
       return HttpResponse.json({ object: FILE, version: 1 });
     }),
     http.post(`/api/v1/objects/${FILE}/versions/1/copy`, () => {
       asked.push("copy");
-      return HttpResponse.json({});
+      return HttpResponse.json({ state: "copy" });
     }),
   );
   return asked;

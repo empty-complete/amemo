@@ -128,8 +128,14 @@ test("в приложении текст, который не DOI и не ISBN, 
   server.use(
     http.post("/api/v1/documents/add", () =>
       HttpResponse.json(
-        { title: "No", status: 422, code: "identifier_invalid", detail: "identifier invalid" },
-        { status: 422 },
+        {
+          type: "about:blank",
+          title: "No",
+          status: 422,
+          code: "identifier_invalid",
+          detail: "identifier invalid",
+        },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
       ),
     ),
   );
