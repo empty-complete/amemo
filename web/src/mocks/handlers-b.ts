@@ -62,6 +62,25 @@ function summaries(about: string) {
   return [...fromA, ...fromB];
 }
 
+/** RecordList.kinds, as the service: the records about this one by kind, without those a link ties to it. */
+function kindCounts(
+  about: string,
+  items: { ref: string; kind_or_class: string; tags?: string[] }[],
+): components["schemas"]["KindCount"][] {
+  const tied = new Set(about === history.ref ? links.map((l) => l.other.ref) : []);
+  const own = (db.views[about]?.payload as { tags?: string[] } | undefined)?.tags ?? [];
+  const rows = items.filter((r) => !tied.has(r.ref));
+  return [...new Set(rows.map((r) => r.kind_or_class))]
+    .map((kind) => {
+      const inside = rows.filter((r) => r.kind_or_class === kind);
+      const words = inside.flatMap((r) => r.tags ?? []).filter((tag) => !own.includes(tag));
+      const often = (tag: string) => words.filter((w) => w === tag).length;
+      const tags = [...new Set(words)].filter((tag) => often(tag) > 1);
+      return { kind, count: inside.length, tags: tags.sort((a, b) => often(b) - often(a)).slice(0, 3) };
+    })
+    .sort((a, b) => b.count - a.count);
+}
+
 /** Обработчики чтения (часть B): запись, история, связи, похожие, карточка, объекты, изменения. */
 export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/records", async ({ request }) => {
@@ -70,7 +89,13 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     if (!about) return; // дальше — обработчик части A
     await delay(80);
     const items = filterSummaries(summaries(about), url);
-    return HttpResponse.json({ items, total: items.length, next_cursor: null });
+    const counted = /^(atm|ent):/.test(about) && !url.searchParams.get("kind");
+    return HttpResponse.json({
+      items,
+      total: items.length,
+      next_cursor: null,
+      ...(counted ? { kinds: kindCounts(about, items) } : {}),
+    });
   }),
   http.get("/api/v1/records/:ref", async ({ params, request }) => {
     await delay(100);

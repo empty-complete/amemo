@@ -6,7 +6,9 @@
     "other": {
       "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000018",
       "label": "Нужен ли обогрев В-2 зимой?",
-      "kind": "question"
+      "kind": "question",
+      "status": "draft",
+      "tags": ["метео"]
     },
     "note": null,
     "confidence": null
@@ -18,7 +20,9 @@
     "other": {
       "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000016",
       "label": "В-2 завышает влажность при обмерзании",
-      "kind": "lesson"
+      "kind": "lesson",
+      "status": "verified",
+      "tags": ["метео"]
     },
     "note": null,
     "confidence": null
@@ -30,7 +34,9 @@
     "other": {
       "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000014",
       "label": "Точка росы",
-      "kind": "term"
+      "kind": "term",
+      "status": "verified",
+      "tags": ["метео"]
     },
     "note": null,
     "confidence": 0.7

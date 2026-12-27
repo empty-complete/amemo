@@ -322,11 +322,13 @@ def _object_id(value) -> uuid.UUID:
 
 # --- подписи ---
 
-def _labels(conn: psycopg.Connection, refs) -> dict[str, dict]:
+def _labels(conn: psycopg.Connection, refs, *, end: bool = False) -> dict[str, dict]:
     """RefLabel для ссылок (atm:/ent:) одним запросом: ref (ent: — как atm:), label, kind. Ключ ответа — ссылка
-    как пришла."""
+    как пришла. end — LinkedRecord: и статус, теги, первая величина, merged у объединённой; у записи, которой вызов не
+    видит, — только ссылка."""
     refs = list(dict.fromkeys(r for r in refs if isinstance(r, str)))
-    found = lookup.labels(conn, list(dict.fromkeys(_atm(r) for r in refs)), lang=lang.current()) if refs else {}
+    found = lookup.labels(conn, list(dict.fromkeys(_atm(r) for r in refs)), lang=lang.current(),
+                          more=end) if refs else {}
     out = {}
     for ref in refs:
         info = found.get(_atm(ref))
@@ -334,6 +336,10 @@ def _labels(conn: psycopg.Connection, refs) -> dict[str, dict]:
         code = (info or {}).get("kind") or (info or {}).get("entity_class")
         if code:
             label["kind"] = code
+        if end and info:
+            label |= {key: info[key] for key in ("status", "tags", "value") if key in info}
+            if info.get("merged_into"):
+                label["merged"] = True
         out[ref] = label
     return out
 
@@ -653,7 +659,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
                                cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
-                               crystal=_crystal(conn, crystal), with_credit=True)
+                               crystal=_crystal(conn, crystal), with_credit=True, with_kinds=True)
     items = [{**item, "author": authorship.classify_credit(item["credit"], owner)}
              for item in _summaries(conn, page["items"])]
     from .versions import view as versions_view
@@ -661,7 +667,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
     for item in items:
         if item["ref"] in marks:
             item["other_version"] = marks[item["ref"]]
-    return {"items": items, "next_cursor": page["next_cursor"], "total": page["total"]}
+    return {**page, "items": items}
 
 
 def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cursor=None,
@@ -1004,12 +1010,13 @@ def _cloud_links(conn: psycopg.Connection, link_ids) -> set:
         "JOIN sync_known k ON k.ref = l.id WHERE l.id = ANY(%s::uuid[])", (list(link_ids),)).fetchall()}
 
 
-def links(conn: psycopg.Connection, ref) -> list[dict]:
-    """LinkView[]: действующие связи записи с подписью другого конца; cloud — связь есть на облачном сервере."""
+def links(conn: psycopg.Connection, ref, *, ends: bool = True) -> list[dict]:
+    """LinkView[]: действующие связи записи с подписью другого конца; cloud — связь есть на облачном сервере. ends —
+    другой конец со статусом, тегами и величиной (LinkedRecord): строкам страницы не нужен запрос на каждую связь."""
     _, record_id = records.resolve(conn, _ref(ref))
     own = f"atm:{record_id}"
     rows = lookup.links(conn, record_id)
-    labels = _labels(conn, [row["dst"] if row["src"] == own else row["src"] for row in rows])
+    labels = _labels(conn, [row["dst"] if row["src"] == own else row["src"] for row in rows], end=ends)
     classes = {str(k): v for k, v in link_review.review_classes(conn, [row["id"] for row in rows]).items()}
     cloud = _cloud_links(conn, [row["id"] for row in rows])
     out = []
@@ -1068,7 +1075,7 @@ def timeline(conn: psycopg.Connection, ref, *, limit=None) -> dict:
     status, folder = conn.execute(f"SELECT status, folder FROM {target} WHERE id = %s", (record_id,)).fetchone()
     events = history(conn, own)["events"]
     return {"record": {**_labels(conn, [own])[own], "status": status, "folder": folder},
-            "events": events[-limit:], "total_events": len(events), "links": links(conn, own)}
+            "events": events[-limit:], "total_events": len(events), "links": links(conn, own, ends=False)}
 
 
 # rows read for a short list in all crystals: a record with versions is one entry, folded after the query and cut

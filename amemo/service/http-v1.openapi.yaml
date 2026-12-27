@@ -11041,6 +11041,30 @@ components:
         entity_class: { type: string }
         merged_into: { $ref: "#/components/schemas/MergeTarget" }
 
+    LinkedRecord:
+      type: object
+      description: "The other end of a link: a RefLabel with what a row of links shows of it. status, merged, tags and value from 0.1.0a20; a record this reader may not see has none of them"
+      required: [ref, label]
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        kind: { type: string }
+        entity_class: { type: string }
+        status: { $ref: "#/components/schemas/Status" }
+        merged: { type: boolean, description: "true: it was joined to another record (merged_into)" }
+        tags: { type: array, items: { type: string } }
+        value: { $ref: "#/components/schemas/ValuePieces" }
+
+    ValuePieces:
+      type: object
+      description: "The first value of a record in the pieces of its body: the number or the text and the code of the unit apart, so the page writes them as in the record. Its condition is read in the record; absent when the record has no value or says there is none"
+      properties:
+        value_text: { type: string }
+        amount: { type: number }
+        lower_bound: { type: number }
+        upper_bound: { type: number }
+        unit: { type: string, description: "The UCUM code" }
+
     ClearSide:
       type: object
       description: "One record of a clear pair, with what tells the two apart at a glance"
@@ -11200,6 +11224,7 @@ components:
         folder: { type: [string, "null"] }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
         tags: { type: array, items: { type: string } }
+        value: { $ref: "#/components/schemas/ValuePieces" }
         recorded_at: { type: string, format: date-time }
         agent: { type: string, description: "Actor who recorded the revision" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
@@ -11215,6 +11240,18 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/RecordSummary" } }
         next_cursor: { type: [string, "null"] }
         total: { type: integer }
+        kinds:
+          type: array
+          items: { $ref: "#/components/schemas/KindCount" }
+          description: "With about= of a record, without kind=, on the first page (from 0.1.0a20): the records about it by kind under the other filters, the most frequent kind first, so the closed lines of its page need one request. A record that a link ties to it is not counted: it stands among the links (GET /records/{ref}/links). Cards of documents are counted, though the list itself gives them with kind=document only; so the sum may differ from total"
+
+    KindCount:
+      type: object
+      required: [kind, count, tags]
+      properties:
+        kind: { type: string }
+        count: { type: integer }
+        tags: { type: array, maxItems: 3, items: { type: string }, description: "What is inside: the most frequent tags of these records, each on two of them at least, without the tags of the record itself" }
 
     Folder:
       type: object
@@ -11425,7 +11462,7 @@ components:
         id: { type: string }
         rel: { type: string }
         direction: { type: string, enum: [out, in] }
-        other: { $ref: "#/components/schemas/RefLabel" }
+        other: { $ref: "#/components/schemas/LinkedRecord" }
         note:
           description: "Сохранённое пояснение: текст в ru и/или en, строка старой записи либо null. Хотя бы один языковой слот содержит строку, второй может отсутствовать или быть null."
           anyOf:

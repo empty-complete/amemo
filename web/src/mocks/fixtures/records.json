@@ -147,6 +147,11 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "lower_bound": -40,
+        "upper_bound": 60,
+        "unit": "Cel"
+      },
       "recorded_at": "2026-11-06T10:00:00+00:00",
       "agent": "model:claude"
     },
@@ -165,6 +170,10 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "value_text": "±0,3",
+        "unit": "Cel"
+      },
       "recorded_at": "2026-11-06T08:00:00+00:00",
       "agent": "model:claude"
     },
@@ -183,6 +192,10 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "value_text": "±2",
+        "unit": "%"
+      },
       "recorded_at": "2026-11-06T06:00:00+00:00",
       "agent": "model:claude"
     },
@@ -201,6 +214,11 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "lower_bound": 300,
+        "upper_bound": 1100,
+        "unit": "hPa"
+      },
       "recorded_at": "2026-11-06T04:00:00+00:00",
       "agent": "model:claude"
     },
@@ -219,6 +237,10 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "lower_bound": 2,
+        "unit": "m"
+      },
       "recorded_at": "2026-11-06T02:00:00+00:00",
       "agent": "model:claude"
     },
@@ -237,6 +259,10 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "amount": 60,
+        "unit": "s"
+      },
       "recorded_at": "2026-11-06T00:00:00+00:00",
       "agent": "model:claude"
     },
@@ -255,6 +281,10 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "amount": 12,
+        "unit": "V"
+      },
       "recorded_at": "2026-11-05T22:00:00+00:00",
       "agent": "model:claude"
     },
@@ -273,6 +303,9 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "value_text": "IP65"
+      },
       "recorded_at": "2026-11-05T20:00:00+00:00",
       "agent": "model:claude"
     },
@@ -453,6 +486,10 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "amount": 0.4,
+        "unit": "A"
+      },
       "recorded_at": "2026-11-05T00:00:00+00:00",
       "agent": "model:claude"
     },
@@ -507,6 +544,11 @@
         }
       ],
       "tags": ["метео"],
+      "value": {
+        "lower_bound": 0,
+        "upper_bound": 100,
+        "unit": "%"
+      },
       "recorded_at": "2026-11-04T18:00:00+00:00",
       "agent": "model:claude"
     },

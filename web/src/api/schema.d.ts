@@ -10964,6 +10964,27 @@ export interface components {
             entity_class?: string;
             merged_into?: components["schemas"]["MergeTarget"];
         };
+        /** @description The other end of a link: a RefLabel with what a row of links shows of it. status, merged, tags and value from 0.1.0a20; a record this reader may not see has none of them */
+        LinkedRecord: {
+            ref: string;
+            label: string;
+            kind?: string;
+            entity_class?: string;
+            status?: components["schemas"]["Status"];
+            /** @description true: it was joined to another record (merged_into) */
+            merged?: boolean;
+            tags?: string[];
+            value?: components["schemas"]["ValuePieces"];
+        };
+        /** @description The first value of a record in the pieces of its body: the number or the text and the code of the unit apart, so the page writes them as in the record. Its condition is read in the record; absent when the record has no value or says there is none */
+        ValuePieces: {
+            value_text?: string;
+            amount?: number;
+            lower_bound?: number;
+            upper_bound?: number;
+            /** @description The UCUM code */
+            unit?: string;
+        };
         /** @description One record of a clear pair, with what tells the two apart at a glance */
         ClearSide: {
             ref: string;
@@ -11114,6 +11135,7 @@ export interface components {
             folder?: string | null;
             about?: components["schemas"]["RefLabel"][];
             tags?: string[];
+            value?: components["schemas"]["ValuePieces"];
             /** Format: date-time */
             recorded_at: string;
             /** @description Actor who recorded the revision */
@@ -11128,6 +11150,14 @@ export interface components {
             items: components["schemas"]["RecordSummary"][];
             next_cursor?: string | null;
             total?: number;
+            /** @description With about= of a record, without kind=, on the first page (from 0.1.0a20): the records about it by kind under the other filters, the most frequent kind first, so the closed lines of its page need one request. A record that a link ties to it is not counted: it stands among the links (GET /records/{ref}/links). Cards of documents are counted, though the list itself gives them with kind=document only; so the sum may differ from total */
+            kinds?: components["schemas"]["KindCount"][];
+        };
+        KindCount: {
+            kind: string;
+            count: number;
+            /** @description What is inside: the most frequent tags of these records, each on two of them at least, without the tags of the record itself */
+            tags: string[];
         };
         Folder: {
             path: string;
@@ -11340,7 +11370,7 @@ export interface components {
             rel: string;
             /** @enum {string} */
             direction: "out" | "in";
-            other: components["schemas"]["RefLabel"];
+            other: components["schemas"]["LinkedRecord"];
             /** @description Сохранённое пояснение: текст в ru и/или en, строка старой записи либо null. Хотя бы один языковой слот содержит строку, второй может отсутствовать или быть null. */
             note?: (string | null) | {
                 ru: string;
