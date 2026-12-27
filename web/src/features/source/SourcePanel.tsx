@@ -93,14 +93,14 @@ export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | u
   );
 }
 
-function Viewer({ s, gone }: { s: Source; gone: boolean }) {
+function Viewer({ s, here, gone }: { s: Source; here: boolean; gone: boolean }) {
   const { t } = useTranslation();
   // слайд презентации — её страница (так же считает проверка службы)
   const page = Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
   const kind = fileKind(s);
   const quotes = useMemo(() => (s.quote ? [s.quote] : []), [s.quote]);
   const [asText, setAsText] = useState(false);
-  if (s.object_kind === "web" || s.object_kind === "message" || s.verdict === "no_file") {
+  if (!here) {
     return s.quote ? (
       <blockquote className="quote">{s.quote}</blockquote>
     ) : (
@@ -223,14 +223,16 @@ function Quote({ s }: { s: Source }) {
 
 /** The file of a source as it is now (6.5); the verdict of the source is what its last check saw. A file changed in its
  * place is not lost: only when neither the cited version nor the last one is found. Asking for its bytes makes the
- * service look for it nearby first, so «Файл не найден» is said after that. `last` is the version the search is for. */
+ * service look for it nearby first, so «Файл не найден» is said after that. `last` is the version the search is for.
+ * `here`: the bytes can be shown; a check made before the file came («no_file») does not hide a file that is here now. */
 function useFile(s: Source | undefined, own: boolean) {
   const client = useQueryClient();
-  const file = !!s && s.object_kind !== "web" && s.object_kind !== "message" && s.verdict !== "no_file";
+  const file = !!s && s.object_kind !== "web" && s.object_kind !== "message";
+  const unseen = s?.verdict === "no_file";
   const id = s?.object ?? "";
   const n = s?.object_version ?? 1;
-  const object = useQuery({ ...q.object(id), enabled: own && file });
-  const last = own && file && object.data ? fileVersion(object.data) : undefined;
+  const object = useQuery({ ...q.object(id), enabled: file && (own || unseen) });
+  const last = own && file && !unseen && object.data ? fileVersion(object.data) : undefined;
   const cited = object.data?.versions.find((v) => v.n === n);
   const lost = last?.state === "not_found" && cited?.state === "not_found";
   const look = useQuery({
@@ -242,7 +244,8 @@ function useFile(s: Source | undefined, own: boolean) {
       return here;
     },
   });
-  return { last, gone: lost && look.data === false };
+  const came = cited?.state === "copy" || cited?.state === "in_place" || cited?.state === "no_place";
+  return { last, here: file && (!unseen || came), gone: lost && look.data === false };
 }
 
 /** «Файл не найден» with «Указать» and «Найти» (6.5). The buttons stay once shown: the file they bind is in its place
@@ -283,7 +286,7 @@ export function SourcePanel({
   const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
-  const { last, gone } = useFile(sources[Math.min(active, sources.length - 1)], own);
+  const { last, here, gone } = useFile(sources[Math.min(active, sources.length - 1)], own);
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -296,7 +299,6 @@ export function SourcePanel({
   const s = sources[Math.min(active, sources.length - 1)] as Source;
   const place = placeText(s.selectors, t);
   const file = s.object_kind !== "web" && s.object_kind !== "message";
-  const here = file && s.verdict !== "no_file";
   // the quote with the text around it; with no page to look at it takes the place of the page, not a second one
   const quote = !!s.quote && (!!s.prefix || !!s.suffix || file) && <Quote s={s} />;
   let link: URL | undefined;
@@ -363,7 +365,7 @@ export function SourcePanel({
       <div className="srcpanel__view">
         {/* the page of a lost file cannot be shown: the quote stands in its place, the stored text after it */}
         {gone && quote}
-        {(!here && quote) || <Viewer key={`${s.object}-${active}`} s={s} gone={gone} />}
+        {(!here && quote) || <Viewer key={`${s.object}-${active}`} s={s} here={here} gone={gone} />}
       </div>
       {here && !gone && quote}
       {link ? (

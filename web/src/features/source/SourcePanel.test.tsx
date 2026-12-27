@@ -20,7 +20,27 @@ const source = (over: Partial<Source>): Source => ({
   ...over,
 });
 
+/** The cited file as the service answers it, by the state of its one version. */
+const fileView = (state: string) => ({
+  id: MANUAL,
+  kind: "file",
+  original_name: "Руководство_МС-1.pdf",
+  versions: [
+    {
+      n: 1,
+      digest: `sha256:${"a".repeat(64)}`,
+      size: 400,
+      recorded_at: "2026-12-21T10:00:00Z",
+      cited_by: 1,
+      state,
+    },
+  ],
+  cited_by: [],
+  logical_paths: [],
+});
+
 test("no file here is quiet: a dash, «Файла здесь нет», «Не сверено», and the quote stays", async () => {
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
   await renderWithApp(
     <SourcePanel sources={[source({ verdict: "no_file" })]} active={0} onActive={() => {}} />,
   );
@@ -33,6 +53,16 @@ test("no file here is quiet: a dash, «Файла здесь нет», «Не с
   expect(screen.queryByText("Открыть файл")).toBeNull();
   expect(screen.queryByText("Скачать")).toBeNull();
   expect(document.querySelector('.status[data-tone="bad"]')).toBeNull();
+});
+
+test("a file that came after the check is opened and downloaded, whatever that check says", async () => {
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("in_place"))));
+  await renderWithApp(
+    <SourcePanel sources={[source({ verdict: "no_file" })]} active={0} onActive={() => {}} />,
+  );
+  expect(await screen.findByText("Скачать")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Текст страницы" })).toBeInTheDocument();
+  expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
 });
 
 test("a file without text reads «Только в файле», quietly", async () => {
@@ -64,6 +94,7 @@ test("П6.32: without the file the panel reads the card and shows its DOI as a l
   const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c9";
   const asked: string[] = [];
   server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))),
     http.get(`/api/v1/records/:ref`, ({ params }) => {
       asked.push(decodeURIComponent(String(params.ref)));
       return HttpResponse.json({
@@ -108,25 +139,6 @@ test("П6.32: without the file the panel reads the card and shows its DOI as a l
   expect(link).toHaveAttribute("target", "_blank");
   expect(asked).toEqual([`atm:${CARD}`]);
   expect(open).not.toHaveBeenCalled();
-});
-
-/** The cited file as the service answers it, by the state of its one version. */
-const fileView = (state: string) => ({
-  id: MANUAL,
-  kind: "file",
-  original_name: "Руководство_МС-1.pdf",
-  versions: [
-    {
-      n: 1,
-      digest: `sha256:${"a".repeat(64)}`,
-      size: 400,
-      recorded_at: "2026-12-21T10:00:00Z",
-      cited_by: 1,
-      state,
-    },
-  ],
-  cited_by: [],
-  logical_paths: [],
 });
 
 test("6.5: a lost file reads «Файл не найден» with «Указать» and «Найти»; quote and answer stay", async () => {
