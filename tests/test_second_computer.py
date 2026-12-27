@@ -209,6 +209,35 @@ def test_a_crystal_that_keeps_the_present_id_speaks_against_a_new_one(home):
     assert home.view(laptop)["id"] == new
 
 
+def test_an_id_declined_there_speaks_against_as_one_never_shown(home):
+    """read-21 keys-3: the crystal of the present id declined the new one; «Да» would lose the id it counts."""
+    laptop = home.second()
+    home.exchange(laptop)
+    home.yes(laptop)
+    home.exchange(laptop)
+    new = keys.derive(bytes([81]) * 16, "identity").id()
+    laptop.conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'barred', "
+                        "'server')", (home.uid, laptop.crystal, new))
+    assert person_keys.still_own(laptop.conn, home.uid, home.id, new) == [str(laptop.crystal)]
+    laptop.conn.execute("UPDATE person_key SET state = 'bound' WHERE id = %s", (new,))
+    assert person_keys.still_own(laptop.conn, home.uid, home.id, new) == []
+
+
+def test_no_key_is_made_by_itself_while_another_crystal_asks(home):
+    """read-21 keys-2: the server knows no id of this person yet, but another crystal asks «Это вы?»: a key made now
+    would be a second id of one person on all servers."""
+    laptop = home.second()
+    home.server.execute("DELETE FROM computer_key WHERE person = %s", (home.uid,))
+    home.server.execute("DELETE FROM person_key WHERE person = %s", (home.uid,))
+    laptop.conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (f"keys_ask:{uuid.uuid4()}", Jsonb(
+        {"ids": [home.id], "id": home.id, "computers": ["Рабочий"]})))
+    home.exchange(laptop)
+    assert home.view(laptop)["key"]["state"] == "none" and home.on_the_server() == ({}, {})
+    laptop.conn.execute("DELETE FROM meta WHERE key LIKE 'keys_ask:%'")
+    home.exchange(laptop)
+    assert home.view(laptop)["key"]["state"] == "open" and len(home.on_the_server()[0]) == 1
+
+
 def test_a_crystal_that_is_no_longer_connected_asks_nothing(home):
     """read-20 keys-5: its question would refuse «Да» for ever, for no exchange takes it back."""
     laptop = home.second()

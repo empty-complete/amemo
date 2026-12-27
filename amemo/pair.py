@@ -173,14 +173,18 @@ def _take_id(conn, doc: dict, agent: str, crystal: str, before: set[str]) -> boo
         return False
     named = _there(conn, crystal)
     if not named:
-        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING", (
-            f"keys_ask:{crystal}", Jsonb({"ids": [doc["id"]], "id": doc["id"], "computers": []})))
+        # link: no crystal has said it. A later link takes the place of such a question, never of one a server asked
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET "
+                     "value = EXCLUDED.value WHERE meta.value ? 'link'", (
+                         f"keys_ask:{crystal}",
+                         Jsonb({"ids": [doc["id"]], "id": doc["id"], "computers": [], "link": True})))
         return False
     if before and crystal not in before:
         return False
     if not any(i.get("id") == doc["id"] and i.get("state") in ("bound", "waiting") for i in named):
         return False
-    if any(doc["id"] not in (value.get("ids") or []) for value in person_keys.asked_by(conn).values()):
+    if any(doc["id"] not in (value.get("ids") or []) for value in person_keys.asked_by(conn).values()
+           if not value.get("link")):
         return False
     try:
         return keyfile.take(conn, state, uuid.UUID(uid), doc["id"])

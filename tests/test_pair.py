@@ -254,6 +254,22 @@ def test_a_crystal_that_knows_no_id_yet_leaves_a_question(kb, home, monkeypatch)
     assert person_keys.asked_by(kb)[crystal]["id"] == _id(4)
 
 
+def test_a_later_link_takes_the_place_of_the_question_of_an_earlier_one(kb, home, monkeypatch):
+    """read-21 keys-4: the first computer made a new key and a new link; the question of the old link named an id
+    nobody goes by, and no crystal has said it, so none stands beside it."""
+    monkeypatch.setattr(pair, "_there", lambda conn, crystal: [])
+    crystal = str(_remote(kb, "lab", "https://lab.example"))
+    row = {"url": "https://lab.example", "crystal": crystal, "name": "Лаб", "code": "c"}
+    for n in (3, 4):
+        _press(kb, id=_id(n), crystals=[row])
+        view = keyfile.view(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))
+        assert [(a["id"], a["crystal_name"]) for a in view["asks"]] == [(_id(n), None)]
+    # a crystal that names the id settles it: the question of a link does not stand in the way
+    monkeypatch.setattr(pair, "_there", lambda conn, crystal: [{"id": _id(5), "state": "bound"}])
+    _press(kb, id=_id(5), crystals=[row])
+    assert _shown(kb, home) == ("absent", _id(5))
+
+
 @pytest.mark.parametrize("answer", ["<html>", "[1, 2]", '{"ids": 5}', '{"ids": ["x"]}', None])
 def test_a_crystal_that_answers_nonsense_names_no_ids(kb, monkeypatch, answer):
     crystal = str(_remote(kb, "lab", "https://lab.example"))

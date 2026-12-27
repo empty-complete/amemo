@@ -1022,6 +1022,20 @@ def test_the_words_open_the_key_of_a_taken_id(kb, state, me):
     assert shown["id"] == other_id() and shown["key"]["state"] == "open"
 
 
+def test_the_entered_key_becomes_own_when_a_crystal_asks_about_it(kb, state, me):
+    """read-21 keys-0: here is an id without its secret that one crystal accepted, and another crystal asks about the
+    new id. The secret of the new one settles it; before, it went to «Раньше» and the new id could not be taken."""
+    keyfile.take(kb, state, me, other_id())
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
+               (me, uuid.uuid4(), other_id()))
+    words = {"words": keyfile.to_words(bytes([8]) * 16)}
+    assert keyfile.enter(kb, state, PERSON, me, words)["case"] == "before"          # nobody asks: the own one stays
+    asked(kb, other_id(8))
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)
+    shown = keyfile.view(kb, state, me)
+    assert (shown["id"], shown["key"]["state"]) == (other_id(8), "open")
+
+
 def test_yes_takes_exactly_the_id_that_was_shown(start, kb):
     """Сервер один id сюда не ставит: до «Да» ключа нет; id не из вопроса и чужой кристалл — отказ, ничего не
     записано."""

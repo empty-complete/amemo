@@ -871,11 +871,14 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
     - тот же id, что здесь: absent или «Ключа здесь нет» — секрет ложится сюда (файл — locked, слова — open);
       locked и слова — open; иначе same_key;
     - свой id принят где-то, или введённый эта база уже пометила replaced, — свой остаётся, введённый — «раньше»: оба
-      секрета подписывают replace введённый → свой (why merge), введённый забыт, своё состояние прежнее;
+      секрета подписывают replace введённый → свой (why merge), введённый забыт, своё состояние прежнее. Кроме id без
+      секрета (absent), о смене которого на введённый спрашивает подключённый кристалл: секрет решает (read-21 keys-0);
     - иначе введённый становится своим, прежний (нигде не принятый) — replaced; uid из файла берётся через
       identity.adopt (вопрос «Это вы?», если под ним здесь записи с другим ключом).
     without — «Без пароля»: id из файла (пароль не подошёл) идёт в «Раньше» без подписи.
     """
+    from . import person_keys
+
     _need_work()
     found = settle(conn, state, uid)
     own_id = found["id"]
@@ -894,7 +897,8 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
             return {**base, "case": "place", "done": True, "identity": view(conn, state, uid),
                     "join": _offer(conn, uid, entered["crystals"])}
         raise KeyfileError("same_key", "this key is already here")
-    if own_id is not None and (_accepted(conn, own_id) or _former_here(conn, uid, id_)):
+    asked = here == "absent" and any(q.get("id") == id_ for q in person_keys.asked_by(conn).values())
+    if own_id is not None and (_former_here(conn, uid, id_) or (_accepted(conn, own_id) and not asked)):
         return _before(conn, state, uid, entered, own_id, own, yes, base)
     # введённый становится своим
     other = entered["uid"]
