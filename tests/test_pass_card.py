@@ -415,6 +415,26 @@ def test_a_card_whose_crystal_is_gone_is_changed_without_one(kb, me):
     assert _text(people.sign(kb, None, me, "Анна", OPEN)["card"]) == ("два", None, None) and people.hidden(kb) == [ID]
 
 
+def test_another_own_computer_knows_where_the_card_stands(kb, me):
+    """Показал первый компьютер, а этот прочёл список: кристалл отмечен и здесь, иначе Профиль сказал бы «Видите только
+    вы». Отсюда визитку убирают, снимают галочку и отвечают «Это не я» так же, как с первого."""
+    from amemo import people_net
+    lab, kitchen, today = _remote(kb), _remote(kb, "kitchen"), date.today()
+    remote = type("R", (), {"id": uuid.UUID(lab), "name": "lab"})()
+    env = people.sign_own(PAIR, ID, name="Анна", about="раз", n=people.next_n(today, None), today=today)
+    assert people_net._take_home(kb, remote, {**env, "public": {ID: keys.b64url(PAIR.public())}}, page=1) == 1
+
+    def places(page: dict) -> dict:
+        return {c["remote"]: (c["want"], c["result"]) for c in page["crystals"]}
+    assert places(people.mine(kb, me, "Анна")) == {lab: (True, "seen"), kitchen: (False, None)}
+    with kb.transaction(force_rollback=True):
+        assert places(people.remove_own(kb, None, me, "Анна")) == {lab: (False, "remove"), kitchen: (False, None)}
+    with kb.transaction(force_rollback=True):
+        assert places(people.deny(kb, None, me, "Анна", OPEN)) == {lab: (True, None), kitchen: (False, None)}
+    people.save_draft(kb, me, {"about": "раз", "where": [kitchen]})
+    assert places(people.show(kb, None, me, "Анна", OPEN)) == {lab: (False, "unshow"), kitchen: (True, None)}
+
+
 def test_a_card_in_the_last_month_of_its_year_is_signed_anew_with_the_same_text(kb, me):
     remote = _remote(kb)
     people.save_draft(kb, me, {"about": "раз", "where": [remote]})
