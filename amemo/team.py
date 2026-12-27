@@ -868,6 +868,8 @@ def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, r
             conn.execute("INSERT INTO agent (id) VALUES (%s)", (agent,))
         conn.execute("UPDATE person SET name = %s, agent = %s WHERE uid = %s", (name, agent, person))
     conn.execute("INSERT INTO member (person, role, invited_by) VALUES (%s, %s, %s)", (person, role, invited_by))
+    from . import news
+    news.first_mark(conn, person)
     token, tid = _issue(conn, person, device)
     return {"token": token, "token_id": str(tid), "as_author": authored, "as_author_name": before,
             "member": {"uid": str(person), "name": name, "agent": agent, "role": role}}

@@ -168,6 +168,20 @@ def test_a_reader_sees_the_news_and_never_another_crystal(two, world):
     assert all("Скрытое" not in (e["label"] or "") for e in answer["events"])
 
 
+def test_what_was_written_before_joining_is_not_news(two, world):
+    from test_team_service import auth
+    b, server = two["b"], two["server"]
+    before = made(b.write(record("decision", "Опоры — стальные")))
+    b.exchange()
+    late = team.join(server, team.invite(server, role="reader")["code"], name="Тимур")
+    after = made(b.write(record("decision", "Опоры красим дважды", "@w")))
+    b.exchange()
+    crystal = team.crystal(server)["id"]
+    answer = two["http"].get(f"{V1}/crystals/{crystal}/news",
+                             headers=auth({"late": {"token": late["token"]}}, "late")).json()
+    assert refs(answer) == [("created", after)] and before != after
+
+
 # --- личный кристалл: своя база, отметка по времени ---
 
 def test_news_of_a_personal_crystal_on_this_device(kb, store, docs):
@@ -200,7 +214,6 @@ def test_limits_of_the_news_arguments(kb):
     with pytest.raises(api.BadRequest):
         api.crystal_news(kb, main, owner=None, agent="person:ann", topic="x" * (news.TOPIC_MAX + 1))
     assert uuid.UUID(api.crystal_news(kb, main, owner=None, agent="person:ann")["crystal"]) == main
-
 
 
 def test_a_revoked_member_keeps_no_news_cache(two):
