@@ -466,6 +466,7 @@ def exact(client: str, model: str, env, effort: str | None = None) -> str:
     named = [m["id"] for m in _claude_entries(raw or []) if model in m["aliases"]]
     if len(named) == 1:
         return named[0]
+    from ..catalyst import spending
     from .chat import _client_env
 
     child = _client_env(env, client)
@@ -473,8 +474,10 @@ def exact(client: str, model: str, env, effort: str | None = None) -> str:
     with tempfile.TemporaryDirectory(prefix="amemo-alias-") as tmp:
         cmd = executors.claude_turn_argv(claude, model=model, mcp_config=executors.empty_mcp_config(Path(tmp)),
                                          effort=effort)
+        started = spending.now()
         res = executors.spawn(cmd, env=child, timeout=CHECK_TIMEOUT, cwd=tmp,
                               input_text="Reply with the single word OK.")
+        spending.note(client, model, started, res, effort=effort, key=spending.key_of(client, child))
     if res.state != "done":
         raise failure(res, client, model, child, env)
     try:

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import api, settings, visibility
-from ..catalyst import scope
+from ..catalyst import scope, spending
 from . import attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
 
@@ -35,6 +35,7 @@ CLIENT_MODELS = {"claude-code": "claude-opus-5-5", "codex": "gpt-5.5-codex",
 ENV = {"linker": "AMEMO_MAINTAIN_LINKER", "reviewer": "AMEMO_MAINTAIN_REVIEWER"}
 DROP_ENV = ("AMEMO_AS_MODEL", "AMEMO_RUN_CREDENTIAL", "CLAUDECODE")
 REVIEW_LIMIT = 20
+PURPOSES = {"linker": "links", "reviewer": "links_review", "verifier": "records_check"}   # in the journal of costs
 
 LABELS = {
     "done": "The pass finished.",
@@ -258,10 +259,34 @@ def _idle(conn, run, res) -> bool:
 
 def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo,
          interval_start=None) -> dict:
+    effort = None if role.client == "opencode" else role.effort
     run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
-                     interval_end=interval_end, flags=flags, writer_role="catalyst",
-                     effort=None if role.client == "opencode" else role.effort)
+                     interval_end=interval_end, flags=flags, writer_role="catalyst", effort=effort)
+    with spending.journal(conn, asked="desktop_session" not in flags, purpose=PURPOSES[role.role], ref_kind="pass",
+                          ref=run) as book:
+        out = _carry_out(conn, run, role=role, prompt=prompt, flags=flags, spawn=spawn, executors=executors,
+                         store=store, env=env, amemo=amemo)
+        if book.starts:
+            book.starts[-1].items = _handled(conn, run, role.role)
+    return out
+
+
+def _handled(conn, run, role: str) -> int:
+    """How many records the run went through, or how many proposals it judged."""
+    if role != "reviewer":
+        return runs.get(conn, run)["scan_seen"] or 0
+    return conn.execute("SELECT (SELECT count(*) FROM link_review WHERE reviewer_run_id = %s) + "
+                        "(SELECT count(*) FROM enrich_review WHERE reviewer_run_id = %s)", (run, run)).fetchone()[0]
+
+
+def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, store, env, amemo) -> dict:
+    """The started run from its credential to its seal."""
     state, reason, evidence, toolless = "failed", "runner_error", None, False
+
+    def note(began, res, key, used=None):
+        spending.note(role.client, role.model, began, res, used=used, key=key,
+                      effort=None if role.client == "opencode" else role.effort)
+
     try:
         from ..catalyst import recovery
         if "desktop_session" in flags and not recovery.credential_live(conn, flags):
@@ -303,17 +328,23 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                     with responses.provider(key, role.model) as (url, token, observations):
                         child_env[responses.TOKEN_ENV] = token
                         argv[2:2] = responses.provider_args(url)
+                        began = spending.now()
                         res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
+                    note(began, res, key, observations.usage())
                     if res.state == "done":
                         evidence = observations.evidence(role.model, res.stdout, str(run))
                 else:
-                    started = time.monotonic()
+                    started, key = time.monotonic(), spending.key_of(role.client, child_env)
+                    began = spending.now()
                     res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
+                    note(began, res, key)
                     toolless = role.client == "opencode" and _idle(conn, run, res)
                     left = TIMEOUT - (time.monotonic() - started)
                     # once more, if the owner still allows the run: the files of the amemo server are in the cache now
                     if toolless and left > 0 and runs.principal(conn, secret) and not runs.state(conn)["paused"]:
+                        began = spending.now()
                         res = spawn(argv, env=child_env, timeout=left, cwd=cwd)
+                        note(began, res, key)
                         toolless = _idle(conn, run, res)
             state, reason = ("failed", "tools_missing") if toolless else (res.state, res.reason)
             if state == "done" and evidence is None:

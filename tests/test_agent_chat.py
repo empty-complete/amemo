@@ -48,7 +48,9 @@ def client(serve, tmp_path, monkeypatch):
         " assert payload['history'][-1]['assistant']=='Found your widget [1].'\n"
         " answer='I remember.'\n"
         "else: answer=json.dumps({'search':'widget'})\n"
-        "Path(args[args.index('--output-last-message')+1]).write_text(answer,encoding='utf-8')\n", encoding="utf-8")
+        "Path(args[args.index('--output-last-message')+1]).write_text(answer,encoding='utf-8')\n"
+        "print(json.dumps({'type':'turn.completed','usage':{'input_tokens':10,'cached_input_tokens':4,"
+        "'output_tokens':2}}))\n", encoding="utf-8")
     if os.name == "nt":
         (tmp_path / "codex.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n')
     else:
@@ -86,6 +88,10 @@ def test_real_local_client_search_history_retry_and_clear(client, pg):
     assert client.get(SLOT, params=params).json()["turns"] == [r.json()]
     follow = client.post(SLOT, json={**msg, "message": "Again?", "client_key": str(uuid.uuid4()), "thread": thread})
     assert follow.json()["answer"] == "I remember." and follow.json()["thread"] == thread
+    # the journal of costs: the choice of the kind and its answer, then a question answered at once
+    assert pg.execute("SELECT purpose, asked, client, input, cache_read, output, own_key, state FROM model_run "
+                      "ORDER BY started_at, id").fetchall() == [
+        (purpose, True, "codex", 6, 4, 2, False, "done") for purpose in ("route", "answer", "answer")]
     threads = V1 + "/chat/threads/linker"
     assert [t["id"] for t in client.get(threads).json()["threads"]] == [thread]
     assert client.delete(threads + "/" + thread).json() == {"threads": []}

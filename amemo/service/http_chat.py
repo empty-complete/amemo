@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api, derived
-from ..catalyst import scope
+from ..catalyst import scope, spending
 from ..agents import accounts, chat, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
@@ -69,7 +69,8 @@ async def agents(request: Request) -> JSONResponse:
     effort = body.get("effort")
 
     def change(conn):
-        profile = chat.resolve(body["profile"], accounts.effective(conn, env), effort)
+        with spending.journal(conn, asked=True):            # an alias may take one minimal run to become exact
+            profile = chat.resolve(body["profile"], accounts.effective(conn, env), effort)
         with conn.transaction():
             chat.configure(conn, body["slot"], profile, env, effort)
             if "process_new" in body and runs.state(conn)["enabled"] != body["process_new"]:

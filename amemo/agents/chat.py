@@ -16,7 +16,7 @@ from threading import Lock
 from psycopg.types.json import Jsonb
 
 from .. import api, duplicates, ids, lang, private, visibility
-from ..catalyst import memory_policy
+from ..catalyst import memory_policy, spending
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import access, attest, executors, runner, runs
 from . import accounts, grouping, memory, providers
@@ -470,7 +470,9 @@ def completion(client, model, prompt, env, effort=None):
         else:
             cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd),
                                              effort=effort)
+        started = spending.now()
         result = executors.spawn(cmd, env=child_env, timeout=TIMEOUT, cwd=cwd, input_text=prompt)
+        spending.note(client, model, started, result, effort=effort, key=spending.key_of(client, child_env))
         if result.state != "done":
             log.warning("the %s reply failed: reason %s, exit code %s; client said: %s", client, result.reason,
                         result.exit_code, result.tail or "nothing")
@@ -840,6 +842,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             topic = private.strip(choice["topic"]).strip()[:200] if isinstance(choice.get("topic"), str) else ""
         else:
             return reply, [], None, None
+        spending.last_was("route")                  # this run only chose the kind; the answer is the next one
     if task == "news":
         stage("searching")
         if news is None:
@@ -925,7 +928,7 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
             task="ask", activity=None, store=None, docs=None, thread=None):
     """Один обмен в чате thread; без thread — первый обмен нового чата (заголовок — этот вопрос). Модель видит
     только этот чат. Повтор того же client_key возвращает сохранённый обмен."""
-    with catalyst_scope.operation(conn, owner):
+    with spending.journal(conn, asked=True, purpose="answer"), catalyst_scope.operation(conn, owner):
         return _respond(conn, login=login, owner=owner, slot=slot, profile=profile, key=key, question=question,
                         env=env, search_provider=search_provider, complete=complete, task=task, activity=activity,
                         store=store, docs=docs, thread=thread)

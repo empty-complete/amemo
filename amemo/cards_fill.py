@@ -462,6 +462,7 @@ def model(conn):
     import os
 
     from .agents import accounts, chat
+    from .catalyst import spending
     from .maintenance import runs
     env = os.environ
     keeper = next((a for a in chat._agents(conn, env, runs.state(conn)) if a["slot"] == "linker" and a["connected"]),
@@ -469,7 +470,11 @@ def model(conn):
     if keeper is None or not keeper.get("available"):
         raise Refused("agent_not_connected", 409)
     effective = accounts.effective(conn, env)
-    return lambda prompt: chat.completion(keeper["client"], keeper["model"], prompt, effective)
+
+    def generate(prompt):
+        with spending.journal(conn, asked=True, purpose="card", items=1):
+            return chat.completion(keeper["client"], keeper["model"], prompt, effective)
+    return generate
 
 
 def ask_step(conn, ctx, params: dict, cursor):
