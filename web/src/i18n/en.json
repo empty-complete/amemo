@@ -47,7 +47,7 @@
     "file": "A .zip archive or crystal.lock",
     "git": "GitHub repository",
     "ref": "Branch, tag or commit",
-    "path": "Path to the schema",
+    "path": "Path to the file",
     "commit": "Commit",
     "kind": "Kind",
     "rel": "Link",
