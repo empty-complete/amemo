@@ -63,9 +63,9 @@ def _view(n: dict) -> dict:
 
 
 def answer(conn, notice, word: str) -> None:
-    """seen — it was on the screen. yes — do it, or «Хорошо» for the message; after an undo it does it again. no and
-    later — for an offer. undo — the old values are back: of an agreed offer, of the message at once. An answer that
-    is already there is not repeated."""
+    """seen — it was on the screen. yes — do it; for the message only «Хорошо», it is read and no setting moves; after
+    an undo it does it again. no and later — for an offer. undo — the old values are back: of an agreed offer, of the
+    message at once. An answer that is already there is not repeated."""
     with conn.transaction():
         with conn.cursor(row_factory=dict_row) as cur:
             n = cur.execute("SELECT * FROM catalyst_notice WHERE id = %s FOR UPDATE", (notice,)).fetchone()
@@ -77,7 +77,8 @@ def answer(conn, notice, word: str) -> None:
         if word == "seen":
             conn.execute("UPDATE catalyst_notice SET seen_at = coalesce(seen_at, now()) WHERE id = %s", (notice,))
         elif word == "yes" and n["answer"] != "yes":
-            _change(conn, n["old_value"], n["new_value"])
+            if not message or n["answer"]:
+                _change(conn, n["old_value"], n["new_value"])
             _close(conn, n, "yes", SILENT)
         elif word == "undo" and (n["answer"] == "yes" or message and n["answer"] is None):
             _change(conn, n["new_value"], n["old_value"])

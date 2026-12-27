@@ -1,6 +1,7 @@
 """What Catalyst says by himself: the offers to spend less (fixed rules, one at a time) and the message about the new
 defaults with its «Вернуть»."""
 import pytest
+from psycopg.types.json import Jsonb
 
 import contract
 from amemo import api, db
@@ -199,6 +200,23 @@ def test_the_new_defaults_are_told_once_after_the_first_pass_and_can_be_taken_ba
         assert runs.stop_asked(pg)
     assert (runs.state(pg)["run_when"], runs.state(pg)["week_share"]) == ("week", None)
     assert notices.listing(pg) == {"open": None, "agreed": []}
+
+
+def test_a_message_that_is_only_read_leaves_what_the_person_set(kb):  # noqa: F811
+    old, new = {"when": "now", "week_share": None}, {"when": "day", "week_share": 10}
+    message = uuid7()
+    insert(kb, "catalyst_notice", {"id": message, "kind": "defaults", "key": "defaults", "setting": "maintenance",
+                                   "old_value": Jsonb(old), "new_value": Jsonb(new)})
+
+    def after(word):
+        notices.answer(kb, message, word)
+        st = runs.state(kb)
+        return {"when": st["run_when"], "week_share": st["week_share"]}
+
+    runs.set_when(kb, "now")                                             # by hand, the values of the old release
+    runs.set_week_share(kb, None)
+    assert after("yes") == old                                           # «Хорошо»: it is read
+    assert after("undo") == old and after("yes") == new                  # only after an undo it sets them
 
 
 def test_who_had_the_work_off_keeps_it_off_and_hears_nothing(pg, migrations_before):
