@@ -50,7 +50,7 @@ export function noteBatch(d: QuickDraft, found: Awaited<ReturnType<typeof captur
 }
 
 export const lostConnection = (e: unknown) =>
-  e instanceof ApiError ? !e.status || e.status >= 500 : e instanceof TypeError;
+  e instanceof ApiError ? [0, 502, 503, 504].includes(e.status) : e instanceof TypeError;
 
 function waiting(scope: string) {
   try {

@@ -621,7 +621,7 @@ export function QuickWrite({
       } else {
         const resolved = submitted || deviceGeneration(current.id) ? found : undefined;
         if (lostConnection(error) && enqueue(resolved, submitted)) return;
-        if (submitted && error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        if (submitted && error instanceof ApiError && error.status >= 400) {
           if (error.issues.some((issue) => issue.code === "basis_author_model")) {
             void qc.invalidateQueries({ queryKey: q.session().queryKey, refetchType: "none" });
           }

@@ -141,15 +141,16 @@ test("a cloud session without device drafts shows the service refusal and keeps 
   expect(field).toHaveValue("Проверить");
 });
 
-test("offline Enter queues only that thought and a refused replay opens in Drafts", async () => {
+test.each([422, 500])("a queued thought refused with %i reopens in Drafts", async (status) => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   let attempts = 0;
+  const code = status === 500 ? "internal" : "check_rejected";
   server.use(
     http.post("/api/v1/submit", () => {
       attempts++;
       return HttpResponse.json(
-        { type: "about:blank", title: "Rejected", code: "check_rejected", status: 422 },
-        { status: 422, headers: { "content-type": "application/problem+json" } },
+        { type: "about:blank", title: "Rejected", code, status },
+        { status, headers: { "content-type": "application/problem+json" } },
       );
     }),
   );
@@ -172,6 +173,7 @@ test("offline Enter queues only that thought and a refused replay opens in Draft
   await screen.findByText(/Не принято: 1/);
   expect(attempts).toBe(1);
   expect(field).toHaveValue("Вторая");
+  expect(readQuickDrafts().find((d) => d.text === "Первая")?.refused).toBe(true);
   await userEvent.click(screen.getByRole("link", { name: "Открыть" }));
   expect(await draftRow("Первая")).toBeVisible();
   expect(readQuickDrafts().map((d) => d.text)).toContain("Вторая");
@@ -326,13 +328,17 @@ test("the copy of a saved thought names the same records as its submission", asy
   expect(sent[0]?.links).toEqual([{ rel: "see_also", src: "@n0", dst: dew }]);
 });
 
-test("a refused thought is a draft again on the device", async () => {
+test.each([
+  { status: 422, code: "check_rejected", message: "Отклонено проверкой." },
+  { status: 500, code: "internal", message: "Внутренняя ошибка службы." },
+  { status: 507, code: "quota_exceeded", message: "Место под подборки и загрузки исчерпано." },
+])("a $status refusal keeps the thought editable on the device", async ({ status, code, message }) => {
   deviceHandlers();
   server.use(
     http.post("/api/v1/submit", () =>
       HttpResponse.json(
-        { type: "about:blank", title: "Rejected by the check", code: "check_rejected", status: 422 },
-        { status: 422, headers: { "content-type": "application/problem+json" } },
+        { type: "about:blank", title: "Rejected", code, status },
+        { status, headers: { "content-type": "application/problem+json" } },
       ),
     ),
   );
@@ -342,6 +348,8 @@ test("a refused thought is a draft again on the device", async () => {
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
   await waitFor(() => expect(puts.map((p) => p.typing)).toEqual([undefined, true]));
   expect(field).toHaveValue("Не прошла проверку");
+  expect(screen.getByText(message)).toBeVisible();
+  expect(readQuickDrafts()[0]?.delivery).toBeUndefined();
 });
 
 test("two quick captures are two device drafts with their own IDs", async () => {
