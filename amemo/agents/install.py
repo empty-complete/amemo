@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as replace_
 from importlib import resources
 from pathlib import Path
 from typing import Mapping
@@ -487,6 +487,28 @@ def _opencode_servers(data):
     return servers
 
 
+def opencode_server(entry) -> dict | None:
+    """Запись сервера OpenCode в форме остальных программ: command, args и env; по адресу (type remote) — как есть."""
+    if not isinstance(entry, dict):
+        return None
+    command = entry.get("command")
+    if isinstance(command, list) and command:
+        return {"command": command[0], "args": command[1:], "env": entry.get("environment") or {}}
+    return entry
+
+
+def _by_person(lay: Layout, env: Mapping[str, str]) -> bool:
+    """В настройках Claude Code или OpenCode сервер amemo описал сам человек: запись есть, и она не та, что пишет amemo
+    (amemo в WSL, другая база, адрес службы команды)."""
+    entry = None
+    if lay.opencode_json is not None:
+        entry = opencode_server(_opencode_servers(_load_json(lay.opencode_json, _read(lay.opencode_json))).get(SERVER))
+    elif lay.mcp_json is not None:
+        servers = _load_json(lay.mcp_json, _read(lay.mcp_json)).get("mcpServers")
+        entry = servers.get(SERVER) if isinstance(servers, dict) else None
+    return entry is not None and not ours_entry(entry, "stdio", lay.model, env)
+
+
 def _opencode_mcp(data, entry, remove):
     current = _opencode_servers(data)
     updated = current.copy()
@@ -831,6 +853,10 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
             report.backups.append(seed)
             report.notes.append(f"{lay.servers_json} did not exist: it starts from {seed}, so the servers set up there "
                                 f"stay. Backup: {seed.name}{BACKUP}")
+    if remove and _by_person(lay, env):
+        report.warnings.append(f"{lay.opencode_json or lay.mcp_json}: the amemo entry there is not the one amemo writes; "
+                               f"it was left in place")
+        lay = replace_(lay, opencode_json=None, mcp_json=None)
     if lay.opencode_json is not None:
         change = _json_change(lay.opencode_json, lambda data: _opencode_mcp(data, entry, remove), mode,
                               removing=remove)
@@ -1093,12 +1119,28 @@ def synced_plugin(env: Mapping[str, str]) -> dict | None:
     return None
 
 
+OWN_ENTRY = "the amemo entry you wrote yourself stays"
+
+
+def own_server(env: Mapping[str, str]) -> bool:
+    """Сервер amemo в Claude Code описал сам человек (_by_person). Файл не читается — False: об этом скажет сама
+    установка."""
+    try:
+        return _by_person(platforms.layout("claude-code", env), env)
+    except InstallError:
+        return False
+
+
 def prefer_plugin(env: Mapping[str, str], *, dry_run: bool = False) -> tuple[Report, bool]:
     """`amemo install claude-code --unless-synced` (приложение для Windows, п. 10 спецификации): пока плагина amemo из
     аккаунта в Claude Code нет — прямая установка, как install; когда он появился — прямая установка снимается, чтобы
-    сервер и хуки amemo не стояли дважды. Плагин потом убрали — следующий запуск ставит прямую снова. Второе —
-    загружен ли плагин."""
+    сервер и хуки amemo не стояли дважды. Плагин потом убрали — следующий запуск ставит прямую снова. Описание amemo,
+    которое человек написал сам (own_server), остаётся, и рядом с ним ничего не ставится: программа зовёт это сама,
+    без вопроса. Второе — загружен ли плагин."""
     synced = synced_plugin(env) is not None
+    if own_server(env):
+        return Report("claude-code", platforms.layout("claude-code", env).format, None, dry_run,
+                      notes=[OWN_ENTRY]), synced
     report = uninstall("claude-code", env, dry_run=dry_run) if synced else install("claude-code", env,
                                                                                     dry_run=dry_run)
     if synced:
@@ -1186,7 +1228,8 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
             entry = (_parse_toml(lay.mcp_toml, _read(lay.mcp_toml)).get("mcp_servers") or {}).get(SERVER)
     except (InstallError, AttributeError) as e:
         broken.append(str(e) if isinstance(e, InstallError) else "MCP server configuration must be an object")
-    if isinstance(entry, dict) and lay.server_form != "stdio":
+    if isinstance(entry, dict) and (lay.server_form != "stdio" or
+                                    (lay.servers_json is None and isinstance(entry.get("url"), str))):
         present.append("MCP")                       # по адресу: команды нет, служба отвечает или нет — видно в программе
     elif isinstance(entry, dict):
         present.append("MCP")

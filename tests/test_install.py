@@ -518,6 +518,18 @@ def test_uninstall_touches_amemo_hooks_only_in_its_own_events(home, env):
     assert mine in read_json(path)["hooks"]["PreToolUse"]
 
 
+@pytest.mark.parametrize("agent, path, data", [
+    ("claude-code", ".claude.json", {"mcpServers": {"amemo": {
+        "type": "stdio", "command": "wsl.exe", "args": ["--", "amemo", "mcp", "--agent", "model:claude-code"], "env": {}}}}),
+    ("opencode", ".config/opencode/opencode.json", {"mcp": {"servers": {"amemo": {
+        "type": "remote", "url": "https://amemo.example.org/mcp"}}}})])
+def test_uninstall_leaves_the_amemo_entry_the_person_wrote(home, env, agent, path, data):
+    (home / path).parent.mkdir(parents=True, exist_ok=True)
+    (home / path).write_text(json.dumps(data), encoding="utf-8")
+    report = install.uninstall(agent, env)                              # the uninstaller of the Windows app runs it too
+    assert read_json(home / path) == data and any("left in place" in w for w in report.warnings)
+
+
 def test_reports_tell_about_backups_and_empty_folders(home, env):
     seed_claude(home)
     report = install.install("claude-code", env)

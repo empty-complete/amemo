@@ -497,12 +497,13 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
         out.detail = f"extraKnownMarketplaces.amemo: {json.dumps(other, ensure_ascii=False)}"
     plugins = claude_plugins(env)
     try:
-        direct = install.inspect("claude-code", env)
+        direct, own = install.inspect("claude-code", env), install.own_server(env)
     except (OSError, install.InstallError):
-        direct = None
+        direct, own = None, False
     if len({p.get("id") for p in loaded_plugins(plugins)}) > 1:
         out.problems.append("several_plugins")
-    if plugins and direct is not None:
+    # the person's own description: no «Исправить», so «Подключить всё» never replaces it
+    if plugins and direct is not None and not own:
         out.problems.append("plugin_and_direct")
         out.actions.append("fix")
     judged = _judged(plugins)
@@ -513,13 +514,14 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
             out.actions.append("update_plugin")
         return _settle(out, True)
     if direct is not None:
-        out.way = "direct"
+        out.way = "manual" if own else "direct"
         if direct.status == "fail":
             out.state, out.detail, out.fault = "broken", direct.detail, "parts"
-            out.actions.append("fix")
+            if not own:
+                out.actions.append("fix")
         # a working direct installation is connected: moving to the plugin is the person's choice (the plugin has no
         # PreCompact hint and needs GitHub), a separate row action, never part of «Connect all»
-        if release_ref():                     # no release branch yet: the switch could only fail
+        if not own and release_ref():         # no release branch yet: the switch could only fail
             out.actions.append("switch_plugin")
         return _settle(out, True)
     return _settle(out, False)
@@ -1108,10 +1110,7 @@ def _server_of(program: str, env: Mapping[str, str]) -> dict | None:
             platforms.SERVER)
     if lay.opencode_json is not None:
         found = install._opencode_servers(install._load_json(lay.opencode_json, install._read(lay.opencode_json)))
-        entry = found.get(platforms.SERVER)
-        if isinstance(entry, dict) and isinstance(entry.get("command"), list) and entry["command"]:
-            return {"command": entry["command"][0], "args": entry["command"][1:],
-                    "env": entry.get("environment") or {}}
+        return install.opencode_server(found.get(platforms.SERVER))
     return None
 
 

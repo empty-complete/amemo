@@ -294,23 +294,55 @@ def test_a_program_that_refuses_does_not_stop_the_setup(run, env, tmp_path, with
     assert "amemo" in json.loads((home / ".gemini" / "settings.json").read_text(encoding="utf-8"))["mcpServers"]
 
 
-def test_setup_never_connects_a_program_twice(run, env, tmp_path, monkeypatch, without_pg):
-    """Плагин amemo уже в Claude Code и в аккаунте, а в Cursor человек описал amemo сам: второй записи нет нигде."""
-    from amemo.agents import connections, install
+def test_setup_writes_nothing_beside_the_account_plugin_or_the_persons_own_entry(run, env, tmp_path, monkeypatch,
+                                                                                without_pg):
+    """Годный плагин amemo из аккаунта уже и в Claude Code (команды claude нет), и в приложении Claude, а в Cursor и
+    OpenCode человек описал amemo сам: второй записи нет нигде, своя остаётся."""
+    from amemo.agents import cowork, platforms
 
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
     home = Path(env["HOME"])
-    own = json.dumps({"mcpServers": {"amemo": {"command": "my-amemo", "args": ["mcp"]}}})
-    (home / ".cursor").mkdir()
-    (home / ".cursor" / "mcp.json").write_text(own, encoding="utf-8")
-    monkeypatch.setattr(install, "synced_plugin", lambda env: {"id": install.PLUGIN_ID})
-    monkeypatch.setattr(connections, "own_button_only", lambda row, env: row.id == "claude-desktop")
-    monkeypatch.setattr(connections, "connect", lambda program, env, **more: pytest.fail(program))
+    app = home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    own = {home / ".cursor" / "mcp.json": {"mcpServers": {"amemo": {"command": "my-amemo", "args": ["mcp"]}}},
+           home / ".config" / "opencode" / "opencode.json":
+               {"mcp": {"servers": {"amemo": {"type": "remote", "url": "https://amemo.example.org/mcp"}}}}}
+    plugin = home / ".claude" / "plugins" / "synced" / "01abc" / "amemo"
+    files = {**{path: json.dumps(data) for path, data in own.items()},
+             **{plugin / name: text for name, text in cowork.plugin_files().items()}}
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    app.parent.mkdir(parents=True)
     code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--json",
-                         "--agents", "claude-code,claude-desktop,cursor")
+                         "--agents", "claude-code,claude-desktop,cursor,opencode",
+                         extra={"PATH": str(tmp_path / "no-programs"), "XDG_CONFIG_HOME": None,
+                                "OPENCODE_CONFIG_DIR": None, "CLAUDE_CONFIG_DIR": None})
     assert code == 0, out + err
-    assert all(a["ok"] and not a["changed"] for a in json.loads(out)["agents"]), out
-    assert not (home / ".claude.json").exists() and not (home / ".claude" / "settings.json").exists()
-    assert (home / ".cursor" / "mcp.json").read_text(encoding="utf-8") == own
+    assert all(a["ok"] and not a["changed"] and a["notes"] for a in json.loads(out)["agents"]), out
+    assert not app.exists() and not (home / ".claude.json").exists()
+    assert not (home / ".claude" / "settings.json").exists()
+    assert all(json.loads(path.read_text(encoding="utf-8")) == data for path, data in own.items())
+
+
+def test_the_persons_own_entry_in_claude_code_stays_in_the_setup_and_in_every_check_after_it(run, env, tmp_path,
+                                                                                            without_pg):
+    """Claude Code в Windows обращается к amemo в WSL (docs/install-agent.md): ни установка, ни ежечасная сверка
+    приложения не переводят его на новую пустую базу."""
+    config = Path(env["HOME"]) / ".claude.json"
+    own = json.dumps({"mcpServers": {"amemo": {
+        "type": "stdio", "command": "wsl.exe",
+        "args": ["-d", "Ubuntu", "--", "/home/ann/.local/bin/amemo", "mcp", "--agent", "model:claude-code"],
+        "env": {}}}})
+    config.write_text(own, encoding="utf-8")
+    extra = {"PATH": str(tmp_path / "no-programs"), "CLAUDE_CONFIG_DIR": None}
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--json",
+                         "--agents", "claude-code", extra=extra)
+    assert code == 0, out + err
+    done, = json.loads(out)["agents"]
+    assert done["ok"] and not done["changed"] and done["notes"] == ["the amemo entry you wrote yourself stays"]
+    code, out, err = run("install", "claude-code", "--unless-synced", "--json", extra=extra)
+    assert code == 0 and json.loads(out)["changed"] is False, out + err
+    assert config.read_text(encoding="utf-8") == own and not (config.parent / ".claude").exists()
 
 
 def test_the_wizard_offers_the_programs_amemo_connects():

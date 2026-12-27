@@ -161,8 +161,9 @@ def _connect(ctx, name: str):
     """Подключить программу name; ответ — connections.Result, отказ — в нём же.
 
     Claude Code — прямо, а стоит в нём плагин amemo — только плагин (install.prefer_plugin): amemo не окажется там
-    дважды, и GitHub для установки не нужен. Описание amemo, которое человек написал сам, остаётся. Приложению Claude,
-    для которого в аккаунте уже есть плагин amemo, вторая запись не пишется (connections.own_button_only)."""
+    дважды, и GitHub для установки не нужен. Описание amemo, которое человек написал сам, остаётся у любой программы.
+    Приложению Claude, для которого в аккаунте уже есть годный плагин amemo, вторая запись не пишется
+    (connections.own_button_only)."""
     from ...agents import connections, install
 
     env, state = ctx.env, ctx.settings.state
@@ -177,7 +178,7 @@ def _connect(ctx, name: str):
                                   notes=[*report.notes, *report.warnings])
     now = connections.row(connections.BY_ID[name], env)
     if now.way == "manual":
-        return connections.Result(name, True, notes=["the amemo entry you wrote yourself stays"])
+        return connections.Result(name, True, notes=[install.OWN_ENTRY])
     if connections.own_button_only(now, env):
         return connections.Result(name, True, notes=[connections.ACCOUNT_COPY])
     return connections.connect(name, env, state_dir=state)

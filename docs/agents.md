@@ -179,8 +179,8 @@ computers, and an old plugin keeps working with a new amemo.
   Cloud sessions and chat on claude.ai cannot reach this computer; for them there are cloud chats.
 - **Claude Code too.** A plugin on your account also syncs into Claude Code (`amemo@synced` in `claude plugin list`).
   `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
-  removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. The
-  amemo app for Windows does this by itself.
+  removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. An
+  amemo entry you wrote yourself stays, and nothing is added beside it. The amemo app for Windows does this by itself.
 - **Updates and removal.** Moving amemo does not need a new plugin. To replace an old plugin of your Claude account,
   delete it in **Customize → Plugins** first: amemo cannot change your account, and a new file beside the old one makes
   two plugins. Then run `amemo install cowork` and upload the file.

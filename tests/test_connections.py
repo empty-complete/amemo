@@ -147,13 +147,16 @@ def test_codex_single_hand_written_table_is_the_persons_connection(env, home):
     assert config.read_text() == mine
 
 
-def test_a_hand_written_opencode_entry_is_the_persons_connection(env, home):
+@pytest.mark.parametrize("mine", [
+    {"type": "local", "command": ["amemo", "mcp"], "environment": {"AMEMO_DSN": "x"}},
+    {"type": "remote", "url": "https://amemo.example.org/mcp"}])
+def test_a_hand_written_opencode_entry_is_the_persons_connection(env, home, mine):
     config = home / ".config" / "opencode" / "opencode.json"
     config.parent.mkdir(parents=True)
-    mine = {"type": "local", "command": ["amemo", "mcp"], "environment": {"AMEMO_DSN": "x"}}
     config.write_text(json.dumps({"mcp": {"servers": {"amemo": mine}}}), encoding="utf-8")
     row = connections.row(connections.BY_ID["opencode"], env)      # the skills of amemo are missing: no reason to write
-    assert row.way == "manual" and "fix" not in row.actions and "connect" not in row.actions
+    assert row.way == "manual" and row.state == "never_called"
+    assert "fix" not in row.actions and "connect" not in row.actions
     assert all(r.program != "opencode" for r in connections.connect_all(env))
     assert json.loads(config.read_text())["mcp"]["servers"]["amemo"] == mine
 
@@ -283,6 +286,19 @@ def test_without_the_claude_command_the_plugin_is_judged_by_its_files(env, home)
     settings.write_text(json.dumps({**kept, "enabledPlugins": {"amemo@amemo": True}}))  # the one of the catalogue
     assert "plugin_and_direct" in connections.row(code, env).problems
     assert install.prefer_plugin(env)[1] and install.inspect("claude-code", env) is None
+
+
+def test_connect_all_keeps_the_persons_own_claude_code_entry_beside_a_plugin(env, home):
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "01abc" / "amemo", cowork.PLUGIN_API)
+    own = json.dumps({"mcpServers": {"amemo": {"type": "http", "url": "https://amemo.example.org/mcp"}}})
+    (home / ".claude.json").write_text(own)
+    assert "fix" not in connections.row(connections.BY_ID["claude-code"], env).actions
+    assert all(r.program != "claude-code" for r in connections.connect_all(env))
+    shutil.rmtree(home / ".claude" / "plugins")
+    row = connections.row(connections.BY_ID["claude-code"], env)       # the entry alone: described by hand, not a fault
+    assert (row.way, row.state) == ("manual", "never_called") and not {"fix", "switch_plugin"} & set(row.actions)
+    assert all(r.program != "claude-code" for r in connections.connect_all(env))
+    assert (home / ".claude.json").read_text() == own
 
 
 def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the_direct_install(env, home, claude):

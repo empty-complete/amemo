@@ -12,13 +12,15 @@ one program that is the installer wizard, the amemo window and the tray icon.
   folder (8.3 short names for paths outside the ANSI code page) and offers `C:\amemo-data` otherwise.
 - **Programs** (`src-tauri/src/programs.rs`): the wizard offers the programs of Settings → Apps found on this
   computer — Claude Code, Claude, Codex, VS Code, Cursor, OpenCode, Gemini CLI, Kimi Code — and Orca IDE, which has a
-  step of its own. A program connected already is shown as connected. `amemo setup --agents …` connects the ticked
-  ones; one that refuses does not stop the setup, the last screen names it.
+  step of its own. A program connected already, by an amemo entry in its settings or by an amemo plugin (one built
+  before the thin plugin does not count), is shown as connected. `amemo setup --agents …` connects the ticked ones and
+  leaves an entry the person wrote as it is; one that refuses does not stop the setup, the last screen names it.
 - **Claude**: the Claude app gets amemo in its own settings file, so the wizard builds no plugin: a plugin of the
   account beside it would connect amemo twice. `amemo install cowork` still builds the zip for those who want one.
   Claude Code is connected directly. If it has an amemo plugin (from the account, `amemo@synced`, or from the
   marketplace), the app removes the direct install there, and puts it back when the plugin goes away — at start and
-  hourly (`amemo install claude-code --unless-synced`).
+  hourly (`amemo install claude-code --unless-synced`). An amemo entry the person wrote there, for example the one of
+  amemo in WSL, is never replaced by this.
 - **Background** (`src-tauri/src/service.rs`): PostgreSQL (`amemo pg start`) and `amemo serve` run as child processes
   of the app; the window switches to the web UI of the service (`http://127.0.0.1:8767/ui/`) once `/health` answers.
   A service that exits by itself is restarted (more than three times in 10 minutes — an error on the start screen).

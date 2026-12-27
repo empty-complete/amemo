@@ -39,7 +39,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const [dataDir, setDataDir] = useState(defaults.dataDir);
   const [check, setCheck] = useState<FolderCheck | null>(null);
   const [docsDir, setDocsDir] = useState<string | null>(defaults.docsDir);
-  // и те, где amemo уже есть: установка обновит их запись
+  // и те, где amemo уже есть: свою запись установка обновит, описание человека и плагин оставит
   const [agents, setAgents] = useState<AgentId[]>(() => defaults.agents.map((a) => a.id));
   const [progress, setProgress] = useState<Partial<Record<Stage, Progress>>>({});
   const [installState, setInstallState] = useState<InstallState>("idle");
