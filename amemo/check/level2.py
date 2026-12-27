@@ -274,7 +274,7 @@ class _Level2:
 
     def may_read(self, src: dict) -> bool:
         """Текст документа в ответе сверки: человеку; программе — у файла под папкой документов или с галочкой
-        «Для AI» (раздел 11.2)."""
+        «Для агентов» (раздел 11.2)."""
         if (self.agent or "").startswith("person:"):
             return True
         try:
@@ -286,7 +286,7 @@ class _Level2:
         return objects.agents_allowed(self.conn, object_id)
 
     def agent_path(self, source: dict, path: str, where: str) -> dict | None:
-        """Абсолютный путь от программы (раздел 6.12): место, которое добавил человек, у документа с галочкой «Для AI»;
+        """Абсолютный путь от программы (раздел 6.12): место от человека, у документа с галочкой «Для агентов»;
         иначе отказ add_in_amemo и строка запроса человеку (только местная сессия, только документный тип). Файл до
         ответа человека не открывается."""
         found = file_requests.place_for_agent(self.conn, path)
@@ -483,7 +483,7 @@ class _Level2:
                          anchor=v.anchor, page=v.page, score=round(v.score, 1))
             else:
                 # the check does not retell the document (literature 11.2, П11.10): a program reading a document
-                # without «Для AI» gets the verdict and the page, no text of it
+                # without «Для агентов» gets the verdict and the page, no text of it
                 self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
                          f"The quote is found only approximately (similarity {v.score:.0f}%) on page {v.page}",
                          page=v.page, score=round(v.score, 1))

@@ -196,7 +196,7 @@ function CrystalList() {
                   <span className="cryrow__name" title={c.name}>
                     {c.name}
                   </span>
-                  {/* a badge goes when the crystal's own name already says it («Основной», «От AI») */}
+                  {/* a badge goes when the crystal's own name already says it («Основной», «От агентов») */}
                   {c.main && t("crystals.main_badge").toLocaleLowerCase() !== c.name.toLocaleLowerCase() && (
                     <span className="cryrow__badge">{t("crystals.main_badge")}</span>
                   )}

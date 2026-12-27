@@ -1,4 +1,4 @@
-// The author of a version dot or line: the person's name (or «вы»), with the «AI» bubble when an agent wrote for them.
+// The author of a version dot or line: the person's name (or «вы»), with the «агент» bubble when an agent wrote for them.
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { Author } from "../../ui/Author";

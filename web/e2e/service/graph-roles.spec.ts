@@ -138,7 +138,7 @@ for (const scheme of ["light", "dark"] as const) {
       contentType: "image/png",
     });
 
-    // Home: the author dropdown dims the same full map; the sample's model facts are «AI»
+    // Home: the author dropdown dims the same full map; the sample's model facts are «Агенты»
     await page.goto("./?view=map");
     const app = page.getByRole("application");
     await expect(app.locator("canvas").first()).toBeVisible();

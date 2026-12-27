@@ -16,7 +16,7 @@ const hit = (i: number, author: string) => ({
   author,
 });
 
-test("one author dropdown «Все / Я / AI / Каталист»; changing it keeps the query", async () => {
+test("one author dropdown «Все / Я / Агенты / Каталист»; changing it keeps the query", async () => {
   const { router } = await renderWithApp(
     <SearchResults params={p("погрешность")} />,
     "/search?q=погрешность",
@@ -25,7 +25,7 @@ test("one author dropdown «Все / Я / AI / Каталист»; changing it k
   expect(screen.queryAllByRole("radio")).toEqual([]);
   expect(scope).toHaveTextContent("Все");
   await userEvent.click(scope);
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Все", "Я", "AI", "Каталист"]);
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Все", "Я", "Агенты", "Каталист"]);
   await userEvent.click(screen.getByRole("option", { name: "Каталист" }));
   await waitFor(() =>
     expect(router.state.location.search).toMatchObject({ q: "погрешность", author: "keeper" }),
@@ -46,7 +46,7 @@ test("the scope goes to the service, and each row names its author", async () =>
   expect(asked).toEqual(["mine"]);
   expect(rows.map((r) => r.querySelector(".search-author")?.textContent)).toEqual([
     "Моя",
-    "AI",
+    "Агент",
     "Каталист",
     "Другой человек",
     "Автор неизвестен",
@@ -97,7 +97,7 @@ test("empty Mine offers to search the whole base with the same query", async () 
 test("an older «ai» address stays readable in the dropdown", async () => {
   await renderWithApp(<SearchResults params={p("погрешность", "ai")} />, "/search?q=погрешность&author=ai");
   const scope = await screen.findByRole("button", { name: /Чьи записи/ });
-  expect(scope).toHaveTextContent("AI и Каталист");
+  expect(scope).toHaveTextContent("Агенты и Каталист");
   await userEvent.click(scope);
-  expect(screen.getByRole("option", { name: "AI и Каталист" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "Агенты и Каталист" })).toBeInTheDocument();
 });

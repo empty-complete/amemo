@@ -78,7 +78,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # far_page holds the opened records of a crystal kept in brief — the text of others, never in a backup
     "atom_family": (LOCAL, None), "far_page": (LOCAL, None),
     # files in place (literature, 0070): places of files, copies, facts read from the bytes, held files, equal texts,
-    # the box «Для AI», requests for a file, works with a count — this computer only, rows of the backup, never sent;
+    # the box «Для агентов», requests for a file, works with a count — this computer only, in the backup, never sent;
     # object_text is no longer a cache that is built again: it is kept here and guarded (amemo_text_guard)
     "object_place": (LOCAL, None), "object_copy": (LOCAL, None), "object_facts": (LOCAL, None),
     "object_held": (LOCAL, None), "object_text_equal": (LOCAL, None), "object_agents": (LOCAL, None),

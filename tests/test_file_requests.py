@@ -64,7 +64,7 @@ def test_p6_26_a_program_asks_the_person_adds_and_the_path_then_resolves(start, 
     assert kb.execute("SELECT 1 FROM object_agents WHERE object_id = %s", (one["id"],)).fetchone()
     assert client.get(f"{V1}/documents/requests").json()["items"] == []
 
-    after = _cite(kb, store, docs, paper)                   # the place of the person with «Для AI» resolves
+    after = _cite(kb, store, docs, paper)                   # the place of the person with «Для агентов» resolves
     assert "add_in_amemo" not in _codes(after), after.report["issues"]
 
 

@@ -1,5 +1,5 @@
 // The block «Файл» on the page of a document (literature, lit-6): what the file is (type, pages, size), «Открыть»,
-// «В папке» in the desktop app (the service finds the file at its place and hands it over by a ticket), «Для AI» (the
+// «В папке» in the desktop app (the service finds the file at its place and hands it over by a ticket), «Для агентов» (the
 // box object_agents: programs read a file the person added from their own folder only while it is ticked) and under
 // «Ещё» the fingerprint and «Забыть текст» (lit-11: the text of pages goes for good, quotes stay). A file from Zotero
 // (lit-35) has «В Zotero» (zotero://select opens its item in Zotero) and, while the item lies in Zotero's trash, the

@@ -143,7 +143,7 @@ other records.
   connection to the service was lost, the thought stays in Library → **Drafts**.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
-  the map picks one crystal or **All crystals**. New records go to **Inbox**, AI records to **From AI**.
+  the map picks one crystal or **All crystals**. New records go to **Inbox**, agents' records to **From agents**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
   of an Obsidian folder stay where they lie.
@@ -248,7 +248,7 @@ address on the internet. **Allow access** in Settings → Apps → Cloud chats g
 [Tailscale](https://tailscale.com/) account; your own HTTPS address works too. **Add to Claude** opens Claude with the
 name and the address filled in; **Open ChatGPT** copies the address and opens the page to paste it into; for another
 chat press **Connect a chat** and copy the address. When the chat asks for access, allow it in Settings → Apps and type
-the code from amemo on the sign-in page. A chat you allow reads and writes in every crystal that is open to AI; you can
+the code from amemo on the sign-in page. A chat you allow reads and writes in every crystal that is open to agents; you can
 let it only read or untick crystals, then or later. Access is off by default. A chat works while the computer is on and
 amemo is running. ChatGPT has not been tried on a real account yet.
 

@@ -87,7 +87,7 @@ def test_an_administrator_device_invitation_closes_the_earlier_computers(kb):
 def test_the_token_for_ai_is_a_device_of_its_own_and_counts_to_ten(kb):
     w = world(kb)
     made = team.agent_token(kb, w["member"], "Claude", token=w["member_token"])
-    assert made["device"] == "AI · Claude" and made["token"].startswith(team.TOKEN_PREFIX)
+    assert made["device"] == "Agent · Claude" and made["token"].startswith(team.TOKEN_PREFIX)
     principal = team.authenticate(kb, made["token"])
     assert principal.agent_token is True and principal.person == w["member"]
     listed = {t["id"]: t for t in team.tokens(kb, person=w["member"])["tokens"]}

@@ -1,5 +1,5 @@
 // lit-16: a program cited a file by an absolute path outside the documents folder (literature 6.12). «Документы» show
-// «AI просит: paper.pdf» with the full path; «Добавить» adds the file, «Нет» closes the other request, nothing else.
+// «Агент просит: paper.pdf» with the full path; «Добавить» adds the file, «Нет» closes the other request, nothing else.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,12 +24,12 @@ test("a request of a program is answered with «Добавить» and «Нет�
   );
   await page.goto("./documents");
   const line = page.getByRole("region", { name: "Запросы файлов" });
-  await expect(line.getByText("AI просит: paper.pdf")).toBeVisible();
+  await expect(line.getByText("Агент просит: paper.pdf")).toBeVisible();
   await expect(line.getByText(wanted)).toBeVisible();
 
   const first = line.locator(".docs-request__item", { hasText: "paper.pdf" });
   await first.getByRole("button", { name: "Добавить" }).click();
-  await expect(line.getByText("AI просит: paper.pdf")).toHaveCount(0);
+  await expect(line.getByText("Агент просит: paper.pdf")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "paper", exact: true })).toBeVisible();
 
   await line

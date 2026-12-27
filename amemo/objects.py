@@ -911,7 +911,8 @@ def add_zotero_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *,
 def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     """Правило 4 раздела 6.2: содержимое, текст и лист этого файла — только человеку. Личная база; файл человек
     добавил не из папки документов (место, которое записал человек, или место Zotero, и ни одного пути в папке
-    документов); галочки «Для AI» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) — как раньше: False."""
+    документов); галочки «Для агентов» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) —
+    как раньше: False."""
     try:
         object_id = object_uuid(object_id)
     except ValueError:
@@ -919,7 +920,7 @@ def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     if _team_server(conn) or conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is None:
         return False
     row = conn.execute(
-        # a file from Zotero is the person's as well (9.4, 11.2): programs read it only with «Для AI»; a Zotero place
+        # a file from Zotero is the person's as well (9.4, 11.2): programs read it only with «Для агентов»; a place
         # found by md5 for a file of the exchange or a kept attachment does not close it
         "SELECT EXISTS (SELECT 1 FROM object_place WHERE object_id = %s AND (kind = 'path' "
         "AND starts_with(coalesce(added_by, ''), 'person:') OR kind = 'zotero' "
@@ -931,7 +932,7 @@ def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
 
 
 def set_agents(conn: psycopg.Connection, object_id: uuid.UUID | str, allowed: bool, *, by: str) -> bool:
-    """Галочка «Для AI» у документа: строка object_agents есть — программы читают его файл. Вернуть новое значение."""
+    """Галочка «Для агентов» у документа: строка object_agents есть — программы читают файл. Вернуть новое значение."""
     object_id = object_uuid(object_id)
     with conn.transaction():
         if conn.execute("SELECT 1 FROM object WHERE id = %s AND kind = 'file'", (object_id,)).fetchone() is None:

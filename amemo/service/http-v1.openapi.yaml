@@ -572,7 +572,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/requests/{id}/accept:
     post:
-      summary: "«Добавить»: the file is added as by «Добавить» of the person and its document gets «Для AI». A file that cannot be added keeps the request open; the refusal names why (path_not_found, path_not_document, …)"
+      summary: "«Добавить»: the file is added as by «Добавить» of the person and its document gets «Для агентов». A file that cannot be added keeps the request open; the refusal names why (path_not_found, path_not_document, …)"
       operationId: documentRequestAccept
       tags: [maintenance]
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
@@ -2895,7 +2895,7 @@ paths:
     post:
       tags: [write]
       operationId: crystalDefaultNames
-      summary: "The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От AI», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server"
+      summary: "The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От агентов», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, additionalProperties: false, required: [lang], properties: { lang: { type: string, enum: [ru, en] } } } } }
@@ -3497,7 +3497,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/agents:
     put:
-      summary: "The box «For AI» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4)"
+      summary: "The box «For agents» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4)"
       operationId: objectAgents
       tags: [maintenance]
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]
@@ -5429,7 +5429,7 @@ paths:
     post:
       tags: [team]
       operationId: createTeamAgentToken
-      summary: "«Токен для AI»: a token of the person's agent; every request with it is a model, so every person-only route answers 403. At most 10 live ones (429 too_many). The token is in the answer once. The person (not a model, not an agent token)"
+      summary: "«Токен для агента»: a token of the person's agent; every request with it is a model, so every person-only route answers 403. At most 10 live ones (429 too_many). The token is in the answer once. The person (not a model, not an agent token)"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TeamAgentTokenAsk" } } }
@@ -6533,7 +6533,7 @@ paths:
     post:
       tags: [team]
       operationId: createRemoteTeamAgentToken
-      summary: "POST /team/tokens of the team server («Токен для AI»); the token is in the answer once and is not stored here. Only a person. Off on a team server"
+      summary: "POST /team/tokens of the team server («Токен для агента»); the token is in the answer once and is not stored here. Only a person. Off on a team server"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TeamAgentTokenAsk" } } }
@@ -9944,7 +9944,7 @@ components:
       additionalProperties: false
       properties:
         agent: { type: boolean, enum: [true] }
-        name: { type: string, minLength: 1, maxLength: 60, description: "The client, as the list shows it: «AI · Claude»" }
+        name: { type: string, minLength: 1, maxLength: 60, description: "The client, as the list shows it: «Agent · Claude»" }
 
     TeamAgentToken:
       type: object
@@ -9953,7 +9953,7 @@ components:
         token: { type: string, description: "Bearer token of the agent; shown once" }
         token_id: { type: string, format: uuid }
         name: { type: string }
-        device: { type: string, description: "«AI · <name>»" }
+        device: { type: string, description: "«Agent · <name>»" }
 
     TeamToken:
       type: object
@@ -9967,7 +9967,7 @@ components:
         revoked_at: { type: [string, "null"], format: date-time }
         via: { type: [string, "null"], format: uuid, description: "The token this one came from (it made the invitation this one joined by); absent from older servers" }
         key: { type: [string, "null"], description: "The id of the computer's key, when it joined by key" }
-        agent: { type: boolean, description: "A token of the person's agent («AI · Claude»)" }
+        agent: { type: boolean, description: "A token of the person's agent («Agent · Claude»)" }
         closed: { type: boolean, description: "Revoked by another token or by an administrator" }
         current:
           type: boolean
@@ -11347,7 +11347,7 @@ components:
         pages: { type: [integer, "null"], description: "Число страниц из кэша текста; null, пока текст не извлекался" }
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
         cited_by: { type: array, items: { $ref: "#/components/schemas/ObjectCitation" } }
-        agents: { type: boolean, description: "У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки" }
+        agents: { type: boolean, description: "У файла: галочка «Для агентов» (lit-6) — программы читают файл, который человек добавил из своей папки" }
         back: { type: integer, minimum: 1, description: "The last version is not found, and this earlier version was put back at its path (documents-pages-6): the block «Файл» and the page of the file show it. Absent — the last version stands for the file" }
         cloud:
           type: object

@@ -184,7 +184,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     // Arrow navigation can pan the camera to a neighbour; another author scope fits its own records again.
     await map.press("Escape");
-    await pickAuthor(page, "AI");
+    await pickAuthor(page, "Агенты");
     await expect(page).toHaveURL(/author=agents/);
     expect(await hidden(page)).toEqual(
       nodes

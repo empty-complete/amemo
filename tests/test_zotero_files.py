@@ -207,7 +207,7 @@ def test_switched_off_zotero_is_not_asked_where_the_file_is(kb, store, docs, zot
 
 def test_a_file_from_zotero_is_read_by_programs_only_with_the_box_for_ai(kb, store, docs, zotero):
     """zotero-2: a file read from Zotero had no place of the person, so programs read its text and bytes without the
-    box «Для AI»."""
+    box «Для агентов»."""
     read_all(kb, store, docs, zotero)
     object_id, _, _ = version_of(kb, FILE)
     assert objects.person_only(kb, object_id) is True
@@ -369,7 +369,7 @@ def test_open_on_the_card_goes_through_the_service_for_the_person_only(start, kb
 
 def test_p11_2_the_tool_reads_a_file_of_zotero_only_with_the_box_keeps_nothing_and_names_no_path(
         kb, store, docs, zotero, monkeypatch):
-    """lit-34a joins: amemo_document gives the pages of a file from Zotero only with «Для AI», reads them for the call
+    """lit-34a joins: amemo_document gives pages of a file from Zotero only with «Для агентов», reads them for the call
     (object_text stays empty), never a path or a highlight; Zotero closed and the file gone — text_unavailable."""
     import json
 

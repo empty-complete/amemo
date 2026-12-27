@@ -1,4 +1,4 @@
-// The author scope «Все / Я / AI / Каталист» (spec 2026-12-10, item 14): one control for the map header,
+// The author scope «Все / Я / Агенты / Каталист» (spec 2026-12-10, item 14): one control for the map header,
 // the search results and the side panel's foot, the same React Aria menu as the crystal switcher (ui/PillMenu). A
 // chosen scope other than «Все» is marked like an active filter. In the side panel it is an icon button whose name
 // and tooltip say the choice («Чьи записи: Все»); its menu opens upwards.
@@ -24,7 +24,7 @@ export function ScopeSelect({
   icon?: boolean;
 }) {
   const { t } = useTranslation();
-  // «AI и Каталист» (ai) from an older address stays readable until another scope is chosen
+  // «Агенты и Каталист» (ai) from an older address stays readable until another scope is chosen
   const choices: readonly Scope[] = value === "ai" ? [...SCOPE_CHOICES, "ai"] : SCOPE_CHOICES;
   const items = choices.map((scope) => ({ id: scope, name: t(`search.scope_${scope}`) }));
   const current = t(`search.scope_${value}`);

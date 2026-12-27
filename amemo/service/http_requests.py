@@ -2,7 +2,7 @@
 
 GET /documents/requests — открытые запросы для верхней строки «Документов»: имя файла, полный путь, имя программы;
 POST /documents/requests/{id}/accept — «Добавить»: файл добавляется, как «Добавить» человека, и документ получает
-галочку «Для AI»; POST /documents/requests/{id}/decline — «Нет». Только человек своей службы; на сервере команды
+галочку «Для агентов»; POST /documents/requests/{id}/decline — «Нет». Только человек своей службы; на сервере команды
 адресов нет (403 unavailable)."""
 from __future__ import annotations
 

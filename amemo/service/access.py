@@ -194,7 +194,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/documents/types"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/proposals"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("proposals/accept", "proposals/decline", "status", "cards",
                                                          "remove")},
-    # «Добавить» и «Для AI» (lit-6): путь или билет окна выбора — только человек своей службы; на сервере команды нет
+    # «Добавить» и «Для агентов» (lit-6): путь или билет окна — только человек своей службы; на сервере команды нет
     ("POST", f"{V}/documents/add"): OWN, ("PUT", f"{V}/objects/{{id}}/agents"): OWN,
     # работы со счётом (lit-7): папка документов и другие; на сервере команды нет
     ("GET", f"{V}/documents/jobs"): OWN, ("POST", f"{V}/documents/jobs/{{id:uuid}}/stop"): OWN,

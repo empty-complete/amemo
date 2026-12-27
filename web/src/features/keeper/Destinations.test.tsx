@@ -11,7 +11,7 @@ test("память Каталиста — строка без выбора; дв
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })));
   await renderWithApp(<Destinations scope={["destinations-test"]} />);
   expect(await screen.findByRole("button", { name: /Ваши новые записи$/ })).toBeInTheDocument();
-  expect(selectTrigger("Записи AI")).toBeInTheDocument();
+  expect(selectTrigger("Записи агентов")).toBeInTheDocument();
   expect(screen.getByText("Память Каталиста")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Память Каталиста$/ })).toBeNull();
   // the app's select: its trigger opens a list box

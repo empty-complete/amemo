@@ -29,7 +29,7 @@
         "more": "More",
         "open": "Open",
         "reveal": "In folder",
-        "ai": "For AI",
+        "ai": "For agents",
         "forget": "Forget text",
         "locate": "Locate",
         "find": "Find",
@@ -173,7 +173,7 @@
         "zotero": "Zotero",
         "import": "Import",
         "service": "Network",
-        "agent": "AI",
+        "agent": "Agent",
         "pattern": "Pattern",
         "file": "File"
       }
@@ -256,7 +256,7 @@
     "request": {
       "title": "File requests",
       "named": "{{client}} asks for: {{name}}",
-      "unnamed": "AI asks for: {{name}}",
+      "unnamed": "Agent asks for: {{name}}",
       "do": {
         "add": "Add",
         "no": "No"

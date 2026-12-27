@@ -29,7 +29,7 @@ export function MapCard({
   onFollow: (id: string) => void;
   onAround?: (id: string) => void;
   floating?: boolean;
-  /** Author scope of the map (All / Mine / AI): the role is counted in it. */
+  /** Author scope of the map (All / Mine / Agents): the role is counted in it. */
   authorScope?: AuthorScope;
 }) {
   const { t, i18n } = useTranslation();

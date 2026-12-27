@@ -4082,7 +4082,7 @@ const scenes = {
     await row.locator(".vsum__run").waitFor();
     await shot(page, "65-versions-summary-running");
   },
-  // 66. one way to show an author: a person, her agent (the «AI» bubble), a model alone and the Catalyst side by side
+  // 66. one way to show an author: a person, her agent (the «агент» bubble), a model alone and the Catalyst side by side
   async "66-authors"(page) {
     const at = (h) => new Date(Date.now() - h * 3600_000).toISOString();
     const anna = { uid: "0193b7c2-0000-7000-8000-00000000a001", name: "Анна" };
@@ -4216,7 +4216,7 @@ const scenes = {
       sections: await page.locator(".setview__sec").allTextContents(),
     });
   },
-  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, «Токен для AI» показан один раз
+  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, «Токен для агента» показан один раз
   async "90-team-invites"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     await page.route(
@@ -4229,7 +4229,7 @@ const scenes = {
                 token: "amt_Q2xhdWRlLXRva2VuLXNob3duLW9uY2UtZm9yLXJldmlldw",
                 token_id: "0193b7c2-0000-7000-8000-00000000d009",
                 name: "Claude",
-                device: "AI · Claude",
+                device: "Agent · Claude",
               },
               201,
             )
@@ -5473,7 +5473,7 @@ const scenes = {
             before: "",
             after: finding.claim,
             destination: "0193b7c2-0000-7000-8000-0000000000c2",
-            destination_name: "От AI",
+            destination_name: "От агентов",
             dependencies: kept,
             links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
             kinds: ["note", "question"],
@@ -5503,7 +5503,7 @@ const scenes = {
     await card.locator(".uifold__trigger").first().click();
     await card.getByRole("button", { name: t("dialogue.create") }).click();
     const offer = card.locator(".cat-finding__offer");
-    await offer.getByText("От AI").waitFor();
+    await offer.getByText("От агентов").waitFor();
     await offer.scrollIntoViewIfNeeded();
     await shot(page, "80-catalyst-offer", { offer: await box(offer) });
     await offer.getByText(real[1].label).click();

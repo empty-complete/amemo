@@ -30,6 +30,7 @@ import {
   AiToken,
   CopyOf,
   DeviceFor,
+  deviceName,
   InvitedBy,
   inUse,
   limitError,
@@ -437,7 +438,7 @@ function Devices({
               <span className="teamrow__main">
                 <span className="teamrow__who">
                   <Icon name={tokenIcon(tk)} data-icon={tokenIcon(tk)} />
-                  <span className="teamrow__name">{tk.device}</span>
+                  <span className="teamrow__name">{deviceName(tk, t)}</span>
                 </span>
                 <span className="teamrow__meta">
                   {tk.last_used_at ? (
@@ -452,7 +453,7 @@ function Devices({
               <span className="cryrow__acts">
                 <IconButton
                   icon="cross"
-                  label={`${t("team.section.revoke")}: ${tk.device}`}
+                  label={`${t("team.section.revoke")}: ${deviceName(tk, t)}`}
                   onPress={() => setRevoking(tk)}
                 />
               </span>
@@ -468,7 +469,7 @@ function Devices({
           token={revoking}
           tokens={tokens}
           current={current}
-          title={t("team.section.revoke_title", { device: revoking.device })}
+          title={t("team.section.revoke_title", { device: deviceName(revoking, t) })}
           text={t("team.section.revoke_text")}
           extra={revoking.id === device || revoking.current ? t("team.section.revoke_this") : undefined}
           onClose={() => setRevoking(null)}

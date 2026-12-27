@@ -1,9 +1,10 @@
 // «Токены» и «Кто приглашает» in «Команда» (spec 2026-12-24-amemo-crystal-access-design, «Команда», «Токены»,
-// «Кто приглашает»): the token for AI, «Приглашают: администраторы / все», the people a member invited, removal with
+// «Кто приглашает»): the token for an agent, «Приглашают: администраторы / все», the people a member invited, removal with
 // those who joined within 7 days and a device invitation that closes the earlier computers. An older server has no
 // /team/settings: instead of the new buttons the section says «Сервер старее.» once.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
@@ -27,7 +28,7 @@ import { Confirm } from "./Confirm";
 import { CHAIN_NAMES, chainOf } from "./chain";
 import { roleName, teamError } from "./words";
 
-/** The clients a token for AI is named after: «AI · Claude» in the list. Product names, not words. */
+/** The clients a token for an agent is named after: «Агент · Claude» in the list. Product names, not words. */
 const CLIENTS = ["Claude", "Codex", "OpenCode", "Antigravity"];
 
 const settingsKey = (place: TeamPlace) => [
@@ -159,7 +160,7 @@ export function rolesUpTo(role: TeamRole | null): TeamRole[] {
   return role ? all.slice(0, all.indexOf(role) + 1) : [];
 }
 
-/** «Токен для AI»: a token of one's agent, shown once with «Скопировать». */
+/** «Токен для агента»: a token of one's agent, shown once with «Скопировать». */
 export function AiToken({ api, onMade }: { api: TeamInvitesApi; onMade: () => void }) {
   const { t } = useTranslation();
   const { copy, message } = useCopy(t("record.copy_failed"));
@@ -189,7 +190,7 @@ export function AiToken({ api, onMade }: { api: TeamInvitesApi; onMade: () => vo
     <div className="teamsec__add">
       {made ? (
         <div className="teammade" role="status">
-          <span className="teammade__label">{made.device}</span>
+          <span className="teammade__label">{t("team.section.agent_device", { client: made.name })}</span>
           <span className="teammade__row">
             <code className="teammade__value">{made.token}</code>
             <IconButton
@@ -350,7 +351,7 @@ export function CloseEarlier({
   if (tokens.length === 0) return null;
   const names = tokens
     .filter((tk) => !off.has(tk.id))
-    .map((tk) => tk.device)
+    .map((tk) => deviceName(tk, t))
     .join(", ");
   return (
     <fieldset className="teamsec__close" aria-label={t("team.section.close_earlier", { names })}>
@@ -366,7 +367,7 @@ export function CloseEarlier({
             onChange(next);
           }}
         >
-          {tk.device}
+          {deviceName(tk, t)}
         </Check>
       ))}
     </fieldset>
@@ -454,7 +455,7 @@ export function DeviceFor({
   );
 }
 
-/** What came from this computer, by via: its devices and tokens for AI, then theirs — one person's live tokens, never
+/** What came from this computer, by via: its devices and tokens for agents, then theirs — one person's live tokens, never
  *  the computer or browser in use. current undefined — the page cannot tell which one is in use (an older server):
  *  then nothing is offered, since any of them may be it. */
 export function issuedFrom(
@@ -536,7 +537,7 @@ export function RevokeDevice({
                 setOff(next);
               }}
             >
-              {tk.device}
+              {deviceName(tk, t)}
             </Check>
           ))}
         </fieldset>
@@ -545,8 +546,13 @@ export function RevokeDevice({
   );
 }
 
-/** A token for AI and a device look different by what the server says (agent), not by the name. */
+/** A token for an agent and a device look different by what the server says (agent), not by the name. */
 export const tokenIcon = (tk: TeamToken) => (tk.agent ? "agent" : "device");
+
+/** The name in the list: a token of an agent by its client in the language of the screen (the server writes «Agent ·
+ *  Claude», before 0.1.0a20 «AI · Claude»), a computer or a phone as it named itself. */
+export const deviceName = (tk: TeamToken, t: TFunction) =>
+  tk.agent ? t("team.section.agent_device", { client: tk.device.replace(/^(AI|Agent) · /, "") }) : tk.device;
 
 /** The token in use in a list: the one the server marks current, else this computer's own; undefined — the page
  *  cannot tell (a server before the mark). */

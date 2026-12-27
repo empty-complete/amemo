@@ -77,7 +77,7 @@
     "project_replace": "Заменить",
     "project_bound": "Привязано к «{{name}}».",
     "project_unbind": "Отвязать",
-    "project_unbind_confirm": "Удалить .amemo.toml? AI будет писать в свой кристалл по умолчанию.",
+    "project_unbind_confirm": "Удалить .amemo.toml? Агент будет писать в свой кристалл по умолчанию.",
     "project_unbound": "Папка отвязана.",
     "project_untrusted": "Доверие снято. Файл привязки к другому кристаллу остался.",
     "project_cancel": "Отмена",

@@ -248,7 +248,7 @@ export function MemoryMap(props: MemoryMapProps) {
     () => (model ? dimmed(model, props.filter ?? NO_FILTER) : new Set<string>()),
     [model, props.filter],
   );
-  // All / Mine / AI: a separate visibility filter, not dimming. Hidden records keep their place in the layout.
+  // All / Mine / Agents: a separate visibility filter, not dimming. Hidden records keep their place in the layout.
   const hidden = useMemo(
     () => (model ? authorHidden(model, props.author ?? "all") : new Set<string>()),
     [model, props.author],

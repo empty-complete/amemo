@@ -208,7 +208,7 @@ export function effortTitle(effort: string | null | undefined): string {
   return known[effort.toLowerCase()] ?? effort;
 }
 
-/** What wrote, for the «AI» bubble: the model with its effort («Opus 5.6 XHigh»); without a model, the client
+/** What wrote, for the «агент» bubble: the model with its effort («Opus 5.6 XHigh»); without a model, the client
  * («Claude Code»). */
 export function writerTitle(agent: string | null | undefined, model?: string | null, effort?: string | null) {
   if (model) return [modelTitle(model), effortTitle(effort)].filter(Boolean).join(" ");

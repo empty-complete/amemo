@@ -11,7 +11,7 @@ OWNER = "person:ann"
 def test_personal_upgrade_preserves_existing_names_notes_and_main(pg, migrations_before):
     with migrations_before("0046_catalyst_memory.sql"):
         db.prepare(pg)
-        legacy = crystals.create(pg, "От AI", agent=OWNER)["id"]
+        legacy = crystals.create(pg, "От агентов", agent=OWNER)["id"]
         db.set_base_name(pg, "Моя библиотека")
         old = records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"ru": "Старая запись"}})],
                              agent=OWNER).revisions[0].record_id
@@ -19,7 +19,7 @@ def test_personal_upgrade_preserves_existing_names_notes_and_main(pg, migrations
     roles = destinations.assignments(pg, OWNER)
     assert len(set(roles.values())) == 3 and set(roles) == set(destinations.NAMES)
     assert uuid.UUID(legacy) not in roles.values() and crystals.main_id(pg) not in roles.values()
-    assert crystals.get(pg, roles["agent_inbox"])["name"] == "От AI (2)"
+    assert crystals.get(pg, roles["agent_inbox"])["name"] == "От агентов (2)"
     crystals.rename(pg, roles["agent_inbox"], "Ассистенты", agent=OWNER)
     db.prepare(pg, owner=OWNER)
     assert destinations.assignments(pg, OWNER) == roles

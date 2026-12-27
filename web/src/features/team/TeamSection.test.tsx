@@ -120,14 +120,14 @@ test("an administrator sets «Приглашают» and opens «Журнал» 
   expect(await screen.findByRole("region", { name: W.log })).toBeInTheDocument();
 });
 
-test("«Токен для AI» is shown once with «Скопировать»", async () => {
+test("«Токен для агента» is shown once with «Скопировать»", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   await admin();
   await user.click(await screen.findByRole("button", { name: new RegExp(W.ai_token) }));
   await user.click(await screen.findByRole("option", { name: "Claude" }));
   const shown = await screen.findByRole("status");
-  expect(shown).toHaveTextContent("AI · Claude");
+  expect(shown).toHaveTextContent("Агент · Claude");
   expect(shown).toHaveTextContent("amt_mock-token-for-ai");
   expect(within(shown).getByRole("button", { name: W.copy })).toBeInTheDocument();
 });

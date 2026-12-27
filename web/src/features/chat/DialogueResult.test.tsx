@@ -208,7 +208,7 @@ test("предложение называет кристалл, показыва
         before: "",
         after: finding.claim,
         destination: "0193b7c2-0000-7000-8000-0000000000c2",
-        destination_name: "От AI",
+        destination_name: "От агентов",
         dependencies: kept,
         links: [
           { ref: morning, title: "Утренний замер", kept: kept.includes(morning) },
@@ -224,7 +224,7 @@ test("предложение называет кристалл, показыва
   await user.click(await screen.findByText("Действия с выводом"));
   await user.click(screen.getByRole("button", { name: "Новая запись" }));
   // only the name of the crystal, never its id
-  expect(await screen.findByText(/От AI/)).toBeInTheDocument();
+  expect(await screen.findByText(/От агентов/)).toBeInTheDocument();
   expect(document.body.textContent).not.toContain("0000000000c2");
   const links = screen.getByRole("list", { name: "Связи" });
   expect(within(links).getByRole("checkbox", { name: "Утренний замер" })).toBeChecked();

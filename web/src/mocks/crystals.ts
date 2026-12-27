@@ -62,7 +62,7 @@ const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
 
 const PURPOSES = ["inbox", "agent_inbox", "catalyst"] as const;
-const NAMES = { inbox: "Входящие", agent_inbox: "От AI", catalyst: "Каталист" } as const;
+const NAMES = { inbox: "Входящие", agent_inbox: "От агентов", catalyst: "Каталист" } as const;
 // like destinations.ensure: the first read creates every missing destination crystal, so all three are listed
 const destinations = () => {
   for (const purpose of PURPOSES)
@@ -170,8 +170,8 @@ export const handlersCrystals = [
   http.post("/api/v1/crystals/defaults", async ({ request }) => {
     const { lang } = (await request.json()) as { lang?: string };
     const names: Record<string, Record<string, string>> = {
-      ru: { Main: "Основной", Inbox: "Входящие", "From AI": "От AI", Catalyst: "Каталист" },
-      en: { Основной: "Main", Входящие: "Inbox", "От AI": "From AI", Каталист: "Catalyst" },
+      ru: { Main: "Основной", Inbox: "Входящие", "From agents": "От агентов", Catalyst: "Каталист" },
+      en: { Основной: "Main", Входящие: "Inbox", "От агентов": "From agents", Каталист: "Catalyst" },
     };
     const table = names[lang ?? ""];
     if (!table) return problem(400, "bad_request", "lang: ru or en");

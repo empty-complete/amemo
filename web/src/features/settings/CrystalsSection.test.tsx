@@ -241,7 +241,7 @@ test("a purpose badge that repeats the crystal's name is not shown; another name
   db.crystals.push(
     {
       id: "0193b7c2-0000-7000-8000-00000000c0a1",
-      name: "От AI",
+      name: "От агентов",
       main: false,
       purpose: "agent_inbox",
       created_at: at,
@@ -258,6 +258,6 @@ test("a purpose badge that repeats the crystal's name is not shown; another name
   await waitFor(() => expect(rows().length).toBeGreaterThan(2));
   const row = (name: string) =>
     rows().find((li) => li.querySelector(".cryrow__name")?.textContent === name) as HTMLElement;
-  expect(row("От AI").querySelector(".cryrow__badge")).toBeNull();
+  expect(row("От агентов").querySelector(".cryrow__badge")).toBeNull();
   expect(row("Почта")).toHaveTextContent("ваши записи");
 });

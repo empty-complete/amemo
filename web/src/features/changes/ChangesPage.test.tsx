@@ -13,23 +13,23 @@ test("лента по дням: сегодня сверху; каждая стр
   expect(within(today).getByText("Вы добавили связь «см. также»")).toBeInTheDocument();
   expect(within(today).getByText("Вы приняли правку")).toBeInTheDocument();
   const yesterday = screen.getByRole("region", { name: "Вчера" });
-  // an agent's name carries the «AI» bubble; the words read out name the agent
+  // an agent's name carries the «агент» bubble; the words read out name the agent
   const spoken = [...yesterday.querySelectorAll(".ev__what")].map((el) => {
     const c = el.cloneNode(true) as HTMLElement;
     for (const n of c.querySelectorAll('[aria-hidden="true"]')) n.remove();
     return c.textContent;
   });
   expect(spoken.some((s) => s?.startsWith("Новая запись: "))).toBe(true);
-  expect(spoken).toContain("Статус «Ждёт проверки»: Checker, AI");
-  expect(spoken).toContain("Связь снята: Linker, AI");
-  expect(within(yesterday).getAllByText("AI").length).toBeGreaterThan(0);
+  expect(spoken).toContain("Статус «Ждёт проверки»: Checker, агент");
+  expect(spoken).toContain("Связь снята: Linker, агент");
+  expect(within(yesterday).getAllByText("агент").length).toBeGreaterThan(0);
 });
 
-test("фильтр «AI» — только модели", async () => {
+test("фильтр «Агенты» — только модели", async () => {
   await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
   await screen.findByRole("region", { name: "Вчера" });
   expect(screen.queryByText("anna")).not.toBeInTheDocument();
-  expect(screen.getAllByText("AI").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("агент").length).toBeGreaterThan(0);
 });
 
 test("пакет модели отменяется целиком: вопрос, затем отмена и итог", async () => {

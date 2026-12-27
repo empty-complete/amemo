@@ -1213,7 +1213,7 @@ def revoke_token(conn: psycopg.Connection, token_id, *, actor: uuid.UUID | None,
 
 def agent_token(conn: psycopg.Connection, person: uuid.UUID, name, *, token: uuid.UUID | None,
                 address: str | None = None) -> dict:
-    """«Токен для AI»: отдельный токен агента человека (access_token.agent), один раз в ответе; не больше
+    """«Токен для агента»: отдельный токен агента человека (access_token.agent), один раз в ответе; не больше
     limits.AGENT_TOKENS действующих. Записывается как вход по приглашению своего устройства, созданному и
     использованному в этом же запросе: via у него — токен, которым его взяли; окно «Отозвать» предлагает его вместе
     с тем токеном (сервер сам по via ничего не закрывает)."""
@@ -1229,14 +1229,14 @@ def agent_token(conn: psycopg.Connection, person: uuid.UUID, name, *, token: uui
         held = conn.execute("SELECT count(*) FROM access_token WHERE person = %s AND agent AND revoked_at IS NULL",
                             (person,)).fetchone()[0]
         if held >= limits.AGENT_TOKENS:
-            raise TeamError(f"you have {held} tokens for AI: revoke one first", code="too_many")
+            raise TeamError(f"you have {held} tokens for agents: revoke one first", code="too_many")
         made = _invite(conn, role=None, member=person, expires=timedelta(minutes=1), actor=person, by_token=token)
-        secret, tid = _issue(conn, person, f"AI · {label}", agent=True)
+        secret, tid = _issue(conn, person, f"Agent · {label}", agent=True)
         conn.execute("UPDATE invitation SET used_at = now(), used_by = %s WHERE id = %s", (person, made["id"]))
         conn.execute("UPDATE access_token SET invitation = %s WHERE id = %s", (made["id"], tid))
         _log(conn, "token_agent", actor=person, person=person, address=address,
              detail={"token": str(tid), "name": label, "invitation": made["id"]})
-    return {"token": secret, "token_id": str(tid), "name": label, "device": f"AI · {label}"}
+    return {"token": secret, "token_id": str(tid), "name": label, "device": f"Agent · {label}"}
 
 
 # --- журнал доступа ---

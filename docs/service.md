@@ -162,7 +162,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   another file is already at that path, it stays as it is and the upload answers `409 object_path_taken`. Without a
   documents folder the answer is `503 docs_unavailable`. In the API this is `POST /objects` (multipart, the `Origin`
   header is required); `GET /objects?q=` finds files by part of the name or path.
-- **Tasks for agents.** On the page of a file select **Ask AI**: this creates a task to parse the file. A
+- **Tasks for agents.** On the page of a file select **Ask an agent**: this creates a task to parse the file. A
   connected agent takes it when it asks for tasks over MCP (`amemo_tasks`); no agent starts by itself. An agent holds a
   task for 30 minutes, then another one can take it. `amemo tasks list` shows the tasks, `amemo tasks cancel ID`
   cancels one.

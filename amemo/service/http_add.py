@@ -1,4 +1,4 @@
-"""«Добавить» документ и галочка «Для AI» (литература, lit-6; спецификация 2026-12-24-amemo-literature-design,
+"""«Добавить» документ и галочка «Для агентов» (литература, lit-6; спецификация 2026-12-24-amemo-literature-design,
 раздел 6.2).
 
 POST /documents/add — {"ticket": id} от приложения (окно выбора, amemo/service/tickets.py) или {"paths": [...]} от
@@ -13,7 +13,7 @@ POST /documents/add — {"ticket": id} от приложения (окно вы�
 Ответ не называет путей: добавленные — id и имя файла, отказанные — имя и код. Папка (вид «folder» у билета или
 один вставленный путь папки) — одна работа со счётом (amemo/doc_jobs.py, lit-7): ответ — её id.
 
-PUT /objects/{id}/agents — {"allowed": bool}: галочка «Для AI» (object_agents), только человек."""
+PUT /objects/{id}/agents — {"allowed": bool}: галочка «Для агентов» (object_agents), только человек."""
 from __future__ import annotations
 
 import os
@@ -139,7 +139,7 @@ async def add_endpoint(request):
 
 
 async def agents_endpoint(request):
-    session.person_only(request, "The box «For AI»")
+    session.person_only(request, "The box «For agents»")
     body = await _body(request)
     if set(body) != {"allowed"} or type(body["allowed"]) is not bool:
         raise problems.Problem(422, "invalid_request", "send {allowed: true | false}")

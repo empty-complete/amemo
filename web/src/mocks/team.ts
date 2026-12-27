@@ -232,7 +232,7 @@ function teamRoutes(prefix: string) {
       team.tokens.unshift({
         id,
         person: ME,
-        device: `AI · ${name}`,
+        device: `Agent · ${name}`,
         created_at: new Date().toISOString(),
         last_used_at: null,
         revoked_at: null,
@@ -242,7 +242,7 @@ function teamRoutes(prefix: string) {
         closed: false,
       });
       return HttpResponse.json(
-        { token: "amt_mock-token-for-ai", token_id: id, name, device: `AI · ${name}` },
+        { token: "amt_mock-token-for-ai", token_id: id, name, device: `Agent · ${name}` },
         { status: 201 },
       );
     }),

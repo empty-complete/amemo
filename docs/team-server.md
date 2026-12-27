@@ -253,16 +253,16 @@ another member's agent gets `409 model_taken`.
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
 
-### Token for AI
+### Token for an agent
 
-«Токен для AI» ("Token for AI") in «Команда» gives an agent a token of its own (`POST /api/v1/team/tokens
+«Токен для агента» ("Token for an agent") in «Команда» gives an agent a token of its own (`POST /api/v1/team/tokens
 {"agent": true, "name": "Claude"}`, shown once, at most 10 live ones per person). Every request with it is a model
 request, with or without `X-Amemo-Agent`: it writes drafts and gets `403` on everything only a person does (team
-management, invitations, tokens, the name, the settings). It shows in the device list as «AI · Claude» and is revoked
+management, invitations, tokens, the name, the settings). It shows in the device list as «Agent · Claude» and is revoked
 on its own, like a device.
 
 Each token remembers the token it came from (`via` in `GET /api/v1/team/tokens`: the token that made the invitation
-it joined by; a token for AI comes from the token that asked for it). `POST /api/v1/team/tokens/revoke {"tokens":
+it joined by; a token for an agent comes from the token that asked for it). `POST /api/v1/team/tokens/revoke {"tokens":
 […]}` revokes several at once: they are marked `closed` and the unused invitations they made are deleted.
 `DELETE /api/v1/team/tokens/{id}` does the same for one. When someone else revokes a person's token, the unused
 device invitations that person made before this update are deleted too. An administrator's device invitation for
@@ -308,8 +308,8 @@ this computer («Знакомы: Лаборатория»), each with a number w
 here). The search reads the name, «Имя у меня» and «О себе» of all of them; the command «Люди» opens the page. A press on
 an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides them from
 the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of it stays
-on that computer: records, the names at them and signatures do not change, nothing goes to the server, and models, AI
-tokens and the server page never see these names or numbers. Text written by AI carries a small «AI» bubble at the
+on that computer: records, the names at them and signatures do not change, nothing goes to the server, and models, tokens of
+agents and the server page never see these names or numbers. Text written by an agent carries a small «агент» bubble at the
 person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
 
 A member may write a business card (Profile → «Визитка»): the name of the Profile and a few words «О себе», signed by
@@ -328,7 +328,7 @@ sends it again. An administrator removes a card from the server and closes its i
 page, `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
 `people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in `GET
 /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the person's
-page; a press opens «Команда». Readers lay their own card only; AI tokens get 403 on every card address, and cards are
+page; a press opens «Команда». Readers lay their own card only; agents' tokens get 403 on every card address, and cards are
 not in search, MCP or the Catalyst.
 
 Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
@@ -371,7 +371,7 @@ accepted by itself and proves nothing about who the person is.
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as
   the person: its writes are then not drafts, and with an administrator's token it reaches administrator routes.
-  Give an agent its own «Токен для AI» instead.
+  Give an agent its own «Токен для агента» instead.
 - An administrator can create a device invitation for any member and join as that member. This is the recovery path
   for a member who lost every device; it is written to the access log and shows in the member's own device list,
   but the member is not notified.
@@ -731,7 +731,7 @@ and writes them in the same press; only a place both changed is shown first, to 
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
 `POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
-people only: a model, `X-Amemo-Agent` and a token for AI get 403. Everything of it lives in the memory of the server
+people only: a model, `X-Amemo-Agent` and a token for an agent get 403. Everything of it lives in the memory of the server
 process: nothing is written to the database, the log or a backup. Limits: 100 streams per server, 6 per person,
 4 records a person edits at once, 10 messages a second. A revoked token or a removed member loses the stream within
 5 s. Each own amemo holds one stream per server, however many tabs are open, and closes it 30 s after the last tab;
@@ -749,7 +749,7 @@ fields as whole values, each held by one person at a time. Messages `ask`, `answ
 reader never enters one. A message of at most 3 MiB: a person who comes back sends the document whole. The writer
 freezes a version (`room.freeze`) and sends it with `together {room, version}` in `POST /api/v1/submit`: the revision
 is the writer's, and `atom_revision.together` names who typed with them (`with`) and whether letters of unknown people
-are in it (`more`, after a break). Someone who typed and erased is not named. A model or a token for AI gets 403
+are in it (`more`, after a break). Someone who typed and erased is not named. A model or a token for an agent gets 403
 `person_required`.
 
 A room lives only in the memory of the server process: nothing of it is written to the database, the log or a backup.

@@ -59,7 +59,7 @@ test.each([
   [{ writer: "model:keeper" }, "Каталист"],
   [{ writer: "model:keeper", role: "dialectician", observed_model: "gpt-5.4" }, "Диалектик · GPT-5.4"],
   [{ writer: "model:keeper", role: "reviewer" }, "Рецензент"],
-  [{ writer: "model:keeper", role: "unknown_specialist" }, "AI"],
+  [{ writer: "model:keeper", role: "unknown_specialist" }, "Агент"],
   [{ writer: "model:claude-code" }, "Claude Code"],
   [{ writer: "person:ann", person: { uid: A3.slice(4), name: "Анна" } }, "Анна"],
   [{ writer: null }, "Автор неизвестен"],
@@ -181,7 +181,7 @@ test("исходник — шапка и тело текстом, только �
 
 test("как видит агент — тело записи YAML", async () => {
   await renderWithApp(<RecordPage recordRef={A3} view="agent" />, `/atom/${A3}?view=agent`);
-  const v = await screen.findByRole("region", { name: "Запись, как её получает AI" });
+  const v = await screen.findByRole("region", { name: "Запись, как её получает агент" });
   expect(v).toHaveTextContent("summary_plain:");
   expect(v).toHaveTextContent("verdict: ok");
 });

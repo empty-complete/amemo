@@ -220,7 +220,7 @@ async def revoke_token(request: Request) -> JSONResponse:
 
 
 async def create_token(request: Request) -> JSONResponse:
-    """POST /api/v1/team/tokens {agent: true, name}: «Токен для AI» — только человек (не модель, не токен агента)."""
+    """POST /api/v1/team/tokens {agent: true, name}: «Токен для агента» — только человек (не модель, не её токен)."""
     principal = _principal(request)
     body = await _body(request)
     if set(body) != {"agent", "name"} or body["agent"] is not True:

@@ -115,15 +115,15 @@ test("projects are all projects of the service, page by page", async () => {
   expect(chips()).toEqual(["Проект: Старая станция"]);
 });
 
-test("the authors are «Я», «AI», «Каталист», «Другие»; one period at a time, or a day of one's own", async () => {
+test("the authors are «Я», «Агенты», «Каталист», «Другие»; one period or a day of one's own", async () => {
   const user = userEvent.setup();
   const { seen, shown } = serve({ fields: ["author", "period"], authors: { others: 0 } });
   await shown;
   await user.click(field());
   const names = screen.getAllByRole("option").map((o) => o.querySelector(".crymenu__name")?.textContent);
-  expect(names.slice(0, 4)).toEqual(["Я", "AI", "Каталист", "Другие"]);
+  expect(names.slice(0, 4)).toEqual(["Я", "Агенты", "Каталист", "Другие"]);
   expect(screen.getByTitle("Другие люди и неизвестный автор")).toHaveAttribute("data-quiet");
-  await user.click(screen.getByRole("option", { name: "AI" }));
+  await user.click(screen.getByRole("option", { name: "Агенты" }));
   await user.click(screen.getByRole("option", { name: "За неделю" }));
   await user.click(screen.getByRole("option", { name: "За год" }));
   expect(seen).toHaveBeenLastCalledWith({ author: ["agents"], period: ["year"] });
@@ -133,7 +133,7 @@ test("the authors are «Я», «AI», «Каталист», «Другие»; on
   await user.type(day, "2026-12-01{Enter}");
   expect(seen).toHaveBeenLastCalledWith({ author: ["agents"], period: ["2026-12-01"] });
   expect(seen).toHaveBeenCalledTimes(4);
-  expect(chips()).toEqual(["AI", expect.stringMatching(/^С 1 дек/)]);
+  expect(chips()).toEqual(["Агенты", expect.stringMatching(/^С 1 дек/)]);
   expect(screen.queryByLabelText("С даты")).toBeNull();
   expect(field()).toHaveFocus();
 });

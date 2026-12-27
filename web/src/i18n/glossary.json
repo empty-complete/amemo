@@ -3,10 +3,10 @@
   "terms": [
     {
       "id": "ai",
-      "ru": "AI",
-      "en": "AI",
-      "note": "Who writes besides people: «AI» for what programs wrote, the name of the program (Claude Code, Codex) where a real one is meant, «программа» for the program itself.",
-      "do_not_write": { "ru": ["агент"], "en": ["(?<!\\{\\{)\\bagents?\\b(?!\\.md|\\}\\})"] }
+      "ru": "агент",
+      "en": "agent",
+      "note": "Who writes besides people: «агент» for what programs wrote, the name of the program (Claude Code, Codex) where a real one is meant, «программа» for the program itself.",
+      "do_not_write": { "ru": ["(?<![\\p{L}])(AI|ИИ)(?![\\p{L}])"], "en": ["\\bAI\\b"] }
     },
     {
       "id": "move",

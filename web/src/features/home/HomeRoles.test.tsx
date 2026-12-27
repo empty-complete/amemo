@@ -59,7 +59,7 @@ test("a selected bridge shows its stage, confirmed links, scope and the real pat
   expect(role).toHaveTextContent("Linked to 2 thoughts");
   expect(role).toHaveTextContent("Connects 2 loops");
   expect(role).toHaveTextContent("All authors · only confirmed links count");
-  expect(within(card).getByText("Author: AI")).toBeVisible();
+  expect(within(card).getByText("Author: agent")).toBeVisible();
   await user.click(within(role).getByRole("button", { name: "Show loops and paths" }));
   const groups = await within(role).findAllByRole("listitem");
   expect(groups).toHaveLength(2);
@@ -90,7 +90,12 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(author).toHaveTextContent("All");
   // the same React Aria menu as the crystal switcher, not a native select
   await user.click(author);
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All", "Me", "AI", "Catalyst"]);
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+    "All",
+    "Me",
+    "Agents",
+    "Catalyst",
+  ]);
   await user.keyboard("{Escape}");
   const pick = async (name: string) => {
     await user.click(screen.getByRole("button", { name: /Whose records/ }));
@@ -101,7 +106,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.getByRole("region", { name: "Selected record" })).toBeVisible();
   await pick("Me");
   expect((router.state.location.search as { author?: string }).author).toBe("mine");
-  // the selected AI thought is hidden: neither drawn, nor pickable, nor selected
+  // the selected thought of an agent is hidden: neither drawn, nor pickable, nor selected
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.queryByRole("region", { name: "Selected record" })).toBeNull();
   // the visible induced graph: 8 own atoms, the own object, links among them (X's two links and about are gone)
@@ -115,7 +120,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
   const role = await screen.findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Linked to 2 thoughts");
   expect(role).toHaveTextContent("Me · only confirmed links count");
-  await pick("AI");
+  await pick("Agents");
   expect((router.state.location.search as { author?: string }).author).toBe("agents");
   expect(screen.getByRole("button", { name: X })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Нагрев корпуса днём" })).toBeNull();

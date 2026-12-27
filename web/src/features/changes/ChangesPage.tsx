@@ -221,7 +221,7 @@ export function ChangesPage({ who = "all", since = "7" }: { who?: Who; since?: S
   );
 }
 
-/** One event as a sentence with its author shown by the Author component (the name and the «AI» bubble). */
+/** One event as a sentence with its author shown by the Author component (the name and the «агент» bubble). */
 function EventLine({ e, me }: { e: ChangeEvent; me?: string | null }) {
   const { t, i18n } = useTranslation();
   const by = eventAuthor(e);

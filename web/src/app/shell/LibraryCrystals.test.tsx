@@ -169,8 +169,8 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
   const filter = screen.getByRole("button", { name: "Чьи записи: Все" });
   filter.focus();
   await user.keyboard("{Enter}");
-  await user.click(await screen.findByRole("option", { name: "AI" }));
-  expect(screen.getByRole("button", { name: "Чьи записи: AI" })).toHaveAttribute("data-active");
+  await user.click(await screen.findByRole("option", { name: "Агенты" }));
+  expect(screen.getByRole("button", { name: "Чьи записи: Агенты" })).toHaveAttribute("data-active");
   await waitFor(async () => {
     const agents = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
     expect(agents).toBeLessThan(all);
@@ -180,8 +180,8 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
   const everything = within(nav()).getByRole("link", { name: "Все записи" });
   expect(everything).toHaveAttribute("href", expect.stringContaining("author=agents"));
   // the library heading shows the choice as a small removable mark; removing it brings «Все» back
-  const mark = within(nav()).getByRole("button", { name: "Убрать фильтр «AI»" });
-  expect(mark).toHaveTextContent("AI");
+  const mark = within(nav()).getByRole("button", { name: "Убрать фильтр «Агенты»" });
+  expect(mark).toHaveTextContent("Агенты");
   await user.click(mark);
   expect(screen.getByRole("button", { name: "Чьи записи: Все" })).not.toHaveAttribute("data-active");
   // the mark is gone, the keyboard stays in the library

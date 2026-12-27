@@ -420,11 +420,11 @@ def get_object(request: Request) -> JSONResponse:
 
 def _person_file(request: Request, conn) -> None:
     """Правило 4 раздела 6.2 литературы (lit-6): файл, который человек добавил не из папки документов, без галочки
-    «Для AI» — содержимое, текст и лист только человеку с его cookie; модель получает 403 person_required."""
+    «Для агентов» — содержимое, текст и лист только человеку с его cookie; модель получает 403 person_required."""
     if not request.app.state.team and not getattr(request.state, "cookie_person", False) \
             and objects.person_only(conn, request.path_params["id"]):
         raise problems.Problem(403, "person_required", "this file was added by the person from their own folder: "
-                               "programs read it only after the box «For AI» is ticked")
+                               "programs read it only after the box «For agents» is ticked")
 
 
 # a file of a cloud crystal that is not here answers in a plain line, not with an error page (lit-31): it opens in a

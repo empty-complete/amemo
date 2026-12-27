@@ -1,6 +1,6 @@
-// The one way an author is shown: the name; an agent's work gets a small raised «AI» bubble at the right of the name
+// The one way an author is shown: the name; an agent's work gets a small raised «агент» bubble at the right of the name
 // (the same letters in Russian and English); its tooltip is only the model with its effort («Opus 5.6 XHigh»), and an
-// unknown model gives no tooltip — never the program's name; screen readers hear «Анна, AI» (and the model when it is
+// unknown model gives no tooltip — never the program's name; screen readers hear «Анна, агент» (and the model when it is
 // known). A model with no known person is named by its model, else by its client, with the same bubble. The Catalyst
 // keeps its outline mark and its name, without the bubble. Plain text (tooltips, aria, search) uses agentName in
 // format.ts. PersonName is the part with the name (net-4): the number among equal names, «Имя у меня», and a press
@@ -101,15 +101,19 @@ export function Author({
   }
   // only the model and its effort; an unknown model gives no tooltip (never the program's name)
   const what = model ? writerTitle(agent, model, effort) : "";
-  // screen readers hear «Анна, AI» and the model when it is known; the bubble itself is only for the eye
+  const word = lang.startsWith("ru") ? "агент" : "agent";
+  // screen readers hear «Анна, агент» and the model when it is known; the bubble itself is only for the eye
   return (
     <span className={cls}>
       {mark && <AuthorMark agent={agent} lang={lang} />}
       {shown ? <PersonName person={person} name={shown} /> : what || agentTitle(client)}
       <span className="author__ai" title={what || undefined} aria-hidden="true">
-        AI
+        {word}
       </span>
-      <span className="sr-only">, AI{shown && what ? `, ${what}` : ""}</span>
+      <span className="sr-only">
+        , {word}
+        {shown && what ? `, ${what}` : ""}
+      </span>
     </span>
   );
 }
@@ -130,7 +134,7 @@ export function WithAuthor({ text, author }: { text: string; author: ReactNode }
   );
 }
 
-/** The writer of a revision (RevisionCredit): a person by name; a model with the «AI» bubble, named by the person it
+/** The writer of a revision (RevisionCredit): a person by name; a model with the «агент» bubble, named by the person it
  * wrote for or, alone, by its client; the Catalyst by its specialist and model, without the bubble. */
 export function CreditAuthor({
   credit,

@@ -77,7 +77,7 @@
     "project_replace": "Replace",
     "project_bound": "Bound to “{{name}}”.",
     "project_unbind": "Unbind",
-    "project_unbind_confirm": "Remove .amemo.toml? AI will write to its default crystal.",
+    "project_unbind_confirm": "Remove .amemo.toml? The agent will write to its default crystal.",
     "project_unbound": "Folder unbound.",
     "project_untrusted": "Trust withdrawn. The file binding to another crystal stays.",
     "project_cancel": "Cancel",

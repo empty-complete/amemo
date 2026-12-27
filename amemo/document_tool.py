@@ -2,7 +2,7 @@
 
 С ref — карточка (ссылка atm:, ссылка obj: её файла или путь от корня папки документов): название, тип, статус,
 поля bib с происхождением (bib_by), открытые предложения и сведения о файле (имя, тип, страниц, размер, отпечаток,
-состояние). Текст страниц — только у файла под папкой документов или у документа с галочкой «Для AI»: не больше
+состояние). Текст страниц — только у файла под папкой документов или у документа с галочкой «Для агентов»: не больше
 5 страниц и 20 000 знаков за вызов, по умолчанию первые две страницы и последняя. Абсолютного пути места инструмент
 не отдаёт; выделений не отдаёт никогда (11.2). Документ из Zotero с той же галочкой: текст Zotero, потом файл, только
 на время вызова; Zotero закрыт и файла не достать — у файла refused: text_unavailable. Без ref — следующие 20 карточек-черновиков с курсором, чтобы программа
@@ -51,7 +51,7 @@ def _card_of(conn, ref: str) -> uuid.UUID:
 
 
 def readable(conn, object_id: uuid.UUID) -> bool:
-    """Программа читает текст файла: он лежит под папкой документов или у документа стоит галочка «Для AI»."""
+    """Программа читает текст файла: он лежит под папкой документов или у документа стоит галочка «Для агентов»."""
     if conn.execute("SELECT 1 FROM object_path WHERE object_id = %s", (object_id,)).fetchone():
         return True
     return objects.agents_allowed(conn, object_id)
@@ -98,7 +98,7 @@ def read(conn, store, ref: str, *, pages: list[int] | None = None) -> dict:
                 item["text"] = None         # Zotero closed and the file out of reach: one answer, no retry (11.2)
                 item["refused"] = "text_unavailable"
         else:
-            item["text"] = None             # the person did not tick «Для AI»: the card and the facts only
+            item["text"] = None             # the person did not tick «Для агентов»: the card and the facts only
         out["files"].append(item)
     return out
 

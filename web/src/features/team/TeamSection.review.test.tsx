@@ -1,7 +1,7 @@
 // The repairs of the reading of net-3 (_specs-in/briefs/review-access.md): «Отозвать» names what came from that
 // computer (F1, rights-2), «Закрыть прежние» waits for the tokens and keeps the unticked ones (F2, rights-4), the
 // number of «Вошли за 7 дней» is the number removed (F9), limits in the words of the action (F11), one choice — one
-// token for AI (F12), a token for AI looks different (rights-8).
+// token for an agent (F12), a token for an agent looks different (rights-8).
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
@@ -15,7 +15,7 @@ import { TeamSection } from "./TeamSection";
 const W = { ...main.team.section, ...dialogs.team.section };
 const BORIS = "0193b7c2-0000-7000-8000-00000000a002";
 const PHONE = "0193b7c2-0000-7000-8000-00000000d002";
-const AI = "0193b7c2-0000-7000-8000-00000000d0a1";
+const AGENT = "0193b7c2-0000-7000-8000-00000000d0a1";
 const ROUTE = "/api/v1/crystals/:id/team";
 const problem = (status: number, code: string) =>
   HttpResponse.json(
@@ -26,14 +26,14 @@ const problem = (status: number, code: string) =>
 const admin = () =>
   renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="admin" me={ME} />);
 
-/** The laptop in use joined by the phone's device invitation; the phone also gave a token for AI. */
+/** The laptop in use joined by the phone's device invitation; the phone also gave a token for an agent. */
 function fromPhone(marked: boolean) {
   const laptop = team.tokens.find((tk) => tk.id === DEVICE) as Record<string, unknown>;
   Object.assign(laptop, { via: PHONE, ...(marked ? { current: true } : {}) });
   team.tokens.push({
-    id: AI,
+    id: AGENT,
     person: ME,
-    device: "AI · Codex",
+    device: "Agent · Codex",
     created_at: "2026-12-03T10:00:00Z",
     last_used_at: null,
     revoked_at: null,
@@ -65,11 +65,11 @@ test("«Отозвать» names what came from that computer, boxes on, and clo
   await admin();
   const dialog = await revokePhone(user);
   const together = within(dialog).getByRole("group", { name: W.together });
-  expect(within(together).getByRole("checkbox", { name: "AI · Codex" })).toBeChecked();
+  expect(within(together).getByRole("checkbox", { name: "Агент · Codex" })).toBeChecked();
   // the laptop in use came from the phone too, but it is never offered
   expect(within(dialog).queryByRole("checkbox", { name: "ноутбук" })).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: W.revoke }));
-  await waitFor(() => expect(sent).toEqual([[PHONE, AI]]));
+  await waitFor(() => expect(sent).toEqual([[PHONE, AGENT]]));
 });
 
 test("«Отозвать» with a box taken off closes only the phone", async () => {
@@ -78,10 +78,10 @@ test("«Отозвать» with a box taken off closes only the phone", async ()
   connectTeam({ role: "admin" });
   await admin();
   const dialog = await revokePhone(user);
-  await user.click(within(dialog).getByRole("checkbox", { name: "AI · Codex" }));
+  await user.click(within(dialog).getByRole("checkbox", { name: "Агент · Codex" }));
   await user.click(within(dialog).getByRole("button", { name: W.revoke }));
   await waitFor(() => expect(team.tokens.find((tk) => tk.id === PHONE)?.revoked_at).toBeTruthy());
-  expect(team.tokens.find((tk) => tk.id === AI)?.revoked_at).toBeNull();
+  expect(team.tokens.find((tk) => tk.id === AGENT)?.revoked_at).toBeNull();
 });
 
 test("«Отозвать» where the computer in use is not known offers nothing that may be it", async () => {
@@ -95,15 +95,15 @@ test("«Отозвать» where the computer in use is not known offers nothing
   await user.click(within(dialog).getByRole("button", { name: W.revoke }));
   await waitFor(() => expect(team.tokens.find((tk) => tk.id === PHONE)?.revoked_at).toBeTruthy());
   expect(team.tokens.find((tk) => tk.id === DEVICE)?.revoked_at).toBeNull();
-  expect(team.tokens.find((tk) => tk.id === AI)?.revoked_at).toBeNull();
+  expect(team.tokens.find((tk) => tk.id === AGENT)?.revoked_at).toBeNull();
 });
 
-test("a token for AI has its own icon in the list", async () => {
+test("a token for an agent has its own icon in the list", async () => {
   fromPhone(true);
   connectTeam({ role: "admin" });
   await admin();
   const own = await screen.findByRole("region", { name: W.members });
-  const row = (await within(own).findByText("AI · Codex")).closest("li") as HTMLElement;
+  const row = (await within(own).findByText("Агент · Codex")).closest("li") as HTMLElement;
   expect(row.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("agent");
   const laptop = within(own).getByText("ноутбук").closest("li") as HTMLElement;
   expect(laptop.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("device");
@@ -183,7 +183,7 @@ test("«Вошли за 7 дней» counts the members fetched when the window 
   ).toBeChecked();
 });
 
-test("limits speak of the action: an invitation and a token for AI", async () => {
+test("limits speak of the action: an invitation and a token for an agent", async () => {
   const user = userEvent.setup();
   server.use(
     http.post(`${ROUTE}/invitations`, () => problem(409, "too_many")),
@@ -209,7 +209,7 @@ test("a used invitation says so", async () => {
   expect(await within(invitations).findByRole("alert")).toHaveTextContent(dialogs.team.error.used);
 });
 
-test("one choice — one token for AI: a second choice while the first runs is dropped", async () => {
+test("one choice — one token for an agent: a second choice while the first runs is dropped", async () => {
   const user = userEvent.setup();
   let made = 0;
   server.use(
@@ -217,7 +217,7 @@ test("one choice — one token for AI: a second choice while the first runs is d
       made += 1;
       await delay(300);
       return HttpResponse.json(
-        { token: "amt_mock-token-for-ai", token_id: AI, name: "Claude", device: "AI · Claude" },
+        { token: "amt_mock-token-for-ai", token_id: AGENT, name: "Claude", device: "AI · Claude" },
         { status: 201 },
       );
     }),
@@ -230,6 +230,6 @@ test("one choice — one token for AI: a second choice while the first runs is d
   await user.click(menu);
   const again = screen.queryByRole("option", { name: "Codex" });
   if (again) await user.click(again);
-  expect(await screen.findByRole("status")).toHaveTextContent("AI · Claude");
+  expect(await screen.findByRole("status")).toHaveTextContent("Агент · Claude");
   expect(made).toBe(1);
 });

@@ -26,7 +26,7 @@ function ticket(paths: string[]): string {
   return id;
 }
 
-test("a browser adds a file by its path; its page shows the block «Файл» and the box «Для AI»", async ({
+test("a browser adds a file by its path; its page shows the block «Файл» and the box «Для агентов»", async ({
   page,
 }) => {
   const folder = filesFolder("elsewhere");
@@ -43,8 +43,8 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   await block.getByRole("button", { name: "Ещё", exact: true }).click();
   await expect(block.getByText("Отпечаток")).toBeVisible();
   // the box is the app's Check: the person presses its word, the input lies under the drawn box
-  await block.getByText("Для AI", { exact: true }).click();
-  await expect(block.getByRole("checkbox", { name: "Для AI" })).toBeChecked();
+  await block.getByText("Для агентов", { exact: true }).click();
+  await expect(block.getByRole("checkbox", { name: "Для агентов" })).toBeChecked();
   const popup = page.waitForEvent("popup");
   await block.getByRole("link", { name: "Открыть" }).click();
   await (await popup).close();

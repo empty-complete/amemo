@@ -29,7 +29,7 @@
         "more": "Ещё",
         "open": "Открыть",
         "reveal": "В папке",
-        "ai": "Для AI",
+        "ai": "Для агентов",
         "forget": "Забыть текст",
         "locate": "Указать",
         "find": "Найти",
@@ -173,7 +173,7 @@
         "zotero": "Zotero",
         "import": "Импорт",
         "service": "Сеть",
-        "agent": "AI",
+        "agent": "Агент",
         "pattern": "Образец",
         "file": "Файл"
       }
@@ -256,7 +256,7 @@
     "request": {
       "title": "Запросы файлов",
       "named": "{{client}} просит: {{name}}",
-      "unnamed": "AI просит: {{name}}",
+      "unnamed": "Агент просит: {{name}}",
       "do": {
         "add": "Добавить",
         "no": "Нет"

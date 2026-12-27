@@ -76,7 +76,7 @@ def test_revoking_a_list_over_http(server_, world, kb):
     listed = client.get(f"{V1}/team/tokens", headers=auth(world, "member")).json()
     contract.component("TeamTokenList", listed)
     ai = next(t for t in listed["tokens"] if t["id"] == made["token_id"])
-    assert ai["agent"] is True and ai["device"] == "AI · Claude" and ai["via"] == world["member"]["token_id"]
+    assert ai["agent"] is True and ai["device"] == "Agent · Claude" and ai["via"] == world["member"]["token_id"]
     # чужой токен участник не отзывает — и весь список не трогается
     mixed = client.post(f"{V1}/team/tokens/revoke", json={"tokens": [made["token_id"], world["admin"]["token_id"]]},
                         headers=auth(world, "member"))

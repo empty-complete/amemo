@@ -46,8 +46,10 @@ MAIN_NAME = "Основной"
 # (catalyst/destinations.NAMES). default_names turns one into the other while the person has not renamed it
 DEFAULT_NAMES = {"main": {"ru": MAIN_NAME, "en": "Main"},
                  "inbox": {"ru": "Входящие", "en": "Inbox"},
-                 "agent_inbox": {"ru": "От AI", "en": "From AI"},
+                 "agent_inbox": {"ru": "От агентов", "en": "From agents"},
                  "catalyst": {"ru": "Каталист", "en": "Catalyst"}}
+# the default names of earlier versions: they follow to the new word in the language of the screen
+OLD_NAMES = {"agent_inbox": ("От AI", "From AI")}
 NAME_MAX = 80
 CRYSTALS_LOCK = 0x616D656D00000006  # ключ pg_advisory_xact_lock имён кристаллов: «amemo» + 6
 
@@ -111,7 +113,8 @@ def default_names(conn: psycopg.Connection, lang, owner: str | None = None) -> l
             if conn.execute("SELECT 1 FROM crystal_log WHERE crystal = %s AND action = 'rename' LIMIT 1",
                             (cid,)).fetchone():
                 continue                    # the person named it, even with a default word (read-6 live-moved-7)
-            found = re.fullmatch(re.escape(DEFAULT_NAMES[purpose][other]) + r"( \(\d{1,4}\))?", row[0])
+            known = "|".join(map(re.escape, (DEFAULT_NAMES[purpose][other], *OLD_NAMES.get(purpose, ()))))
+            found = re.fullmatch(rf"(?:{known})( \(\d{{1,4}}\))?", row[0])
             if found is None:
                 continue
             new = DEFAULT_NAMES[purpose][lang] + (found.group(1) or "")

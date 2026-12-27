@@ -916,7 +916,7 @@ test("a program with no known person is named by its model, never «вы»; «в
   expect(personSpoken(t, program as never, "ru")).toBe(personName(t, program as never));
 });
 
-test("the «AI» tooltip holds only the model; with an unknown model there is none", async () => {
+test("the «агент» tooltip holds only the model; with an unknown model there is none", async () => {
   const { container: known } = await renderWithApp(
     <Author name="Анна" agent="model:claude-code" model="claude-opus-5-6" effort="xhigh" lang="ru" />,
   );

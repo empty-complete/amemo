@@ -43,7 +43,7 @@ test("П6.26: the request names the program and the file, shows the path; Доб
   const user = userEvent.setup();
   await renderWithApp(<Top noCard={0} />);
   expect(await screen.findByText("Claude Code просит: paper.pdf")).toBeInTheDocument();
-  expect(screen.getByText("AI просит: СП 20.pdf")).toBeInTheDocument();
+  expect(screen.getByText("Агент просит: СП 20.pdf")).toBeInTheDocument();
   expect(screen.getByText("/home/ann/Загрузки/paper.pdf")).toBeInTheDocument();
   const [add] = screen.getAllByRole("button", { name: "Добавить" }) as [HTMLElement];
   await user.click(add);

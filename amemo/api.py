@@ -1295,7 +1295,7 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
         for v in versions:
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
-        extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+        extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для агентов» (lit-6)
         last_digest = versions[-1]["digest"] if versions else None
         if not team.initialised(conn) and (cloud := cloud_file.view(conn, view["id"], last_digest)) is not None:
             # a file of a cloud crystal (lit-31): not here — «В облачном кристалле» while the server holds it

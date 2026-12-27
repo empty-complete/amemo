@@ -1,6 +1,6 @@
 // The line at the top of «Документы» when a program asks for a file outside the documents folder (lit-16,
 // literature 6.12): «Claude Code просит: paper.pdf» with «Добавить» and «Нет». The full path is shown under the
-// name; nothing is read before «Добавить», and the added document gets «Для AI».
+// name; nothing is read before «Добавить», and the added document gets «Для агентов».
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";

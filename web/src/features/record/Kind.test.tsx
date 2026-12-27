@@ -115,7 +115,7 @@ test("the card shows the kind once, its pin state and the agents' suggestion wit
   await waitFor(() => expect(document.querySelector(".pill.kind")).toHaveTextContent("Параметр"));
   expect(within(kind).queryByText("Факт")).toBeNull();
   expect(within(kind).queryByText(/закреплён/)).toBeNull();
-  const list = await within(kind).findByRole("list", { name: "Предложения AI" });
+  const list = await within(kind).findByRole("list", { name: "Предложения агентов" });
   expect(within(list).getByText("Вид: Факт → Вопрос")).toBeInTheDocument();
   await userEvent.click(within(list).getByRole("button", { name: "Отозвать" }));
   await waitFor(() => expect(within(list).getByText("отозвано")).toBeInTheDocument());
@@ -135,7 +135,7 @@ test("owner changes the kind of the revision shown; the choice is pinned and rec
   await userEvent.click(within(kind).getByRole("button", { name: "История вида" }));
   const history = within(kind).getByRole("list", { name: "История вида" });
   expect(within(history).getByText(/Факт → Вопрос/)).toBeInTheDocument();
-  await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения AI" }));
+  await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения агентов" }));
   expect(await within(kind).findByRole("button", { name: "Закрепить вид" })).toBeInTheDocument();
 });
 
@@ -176,7 +176,7 @@ test("a reader who is not the owner sees that the kind is pinned but no actions 
   const kind = await section();
   expect(within(kind).getByText("Вид закреплён")).toBeInTheDocument();
   expect(within(kind).queryByRole("button")).not.toBeInTheDocument();
-  expect(within(kind).queryByRole("list", { name: "Предложения AI" })).not.toBeInTheDocument();
+  expect(within(kind).queryByRole("list", { name: "Предложения агентов" })).not.toBeInTheDocument();
 });
 
 test("a reviewed alias is offered under the kind it names; the kind code is what is saved", async () => {

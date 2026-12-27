@@ -598,7 +598,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Добавить»: the file is added as by «Добавить» of the person and its document gets «Для AI». A file that cannot be added keeps the request open; the refusal names why (path_not_found, path_not_document, …) */
+        /** «Добавить»: the file is added as by «Добавить» of the person and its document gets «Для агентов». A file that cannot be added keeps the request open; the refusal names why (path_not_found, path_not_document, …) */
         post: operations["documentRequestAccept"];
         delete?: never;
         options?: never;
@@ -2884,7 +2884,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От AI», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server */
+        /** The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От агентов», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server */
         post: operations["crystalDefaultNames"];
         delete?: never;
         options?: never;
@@ -3457,7 +3457,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** The box «For AI» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4) */
+        /** The box «For agents» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4) */
         put: operations["objectAgents"];
         post?: never;
         delete?: never;
@@ -5138,7 +5138,7 @@ export interface paths {
         /** Device tokens of the signed-in person and pending device invitations made for them; all=true — of every member (administrator) */
         get: operations["listTeamTokens"];
         put?: never;
-        /** «Токен для AI»: a token of the person's agent; every request with it is a model, so every person-only route answers 403. At most 10 live ones (429 too_many). The token is in the answer once. The person (not a model, not an agent token) */
+        /** «Токен для агента»: a token of the person's agent; every request with it is a model, so every person-only route answers 403. At most 10 live ones (429 too_many). The token is in the answer once. The person (not a model, not an agent token) */
         post: operations["createTeamAgentToken"];
         delete?: never;
         options?: never;
@@ -6244,7 +6244,7 @@ export interface paths {
         /** GET /team/tokens of the team server (all=true — of every member, administrator). Only a person. Off on a team server */
         get: operations["listRemoteTeamTokens"];
         put?: never;
-        /** POST /team/tokens of the team server («Токен для AI»); the token is in the answer once and is not stored here. Only a person. Off on a team server */
+        /** POST /team/tokens of the team server («Токен для агента»); the token is in the answer once and is not stored here. Only a person. Off on a team server */
         post: operations["createRemoteTeamAgentToken"];
         delete?: never;
         options?: never;
@@ -9565,7 +9565,7 @@ export interface components {
         TeamAgentTokenAsk: {
             /** @enum {boolean} */
             agent: true;
-            /** @description The client, as the list shows it: «AI · Claude» */
+            /** @description The client, as the list shows it: «Agent · Claude» */
             name: string;
         };
         TeamAgentToken: {
@@ -9574,7 +9574,7 @@ export interface components {
             /** Format: uuid */
             token_id: string;
             name: string;
-            /** @description «AI · <name>» */
+            /** @description «Agent · <name>» */
             device: string;
         };
         TeamToken: {
@@ -9596,7 +9596,7 @@ export interface components {
             via?: string | null;
             /** @description The id of the computer's key, when it joined by key */
             key?: string | null;
-            /** @description A token of the person's agent («AI · Claude») */
+            /** @description A token of the person's agent («Agent · Claude») */
             agent?: boolean;
             /** @description Revoked by another token or by an administrator */
             closed?: boolean;
@@ -11102,7 +11102,7 @@ export interface components {
             /** @description Имена листов — только xlsx/xlsm */
             sheets?: string[] | null;
             cited_by?: components["schemas"]["ObjectCitation"][];
-            /** @description У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки */
+            /** @description У файла: галочка «Для агентов» (lit-6) — программы читают файл, который человек добавил из своей папки */
             agents?: boolean;
             /** @description The last version is not found, and this earlier version was put back at its path (documents-pages-6): the block «Файл» and the page of the file show it. Absent — the last version stands for the file */
             back?: number;
