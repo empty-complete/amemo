@@ -18,6 +18,7 @@ GitHub theme with `<picture>`.
 | `card` | `/atom/:ref` | The page of an object: completeness and properties (known, missing, conflict) |
 | `documents` | `/documents` | Documents with the state of their file, some of them chosen, the List and Export buttons |
 | `crystals` | `/settings`, section Crystals | The list of crystals, Connect a crystal, moving from another app, projects |
+| `crystal-page` | `/crystal/:id` | The page About of a cloud crystal: what it is about, topics, a neighbour (used in `docs/team-server.md`) |
 | `agent` | — | A real MCP session against `amemo mcp`: `amemo_search` → `amemo_get` → `amemo_helpful`, drawn as a terminal |
 
 ## Usage GIFs
