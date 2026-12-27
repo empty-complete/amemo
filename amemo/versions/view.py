@@ -17,7 +17,7 @@ from typing import Any
 import psycopg
 
 from .. import lang as lang_
-from .. import search, visibility
+from .. import legacy_entities, search, visibility
 from . import content, store
 from . import family as fam
 from .state import Kind
@@ -785,7 +785,9 @@ def _text(value) -> str | None:
 def changes(conn: psycopg.Connection, a: Mapping[str, Any], b: Mapping[str, Any]) -> list[dict]:
     """VersionChange list from a to b. References compare by their shared id and files by digest (the version key
     rules), so the same target under another local id is no difference; values come as readable labels. The words of
-    `description` that one side wrote into the body are no difference either: both are read with one text then."""
+    `description` that one side wrote into the body are no difference either: both are read with one text then. Nor
+    is the form of a body written before 0029 (legacy_entities)."""
+    a, b = legacy_entities.as_atom_payload(a), legacy_entities.as_atom_payload(b)
     if bool(lang_.texts(a.get("description"))) != bool(lang_.texts(b.get("description"))):
         a, b = search.one_text(a), search.one_text(b)
     keys = store.Keys(conn)
@@ -860,7 +862,8 @@ def _values(conn, items: list, back: Mapping[str, str]) -> list[dict]:
 # --- the screen «Версии»: lines and dots ---
 
 def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
-    return [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload",
+    """The revisions of these records that the call may read; a body written before 0029 in the form of today."""
+    rows = [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload",
                       "person", "together"), r))
             for r in conn.execute(
                 "SELECT r.id, r.atom_id, coalesce(r.origin, r.id), r.n, r.parents, r.recorded_at, cs.agent, "
@@ -868,6 +871,9 @@ def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
                 "JOIN changeset cs ON cs.id = r.changeset_id "
                 f"WHERE r.atom_id = ANY(%s::uuid[]) AND {visibility.revision_sql('r')} ORDER BY r.atom_id, r.n",
                 (list(atoms),))]
+    for r in rows:
+        r["payload"] = legacy_entities.as_atom_payload(r["payload"])
+    return rows
 
 
 def _together(value) -> dict | None:

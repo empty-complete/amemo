@@ -44,8 +44,8 @@ from psycopg.types.json import Jsonb
 from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
-    tags, verbatim, visibility
+from . import attachments, crystals, duplicates, identity, legacy_entities, link_review, merges, migrate, news, \
+    notes_md, team, tags, verbatim, visibility
 from . import card_pairs, cards, cloud_file
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
@@ -764,7 +764,8 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
             shown["recorded_at"] = shown["recorded_at"].isoformat()
             changeset = shown["changeset_id"]
     # the author's exact code points (amemo.verbatim): the editor gets them back and the next revision keeps them
-    payload = verbatim.overlay(conn, target, shown["id"], shown["payload"])
+    # and a body written before 0029 reads in the form of today, as in the history and in «Версии»
+    payload = legacy_entities.as_atom_payload(verbatim.overlay(conn, target, shown["id"], shown["payload"]))
     canonical = f"atm:{record_id}"
     about = [_atm(r) for r in payload.get("about") or [] if isinstance(r, str)]
     chain = _ancestors(conn, about[0] if about else canonical)

@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from .. import canon, merges, records
+from .. import canon, legacy_entities, merges, records
 from ..check import Proposal
 from ..check import level1
 from ..check.report import Report
@@ -135,8 +135,9 @@ def _dot(conn, revision: uuid.UUID) -> dict:
                        {"r": revision}).fetchone()
     if row is None:
         raise VersionError(f"no revision {revision}", code="not_found", status=404)
-    return {"id": row[0], "atom": row[1], "wire": row[2], "payload": row[3], "review_state": row[4],
-            "status": row[5], "crystal": row[6]}
+    # a text written before 0029 goes on in the form of today: in its own form it has no kind, and no check passes it
+    return {"id": row[0], "atom": row[1], "wire": row[2], "payload": legacy_entities.as_atom_payload(row[3]),
+            "review_state": row[4], "status": row[5], "crystal": row[6]}
 
 
 def _check_head(t: Target, head) -> None:

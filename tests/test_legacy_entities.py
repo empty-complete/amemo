@@ -1,13 +1,14 @@
 """Bodies of objects in atom form (objects-as-atoms design, section 3.2)."""
 from datetime import datetime
 
+import pytest
 from psycopg.types.json import Jsonb
 
 import legacy_vault as v
 from amemo import api, authorship, db, ids, legacy_entities, lookup, recipes, records, review, text_signatures
 from amemo.catalyst import credits
 from amemo.maintenance import scan
-from amemo.versions import view
+from amemo.versions import actions, view
 
 FIRST = "0029_objects_as_atoms.sql"
 
@@ -99,3 +100,38 @@ def test_the_service_revision_has_the_author_and_the_quote_states_of_the_text_un
     # the package of the object can be reverted: only its form changed since
     [package] = pg.execute("SELECT changeset_id FROM atom_revision WHERE atom_id = %s AND n = 1", (drafted,)).fetchone()
     assert records.revert(pg, package, agent=v.OWNER)["retired"] == [f"atm:{drafted}"]
+
+
+def test_a_text_before_0029_compares_opens_and_comes_back_in_the_form_of_today(pg, migrations_before):
+    """The service revision changed only the form: no difference between the two, and the old text can be taken."""
+    with migrations_before(FIRST):
+        db.migrate(pg)
+        v.base(pg)
+        rid, old = v.record(pg, "entity", "project", {"label": {"ru": "Альфа"}})
+    db.prepare(pg)
+    record = f"atm:{rid}"
+    service, body = pg.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()
+    compared = view.compare(pg, record, old, service, agent=v.OWNER)
+    assert compared["same"] is True and compared["changes"] == []
+    assert api.record(pg, record, revision=1)["payload"] == api.record(pg, record)["payload"] == body
+
+    later = records.commit(pg, [records.Item("atom", body | {"label": {"ru": "Бета"}}, rid)], agent=v.OWNER)
+    taken = actions.take(pg, record, {"revision": str(old), "head": str(later.revisions[0].revision_id)},
+                         agent=v.OWNER)
+    assert taken["revision"] == 4                                    # it answered 422: the old body has no kind
+    assert pg.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone() == (body,)
+
+
+def test_restoring_a_cloud_text_before_0029_is_refused_because_it_must_be_an_exact_copy(pg, migrations_before):
+    """«Вернуть» in a cloud crystal writes the very bytes of the chosen revision, compared by content_hash, so an old
+    body is not converted there: the form of today is not that copy. Such rows are rare; nothing is written."""
+    with migrations_before(FIRST):
+        db.migrate(pg)
+        v.base(pg)
+        rid, _ = v.record(pg, "entity", "project", {"label": {"ru": "Альфа"}})
+    db.prepare(pg)
+    body = pg.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+    records.commit(pg, [records.Item("atom", body | {"label": {"ru": "Бета"}}, rid)], agent=v.OWNER)
+    with pytest.raises(records.RecordError, match="exact copy"):
+        records.commit(pg, [records.Item("atom", body, rid, restore_revision=1)], agent=v.OWNER)
+    assert pg.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (rid,)).fetchone() == (3,)
