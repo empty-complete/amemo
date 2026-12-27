@@ -343,7 +343,7 @@ def _activity(conn, keeper, state, interactive):
     elif not interactive and state["last_result"] in ("failed", "skipped"):
         last = conn.execute("SELECT client, requested_model, state, reason FROM maintenance_run WHERE role='linker' "
                             "ORDER BY started_at DESC, id DESC LIMIT 1").fetchone()
-        if last and last[:2] == profile and last[2] in ("failed", "skipped"):
+        if last and last[:2] == profile and last[2] in ("failed", "skipped") and last[3] not in runs.AGREED:
             return {"state": "background_error", "reason": last[3]}
     return interactive or {"state": "idle", "reason": None}
 

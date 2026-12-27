@@ -84,6 +84,8 @@ NOT_ENUM = {
     ("maintenance_run", "model_source"),
     ("maintenance_run", "state"),
     ("maintenance_state", "last_result"),
+    # Когда Каталист работает сам и сколько процентов недели (0092).
+    ("maintenance_state", "run_when"), ("maintenance_state", "week_share"),
     ("run_credential", "role"),
     ("record_merge", "rule"),  # признак объединения дубликатов (amemo/merges.py: RULES)
     # Доступ из облачных чатов (0044): вид клиента OAuth, объём и причина отзыва доступа, решение, вид токена; вход

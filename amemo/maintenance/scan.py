@@ -12,7 +12,8 @@ before it is committed and visible.
 
 changed() returns one page in a stable keyset order and moves the run's server-side cursor. A client cursor must be
 the one the server gave last (else cursor_stale): pages cannot be skipped. The scan is complete only after the server
-has returned the last page; runs.finish requires that before a linker moves the checkpoint.
+has returned the last page; runs.finish requires that before a linker moves the checkpoint. The next page asked for
+also says that the pages before it are done (scan_done): a run the person stopped moves the checkpoint only that far.
 """
 from __future__ import annotations
 
@@ -116,10 +117,14 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
              position and position[1], limit + 1)).fetchall()
         more = len(rows) > limit
         rows = rows[:limit]
+        behind = None                                         # the pages before this one: a stopped run ends there
+        if position is not None:                              # records of one moment stay together
+            behind = position[0] if not rows or rows[0][3] > position[0] else position[0] - timedelta(microseconds=1)
         nxt = _encode(rows[-1][3], rows[-1][0]) if more else None
         conn.execute("UPDATE maintenance_run SET scan_cursor = %s, scan_seen = scan_seen + %s, "
-                     "scan_complete_at = CASE WHEN %s THEN NULL ELSE now() END WHERE id = %s",
-                     (nxt, len(rows), more, principal.run_id))
+                     "scan_complete_at = CASE WHEN %s THEN NULL ELSE now() END, "
+                     "scan_done = greatest(scan_done, %s::timestamptz) WHERE id = %s",
+                     (nxt, len(rows), more, behind, principal.run_id))
     return {"items": [{"ref": f"atm:{r[0]}", "revision": r[1], "kind": r[2], "changed_at": r[3].isoformat()}
                       for r in rows],
             "next": nxt, "complete": not more,

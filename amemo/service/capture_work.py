@@ -1,37 +1,43 @@
-"""Wake the existing linker after a person's note commits. Its checkpoint survives service restarts."""
+"""Start the passes nobody asked for while the app is open: the pass of the day or of the week in a calm minute
+(maintenance.when), and in the mode «now» also right after a person's note commits. The checkpoint of the linker
+survives service restarts."""
 from __future__ import annotations
 
 import logging
 import os
-from time import monotonic
-from datetime import timedelta
-from functools import partial
+from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
+from time import monotonic
 
 from .. import authorship, portable, visibility
-from ..catalyst import recovery, scope
-from ..maintenance import access, executors, runner, runs, scan
+from ..agents import accounts
+from ..catalyst import ceiling, offers, recovery, scope
+from ..maintenance import access, runner, runs, scan, when
 
 log = logging.getLogger("amemo.service")
 IDLE_SECONDS = 30
 RETRY_SECONDS = 300
+CALM_SECONDS = 60          # nobody writes and nobody asks for so long: a calm minute
 
 
 def next_capture(conn):
-    """Oldest unscanned human revision. The index on atom_revision.recorded_at also covers old vaults."""
-    state = conn.execute("SELECT checkpoint FROM maintenance_state WHERE id = 1 AND enabled AND NOT paused").fetchone()
+    """Oldest unscanned human revision. The index on atom_revision.recorded_at also covers old vaults. What a pass
+    that the person stopped left unread wakes nothing: it waits for the next pass."""
+    state = conn.execute("SELECT checkpoint, CASE WHEN last_result = 'partial' THEN last_run_at END "
+                         "FROM maintenance_state WHERE id = 1 AND enabled AND NOT paused").fetchone()
     if state is None:
         return None
     row = conn.execute(
         "SELECT r.recorded_at FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
-        "WHERE r.recorded_at > coalesce(%s::timestamptz, '-infinity') AND c.agent LIKE 'person:%%' "
+        "WHERE r.recorded_at > coalesce(greatest(%s::timestamptz, %s::timestamptz), '-infinity') "
+        "AND c.agent LIKE 'person:%%' "
         # a tag rename or a tidied layout is not a new text: it wakes no model work (spec
         # 2026-12-21-amemo-tag-management-design)
         f"AND NOT {authorship.relabelled_sql('c')} "
         # nor does a colleague's text that the exchange brought: a pass does not read cloud records (maintenance.scan)
         f"AND {access.writable_record_sql('r.atom_id')} "
         f"AND {visibility.record_sql('r.atom_id')} AND {visibility.revision_sql('r')} "
-        "ORDER BY r.recorded_at LIMIT 1", (runs.checkpoint(conn, state[0]),),
+        "ORDER BY r.recorded_at LIMIT 1", (runs.checkpoint(conn, state[0]), state[1]),
     ).fetchone()
     return row[0] if row else None
 
@@ -52,7 +58,7 @@ def child_env(settings, environ, url: str) -> dict:
 class CaptureWork:
     def __init__(self, app):
         self.app = app
-        self.next_daily = 0.0
+        self.next_look = 0.0
         self.cleaned = False
         self.wake = Event()
         self.stopping = Event()
@@ -78,8 +84,12 @@ class CaptureWork:
         settings = self.app.state.settings
         env = child_env(settings, os.environ, service_url(settings))
         return runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=True, owner=settings.agent,
-                               semantic_ok=choose_provider(self.app.state) is not None,
-                               spawn=partial(executors.spawn, cancel=self))
+                               semantic_ok=choose_provider(self.app.state) is not None, cancel=self)
+
+    def _held(self, conn, st):
+        """The week has no room for this work: nothing is started until the reset."""
+        linker = runner.configured(conn, accounts.effective(conn, os.environ), st=st)["linker"]
+        return linker.problem is None and ceiling.held(conn, linker.client, linker.model) is not None
 
     def _step(self):
         if self.is_set():
@@ -92,23 +102,27 @@ class CaptureWork:
                 activation.retire(conn, os.environ, amemo=amemo_command(os.environ)[0], windows=os.name == "nt",
                                   config=str(config) if config else None)
                 self.cleaned = True
-            with scope.operation(conn, self.app.state.settings.agent, service=True):
-                target = next_capture(conn)
+            if monotonic() >= self.next_look:              # once a day and after a pass
+                self.next_look = monotonic() + 86400
+                offers.look(conn)
+            st, target = runs.state(conn), None
+            if st["run_when"] == "now" and not st["links_weekly"]:
+                with scope.operation(conn, self.app.state.settings.agent, service=True):
+                    target = next_capture(conn)
             if target is None:
-                if monotonic() < self.next_daily or not conn.execute(
-                    "SELECT 1 FROM maintenance_state WHERE id=1 AND enabled AND NOT paused "
-                    "AND (last_run_at IS NULL OR last_run_at < now()-interval '1 day')").fetchone():
+                if not (when.due(st, datetime.now(timezone.utc))
+                        and self.app.state.activity.calm_for(CALM_SECONDS)):
                     return IDLE_SECONDS
             elif scan.window_end(conn, lag=timedelta()) < target:
                 return 1
-            if self.is_set():
+            if self.is_set() or self._held(conn, st):
                 return IDLE_SECONDS
             run = getattr(self.app.state, "capture_pass", None) or self._pass
             result = run(conn)
-            self.next_daily = monotonic() + (86400 if result["result"] == "done" else RETRY_SECONDS)
+            self.next_look = 0.0
             if result["result"] == "lease_held":
                 return 5
-            return IDLE_SECONDS if result["result"] == "done" else RETRY_SECONDS
+            return IDLE_SECONDS if result["result"] in ("done", "partial") else RETRY_SECONDS
 
     def _loop(self):
         while not self.stopping.is_set():

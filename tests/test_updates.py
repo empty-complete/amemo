@@ -774,6 +774,29 @@ def test_activity_counts_requests_but_not_quiet_paths():
     assert activity.quiet_for(updates.IDLE)
 
 
+def test_a_minute_is_calm_while_an_open_page_only_reads():
+    clock = Clock()
+    activity = updates.Activity(clock)
+    calm = []
+
+    async def app(scope, receive, send):
+        clock.at += 60                                     # и ответ, который пишется целую минуту
+        calm.append(activity.calm_for(60))
+
+    track = updates.Track(app, activity=activity)
+
+    async def main():
+        for method, path in (("GET", "/api/v1/atoms"), ("POST", "/api/v1/live"),
+                             ("POST", "/api/v1/catalyst/dialogue/threads/0193b7c2-5e1a-7d40-9f2e-0000000000aa"),
+                             ("POST", "/api/v1/catalyst/dialogue"), ("POST", "/api/v1/submit")):
+            await track({"type": "http", "method": method, "path": path}, None, None)
+
+    anyio.run(main)
+    assert calm == [True, True, True, False, False] and not activity.calm_for(60)
+    clock.at += 60
+    assert activity.calm_for(60)
+
+
 def test_an_update_waits_for_a_copy_and_ends_one_that_has_just_begun(serve, monkeypatch):
     app = serve().app
     updater, backup = app.state.updates, app.state.autobackup

@@ -60,6 +60,7 @@ import json
 import logging
 import os
 import pkgutil
+import re
 import shutil
 import subprocess
 import sys
@@ -1154,15 +1155,22 @@ class Updater:
 
 
 class Activity:
-    """Сколько запросов HTTP идёт и когда закончился последний — для простоя (watch). Считает слой Track."""
+    """Сколько запросов HTTP идёт и когда закончился последний — для простоя (watch). Считает слой Track.
+
+    working и worked — то же, но только о запросах, в которых кто-то работает (не GET и не Track.OWN): открытая
+    страница сама всё время читает, и по чтению не видно, занят ли человек. По ним выбирает минуту работа в фоне
+    (capture_work)."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.clock = clock
-        self.inflight = 0
-        self.last = clock()
+        self.inflight = self.working = 0
+        self.last = self.worked = clock()
 
     def quiet_for(self, seconds: float) -> bool:
         return self.inflight == 0 and self.clock() - self.last >= seconds
+
+    def calm_for(self, seconds: float) -> bool:
+        return self.working == 0 and self.clock() - self.worked >= seconds
 
 
 class Track:
@@ -1173,6 +1181,8 @@ class Track:
 
     QUIET = frozenset({("GET", "/mcp"), ("GET", "/health"), ("GET", "/api/v1/updates"), ("GET", "/api/v1/autobackup"),
                        ("GET", "/api/v1/live")})   # an open stream of who edits does not hold an update back
+    # страница шлёт их сама, пока открыта: канал бьётся, а открытый разговор читается с отметкой «прочитано»
+    OWN = re.compile(r"/api/v1/(live|catalyst/dialogue/threads/[^/]+)")
 
     def __init__(self, app, *, activity: Activity) -> None:
         self.app = app
@@ -1182,12 +1192,17 @@ class Track:
         if scope["type"] != "http" or (scope["method"], scope["path"]) in self.QUIET:
             await self.app(scope, receive, send)
             return
+        work = scope["method"] not in ("GET", "HEAD") and not self.OWN.fullmatch(scope["path"])
         self.activity.inflight += 1
+        self.activity.working += work
         try:
             await self.app(scope, receive, send)
         finally:
             self.activity.inflight -= 1
+            self.activity.working -= work
             self.activity.last = self.activity.clock()
+            if work:
+                self.activity.worked = self.activity.last
 
 
 def pool_idle(pool) -> bool:
