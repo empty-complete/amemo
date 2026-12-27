@@ -326,6 +326,8 @@ test("a draft of 0.1.0a19 is on the page with a line; ✕ puts it away, and «В
   await press(user, "Вернуть");
   await line("Не сохранено");
   expect(heading()).toHaveTextContent(TYPED);
+  // it goes out only with a press
+  expect(landing(ID)).toBe(false);
   expect(seen.sent).toEqual([]);
 });
 
