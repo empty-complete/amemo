@@ -1,5 +1,5 @@
-// Расход лимита в строке учётной записи провайдера (настройки Каталиста), как «33% resets in 6d» у Orca: полоса,
-// процент самого израсходованного окна и время до его сброса. Нет цифр — ничего. Вставляется одной строкой:
+// Расход лимита в строке учётной записи провайдера (настройки Каталиста): полоса, «Использовано 33 %» самого
+// израсходованного окна и время до его сброса. Нет цифр — ничего. Вставляется одной строкой:
 // <UsageFigure provider={p.id} />.
 import { useTranslation } from "react-i18next";
 import { fullest, untilReset, useUsage, windowWords } from "./usage";
@@ -19,7 +19,7 @@ export function UsageFigure({ provider }: { provider: string }) {
         <span className="sbar__meter" aria-hidden="true" data-high={top.percent >= 80 || undefined}>
           <span style={{ width: `${top.percent}%` }} />
         </span>
-        <span className="usagefig__pct">{top.percent}%</span>
+        <span className="usagefig__pct">{t("statusbar.used_share", { percent: top.percent })}</span>
       </span>
       {left && <span className="usagefig__reset">{t("statusbar.resets_in", { time: left })}</span>}
       <span className="sr-only">{words}</span>

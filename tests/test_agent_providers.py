@@ -73,7 +73,7 @@ def test_claude_account_comes_from_auth_status(tmp_path):
                              "'email': 'ann@example.com'}))\n")
     claude = listed(tmp_path)["claude"]
     assert claude["installed"] and claude["client"] == "claude-code"
-    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com", "plan": None}
+    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com"}
 
 
 def test_claude_signed_out_and_api_key_states(tmp_path):
@@ -360,4 +360,4 @@ def test_claude_signed_in_for_the_headless_turn_is_not_flagged(tmp_path):
     tool(tmp_path, "claude", "assert '--setting-sources=' in args\n"
                              "print(json.dumps({'loggedIn': True, 'authMethod': 'claude.ai', 'email': 'a@b.c'}))\n")
     account = listed(tmp_path, ANTHROPIC_API_KEY="sk-ant-api03-ambient0000")["claude"]["account"]
-    assert account == {"state": "signed_in", "label": "a@b.c", "plan": None}
+    assert account == {"state": "signed_in", "label": "a@b.c"}

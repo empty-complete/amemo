@@ -2485,8 +2485,6 @@
     "window_week": "Week",
     "window_model": "Week, {{model}}",
     "window_other": "Window",
-    "window": "{{name}}: {{percent}}%",
-    "window_reset": "{{name}}: {{percent}}%, resets in {{time}}",
     "d": "{{n}}d",
     "h": "{{n}}h",
     "m": "{{n}}m",

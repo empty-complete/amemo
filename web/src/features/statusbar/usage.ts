@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useConnections } from "../chat/api";
+import "./i18n/load";
 
 export type ProviderUsage = components["schemas"]["ProviderUsage"];
 export type UsageWindow = ProviderUsage["windows"][number];
@@ -97,7 +98,7 @@ export function windowShort(t: TFunction, w: UsageWindow, now = Date.now()): str
   return left ? `${w.percent}% ${left}` : `${w.percent}%`;
 }
 
-/** Окно словами: «Неделя: 34% израсходовано, сброс через 6 д». */
+/** Окно словами: «Неделя: использовано 34 %, сброс через 6 д». */
 export function windowWords(t: TFunction, w: UsageWindow, now = Date.now()): string {
   const name = t(`statusbar.window_${w.kind}`, { model: w.scope ?? "" });
   const left = untilReset(t, w.resets_at, now);

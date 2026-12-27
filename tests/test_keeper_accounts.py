@@ -98,7 +98,7 @@ def test_chat_completion_probe_and_alias_resolution_strip_the_key(monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
-def test_system_login_shows_email_and_plan_read_without_the_key(tmp_path):
+def test_system_login_shows_the_email_without_a_plan_name_read_without_the_key(tmp_path):
     from test_agent_providers import tool
 
     tool(tmp_path, "claude", "import os\nassert args == ['--setting-sources=', 'auth', 'status']\n"
@@ -107,7 +107,7 @@ def test_system_login_shows_email_and_plan_read_without_the_key(tmp_path):
                              "'email': 'ann@example.com', 'subscriptionType': 'max'}))\n")
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path), "ANTHROPIC_API_KEY": "sk-ant-ambient-0000"}
     claude = {p["id"]: p for p in providers.listing(env)["providers"]}["claude"]
-    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com", "plan": "max"}
+    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com"}
 
 
 def test_login_opens_a_terminal_on_windows_without_the_key(tmp_path):

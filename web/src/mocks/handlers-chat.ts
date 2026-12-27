@@ -23,7 +23,7 @@ export function chatHandlers() {
       name: "Claude",
       client: "claude-code",
       installed: true,
-      account: { state: "signed_in", label: "owner@example.com", plan: "max" },
+      account: { state: "signed_in", label: "owner@example.com" },
       accounts: [system()],
       api_keys: true,
       login: "claude /login",

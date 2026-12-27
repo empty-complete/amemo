@@ -2485,8 +2485,6 @@
     "window_week": "Неделя",
     "window_model": "Неделя, {{model}}",
     "window_other": "Окно",
-    "window": "{{name}}: {{percent}}%",
-    "window_reset": "{{name}}: {{percent}}%, сброс через {{time}}",
     "d": "{{n}}\u00a0д",
     "h": "{{n}}\u00a0ч",
     "m": "{{n}}\u00a0м",

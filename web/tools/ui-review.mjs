@@ -342,7 +342,7 @@ async function keeperMocks(page, { failPut = false, linker = null } = {}) {
       "claude",
       "Claude",
       "claude-code",
-      { state: "signed_in", label: "owner@example.com", plan: "max" },
+      { state: "signed_in", label: "owner@example.com" },
       {
         api_keys: true,
         login: "claude /login",

@@ -13,15 +13,10 @@ import { ProviderMark } from "../../ui/ProviderMark";
 import { UsageFigure } from "../statusbar/UsageFigure";
 import { type Account, type Provider, useAccounts } from "./api";
 
-const plan = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
-
-/** Строка входа программы: кто вошёл и тариф, или почему входа нет. */
+/** Строка входа программы: кто вошёл или почему входа нет. Тариф не назван: программы его надёжно не сообщают. */
 function systemLine(t: TFunction, p: Provider) {
   const a = p.account;
-  if (a.state === "signed_in") {
-    const who = a.label ?? t("keeper.account.signed_in");
-    return a.plan ? `${who} · ${plan(a.plan)}` : who;
-  }
+  if (a.state === "signed_in" && a.label) return a.label;
   // вход есть, но не тот, что будет у Каталиста: ключ из настроек Claude Code или ANTHROPIC_API_KEY службы
   if (a.state === "signed_out" && a.note) return t(`keeper.note.${a.note}`);
   return t(`keeper.account.${a.state}`);

@@ -11236,8 +11236,6 @@ export interface components {
                 state: "signed_in" | "api_key" | "signed_out" | "missing" | "unknown";
                 /** @description Account e-mail or organization when the CLI reports it */
                 label: string | null;
-                /** @description Subscription plan when the CLI reports it (Claude: max, pro, …) */
-                plan?: string | null;
                 /**
                  * @description With signed_out (Claude): a sign-in exists that the headless turn will not have — settings_key, a key from Claude Code's own settings (env or apiKeyHelper), which the turn does not load; env_key, ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN of the service, which amemo never passes on
                  * @enum {string}
