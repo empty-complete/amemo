@@ -76,24 +76,51 @@ test("разрешение публичного адреса: «Разрешит
 
 test("ожидание сказано словами: чего нет и что сделать", async () => {
   // the details of the helper: gate/main.go
-  const approve = { enabled: true, state: "needs_approval", action_url: "https://login.tailscale.com/admin" };
-  const policy = "the permission has not reached this computer: the Tailscale policy may not cover it";
-  status({ ...approve, detail: policy });
+  status({
+    enabled: true,
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/admin/machines",
+    detail: "the tailnet asks its admin to approve a new computer",
+  });
+  const first = await renderWithApp(<CloudSection />);
+  expect(
+    await screen.findByText("Одобрите новый компьютер в Tailscale и вернитесь сюда."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Правила" })).toBeNull();
+  first.unmount();
+  status({ enabled: true, state: "starting", detail: "cannot reach Tailscale yet" });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByText("Tailscale не отвечает. Проверьте интернет.")).toBeInTheDocument();
+});
+
+test("правила не пускают этот компьютер: «Правила» открывают их страницу, «Разрешить» остаётся", async () => {
+  const consent = "https://login.tailscale.com/f/funnel";
+  const policy = "https://login.tailscale.com/admin/acls";
+  const wait = {
+    enabled: true,
+    state: "needs_approval",
+    detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
+  };
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  // the consent page is still offered: whether the person has allowed is not known
+  status({ ...wait, action_url: consent });
   const first = await renderWithApp(<CloudSection />);
   expect(
     await screen.findByText("Уже разрешили? Добавьте этот компьютер в правила Tailscale."),
   ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Разрешить" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Правила" }));
+  expect(opened).toHaveBeenLastCalledWith(policy, "_blank", "noopener,noreferrer");
+  expect(await screen.findByText(policy)).toBeInTheDocument(); // the link itself, if the browser did not open
+  await user.click(screen.getByRole("button", { name: "Разрешить" }));
+  expect(opened).toHaveBeenLastCalledWith(consent, "_blank", "noopener,noreferrer");
   first.unmount();
-  status({ ...approve, detail: "the tailnet asks its admin to approve a new computer" });
-  const second = await renderWithApp(<CloudSection />);
-  expect(
-    await screen.findByText("Одобрите новый компьютер в Tailscale и вернитесь сюда."),
-  ).toBeInTheDocument();
-  second.unmount();
-  status({ enabled: true, state: "starting", detail: "cannot reach Tailscale yet" });
+  // nothing more to allow: the policy alone is left
+  status({ ...wait, action_url: policy });
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByText("Tailscale не отвечает. Проверьте интернет.")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Правила" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Разрешить" })).toBeNull();
+  opened.mockRestore();
 });
 
 test("человек в браузере: состояние спрашивается и за закрытым окном, а по возвращении сразу", async () => {

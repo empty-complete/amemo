@@ -12,7 +12,9 @@ G3, G4, G5. Built on PR #202 (cloud access). PR #206 is left alone.
    the same link the Tailscale CLI prints), `ready{address}`, `error{detail}`, `stopped`. Stops on stdin close or a
    signal. `starting` comes again as soon as the permission is there: the address and its certificate can take
    minutes more. A wait that leads nowhere carries a `detail`: two minutes without the permission (the policy covers
-   other computers only), a new computer that needs its approval, a minute without Tailscale.
+   other computers only), a new computer that needs its approval, a minute without Tailscale. While
+   the consent page is still offered, the first of them is a guess: the person may not have allowed yet. So the
+   screen keeps «Разрешить» and adds «Правила», the policy page of Tailscale.
 2. **Shipping.** Reproducible cross-builds (`CGO_ENABLED=0 -trimpath -buildvcs=false -ldflags "-s -w -buildid="`)
    for linux, macOS, Windows × amd64, arm64. Checksums are committed in `amemo/service/gate.sha256.json` and CI
    rebuilds and compares them. A change of `gate/` needs new checksums: the build step of `gate.yml` prints them,

@@ -207,6 +207,12 @@
   font-size: var(--t-label);
   line-height: 20px;
 }
+/* «Правила» и «Разрешить» в одну строку у правого края: сжимается текст, а не они */
+.cloud-set__acts {
+  display: flex;
+  flex: none;
+  gap: var(--s-xs);
+}
 .cloud-set__spin {
   display: inline-grid;
 }

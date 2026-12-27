@@ -110,6 +110,18 @@ export function waitKey(s: CloudAccess, plain: string): string {
   return key === "unknown" ? plain : `cloud.detail.${key}`;
 }
 
+/** Правила Tailscale: какие компьютеры человека могут открыть публичный адрес (gate/main.go, policyPage). */
+const POLICY_PAGE = "https://login.tailscale.com/admin/acls";
+/** Страница правил, когда ожидание назвало их: страница разрешения тогда говорит, что всё уже настроено. only —
+ * разрешать больше нечего, осталась она одна. */
+export function policyPage(s: CloudAccess): { url: string; only: boolean } | null {
+  if (detailKey(s.detail) !== "not_covered") return null;
+  return { url: POLICY_PAGE, only: s.action_url === POLICY_PAGE };
+}
+/** Открытая человеком страница, если она из этого шага (разрешение или правила): для неё есть запасной путь. */
+export const openedHere = (s: CloudAccess, opened: string | null): string | null =>
+  opened === s.action_url || opened === policyPage(s)?.url ? opened : null;
+
 /** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст и сама фраза. */
 export function detailKey(detail: string | null): string {
   if (!detail) return "unknown";

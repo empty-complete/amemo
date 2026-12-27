@@ -21,6 +21,8 @@ import {
   cloudSignIns,
   detailKey,
   openCloudWindow,
+  openedHere,
+  policyPage,
   POLL,
   setCloudAddress,
   startCloud,
@@ -128,7 +130,7 @@ export function CloudSection() {
       </div>
       {/* the fallback link has its own live region, outside the status one, so it is announced once (recheck F3) */}
       {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
-        <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
+        <LinkFallback url={openedHere(s, link.opened)} />
       )}
       {s.enabled && s.state === "on" && (
         <>
@@ -148,13 +150,32 @@ function Progress({ s, link }: { s: CloudAccess; link: ReturnType<typeof useOpen
   if (s.state === "on") return <StateLine s={s} />;
   if (s.state === "needs_sign_in" || s.state === "needs_approval") {
     const sign = s.state === "needs_sign_in";
+    const policy = policyPage(s);
     return (
       <div className="cloud-set__row cloud-set__step">
         <span>{t(waitKey(s, sign ? "cloud.sign_in_hint" : "cloud.approve_hint"))}</span>
-        <Button size="sm" isDisabled={!s.action_url} onPress={() => s.action_url && link.open(s.action_url)}>
-          <Icon name="external" />
-          {t(sign ? "cloud.sign_in" : "cloud.approve")}
-        </Button>
+        <div className="cloud-set__acts">
+          {policy && (
+            <Button
+              size="sm"
+              variant={policy.only ? "primary" : "outline"}
+              onPress={() => link.open(policy.url)}
+            >
+              <Icon name="external" />
+              {t("cloud.policy")}
+            </Button>
+          )}
+          {!policy?.only && (
+            <Button
+              size="sm"
+              isDisabled={!s.action_url}
+              onPress={() => s.action_url && link.open(s.action_url)}
+            >
+              <Icon name="external" />
+              {t(sign ? "cloud.sign_in" : "cloud.approve")}
+            </Button>
+          )}
+        </div>
       </div>
     );
   }

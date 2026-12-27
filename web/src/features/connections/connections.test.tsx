@@ -815,18 +815,24 @@ test("мастер: и ожидание, и ошибка названы слов
     server.use(
       http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, enabled: true, ...over })),
     );
+  const policy = "https://login.tailscale.com/admin/acls";
   shown({
     state: "needs_approval",
-    action_url: "https://login.tailscale.com/admin/acls",
+    action_url: "https://login.tailscale.com/f/x",
     detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
   });
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
   const user = userEvent.setup();
   const first = await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   await skipPrograms(user);
   expect(
     await screen.findByText("Уже разрешили? Добавьте этот компьютер в правила Tailscale."),
   ).toBeInTheDocument();
+  // the consent page may have nothing more to do: the policy page is there too
   expect(screen.getByRole("button", { name: "Подтвердить" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Правила" }));
+  expect(opened).toHaveBeenCalledWith(policy, "_blank", "noopener,noreferrer");
+  opened.mockRestore();
   first.unmount();
   shown({ state: "error", detail: "the public address stopped working: amemo is trying again" });
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
