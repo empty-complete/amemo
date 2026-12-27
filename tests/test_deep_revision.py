@@ -1172,7 +1172,7 @@ def _stop_after_one_page(audit, pg, offer):
 
 def test_checking_changes_after_a_stopped_full_revision_keeps_the_pages_of_the_completed_one(audit, pg):
     """Review of PR 275 (full-repeat-reuses): with a completed revision, a full one stopped after a page does not
-    replace it as the source of «Проверить изменения»: every unchanged page comes from the completed baseline."""
+    replace it as the source of «Проверить снова»: every unchanged page comes from the completed baseline."""
     for n in range(5):
         note(pg, f"Base page {n}", body=f"Text of base page {n}.", tags=[f"base{n}"])
     first = audit.preview(mode="full")
