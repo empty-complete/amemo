@@ -174,9 +174,9 @@
         "key_refuse": "id отклонён",
         "key_cancel": "компьютер отозван",
         "key_add": "компьютер добавлен",
-        "people_close": "визитка убрана",
-        "people_open": "визитка разрешена",
-        "people_brought": "чужие визитки",
+        "people_close": "Pass Card убрана",
+        "people_open": "Pass Card разрешена",
+        "people_brought": "чужие Pass Card",
         "moved_put": "новый адрес"
       },
       "confirm": "Подтвердить",
@@ -209,7 +209,7 @@
       "ai_too_many": "Отзовите лишний токен.",
       "together": "Вместе с ним:",
       "computers_there": "Компьютеры — в Профиле",
-      "cards_outside": "Чужие визитки: {{n}}",
+      "cards_outside": "Чужие Pass Card: {{n}}",
       "copy_of": "Копия от {{date}}: проверьте участников.",
       "let_in": "Впустить"
     },

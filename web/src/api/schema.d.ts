@@ -2153,7 +2153,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Business cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service */
+        /** Pass Cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service */
         get: operations["listCards"];
         /** Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an AI. 404 on the own service */
         put: operations["putCards"];
@@ -2260,7 +2260,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** «Pass cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server */
+        /** «Share Pass Cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server */
         put: operations["changePeopleSettings"];
         post?: never;
         delete?: never;
@@ -2314,7 +2314,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server */
+        /** The own Pass Card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server */
         get: operations["getOwnCard"];
         /** The draft of the own card {about, site, link, where, was}: nothing is signed or sent; about, site, link and was stay when the body does not carry them. What a signature put on the card leaves the draft. Only the person of the app; off on a team server */
         put: operations["keepCardDraft"];
@@ -8817,7 +8817,7 @@ export interface components {
             pass_on?: boolean;
             /** @description Signature sets a client may sign with (feature keys) */
             key_sets?: string[];
-            /** @description The last number of the list of business cards (feature people): a client reads the list only when it grew */
+            /** @description The last number of the list of Pass Cards (feature people): a client reads the list only when it grew */
             people?: number;
             /** @description 16 characters of sha256 of the statements of the signed-in person, their states and the computers not vouched yet (feature keys): the same — nothing to present */
             keys_mark?: string;
@@ -9664,7 +9664,7 @@ export interface components {
                 want: boolean;
                 /** @description The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection. After «Remove»: remove, unshow — the removal waits for connection, held — the server needs the revocation */
                 result: string | null;
-                /** @description The server has no business cards (no feature people): «older server» */
+                /** @description The server has no Pass Cards (no feature people): «older server» */
                 older?: boolean;
                 /**
                  * Format: uuid
@@ -9697,7 +9697,7 @@ export interface components {
             /** @description Ids the administrator closed («Remove from server»): «Return to server» shows for them. An older server sends none */
             closed?: string[];
         };
-        /** @description A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer */
+        /** @description A signed Pass Card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer */
         CardEnvelope: {
             signed: string;
             sig: string;
@@ -9744,7 +9744,7 @@ export interface components {
             not_met_count?: number;
             pass?: boolean;
             get?: boolean;
-            /** @description Connected servers with business cards: the switch «Receive» shows from one, «Pass cards» from two */
+            /** @description Connected servers with Pass Cards: the switch «Receive» shows from one, «Share Pass Cards» from two */
             servers?: number;
         };
         PersonPage: components["schemas"]["PersonRow"] & {
@@ -9790,7 +9790,7 @@ export interface components {
                 n: number;
                 all: number;
             } | null;
-            /** @description The business card of this person held here (net-12); gone — revoked: «Card not shown» */
+            /** @description The Pass Card of this person held here (net-12); gone — revoked: «Pass Card not shown» */
             card: null | {
                 /** @description The id whose key signed this card */
                 id?: string;
@@ -10091,7 +10091,7 @@ export interface components {
             format: string;
             /** @description Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of */
             records?: string[];
-            /** @description The server keeps business cards: «Show business card» in the connect dialog */
+            /** @description The server keeps Pass Cards: «Show Pass Card» in the connect dialog */
             people?: boolean;
             /** @description Signature sets the server reads in proof (POST /join, POST /asks); absent or empty — the field is left out. Only of an ordinary invitation */
             key_sets?: string[];
@@ -10110,7 +10110,7 @@ export interface components {
             };
         };
         RemotePreview: {
-            /** @description The server keeps business cards: «Show business card» in the connect dialog */
+            /** @description The server keeps Pass Cards: «Show Pass Card» in the connect dialog */
             people?: boolean;
             /** @description The address as it will be stored: https://host[:port] */
             url: string;

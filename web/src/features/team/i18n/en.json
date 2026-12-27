@@ -174,9 +174,9 @@
         "key_refuse": "id declined",
         "key_cancel": "computer revoked",
         "key_add": "computer added",
-        "people_close": "card removed",
-        "people_open": "card allowed",
-        "people_brought": "cards from outside",
+        "people_close": "Pass Card removed",
+        "people_open": "Pass Card allowed",
+        "people_brought": "Pass Cards from outside",
         "moved_put": "new address"
       },
       "confirm": "Confirm",
@@ -209,7 +209,7 @@
       "ai_too_many": "Revoke a token you do not use.",
       "together": "Together with it:",
       "computers_there": "Computers are in Profile",
-      "cards_outside": "Cards from outside: {{n}}",
+      "cards_outside": "Pass Cards from outside: {{n}}",
       "copy_of": "Copy of {{date}}: check the members.",
       "let_in": "Let in"
     },
