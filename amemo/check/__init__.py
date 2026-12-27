@@ -266,7 +266,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
            quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None,
            card_origin: str | None = None, owned: Sequence = (), meet: bool = True,
-           outside: bool = False) -> Submitted:
+           outside: bool = False, tidy: bool = False) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -296,7 +296,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
 
     outside — пакет пришёл через внешний вход (инструмент агента, HTTP, команда), а не от самой службы: у программы
     судится и то, как написаны записи (writing.py). Ставит вход, по имени агента это не угадывается; человека и
-    полученное обменом (received) не касается."""
+    полученное обменом (received) не касается. tidy — у программы, и у своей (Каталист), поправляется оформление
+    текста (textform.py); человека и полученного не касается тоже."""
     if card_origin is not None and (not _is_person(agent) or cards.rank(card_origin) != 1):
         raise CheckError(f"card_origin {card_origin!r}: a trusted machine origin of a person's press")
     if on_stale not in ("reject", "diverge"):
@@ -308,7 +309,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
     batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal,
-                         outside=outside and not received)
+                         outside=outside and not received, tidy=tidy and not received)
     for one in owned:
         report.add(1, "violation" if one.only else "warning", "card_field_owned", one.label,
                    "These fields of the card were entered by a person or the card is checked: the values are kept as a "

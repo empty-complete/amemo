@@ -251,6 +251,21 @@ def test_an_edit_sent_twice_with_one_client_key_keeps_one_revision_and_one_signa
     assert [r[1] for r in _server_rows(two)] == ["author", "author"]      # публикация и одна правка
 
 
+def test_an_edit_of_a_program_is_tidied_before_it_is_signed(signing):
+    """Оформление поправляет компьютер программы, до подписи: на сервере подпись по-прежнему от этого текста. Прежний
+    абзац человека — буква в букву."""
+    from sync_support import doc
+    two = signing
+    a = two["a"]
+    record = _published(a, doc("Сушка сосны", body={"ru": "Срок  14 дней."}))["records"][0]["record_id"]
+    api.submit(a.conn, a.store, a.docs, agent="model:claude", outside=True, tidy=True, proposals=[
+        {"target": "atom", "record_id": record, "base_revision": 1,
+         "payload": doc("Сушка сосны", body={"ru": "Срок  14 дней.\n\nНужно:\n• штабель\n• навес"})}])
+    _, role, _, fits, payload = _server_rows(two)[-1]
+    assert (role, fits) == ("agent", True)
+    assert payload["body"] == {"ru": "Срок  14 дней.\n\nНужно:\n\n- штабель\n- навес"}
+
+
 # --- подборка: подписи и keys.jsonl (часть 8) ---
 
 def test_a_bundle_carries_signatures_and_keys_and_the_import_keeps_only_a_fitting_one(signing, tmp_path):

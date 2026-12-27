@@ -91,7 +91,7 @@ def run_submit(ctx, args) -> int:
         try:
             result = api.submit(conn, ctx.store(), ctx.settings.docs, agent=ctx.agent, proposals=body.get("proposals"),
                                 links=body.get("links"), reason=body.get("reason"), provider=ctx.provider(),
-                                outside=True)
+                                outside=True, tidy=True)
         except api.CheckRejected as err:
             if not messages:
                 raise

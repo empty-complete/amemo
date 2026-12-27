@@ -157,6 +157,16 @@ def test_a_label_that_retells_the_record_is_refused_to_a_program_only(start):
     assert post_submit(start(person=True), batch(long)).status_code == 200
 
 
+def test_the_layout_of_a_text_is_tidied_for_a_program_only(start, kb):
+    """HTTP: оформление поправляется у программы (amemo/textform.py); текст человека — буква в букву."""
+    text = "Нужно:\n• анкер\n• плита"
+    for person, shown in ((False, "Нужно:\n\n- анкер\n- плита"), (True, text)):
+        payload = fact(label=f"Кронштейн {'человека' if person else 'программы'}", body={"ru": text})
+        done = contract.check(post_submit(start(person=person), batch(payload)), "/submit", "post")
+        assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_revision WHERE id = %s",
+                          (done["records"][0]["revision_id"],)).fetchone()[0] == shown
+
+
 def test_submit_by_the_person_is_verified(start):
     body = contract.check(post_submit(start(person=True), batch(fact())), "/submit", "post")
     assert body["records"][0]["status"] == "verified" and body["queued"] == [] and body["complete"] is True

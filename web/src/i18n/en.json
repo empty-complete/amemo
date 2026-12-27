@@ -1570,6 +1570,7 @@
       "label_long": "The label is over 80 characters: put the claim in the text",
       "text_place": "The text of a record has one place, the body",
       "text_wall": "Too much in one paragraph. Split it: the claim, the reasons, what is open",
+      "text_form": "Layout tidied: lists, spaces, signs",
       "facts_packed": "The record of a thing holds its facts. Write them apart, with this thing in About",
       "quote_beside": "The quote is not about this record. Quote the place that proves it",
       "numbers_unquoted": "No number of the text is in the quotes. Quote the place they come from",

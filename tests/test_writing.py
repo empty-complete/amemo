@@ -325,6 +325,45 @@ def test_description_is_written_as_the_body(kb, store, docs):
     assert stored["body"] == {"ru": "Доски в два слоя."} and "description" not in stored
 
 
+UNTIDY = "Нужно:\n• доски\n• масло\n\n\n\nНочью  -5 °C."
+TIDY = "Нужно:\n\n- доски\n- масло\n\nНочью −5 °C."
+
+
+def body_of(kb, done: dict) -> dict:
+    return kb.execute("SELECT payload FROM atom_revision WHERE id = %s",
+                      (done["records"][0]["revision_id"],)).fetchone()[0]
+
+
+def test_the_layout_of_a_program_is_tidied_and_of_nobody_else(kb, store, docs):
+    done = submit(kb, store, docs, note("Настил", body={"ru": UNTIDY}), outside=True, tidy=True)
+    assert body_of(kb, done)["body"] == {"ru": TIDY}
+    assert [(i["severity"], i["where"]) for i in done["report"]["issues"] if i["code"] == "text_form"] == [
+        ("info", "@n: body.ru")]
+    # свой запуск Каталиста не судится, но оформление поправлено и у него
+    inside = submit(kb, store, docs, note("Перила", body={"ru": UNTIDY}), tidy=True)
+    assert body_of(kb, inside)["body"] == {"ru": TIDY}
+    # человек и полученное обменом — буква в букву
+    mine = submit(kb, store, docs, note("Опоры", basis="author", body={"ru": UNTIDY}), agent=PERSON, outside=True,
+                  tidy=True)
+    received = check.submit(kb, store, docs, [Proposal("atom", note("Балки", body={"ru": UNTIDY}))], agent=MODEL,
+                            received=True, outside=True, tidy=True)
+    for revision in (mine["records"][0]["revision_id"], received.records[0]["revision_id"]):
+        assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_revision WHERE id = %s",
+                          (revision,)).fetchone()[0] == UNTIDY
+
+
+def test_an_edit_of_a_tag_leaves_the_text_of_a_person(kb, store, docs):
+    def edited(label: str, **change) -> dict:
+        body = note(label, ref=None, body={"ru": UNTIDY})
+        made = submit(kb, store, docs, body, agent=PERSON)["records"][0]["record_id"]
+        return body_of(kb, submit(kb, store, docs, {**body, **change}, record_id=made, outside=True, tidy=True))["body"]
+
+    assert edited("Опоры", tags=["мост"]) == {"ru": UNTIDY}
+    # своё программа приводит в порядок, абзацы человека — нет
+    assert edited("Балки", body={"ru": UNTIDY + "\n\nСрок  - весна."}) == {
+        "ru": "Нужно:\n• доски\n• масло\n\nНочью  -5 °C.\n\nСрок – весна."}
+
+
 def test_a_thought_of_the_talk_does_not_go_to_the_person(kb, store, docs):
     """Мысль из беседы без правила (basis assumed): с внешнего входа — черновик на сверку, а не пункт человеку."""
     outside = submit(kb, store, docs, note("Настил кладём в два слоя"), outside=True)

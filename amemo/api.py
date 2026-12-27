@@ -3977,7 +3977,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
-           together: dict | None = None, room_base: bool = False, outside: bool = False) -> dict:
+           together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -3997,8 +3997,13 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
 
     outside — set by an entrance for programs (the tool amemo_submit, POST /submit, amemo submit): how a program
     wrote its records is checked too (check/writing.py). A caller inside the service leaves it off. An edit sent on
-    to a team server is checked there, by its own entrance."""
+    to a team server is checked there, by its own entrance.
+
+    tidy — set by the same entrances, for Catalyst's own runs too: the layout of a text a program wrote is tidied
+    (textform.py), never a person's. A signed text stays letter for letter, so an edit sent on to a team server is
+    tidied here, before it is signed."""
     signatures, proposals = _take_signatures(proposals)
+    tidy = tidy and not signatures
     crystal = _crystal(conn, crystal)
     from . import visibility
     if visibility.current() is not None:
@@ -4053,6 +4058,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                     if lost:
                         raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
                                        f"cloud crystal: {', '.join(lost)}", code="card_home_field")
+            if tidy and not agent.startswith("person:"):
+                proposals = _tidy_texts(conn, proposals)
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
             # a shared text (spec «Сейчас», «Запись общего текста»): together {room, version} goes to the server as
             # it is (the base is the room's, not renumbered); the field room — a text written together, now saved
@@ -4079,13 +4086,13 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                           activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination,
-                          person_status=person_status, quotes=quotes, typed=typed, outside=outside)
+                          person_status=person_status, quotes=quotes, typed=typed, outside=outside, tidy=tidy)
     since = datetime.now(timezone.utc)
     if client_key is None:
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together, room_base=room_base, outside=outside)
+                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected:
             _quoted_files(conn, store, proposals, since, agent=agent)
@@ -4113,7 +4120,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together, room_base=room_base, outside=outside)
+                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
@@ -4124,6 +4131,21 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if rejected is not None:
         raise rejected
     return result
+
+
+def _tidy_texts(conn, proposals: list) -> list:
+    """Edits of a program with the layout of their texts tidied, as the check does it for a record written here."""
+    from . import cards, textform
+    out = []
+    for p in proposals:
+        payload, base = (p.get("payload"), p.get("base_revision")) if isinstance(p, dict) else (None, None)
+        if isinstance(payload, dict) and type(base) is int and not cards.is_card(payload.get("kind"), payload):
+            row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                               (_state_id(p.get("record_id")), base)).fetchone()
+            if row is not None:
+                p = {**p, "payload": textform.tidied(payload, row[0])[0]}
+        out.append(p)
+    return out
 
 
 def _quoted_files(conn, store, proposals: list, since: datetime, *, agent: str) -> None:
@@ -4199,7 +4221,7 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
             crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict",
-            together: dict | None = None, room_base: bool = False, outside: bool = False) -> dict:
+            together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -4271,7 +4293,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
     same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
                           provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale,
-                          same_thing=same_thing, person_status=person_status, quotes=quotes, outside=outside)
+                          same_thing=same_thing, person_status=person_status, quotes=quotes, outside=outside,
+                          tidy=tidy)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]
