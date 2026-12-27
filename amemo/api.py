@@ -4122,18 +4122,20 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         remote, forward = route
         if forward:
             from . import textform
-            # До подстановки серверных id: у программы может не быть права читать личную версию записи.
-            if visibility.current() is not None and outside and not agent.startswith("person:"):
-                guarded, addresses = cloud_scope.submit_links({"proposals": proposals})
-                cloud_scope.check_submit_links(conn, guarded, addresses)
+            addresses = {}
             # путь источника — файл этого устройства: сервер прочёл бы под этим путём свой файл. Правка записи,
             # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
             for i, proposal in enumerate(proposals):
                 payload = proposal.get("payload") if isinstance(proposal, dict) else None
+                if isinstance(payload, dict):
+                    refs = [link for link in textform.links(payload) if not link.ref.startswith("@")]
+                    if refs:
+                        addresses[i] = refs
                 if not agent.startswith("person:") and isinstance(payload, dict) and any(
                         link.ref.startswith("@") for link in textform.links(payload)) and \
                         not sync.server_has(conn, remote.crystal, "batch_text_links"):
-                    raise BadRequest("This server needs the record first. Create it, then link it by its atm: id.")
+                    raise BadRequest("This server needs the record first. Create it in this crystal, "
+                                     "then link it by its atm: id.")
                 for j, source in enumerate((payload or {}).get("sources") or []):
                     if isinstance(source, dict) and source.get("path") and not source.get("object"):
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
@@ -4152,6 +4154,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                     if lost:
                         raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
                                        f"cloud crystal: {', '.join(lost)}", code="card_home_field")
+            if addresses:
+                # До подстановки серверных id: у записи должна быть версия в этом кристалле.
+                cloud_scope.check_submit_links(conn, {"proposals": proposals}, addresses,
+                                               crystal=remote.crystal, agent=agent)
             if tidy and not agent.startswith("person:"):
                 proposals = _tidy_texts(conn, proposals)
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу

@@ -9,6 +9,7 @@ from amemo import api, rights, sync, sync_docs, visibility
 from amemo.check import Proposal, level1
 from amemo.check.report import Report
 from amemo.ids import uuid7
+from amemo.service import problems
 from test_service_write import BOT, PERSON
 from versions_support import cloud_crystal, twin, write
 
@@ -128,20 +129,51 @@ def test_link_scanner_keeps_plain_mentions_code_and_formulas():
     assert textform.link_words(text) == literal + "\n\nCheck G-4."
 
 
-def test_forwarding_a_batch_link_requires_server_support(monkeypatch):
+def forwarding(monkeypatch, crystal):
     features = {"propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
                 "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
                 "files_optional", "join_key", "together_alone"}   # 0.1.0a19
     sent = []
-    monkeypatch.setattr(api, "_sync_route", lambda *a: (SimpleNamespace(crystal=uuid7()), True))
+    monkeypatch.setattr(api, "_sync_route", lambda *a: (SimpleNamespace(crystal=crystal), True))
     monkeypatch.setattr(sync, "server_has", lambda conn, crystal, feature: feature in features)
     monkeypatch.setattr(sync, "server_numbers", lambda conn, proposals: proposals)
     monkeypatch.setattr(sync, "forward", lambda *a, **kw: sent.append(a[4]) or {})
     monkeypatch.setattr(api, "_catch_up", lambda *a: None)
+    return features, sent
+
+
+@pytest.mark.parametrize("agent", [PERSON, BOT])
+def test_forwarding_checks_only_new_addresses_against_the_cloud_crystal(kb, monkeypatch, agent):
+    lab = cloud_crystal(kb)
+    mine, unpublished = thing(kb, "North Hall"), thing(kb, "South Hall")
+    there = twin(kb, mine, lab)
+    old = f"[[{ref(unpublished)}|South]]"
+    original = note(there, old)
+    rid = write(kb, original, crystal=lab)
+    _, sent = forwarding(monkeypatch, lab)
+
+    def edit(text):
+        payload = {**original, "body": {"en": text}}
+        proposal = {"target": "atom", "record_id": str(rid), "base_revision": 1, "payload": payload}
+        api.submit(kb, None, None, agent=agent, proposals=[proposal], outside=agent == BOT)
+
+    with pytest.raises(problems.Problem) as refused:
+        edit(f"{old} and {old}")
+    assert refused.value.code == "check_rejected"
+    assert refused.value.extra["issues"] == [{
+        "code": "ref_unknown", "severity": "violation", "ref": "proposals[0]", "path": "body.en",
+        "message": "No such record: link 2 in this text. Use amemo_search or leave plain words."}]
+    assert not sent
+    edit(f"{old} stays. [[{ref(mine)}|North]] and [[{ref(there)}|North]].")
+    assert len(sent) == 1
+
+
+def test_forwarding_a_batch_link_requires_server_support(monkeypatch):
+    features, sent = forwarding(monkeypatch, uuid7())
     payload = {"kind": "note", "description": {"en": r"[[ @gate\|G-4]]"}, "about": ["@gate"]}
     edit = {"target": "atom", "record_id": str(uuid7()), "base_revision": 1, "payload": payload}
     gate = {"target": "atom", "payload": {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}}}
-    with pytest.raises(api.BadRequest, match="Create it, then link it by its atm: id"):
+    with pytest.raises(api.BadRequest, match="Create it in this crystal, then link it by its atm: id"):
         api.submit(None, None, None, agent=BOT, proposals=[edit, gate], outside=True)
     assert not sent
     code = {**payload, "description": {"en": "`[[@gate|G-4]]`"}}

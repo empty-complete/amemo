@@ -124,41 +124,51 @@ def submit_links(arguments):
     return {**arguments, "proposals": proposals}, links
 
 
-def check_submit_links(conn, arguments, links):
+def _added_links(conn, proposal, refs):
+    """Ссылки, которых не было в версии, от которой начата правка."""
+    try:
+        rid = uuid.UUID(str(proposal.get("record_id")))
+    except ValueError:
+        return refs
+    base = proposal.get("base_revision")
+    base = base if type(base) is int and 0 < base < 2**31 else 0
+    row = conn.execute(
+        "SELECT r.payload FROM atom a JOIN atom_revision r ON r.atom_id = a.id "
+        f"WHERE a.id = %s AND {visibility.sql('a')} AND {visibility.revision_sql('r')} "
+        "AND r.review_state <> 'declined' AND (%s = 0 OR r.n = %s) "
+        "ORDER BY r.review_state = 'pending', r.n DESC LIMIT 1", (rid, base, base)).fetchone()
+    if not row:
+        return refs
+    kept = Counter((link.ref, link.words) for link in textform.links(row[0]))
+    added = []
+    for link in refs:
+        if kept[link.ref, link.words]:
+            kept[link.ref, link.words] -= 1
+        else:
+            added.append(link)
+    return added
+
+
+def check_submit_links(conn, arguments, links, *, crystal=None, agent=""):
     """После проверки record_id. В отказе только место ссылки, одинаково для чужого и отсутствующего."""
     if not links:
         return
     from .check import level1
     from .service import problems
 
-    visible = level1.visible_text_refs(conn, {link.ref for group in links.values() for link in group})
+    proposals = arguments["proposals"]
+    added = {i: _added_links(conn, proposals[i], refs) for i, refs in links.items()}
+    targets = {link.ref for group in added.values() for link in group}
+    if not targets:
+        return
+    visible = (level1.visible_text_refs(conn, targets) if crystal is None
+               else level1.forwarded_text_refs(conn, crystal, targets, agent))
     issues = []
-    for i, refs in links.items():
-        if all(link.ref in visible for link in refs):
-            continue
-        proposal = arguments["proposals"][i]
-        kept = Counter()
-        try:
-            rid = uuid.UUID(str(proposal.get("record_id")))
-        except ValueError:
-            rid = None
-        if rid is not None:
-            base = proposal.get("base_revision")
-            base = base if type(base) is int and 0 < base < 2**31 else 0
-            row = conn.execute(
-                "SELECT r.payload FROM atom a JOIN atom_revision r ON r.atom_id = a.id "
-                f"WHERE a.id = %s AND {visibility.sql('a')} AND {visibility.revision_sql('r')} "
-                "AND r.review_state <> 'declined' ORDER BY r.n = %s DESC, r.review_state = 'pending', r.n DESC LIMIT 1",
-                (rid, base)).fetchone()
-            if row:
-                kept.update((link.ref, link.words) for link in textform.links(row[0]))
-        name = proposal["payload"].get("ref")
+    for i, refs in added.items():
+        name = proposals[i]["payload"].get("ref")
         label = name if isinstance(name, str) and level1.NAME.fullmatch(name) else f"proposals[{i}]"
         for link in refs:
             if link.ref in visible:
-                continue
-            if kept[link.ref, link.words]:
-                kept[link.ref, link.words] -= 1
                 continue
             issues.append({"code": "ref_unknown", "severity": "violation", "ref": label,
                            "path": f"{link.field}.{link.slot}", "message": level1.unknown_link(link.number)})

@@ -33,7 +33,7 @@ import re
 import uuid
 from collections import Counter
 from collections.abc import Collection, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -203,14 +203,18 @@ def catalyst_text(conn, text: str, before: str = "") -> str:
     return "".join(parts) + text[last:]
 
 
-def _cloud_links(conn, crystal, refs: set[str], *, program: str) -> dict[str, str]:
+def _cloud_links(conn, crystal, refs: set[str], *, program: str, forwarding=False) -> dict[str, str]:
     """Своя запись по UUID годится, если автору видны и она, и её версия в облачном кристалле."""
     from .. import sync_ids
     from ..versions import store
     if not refs or not store.is_cloud(conn, crystal):
         return {}
-    with _link_reader(conn, program=program):
-        own = visible_text_refs(conn, {r for r in refs if records.parse_ref(r)[1] is not None})
+    with nullcontext() if program.startswith("person:") else _link_reader(conn, program=program):
+        named = {r: rid for r in refs if (rid := records.parse_ref(r)[1]) is not None}
+        own = visible_text_refs(conn, named.keys())
+        if forwarding:
+            # Ids.body_out отправит именно написанный id, даже после объединения записей.
+            own = {r: named[r] for r in own}
         held = sync_ids.held(conn, crystal, own.values(), outside=True)
         ids = sync_ids.Ids(conn, None, crystal)
         there = {ref: f"atm:{local}" for ref, rid in own.items()
@@ -218,6 +222,20 @@ def _cloud_links(conn, crystal, refs: set[str], *, program: str) -> dict[str, st
         with visibility.using([crystal]):
             visible = visible_text_refs(conn, set(there.values()))
     return {ref: addr for ref, addr in there.items() if addr in visible}
+
+
+def forwarded_text_refs(conn, crystal, refs: set[str], agent: str) -> set[str]:
+    """Адреса, которые откроются в облачном кристалле после перевода id при отправке."""
+    valid = set()
+    for ref in refs:
+        try:
+            records.parse_ref(ref)
+        except RecordError:
+            continue
+        valid.add(ref)
+    with visibility.using([crystal]) if agent.startswith("person:") else _link_reader(conn, crystal, program=agent):
+        here = set(visible_text_refs(conn, valid))
+    return here | _cloud_links(conn, crystal, valid - here, program=agent, forwarding=True).keys()
 
 
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
