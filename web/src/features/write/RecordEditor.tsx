@@ -941,6 +941,7 @@ export function RecordEditor(p: RecordEditorProps) {
 
   // the text of a stored record is kept by leaving it: there is nothing to cancel, and nothing to ask
   const asks = !p.session || !!sharedText;
+  const over = sharedText?.state === "closed";
   return (
     <div className="editor" ref={root}>
       {issues?.other.length ? (
@@ -1138,21 +1139,23 @@ export function RecordEditor(p: RecordEditorProps) {
       {/* always in view, with the question of another above «Записать» */}
       <div className="editor__foot editor__foot--stick">
         {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
-        {/* a shared text that is over here cannot be written: the bar above offers «Своя версия» */}
-        <Button
-          className="pillbtn"
-          onPress={press}
-          isDisabled={busy || sharedText?.state === "closed" || idle()}
-        >
-          {t("edit.save")}
-        </Button>
+        {/* a shared text that is over here cannot be written: the bar above saves it as an own version */}
+        {!over && (
+          <Button className="pillbtn" onPress={press} isDisabled={busy || idle()}>
+            {t("edit.save")}
+          </Button>
+        )}
         {asks && (
           <Button variant="ghost" onPress={cancel}>
             {sharedText ? t("live.leave") : t("edit.cancel")}
           </Button>
         )}
         <span className="editor__keys">
-          <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+          {!over && (
+            <>
+              <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+            </>
+          )}
           <kbd>
             {MOD}
             {"\\"}

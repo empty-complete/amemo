@@ -3842,7 +3842,7 @@ const scenes = {
     await page.waitForTimeout(200);
     await shot(page, "114-left-out", { strip: await box(strip) });
   },
-  // 115. «Доступ закрыт, текст здесь» · «Своя версия» · «Скопировать» · «Скачать»: the next letter is refused (the
+  // 115. «Доступ закрыт, текст у вас» · «Сохранить своей версией» · ⋯, no «Записать»: the next letter is refused (the
   // token revoked), the text stays on the screen
   async "115-access-ended"(page) {
     const { strip } = await sharedRoom(page, { revoked: true });

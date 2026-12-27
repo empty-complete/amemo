@@ -1,5 +1,6 @@
 // The line of «Вместе» (spec «Сейчас», «Общий редактор», «Доступ кончился»): each state in its words.
 import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithApp } from "../../test/render";
 import type { SharedText } from "./collab";
@@ -189,35 +190,38 @@ describe("TogetherBar", () => {
     expect(await screen.findByText("Текст собран заново")).toBeTruthy();
   });
 
-  it("the end of access keeps the text: copy or download", async () => {
+  it("the end of access on the server page: copy or download, there is no own crystal", async () => {
     await renderWithApp(
       <TogetherBar together={together({ shared: room({ state: "closed", ended: "read_only" }) })} />,
     );
-    expect(await screen.findByText("Теперь только чтение, текст здесь")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Скопировать" })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Скачать" })).toBeTruthy();
+    expect(await screen.findByText("Теперь только чтение, текст у вас")).toBeTruthy();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Скопировать", "Скачать"]);
   });
 
-  it("«Своя версия» of an ended text: on the own computer alone (spec-28 live-6)", async () => {
+  it("the end of access on the own computer: one button, the rest under ⋯ (spec-28 live-6)", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
     const make = vi.fn();
-    const ended = together({ shared: room({ state: "closed", ended: "closed" }) });
-    const { unmount } = await renderWithApp(<TogetherBar together={ended} />);
-    expect(await screen.findByRole("button", { name: "Скопировать" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Своя версия" })).toBeNull();
-    unmount();
     const own = { make, busy: false, note: <p>В вашем кристалле уже есть своя версия</p> };
-    await renderWithApp(<TogetherBar together={ended} own={own} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Своя версия" }));
+    const shared = room({ state: "closed", ended: "closed" });
+    await renderWithApp(<TogetherBar together={together({ shared })} own={own} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Сохранить своей версией" }));
     expect(make).toHaveBeenCalledTimes(1);
     expect(screen.getByText("В вашем кристалле уже есть своя версия")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Скопировать" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Ещё" }));
+    expect(await screen.findByRole("menuitem", { name: "Скачать" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Скопировать" }));
+    expect(await screen.findByText("Скопировано")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith("текст");
   });
 
-  it("the shared work ended for one who stays: «Дальше вы одни», with «Своя версия» (spec-28 live-6)", async () => {
+  it("the shared work ended for one who stays: «Дальше вы одни», the same button (spec-28 live-6)", async () => {
     const shared = room({ state: "closed", ended: "not_together" });
     const own = { make: vi.fn(), busy: false };
     await renderWithApp(<TogetherBar together={together({ shared })} own={own} />);
     expect(await screen.findByText(/^Дальше вы одни/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Своя версия" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Сохранить своей версией" })).toBeTruthy();
   });
 
   it("an unsaved shared text: «Продолжить», and «Удалить» asks first", async () => {

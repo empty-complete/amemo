@@ -1307,16 +1307,17 @@ test("a property the source does not show stays after it", async () => {
   await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra, removed: [] }));
 });
 
-test("«Своя версия» of a shared text that is over here takes the text on the screen (spec-28 live-6)", async () => {
+test("«Сохранить своей версией» takes the text on the screen (spec-28 live-6)", async () => {
   const make = vi.fn();
   const ownText = vi.fn((payload: Record<string, unknown>) => ({ payload, base: "rev5" }));
   const { shared, title } = await besideBoris({ ownText }, { own: { make, busy: false } });
-  expect(screen.queryByRole("button", { name: "Своя версия" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Сохранить своей версией" })).toBeNull();
   act(() => shared.end("closed"));
-  expect(await screen.findByText("Доступ закрыт, текст здесь")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Записать" })).toBeDisabled();
+  expect(await screen.findByText("Доступ закрыт, текст у вас")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Записать" })).toBeNull(); // nothing can be written there
+  expect(screen.getByRole("button", { name: "Выйти" })).toBeInTheDocument();
   expect(title).toHaveAttribute("readonly"); // nobody would get what is typed there
-  await userEvent.setup().click(screen.getByRole("button", { name: "Своя версия" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Сохранить своей версией" }));
   await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
   expect(ownText).not.toHaveBeenCalled(); // the text is taken when it is sent, not at the first press
   expect(await make.mock.calls[0]?.[0]()).toMatchObject({
