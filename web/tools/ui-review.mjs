@@ -3625,8 +3625,93 @@ const scenes = {
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
     await dialog.locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
-    await page.waitForTimeout(5000);
+    await page.getByRole("dialog").getByRole("button", { name: t("team.open_crystal") }).waitFor();
     await shot(page, "40-team-connect-received");
+  },
+  // 40. куда ещё ведёт ссылка: второй компьютер, сервер, созданный заново, прерванное подключение, кристалл, который
+  // уже здесь, страница кристалла
+  async "40-team-connect-ways"(page) {
+    await fakeTeam(page, { states: [] });
+    const crystal = { id: teamId(20), name: "Метеостанция" };
+    let more = {};
+    await page.route("**/api/v1/remotes/preview", (route) =>
+      json(route, {
+        url: TEAM_URL,
+        crystal,
+        role: "member",
+        label: crystal.name,
+        device: false,
+        expires_at: "2026-12-21T10:00:00Z",
+        name: "meteo",
+        connected: false,
+        detached: false,
+        ...more,
+      }),
+    );
+    await page.route("**/api/v1/remotes", (route) =>
+      json(route, { type: "about:blank", title: "x", status: 409, code: "connect_unfinished" }, 409),
+    );
+    await page.route("**/api/v1/remotes/pair", (route) =>
+      json(route, {
+        name: "Анна",
+        crystals: [
+          { crystal: teamId(20), name: "Метеостанция", state: "connected" },
+          { crystal: teamId(21), name: "Кухня", state: "waits" },
+        ],
+      }),
+    );
+    await page.route("**/api/v1/about/look", (route) =>
+      json(route, {
+        crystal,
+        about: "Замеры и приборы станции на крыше.",
+        topics: ["ветер", "влажность воздуха"],
+        records: 410,
+        link: `${TEAM_URL}/about#abc`,
+        features: ["ask"],
+      }),
+    );
+    await openStorage(page);
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
+    const press = (key) => dialog.getByRole("button", { name: t(key), exact: true });
+    const follow = async (link) => {
+      await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+      await dialog.getByLabel(t("team.link")).fill(link);
+    };
+    const leave = async () => {
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+    };
+    const second = { v: 1, uid: "u", name: "Анна", crystals: [{}, {}] };
+    await follow(`amemo-add:${Buffer.from(JSON.stringify(second)).toString("base64url")}`);
+    await dialog.getByText(t("team.pair.found", { name: "Анна", count: 2 })).waitFor();
+    await shot(page, "40-team-connect-pair");
+    await press("team.connect_do").click();
+    await dialog.getByText(t("team.pair.waits", { crystal: "Кухня" })).waitFor();
+    await shot(page, "40-team-connect-pair-rows");
+    await leave();
+    const invite = `${TEAM_URL}/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9`;
+    more = {
+      rebuilt: { crystal: teamId(3), name: "Метеостанция", url: TEAM_URL, by: "address", matched: 27 },
+    };
+    await follow(invite);
+    await dialog.getByRole("radiogroup").waitFor();
+    await shot(page, "40-team-connect-rebuilt");
+    await leave();
+    more = {};
+    await follow(invite);
+    await dialog.getByLabel(t("team.name")).waitFor();
+    await press("team.connect_do").click();
+    await press("team.error.finish").waitFor();
+    await shot(page, "40-team-connect-unfinished");
+    await leave();
+    more = { connected: true };
+    await follow(invite);
+    await press("team.open").waitFor();
+    await shot(page, "40-team-connect-already");
+    await leave();
+    await follow(`${TEAM_URL}/about#abc`);
+    await dialog.getByText("Замеры и приборы станции на крыше.").waitFor();
+    await shot(page, "40-team-connect-page");
   },
   // 89. ссылка со страницы приглашения (#open=): до «Продолжить» запросов нет, видно только имя сервера
   async "89-connect"(page) {

@@ -359,9 +359,13 @@ test("a reader cannot send: the reason, and the button is off", async () => {
 
 // --- the summary of a crystal ---
 
+/** The rows of the summary stand behind «Открыть» of its one line. */
+const openRows = async () => userEvent.click(await screen.findByRole("button", { name: V.summary.open }));
+
 test("the summary lists only rows with records; «Обновить» carries the stamp of the numbers shown", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
   const summary = await screen.findByRole("region", {
     name: V.summary.title.replace("{{crystal}}", LAB.name),
   });
@@ -398,7 +402,7 @@ test("records the server refused: one line with the number, «Показать»
       }),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText("Не приняты: 1.")).toBeInTheDocument();
   await user.click(screen.getAllByRole("button", { name: V.summary.show }).at(-1) as HTMLElement);
   expect(await screen.findByRole("link", { name: "Отчёт" })).toBeInTheDocument();
@@ -409,14 +413,15 @@ test("records the server refused: one line with the number, «Показать»
 test("«Показать» of the summary closes the windows over the page it opens", async () => {
   const user = userEvent.setup();
   const onLeave = vi.fn();
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" onLeave={onLeave} />);
+  await renderWithApp(<CrystalSummary crystal={LAB} onLeave={onLeave} />);
+  await openRows();
   await user.click(await screen.findByRole("link", { name: V.summary.show }));
   expect(onLeave).toHaveBeenCalledTimes(1);
 });
 
 test("in the crystal row the summary is one line with «Открыть»", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Новее: 20\..*Посмотреть: 5\./)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: V.summary.open }));
   expect(await screen.findByText(V.summary.newer)).toBeInTheDocument();
@@ -462,7 +467,7 @@ test("a finished bulk run is read from the summary: its state, the skipped and o
       return HttpResponse.json({ undone: 18, skipped: 0 });
     }),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Пропущено, изменились: 2/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: V.act.undo }));
   await waitFor(() => expect(undone).toEqual({ changeset: "0193b7c2-0000-7000-8000-0000000c5001" }));
@@ -482,8 +487,9 @@ test("after «Обновить» the pairing shows its own result, not the earli
       pairing: null,
     },
   });
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Обновлено: 18/)).toBeInTheDocument();
+  await openRows();
   await user.click(screen.getByRole("button", { name: V.summary.pair }));
   expect(await screen.findByText(/Одна запись: 3/)).toBeInTheDocument();
   expect(screen.queryByText(/Обновлено: 18/)).toBeNull();
@@ -540,7 +546,7 @@ test("a run that ended on an error is not shown as done", async () => {
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Прервано ошибкой/)).toBeInTheDocument();
   expect(screen.queryByText(/^Обновлено/)).toBeNull();
 });
@@ -557,7 +563,7 @@ test("the progress counts against the total fixed at the click", async () => {
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/15 из 20/)).toBeInTheDocument();
 });
 
@@ -571,7 +577,8 @@ test("«Показать» opens the records of this crystal", async () => {
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
   const link = await screen.findByRole("link", { name: V.summary.show });
   expect(link.getAttribute("href")).toContain(`crystal=${LAB.id}`);
 });
@@ -586,7 +593,7 @@ test("the row never says «Всё совпадает.» while kept records diffe
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Оставлены свои: 3/)).toBeInTheDocument();
   expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
   expect(screen.getByRole("button", { name: V.summary.open })).toBeInTheDocument();
@@ -601,7 +608,8 @@ test("the bulk «Обновить» names the chats that would read the cloud te
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
   await user.click(await screen.findByRole("button", { name: V.summary.update }));
   expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
   expect(calls("crystal")).toHaveLength(0);

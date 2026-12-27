@@ -355,10 +355,6 @@
 .vsum__note {
   color: var(--ink-2);
 }
-.vsum__acts {
-  display: flex;
-  justify-content: flex-end;
-}
 
 @media (max-width: 40rem) {
   .versions__body {

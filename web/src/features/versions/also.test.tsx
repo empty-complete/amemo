@@ -38,7 +38,7 @@ test("also in another crystal: a line per crystal, «Текст другой» w
       }),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText("Есть и в кристалле «Склад»: 312")).toBeInTheDocument();
   expect(screen.getByText("Текст другой: 1")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Показать" }));

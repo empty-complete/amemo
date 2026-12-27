@@ -1,20 +1,25 @@
 // «Подключить кристалл»: one field takes an invitation link (or a bare server address, then «Код» appears); a pasted
-// link is checked at once. Then what the server says — the crystal, the role, the line of this person there — and the
-// field «Имя», then the first exchange with its progress. The code lives only in this dialog's state: it is never put
-// in the address, in storage or in a log. A link from another page (#open=) goes nowhere before «Продолжить».
+// link is checked at once. What it leads to takes the place of the field: the crystal, its server, the role, the line
+// of this person there, and the field «Имя». Then the first exchange with its progress, and «Открыть кристалл». A
+// refusal that only another link helps brings the field back. The code lives only in this dialog's state: it is never
+// put in the address, in storage or in a log. A link from another page (#open=) goes nowhere before «Продолжить».
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { aboutApi, type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/team";
 import type { components } from "../../api/schema";
+import { Field } from "../../ui/Field";
 import { Icon } from "../../ui/icons";
 import { rememberCrystal } from "../crystals/choice";
 import { useProfileName } from "../settings/profile";
+import { Row, Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { AskForm } from "./Asks";
+import { LOOK, linkState } from "./state";
 import { roleName } from "./words";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
@@ -22,7 +27,6 @@ import "./team-dialogs.css";
 import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
 import { type CardChoice, ConnectCard, useShowAfterConnect } from "../people/ConnectCard";
-import { CrystalSummary } from "../versions/lazy";
 
 // a link anywhere in the text (a whole message from a messenger); without a scheme it is https, as base_url takes it
 const LINK = /(https?:\/\/)?([^/\s#?]+)\/join\/?#(\S*)/i;
@@ -92,6 +96,17 @@ const plainHttp = (url: string) =>
 
 /** A refusal after which the same check may work later: no connection, a proxy before a stopped service. */
 const RETRY = (code?: string) => code === "unreachable" || /^http_5\d\d$/.test(code ?? "");
+/** A refusal that only another link helps: its field comes back. */
+const OTHER_LINK = ["invitation_invalid", "connect_failed", "identity_remote"];
+/** A refusal of the name: it stands under «Имя». */
+const NAME = ["no_name", "bad_request", "too_long", "hidden_character"];
+/** What a text that leads nowhere lacks. */
+const LACKS = {
+  empty: "no_link",
+  address: "no_code",
+  incomplete: "invitation_invalid",
+  unknown: "not_https",
+} as const;
 
 /** The host of a link or an address, for «Сервер: …»; null when it is not one. */
 function hostOf(text: string): string | null {
@@ -143,7 +158,8 @@ export function connectError(e: unknown, t: (k: string, o?: Record<string, unkno
 type Step =
   | { kind: "ask" }
   | { kind: "seen"; seen: RemotePreview }
-  | { kind: "done"; id: string; name: string };
+  /** fresh: no copy was here before, so the records counted here are the ones received */
+  | { kind: "done"; id: string; name: string; fresh: boolean };
 
 export function ConnectDialog({
   onClose,
@@ -159,11 +175,12 @@ export function ConnectDialog({
   moved?: boolean;
   /** «Подключить» by the key was refused: a new link is the next step, and the window says so */
   refused?: boolean;
-  /** the crystal is kept in brief here: «Хранить» stands on the same choice */
+  /** the crystal is kept in brief here: «Хранить целиком» is off then */
   brief?: boolean;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const ids = useId();
   const profile = useProfileName();
   // «Перейти» (net-17): the new address stands in the field; the invitation code is the person's
@@ -172,7 +189,7 @@ export function ConnectDialog({
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
   const [rebuilt, setRebuilt] = useState<boolean | null>(null);
-  // «Хранить»: null until the person presses one of the two
+  // «Хранить целиком»: null until the person presses it
   const [chosen, setKeep] = useState<"full" | "brief" | null>(null);
   const [step, setStep] = useState<Step>({ kind: "ask" });
   const [busy, setBusy] = useState(false);
@@ -197,7 +214,7 @@ export function ConnectDialog({
   // the first exchange: the crystal's record count grows while the service receives records
   const list = useQuery({ ...q.crystals(), refetchInterval: step.kind === "done" ? 1500 : false });
   const made = step.kind === "done" ? list.data?.crystals.find((c) => c.id === step.id) : undefined;
-  const running = step.kind === "done" && (made?.remote?.busy ?? true);
+  const exchange = made?.remote ? linkState(made.remote) : "exchanging";
   const seen = step.kind === "seen" ? step.seen : null;
   const pairing = readPair(text);
   // «Повторить» helps a crystal without a connection, and one that waits for the first computer: its word comes
@@ -216,6 +233,15 @@ export function ConnectDialog({
   const inBrief = brief || (!!kept && !kept.sync && kept.state !== "detached");
   const keep = chosen ?? (inBrief ? "brief" : "full");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
+  // the field of the link goes away once the link is recognised, and is back where only another link helps
+  const asking = stuck || rows.has("other_id") || !(seen || page || pairing);
+  // where the refusal stands: under the field that mends it, else over the buttons
+  let under: "link" | "code" | "name" | null = null;
+  if (failure && !failure.info) {
+    const refusal = failure.code ?? "";
+    if (seen) under = NAME.includes(refusal) ? "name" : null;
+    else if (asking) under = bare && ["no_code", "invitation_invalid"].includes(refusal) ? "code" : "link";
+  }
 
   const fail = (e: unknown) =>
     setFailure({
@@ -286,12 +312,10 @@ export function ConnectDialog({
       setBusy(false);
     }
   };
-  /** Text the field does not understand gets its line on paste, on leaving the field or on submit. */
+  /** Text that leads nowhere gets its line on paste or on the press of the button. */
   const explain = (value: string) => {
     const kind = readField(value);
-    if (kind === "incomplete")
-      setFailure({ text: t("team.error.invitation_invalid"), code: "invitation_invalid" });
-    else if (kind === "unknown") setFailure({ text: t("team.error.not_https"), code: "not_https" });
+    if (kind !== "link") setFailure({ text: t(`team.error.${LACKS[kind]}`), code: LACKS[kind] });
   };
   /** A pasted link is checked at once, a typed one after a pause; a bare address waits for «Код». */
   const take = (value: string, pasted: boolean) => {
@@ -311,7 +335,7 @@ export function ConnectDialog({
       setCode(link.code);
       if (pasted) void check(link.url, link.code);
       else typed.current = setTimeout(() => void check(link.url, link.code), TYPED_PAUSE);
-    } else if (pasted) explain(value);
+    } else if (pasted && !bareAddress(value)) explain(value);
   };
   const takeCode = (value: string, pasted: boolean) => {
     later();
@@ -326,7 +350,16 @@ export function ConnectDialog({
   };
   const target = () => splitLink(text) ?? { url: bare, code: code.trim() };
 
+  /** Connected: the window says so and counts the records that come. */
+  const settle = (id: string, crystal: string) => {
+    setStep({ kind: "done", id, name: crystal, fresh: !list.data?.crystals.some((c) => c.id === id) });
+    refreshTeam(qc);
+    void showAfter(card, id).catch(() => undefined);
+  };
   const connect = async () => {
+    if (!shownName.trim()) return setFailure({ text: t("team.error.no_name"), code: "no_name" });
+    if (seen?.rebuilt && rebuilt === null)
+      return setFailure({ text: t("team.error.rebuilt_question"), code: "rebuilt_question" });
     const { url, code: invitation } = target();
     setBusy(true);
     setFailure(null);
@@ -341,13 +374,13 @@ export function ConnectDialog({
       });
       setCode("");
       setText("");
-      refreshTeam(qc);
-      setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
-      void showAfter(card, done.crystal.id).catch(() => undefined);
+      settle(done.crystal.id, done.crystal.name);
     } catch (e) {
-      if (e instanceof ApiError && e.code === "connect_unfinished") setUnfinished(seen?.name ?? null);
-      // a copy is here: «целиком» first, «Хранить кратко» after it (far-5)
-      if (e instanceof ApiError && e.code === "copy_here") setKeep("full");
+      const refusal = e instanceof ApiError ? (e.code ?? "") : "";
+      if (refusal === "connect_unfinished") setUnfinished(seen?.name ?? null);
+      // a copy is here: «Хранить целиком» first, «Хранить кратко» after it (far-5)
+      if (refusal === "copy_here") setKeep("full");
+      if (OTHER_LINK.includes(refusal)) setStep({ kind: "ask" });
       fail(e);
     } finally {
       setBusy(false);
@@ -359,29 +392,37 @@ export function ConnectDialog({
     setFailure(null);
     try {
       const done = await remoteApi.finish(unfinished);
-      refreshTeam(qc);
       setUnfinished(null);
-      setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
-      void showAfter(card, done.crystal.id).catch(() => undefined);
+      settle(done.crystal.id, done.crystal.name);
     } catch (e) {
       fail(e);
     } finally {
       setBusy(false);
     }
   };
+  const title = step.kind === "done" ? t("team.connected", { name: step.name }) : t("team.connect_title");
   const close = () => {
-    if (busy) return;
-    onClose(step.kind === "done" ? t("team.received", { count: made?.atoms ?? 0 }) : undefined);
+    if (!busy) onClose(step.kind === "done" ? title : undefined);
   };
-  /** «Уже подключён» · «Открыть»: the connected crystal becomes the chosen one, and Settings close. */
-  const open = () => {
-    if (seen?.crystal.id) rememberCrystal(seen.crystal.id);
+  /** The crystal becomes the chosen one, and its records stand on the page under the closed windows. */
+  const open = (id: string) => {
+    rememberCrystal(id);
     settingsWindow.close();
     onClose();
+    void navigate({ to: "/records", search: { crystal: id } as never });
+  };
+  const submit = () => {
+    if (busy) return;
+    const { url, code: invitation } = target();
+    const about = splitAbout(text);
+    if (pairing) void pair(pairing.link);
+    else if (seen) void connect();
+    else if (about) void lookAbout(about);
+    else if (url && invitation) void check(url, invitation);
+    else explain(text);
   };
 
-  const canConnect =
-    !!seen && !seen.connected && !!shownName.trim() && !busy && (!seen.rebuilt || rebuilt !== null);
+  const where = seen && [hostOf(seen.url), seen.role && roleName(t, seen.role)].filter(Boolean).join(" · ");
   const line = !seen
     ? null
     : seen.connected
@@ -395,30 +436,36 @@ export function ConnectDialog({
             : null;
 
   return (
-    <Window title={t("team.connect_title")} busy={busy} onOpenChange={(o) => !o && close()}>
+    <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>
       {step.kind === "done" ? (
         <>
-          <p className="teamdlg__progress" role="status">
-            <Icon name={running ? "refresh" : "check"} className={running ? "teamdlg__spin" : undefined} />
-            <span>{t(running ? "team.receiving" : "team.received", { count: made?.atoms ?? 0 })}</span>
-          </p>
-          {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
-          {!running && (
-            <Suspense fallback={null}>
-              <CrystalSummary
-                crystal={{ id: step.id, name: step.name }}
-                place="connect"
-                onLeave={() => {
-                  settingsWindow.close();
-                  onClose();
-                }}
+          {/* in brief nothing is received: there is nothing to say under the title */}
+          {exchange !== "off" && (
+            <p className="teamdlg__progress" role="status">
+              <Icon
+                name={LOOK[exchange][0]}
+                className={exchange === "exchanging" ? "teamdlg__spin" : undefined}
               />
-            </Suspense>
+              <span>
+                {step.fresh && exchange === "exchanging"
+                  ? t("team.receiving", { count: made?.atoms ?? 0 })
+                  : step.fresh && exchange === "in_sync"
+                    ? t("team.received", { count: made?.atoms ?? 0 })
+                    : t(`team.state.${exchange}`)}
+              </span>
+            </p>
           )}
+          <WindowFoot>
+            {exchange !== "exchanging" && (
+              <Button size="sm" onPress={() => open(step.id)}>
+                {t("team.open_crystal")}
+              </Button>
+            )}
+          </WindowFoot>
         </>
       ) : waiting !== null ? (
         <>
-          <p className="teamdlg__seen">{t("team.from_browser", { host: hostOf(waiting) ?? "?" })}</p>
+          <p>{t("team.from_browser", { host: hostOf(waiting) ?? "?" })}</p>
           {failure && (
             <p className="crymerge__error" role="alert">
               {failure.text}
@@ -463,57 +510,56 @@ export function ConnectDialog({
           className="teamdlg__form"
           onSubmit={(e) => {
             e.preventDefault();
-            const { url, code: invitation } = target();
-            const about = splitAbout(text);
-            if (pairing) void pair(pairing.link);
-            else if (seen) void connect();
-            else if (about) void lookAbout(about);
-            else if (url && invitation) void check(url, invitation);
-            else explain(text);
+            submit();
           }}
         >
-          <label className="teamdlg__field">
-            <span>{t("team.link")}</span>
-            <input
-              className="fld"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              value={text}
-              onPaste={(e) => {
-                e.preventDefault();
-                take(e.clipboardData.getData("text"), true);
-              }}
-              onChange={(e) => take(e.target.value, false)}
-              onBlur={() => !failure && explain(text)}
-            />
-          </label>
-          {bare && (
-            <label className="teamdlg__field">
-              <span>{t("team.code")}</span>
-              <input
-                className="fld"
-                autoComplete="off"
-                spellCheck={false}
-                value={code}
-                onPaste={(e) => {
-                  e.preventDefault();
-                  takeCode(e.clipboardData.getData("text"), true);
-                }}
-                onChange={(e) => takeCode(e.target.value, false)}
-              />
-            </label>
+          {asking && (
+            <Field label={t("team.link")} wrong={under === "link" ? failure : null}>
+              {(input) => (
+                <input
+                  {...input}
+                  className="fld"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={text}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    take(e.clipboardData.getData("text"), true);
+                  }}
+                  onChange={(e) => take(e.target.value, false)}
+                />
+              )}
+            </Field>
           )}
-          {(moved || refused) && (bare || !text.trim()) && !code.trim() && (
+          {asking && bare && (
+            <Field label={t("team.code")} wrong={under === "code" ? failure : null}>
+              {(input) => (
+                <input
+                  {...input}
+                  className="fld"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={code}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    takeCode(e.clipboardData.getData("text"), true);
+                  }}
+                  onChange={(e) => takeCode(e.target.value, false)}
+                />
+              )}
+            </Field>
+          )}
+          {asking && (moved || refused) && (bare || !text.trim()) && !code.trim() && (
             <p className="teamdlg__note">{t("team.ask_invite")}</p>
           )}
           {pairing && !paired && (
-            <p className="teamdlg__seen">
-              {t("team.pair.found", { name: pairing.name, count: pairing.crystals })}
-            </p>
+            <div className="teamdlg__found">
+              <strong>{t("team.pair.found", { name: pairing.name, count: pairing.crystals })}</strong>
+            </div>
           )}
           {paired && (
-            <ul className="teamdlg__seen" aria-label={t("team.connect_title")}>
+            <ul className="teamdlg__lines" aria-label={t("team.connect_title")}>
               {paired.crystals.map((c) => (
                 <li key={c.crystal}>
                   {t(
@@ -535,8 +581,11 @@ export function ConnectDialog({
           {rows.has("other_id") && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
           {stuck && <p className="teamdlg__note">{t("team.pair.new_link")}</p>}
           {page && (
-            <section className="teamdlg__seen about" aria-label={t("about.title")}>
-              <h3>{page.crystal.name}</h3>
+            <section className="teamdlg__page" aria-label={t("about.title")}>
+              <div className="teamdlg__found">
+                <strong>{page.crystal.name}</strong>
+                <span>{t("about.records", { count: page.records })}</span>
+              </div>
               {page.about && <p className="about__text">{page.about}</p>}
               {page.topics.length > 0 && (
                 <ul className="about__topics">
@@ -545,24 +594,26 @@ export function ConnectDialog({
                   ))}
                 </ul>
               )}
-              <p>{t("about.records", { count: page.records })}</p>
               {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
             </section>
           )}
           {seen && (
-            <dl className="teamdlg__seen">
-              <dd>{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</dd>
-              <dd>{t("join.role", { role: roleName(t, seen.role) })}</dd>
-            </dl>
+            <div className="teamdlg__found">
+              <strong>{seen.crystal.name ?? seen.label}</strong>
+              <span>{where}</span>
+              {line && <span>{line}</span>}
+            </div>
           )}
-          {line && <p className="teamdlg__note">{line}</p>}
           {seen?.rebuilt && !seen.connected && (
             <fieldset className="teamdlg__field">
               <legend id={`${ids}-rebuilt`}>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
               <Radios
                 labelledBy={`${ids}-rebuilt`}
                 value={rebuilt === null ? null : rebuilt ? "yes" : "no"}
-                onChange={(v) => setRebuilt(v === "yes")}
+                onChange={(v) => {
+                  setFailure(null);
+                  setRebuilt(v === "yes");
+                }}
                 options={[
                   { value: "yes", label: t("team.yes") },
                   { value: "no", label: t("team.no") },
@@ -571,20 +622,26 @@ export function ConnectDialog({
             </fieldset>
           )}
           {seen && !seen.connected && (
-            <label className="teamdlg__field">
-              <span>{t("team.name")}</span>
-              <input
-                className="fld"
-                maxLength={200}
-                autoComplete="name"
-                value={shownName}
-                aria-describedby={everywhere ? `${ids}-everywhere` : undefined}
-                onChange={(e) => {
-                  setFailure(null);
-                  setName(e.target.value);
-                }}
-              />
-            </label>
+            <Field label={t("team.name")} wrong={under === "name" ? failure : null}>
+              {(input) => (
+                <input
+                  {...input}
+                  className="fld"
+                  maxLength={200}
+                  autoComplete="name"
+                  // biome-ignore lint/a11y/noAutofocus: it stands in place of the link just pasted, Enter connects
+                  autoFocus
+                  value={shownName}
+                  aria-describedby={
+                    input["aria-describedby"] ?? (everywhere ? `${ids}-everywhere` : undefined)
+                  }
+                  onChange={(e) => {
+                    setFailure(null);
+                    setName(e.target.value);
+                  }}
+                />
+              )}
+            </Field>
           )}
           {everywhere && (
             <small id={`${ids}-everywhere`} className="teamdlg__note">
@@ -593,21 +650,15 @@ export function ConnectDialog({
           )}
           {seen && !seen.connected && seen.people && <ConnectCard value={card} onChange={setCard} />}
           {seen && !seen.connected && (
-            <fieldset className="teamdlg__field">
-              <legend id={`${ids}-keep`}>{t("team.keep")}</legend>
-              <Radios
-                row
-                labelledBy={`${ids}-keep`}
-                value={keep}
-                onChange={setKeep}
-                options={[
-                  { value: "full", label: t("team.keep_full") },
-                  { value: "brief", label: t("team.keep_brief") },
-                ]}
+            <Row label={t("team.sync_on")}>
+              <Switch
+                label={t("team.sync_on")}
+                checked={keep === "full"}
+                onChange={(on) => setKeep(on ? "full" : "brief")}
               />
-            </fieldset>
+            </Row>
           )}
-          {failure && (
+          {failure && !under && (
             <p className="crymerge__error" role="alert">
               {failure.text}
               {failure.info && (
@@ -628,43 +679,19 @@ export function ConnectDialog({
               <Button size="sm" isPending={busy} onPress={() => void finish()}>
                 {t("team.error.finish")}
               </Button>
-            ) : again ? (
-              <Button size="sm" type="submit" isPending={busy}>
-                {t("team.retry")}
-              </Button>
-            ) : paired ? null : pairing ? (
-              <Button size="sm" type="submit" isPending={busy}>
-                {t("team.connect_do")}
-              </Button>
             ) : page ? (
               here && (
-                <Button
-                  size="sm"
-                  onPress={() => {
-                    rememberCrystal(here.id);
-                    settingsWindow.close();
-                    onClose();
-                  }}
-                >
+                <Button size="sm" onPress={() => open(here.id)}>
                   {t("about.open")}
                 </Button>
               )
             ) : seen?.connected ? (
-              <Button size="sm" onPress={open}>
+              <Button size="sm" onPress={() => seen.crystal.id && open(seen.crystal.id)}>
                 {t("team.open")}
               </Button>
-            ) : RETRY(failure?.code) && (seen || (target().url && target().code)) ? (
+            ) : paired && !again ? null : (
               <Button size="sm" type="submit" isPending={busy}>
-                {t("team.retry")}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                type="submit"
-                isPending={busy}
-                isDisabled={seen ? !canConnect : busy || !(target().url && target().code)}
-              >
-                {t("team.connect_do")}
+                {t(again || RETRY(failure?.code) ? "team.retry" : "team.connect_do")}
               </Button>
             )}
           </WindowFoot>

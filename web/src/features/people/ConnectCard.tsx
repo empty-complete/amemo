@@ -1,12 +1,11 @@
-// «Показать визитку» в окне подключения (net-12; «Что видит человек», «Окно подключения»): переключатель под полем
-// «Имя», выключен. Включён — поле «О себе», если визитки ещё нет. Своей строки нет: «Визитку могут передать дальше.»
-// и «Видно, что вы здесь.» — за значком «i». У сервера без визиток переключателя нет; визитки ещё нет, а секрет
-// заперт или его нет — тоже: без пароля подписать нечем, путь — строка «Визитка» в Профиле.
+// «Показать Pass Card» в окне подключения (net-12; «Что видит человек», «Окно подключения»): строка с переключателем
+// под полем «Имя», выключен. Включён — поле «О себе», если Pass Card ещё нет. «Pass Card могут передать дальше.»
+// и «Видно, что вы здесь.» — за значком «i». У сервера без Pass Card переключателя нет; своей ещё нет, а секрет
+// заперт или его нет — тоже: без пароля подписать нечем, путь — строка «Pass Card» в Профиле.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { InfoTip } from "../../ui/InfoTip";
-import { Switch } from "../settings/Row";
+import { Row, Switch } from "../settings/Row";
 import { keepDraft, ownCard, PEOPLE, showCard } from "./api";
 import "./i18n/load";
 import "./people.css";
@@ -45,17 +44,13 @@ function Fields({
   const { t } = useTranslation();
   return (
     <div className="people__connect">
-      <span className="people__line">
+      <Row label={t("people.card.switch")} info={`${t("people.card.line")} ${t("people.card.seen")}`}>
         <Switch
           label={t("people.card.switch")}
           checked={value.on}
           onChange={(on) => onChange({ ...value, on })}
         />
-        <span aria-hidden="true">{t("people.card.switch")}</span>
-        <InfoTip label={t("people.card.switch")}>
-          {t("people.card.line")} {t("people.card.seen")}
-        </InfoTip>
-      </span>
+      </Row>
       {value.on && !hasCard && (
         <label className="people__label">
           <span>{t("people.card.about")}</span>
