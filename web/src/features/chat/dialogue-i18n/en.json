@@ -97,7 +97,6 @@
     "bundle_ontology_mismatch": "The bundle has other kinds of records. Add them in the crystal settings.",
     "busy": "Other steps are running. This one waits for a free slot.",
     "catalyst_off": "Catalyst takes no new jobs. Turn it on: Settings → Catalyst.",
-    "catalyst_reads_cloud": "Catalyst only reads cloud crystals.",
     "clarify_scope": "Add a record with [[ or a crystal with &.",
     "cloud_ontology": "The server's administrator changes the schema of a cloud crystal.",
     "kind_not_allowed": "This kind of record is off in the crystal.",
