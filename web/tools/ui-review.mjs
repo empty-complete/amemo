@@ -1339,7 +1339,7 @@ async function fakeTeam(
 
 async function openStorage(page) {
   await openPlace(page, "storage");
-  await page.locator(".crylist").waitFor();
+  await page.locator(".crylist").first().waitFor(); // the projects below have a list of the same look
   await page.waitForTimeout(400);
 }
 
@@ -3316,7 +3316,7 @@ const scenes = {
   async "34-crystal-settings"(page) {
     await ensureCrystals(page);
     await openStorage(page);
-    const list = page.locator(".crylist");
+    const list = page.locator(".crylist").first();
     await list.waitFor();
     await page.waitForTimeout(400);
     await shot(page, "34-crystals-list");
