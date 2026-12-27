@@ -25,6 +25,7 @@ from psycopg.types.json import Jsonb
 from .. import api, authorship, private, review, visibility
 from ..ids import uuid7
 from ..catalyst import credits
+from ..legacy_entities import QUOTE_JOIN
 from . import access, runs
 
 # Каталист не получает и не советует по пунктам, которые проверяют его самого: аудит и калибровка (их решает человек,
@@ -258,7 +259,8 @@ def unverifiable(conn, item_id, place: dict | None) -> str | None:
         return "source_changed"
     if not place or not isinstance(place.get("source"), int):
         return "no_fragment"
-    src = conn.execute("SELECT quote, verdict FROM source WHERE atom_revision_id = %s AND position = %s",
+    src = conn.execute("SELECT s.quote, coalesce(s.verdict, was.verdict) "
+                       f"FROM source s {QUOTE_JOIN}WHERE s.atom_revision_id = %s AND s.position = %s",
                        (revision, place["source"])).fetchone()
     fragment = " ".join(private.strip((src[0] if src else None) or "").split())
     # a file not here whose quote a witness of a check found (lit-30b): found; the fragment is the quote itself

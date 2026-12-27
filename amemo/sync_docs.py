@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from . import cards, copies, limits
 from .catalyst import credits
+from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
 
 import psycopg
 
@@ -471,9 +472,9 @@ def _revision_rows(conn, ids: list) -> list[dict]:
     sources: dict = {}
     payload_sources = {r[0]:r[4].get("sources") or [] for r in rows}
     for s in conn.execute(
-            "SELECT atom_revision_id, id, position, object_id, object_version, selectors, quote, edition_id, role, "
-            "verdict, page, anchor, checked_at FROM source WHERE atom_revision_id = ANY(%s) "
-            "ORDER BY atom_revision_id, position", (ids,)):
+            "SELECT s.atom_revision_id, s.id, s.position, s.object_id, s.object_version, s.selectors, s.quote, "
+            f"s.edition_id, s.role, {QUOTE_STATE} FROM source s {QUOTE_JOIN}"
+            "WHERE s.atom_revision_id = ANY(%s) ORDER BY s.atom_revision_id, s.position", (ids,)):
         pins = payload_sources[s[0]]
         citation = pins[s[2]] if s[2] < len(pins) else {}
         sources.setdefault(s[0], []).append({

@@ -134,9 +134,11 @@ def roles(conn, revisions: Iterable) -> dict[uuid.UUID, str | None]:
         return out
     packages = {r[0]: r[1:] for r in conn.execute(
         "SELECT id, person, CASE jsonb_typeof(check_report) WHEN 'object' THEN check_report->>'format' "
-        "WHEN 'string' THEN check_report #>> '{}' END FROM changeset WHERE id = ANY(%s)",
+        "WHEN 'string' THEN check_report #>> '{}' END, agent FROM changeset WHERE id = ANY(%s)",
         (list({r[3] for r in rows}),)).fetchall()}
-    renamed = _under_renames(conn, [r[0] for r in rows if packages[r[3]][1] == authorship.TAG_REPORT])
+    # служебная ревизия 0029 — та же новая метка над прежним текстом (authorship.service_sql)
+    renamed = _under_renames(conn, [r[0] for r in rows if packages[r[3]][1] == authorship.TAG_REPORT
+                                    or packages[r[3]][2] == authorship.MIGRATION_AGENT and r[2] > 1])
     if renamed:                                         # 6: роль ревизии под переименованием
         below = roles(conn, {under for rev, under in renamed.items() if under is not None and under != rev})
         for rev, under in renamed.items():
@@ -186,7 +188,7 @@ def unit_roles(conn, server_state, revisions: Iterable) -> dict[uuid.UUID, str |
 
 
 def _under_renames(conn, revisions: list) -> dict[uuid.UUID, uuid.UUID | None]:
-    """Ревизия с текстом под каждой ревизией переименования тега; None — такой нет."""
+    """Ревизия с текстом под каждой ревизией переименования тега или служебной; None — такой нет."""
     if not revisions:
         return {}
     return dict(conn.execute(f"SELECT x.id, {authorship.text_revision_sql('x.atom_id', 'x.n')} FROM atom_revision x "

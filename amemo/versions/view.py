@@ -251,11 +251,14 @@ def _who(conn, agent: str | None, person=None, credit: Mapping | None = None) ->
     changeset was written for); agent — the model that wrote it for that person, with observed_model and effort
     from the revision's credit (RevisionCredit). The exchange brings the changeset and the credit, so a copy
     answers as the server does. A model with no known person: name null, agent set; nothing known: «другие». A
-    call limited to some crystals (a cloud chat) gets no model name."""
-    from .. import identity
+    call limited to some crystals (a cloud chat) gets no model name. A service revision (authorship.service_sql) is
+    of the one who wrote its text, or of nobody known: the program that changed its form is not an author."""
+    from .. import authorship, identity
     credit = credit or {}
     writer = credit.get("writer")
-    if isinstance(writer, str) and writer.startswith("model:"):
+    if agent == authorship.MIGRATION_AGENT:
+        agent, person = writer, (credit.get("person") or {}).get("uid")
+    elif isinstance(writer, str) and writer.startswith("model:"):
         agent = writer
     name, uid = None, None
     if person is not None:

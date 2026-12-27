@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
 from . import keys
+from .legacy_entities import QUOTE_JOIN
 
 KEPT, REFUSED = "kept", "refused"
 FOUND = ("ok", "moved", "by_locator")                  # итоги, которые нашли цитату: только их свидетельствуют
@@ -69,9 +70,11 @@ def _when(text: Any) -> datetime | None:
 def _sources(conn, revision) -> list[tuple]:
     """(место, итог, страница, отпечаток, цитата, время) у источников ревизии со своим итогом, который нашёл цитату."""
     return conn.execute(
-        "SELECT s.position, s.verdict, s.page, v.digest, s.quote, s.checked_at FROM source s "
-        "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
-        "WHERE s.atom_revision_id = %s AND s.verdict = ANY(%s) AND s.quote IS NOT NULL AND v.digest IS NOT NULL "
+        "SELECT s.position, coalesce(s.verdict, was.verdict), coalesce(s.page, was.page), v.digest, s.quote, "
+        "coalesce(s.checked_at, was.checked_at) FROM source s "
+        f"JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version {QUOTE_JOIN}"
+        "WHERE s.atom_revision_id = %s AND coalesce(s.verdict, was.verdict) = ANY(%s) "
+        "AND s.quote IS NOT NULL AND v.digest IS NOT NULL "
         "ORDER BY s.position", (revision, list(FOUND))).fetchall()
 
 

@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 
 from ... import visibility, witness
 from ...ids import uuid7
+from ...legacy_entities import QUOTE_JOIN
 from .. import jobs, tariffs
 from ..dispatch import Refused
 from . import scope
@@ -268,14 +269,15 @@ def metadata_sql(crystals):
           LEFT JOIN reach ON reach.id=v.id
           LEFT JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object('object',s.object_id,'edition',s.object_version,'id',s.id,
-                   'role',s.role,'verdict',s.verdict,'page',s.page,'digest',ov.digest,
+                   'role',s.role,'verdict',coalesce(s.verdict,was.verdict),'page',coalesce(s.page,was.page),
+                   'digest',ov.digest,
                    'quote_hash',encode(sha256(convert_to(s.quote,'UTF8')),'hex'),
                    'witnessed',EXISTS(SELECT FROM source_witness w JOIN atom_revision wr ON wr.id=s.atom_revision_id
                                       WHERE w.revision_wire=coalesce(wr.origin,wr.id) AND w.position=s.position
                                       AND {witness.counted("w")}),
                    'latest',(SELECT max(n) FROM object_version WHERE object_id=s.object_id)) ORDER BY s.position) data
             FROM source s JOIN object_version ov ON (ov.object_id,ov.n)=(s.object_id,s.object_version)
-            WHERE s.atom_revision_id=v.revision
+            {QUOTE_JOIN}WHERE s.atom_revision_id=v.revision
           ) docs ON v.fragments='[]'
           LEFT JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object('object',ov.object_id,'edition',ov.n,'digest',ov.digest,
