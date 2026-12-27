@@ -1,6 +1,7 @@
 // Once after the update that stopped copying files: two lines at the top of the main view, closed with a cross.
 // Only in a personal base that already holds copies (earlier_copies); not on a team server page and not while the
-// first launch or the connection wizard is open. The answer «no copies» sets the mark as well, so a new base never asks again.
+// first launch or the connection wizard is open. The answer «no copies» sets the mark as well, so a new base never
+// asks again.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
