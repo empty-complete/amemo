@@ -821,6 +821,15 @@ body:has(.editor__foot--stick) .undo-stack {
 .quick__foot .crystal-target + .pillbtn {
   margin-left: 0;
 }
+/* a phone has no room for both and the tools in one row: the tools stand above, the name is not cut away */
+@media (max-width: 40rem) {
+  .quick__foot:has(> .crystal-target + .pillbtn) {
+    flex-wrap: wrap;
+  }
+  .quick__foot:has(> .crystal-target + .pillbtn) > .capture-tools {
+    flex-basis: 100%;
+  }
+}
 
 /* похожие записи под полем записи (спецификация дубликатов): подсказка, не ошибка */
 .samename {
