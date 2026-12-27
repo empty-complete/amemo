@@ -563,7 +563,6 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 getattr(executors, "OBSERVABLE", DEFAULT_OBSERVABLE)):
             return _finish(conn, {**base, "result": "refused", "reasons": [pub["reason"]]})
         store = store or _store()
-        end = scan.window_end(conn, lag=_lag(env))
         flags = (["backfill"] if st["checkpoint"] is None else []) + ([] if semantic_ok else ["text_only"])
         out = {**base, "result": "done", "flags": flags, "reasons": list(flags[1:] if flags[:1] == ["backfill"]
                                                                            else flags)}
@@ -575,6 +574,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             store.reconcile(conn)
             out["flagged_notes"] = lessons.flag_existing(conn)
             out["withdrawn"] = link_review.withdraw_placeholders(conn)
+        # after the sweep: an own record whose link it closed is read in this pass already (scan.REOPENED)
+        end = scan.window_end(conn, lag=_lag(env))
         # A previous process may have recorded the client's final evidence and revoked its credential,
         # then stopped before sealing it. Replay that step using only the durable run record.
         unsealed = conn.execute(

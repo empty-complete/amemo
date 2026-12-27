@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from amemo import db, enrichment, link_review
-from amemo.maintenance import runner, runs, scan
+from amemo.maintenance import progress, runner, runs, scan
 from amemo.maintenance.attest import ModelEvidence
 from maintenance_support import before_the_rule, cloud
 
@@ -75,6 +75,7 @@ class Spawner:
 
     def __init__(self, kb, results=None, *, scan_window=True):
         self.kb, self.results, self.seen, self.scan_window = kb, results or {}, [], scan_window
+        self.read = []                                       # what the linker was given to read
 
     def __call__(self, argv, *, env, timeout, cwd=None):
         role = "linker" if "amemo-link skill" in argv[2] or "amemo-link skill" in argv[-1] else "reviewer"
@@ -85,6 +86,7 @@ class Spawner:
             cursor = None
             while True:
                 page = scan.changed(self.kb, p, cursor=cursor, limit=200)
+                self.read += [item["ref"] for item in page["items"]]
                 if page["complete"]:
                     break
                 cursor = page["next"]
@@ -274,33 +276,69 @@ def test_a_verdict_that_fails_twice_no_longer_stops_the_pass(kb, monkeypatch):
     assert starts(kb) == [second]
 
 
+class Working(Spawner):
+    """The linker offers one link between an own and a cloud record, and the reviewer accepts what it is given."""
+
+    def __init__(self, kb, own, theirs):
+        super().__init__(kb)
+        self.own, self.theirs, self.total = own, theirs, None
+
+    def __call__(self, argv, **kw):
+        from amemo import link_review_claims as claims
+        from test_link_review import end
+
+        done, kb = super().__call__(argv, **kw), self.kb
+        principal = self.seen[-1]["principal"]
+        if self.seen[-1]["role"] == "linker":
+            self.total = progress.progress(kb)["total"]
+            link_review.propose(kb, principal=principal, rel="see_also", src=end(kb, self.own, "ten pages"),
+                                dst=end(kb, self.theirs, "Ten pages"), reason="the same reading habit",
+                                rules_version="linking/1")
+        else:
+            for item in claims.claim(kb, principal=principal, limit=20):
+                claims.resolve(kb, item["proposal_id"], principal=principal, verdict="accept",
+                               reason="both notes speak of ten pages")
+        return done
+
+
 def test_a_pass_over_an_own_and_a_cloud_record_goes_to_its_end(kb):
-    from amemo import link_review_claims as claims
-    from test_link_review import end, note
+    from test_link_review import note
 
     theirs, own = note(kb, "theirs", "Ten pages a day is enough."), note(kb, "own", "We read ten pages a day.")
     cloud(kb, theirs)
-
-    class Working(Spawner):
-        """The linker offers one link and the reviewer accepts what it is given."""
-        def __call__(self, argv, **kw):
-            done = super().__call__(argv, **kw)
-            principal = self.seen[-1]["principal"]
-            if self.seen[-1]["role"] == "linker":
-                link_review.propose(kb, principal=principal, rel="see_also", src=end(kb, own, "ten pages"),
-                                    dst=end(kb, theirs, "Ten pages"), reason="the same reading habit",
-                                    rules_version="linking/1")
-            else:
-                for item in claims.claim(kb, principal=principal, limit=20):
-                    claims.resolve(kb, item["proposal_id"], principal=principal, verdict="accept",
-                                   reason="both notes speak of ten pages")
-            return done
-
-    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, spawn=Working(kb))
+    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, spawn=Working(kb, own, theirs))
     assert out["result"] == "done" and [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
     assert starts(kb) == [own]                         # the proposal keeps the ends in the order of their ids
     out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, window=contextlib.nullcontext)
     assert out["result"] == "done" and spawn.seen == []
+
+
+def test_a_link_to_a_cloud_record_that_changed_is_looked_for_again(kb, monkeypatch):
+    """The exchange brings a new revision of the cloud record: the link to the old one is hidden, and the own record
+    is given to the linker once more, not at every pass."""
+    from amemo import records, sync
+    from test_link_review import edit, note
+
+    theirs, own = note(kb, "theirs", "Ten pages a day is enough."), note(kb, "own", "We read ten pages a day.")
+    crystal = cloud(kb, theirs)
+    monkeypatch.setattr(scan, "window_end", lambda conn, *, lag=None: conn.execute(
+        "SELECT clock_timestamp()").fetchone()[0])     # other tests' open transactions hold the real one back
+
+    def one_pass():
+        out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, spawn=Working(kb, own, theirs),
+                           window=contextlib.nullcontext)
+        assert out["result"] == "done"
+        return spawn.read, spawn.total, [c["role"] for c in spawn.seen]
+
+    assert one_pass() == ([own], 1, ["linker", "reviewer"]) and starts(kb) == [own]
+    assert one_pass() == ([], None, [])
+    with monkeypatch.context() as patch, sync.applying(kb, crystal):
+        patch.setattr(records, "_hide_outdated_links", lambda *_: None)      # the exchange leaves it to the pass
+        edit(kb, theirs, "Ten pages a day, or twenty.")
+    assert one_pass() == ([own], 1, ["linker", "reviewer"]) and starts(kb) == [own]
+    assert kb.execute("SELECT state, count(*) FROM link_proposal GROUP BY 1 ORDER BY 1").fetchall() == [
+        ("published", 1), ("stale", 1)]
+    assert one_pass() == ([], None, [])
 
 
 def test_a_refusal_that_belongs_to_no_item_ends_the_pass_with_a_reason(kb):

@@ -4,6 +4,8 @@ The window is (interval_start, interval_end] of a run: interval_start is the che
 backfill, every active atom), interval_end is window_end() at the start of the pass. An atom is in the window when its
 current revision was recorded, or reviewed, inside it. A record of a connected cloud crystal is in no window
 (access.writable_sql): Catalyst does not change it; the search still finds it, and it may be the other end of a link.
+When such a record changes, the link or proposal pinned to its old revision is closed (link_review.reconcile), and
+the own record at the other end is in the window once more (REOPENED): a link is looked for on the new revisions.
 Revisions are stamped inside their write transaction, which may commit after a reader's snapshot; window_end()
 therefore lies before the start of every transaction open in this database and SAFETY before now, so everything at or
 before it is committed and visible.
@@ -55,17 +57,30 @@ TEXT_TIME = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
 NOT_CARD = "NOT (a.kind = 'document' AND c.payload ? 'bib')"
 
 
-def _window() -> str:
-    """FROM and WHERE of a pass window. Parameters: inactive statuses, until, since, since."""
+# The other ends of the proposals that a new revision of a cloud record e closed inside the window. The time of the
+# decision is the start of its transaction, which may be the end of a window itself (window_end): since belongs to
+# this window and until to the next one, so that no decision falls between them.
+REOPENED = ("SELECT CASE WHEN p.src_atom = e.id THEN p.dst_atom ELSE p.src_atom END "
+            "FROM link_proposal p JOIN atom e ON e.id IN (p.src_atom, p.dst_atom) "
+            "WHERE p.state = 'stale' AND p.pending_reason = 'stale_revision' "
+            f"AND p.decided_at >= %s AND p.decided_at < %s AND e.status <> ALL(%s) AND NOT {access.writable_sql('e')}")
+
+
+def window_sql() -> str:
+    """FROM and WHERE of a pass window, for the parameters window_args()."""
     return (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
             f"WHERE {visibility.sql('a')} AND {access.writable_sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
             f"  AND {TEXT_TIME} <= %s "
-            f"  AND (%s::timestamptz IS NULL OR {TEXT_TIME} > %s) ")
+            f"  AND (%s::timestamptz IS NULL OR {TEXT_TIME} > %s OR a.id IN ({REOPENED})) ")
+
+
+def window_args(since: datetime | None, until: datetime) -> tuple:
+    return list(INACTIVE), until, since, since, since, until, list(INACTIVE)
 
 
 def waiting(conn, since: datetime | None, until: datetime) -> bool:
     """Is there anything to read in the window? An empty one costs no model start (runner._pass)."""
-    return conn.execute(f"SELECT EXISTS (SELECT 1 {_window()})", (list(INACTIVE), until, since, since)).fetchone()[0]
+    return conn.execute(f"SELECT EXISTS (SELECT 1 {window_sql()})", window_args(since, until)).fetchone()[0]
 
 
 def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> dict:
@@ -93,11 +108,11 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
             position = _decode(cursor)
         t = TEXT_TIME
         rows = conn.execute(
-            f"SELECT c.atom_id, c.n, a.kind, {t} AS t {_window()}"
+            f"SELECT c.atom_id, c.n, a.kind, {t} AS t {window_sql()}"
             "  AND (%s::timestamptz IS NULL "
             f"       OR ({t}, c.atom_id) > (%s, %s::uuid)) "
             "ORDER BY t, c.atom_id LIMIT %s",
-            (list(INACTIVE), until, since, since, position and position[0], position and position[0],
+            (*window_args(since, until), position and position[0], position and position[0],
              position and position[1], limit + 1)).fetchall()
         more = len(rows) > limit
         rows = rows[:limit]
