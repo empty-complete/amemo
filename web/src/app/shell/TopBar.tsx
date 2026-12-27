@@ -29,11 +29,11 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         else capture.current?.open();
       },
       full: () => {
-        // begun in a folder or about a record, it goes into the crystal of that page (routes/new.tsx); a crystal that
-        // is only looked at stays behind: the record goes where the capture field says
+        // begun in a folder, it goes into the crystal of that page (routes/new.tsx); about a record, into the one of
+        // that record (NewRecord). A crystal that is only looked at stays behind
         const { pathname, search: here } = router.state.location;
         const placed = (here as { folder?: string }).folder !== undefined || pathname === "/new";
-        const search = about ? { about } : placed ? {} : { crystal: undefined };
+        const search = about ? { about, crystal: undefined } : placed ? {} : { crystal: undefined };
         void navigate({ to: "/new", search: search as never });
       },
     });

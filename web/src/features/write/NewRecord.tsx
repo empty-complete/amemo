@@ -27,6 +27,7 @@ function refuse(key: string, issues: FieldIssues | null) {
 }
 
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { usePlaceAbout } from "../team-work/allowed";
 import { deviationStartFrom, handOver, keepForms } from "../team-work/handoff";
 import { emptyDraft, NEW_REF } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
@@ -151,7 +152,9 @@ function GenericNew({
   // «о чём» — любая запись: объект — атом предустановленного вида (objects-as-atoms)
   const about = subject;
   const related = linkTarget;
-  const plain = draftKey("new", answers ?? related ?? about ?? null);
+  // the record this one is begun at: a question to answer, a record to write beside, the one it is about
+  const from = answers ?? related ?? about;
+  const plain = draftKey("new", from ?? null);
   // обычный черновик места пуст — берём отложенный рядом с ним: больше его нигде не видно
   const own = useMemo(
     () => ownId ?? (hasText(loadDraft(plain)) ? undefined : draftsBeside(plain)[0]?.id),
@@ -160,13 +163,19 @@ function GenericNew({
   const key = own ? ownDraftKey(own) : plain;
   const refusal = useSyncExternalStore(watch, () => refusals.get(key));
   const aboutRec = useQuery({ ...q.record(about ?? ""), enabled: !!about });
-  const question = useQuery({ ...q.record(answers ?? ""), enabled: !!answers });
+  // a node of the map may still wait to be written («@…»): the service does not know it
+  const stored = !!from && !from.startsWith("@");
+  const begun = useQuery({ ...q.record(from ?? ""), enabled: stored });
   const { writeId, inbox, main, crystals } = useCrystal();
-  // a decision for a question is written into the question's crystal (a link stays inside one crystal)
-  const crystal = (answers && question.data?.crystal?.id) || writeId || inbox?.id;
+  // the new record goes into the crystal of that one; an answer always (its link stays inside one crystal). The kind
+  // it opens with decides, not one chosen later: the crystal in the crumbs does not change under the text
+  const opens = useMemo(() => kind ?? loadDraft(key)?.kind ?? "note", [kind, key]);
+  const place = usePlaceAbout(begun.data?.crystal?.id);
+  const writeTo = answers ? begun.data?.crystal?.id : place(opens)?.id;
+  const crystal = writeTo || writeId || inbox?.id;
   // the editor stays while the forms of the crystal, known a moment later, are asked
   const templates = useQuery({ ...q.templates("atom", crystal), placeholderData: keepPreviousData });
-  if ((about && aboutRec.isPending) || (answers && question.isPending) || templates.isPending)
+  if ((about && aboutRec.isPending) || (stored && begun.isPending) || templates.isPending)
     return <RegionState state="loading" />;
   const saved = loadDraft(key);
   const initial = saved ?? emptyDraft(kind ?? "note");
@@ -182,7 +191,7 @@ function GenericNew({
     initial.links = { ...initial.links, answers: [...(initial.links?.answers ?? []), answers] };
   const aboutLabel = text((aboutRec.data?.payload as { label?: LangString } | undefined)?.label) || undefined;
   const questionLabel =
-    text((question.data?.payload as { label?: LangString } | undefined)?.label) || undefined;
+    (answers && text((begun.data?.payload as { label?: LangString } | undefined)?.label)) || undefined;
   const back = () => {
     if (!loadDraft(key)) refuse(key, null); // черновик брошен — замечания к нему больше не нужны
     if (fromMap && canGoBack) return router.history.back();
@@ -193,7 +202,7 @@ function GenericNew({
     <article className="note note--new" aria-label={t("edit.new_title")}>
       <NewCrumbs
         folder={folder === undefined ? newNoteFolder() : folder === "-" ? "" : folder}
-        crystal={writeId}
+        crystal={writeTo ?? writeId}
         place={crystals.length > 1 ? crystals.find((c) => c.id === (crystal ?? main?.id))?.name : undefined}
       />
       <RecordEditor
@@ -205,7 +214,7 @@ function GenericNew({
           ...(answers && questionLabel ? { [answers]: questionLabel } : {}),
         }}
         draftKey={key}
-        writeTo={answers ? question.data?.crystal?.id : undefined}
+        writeTo={writeTo}
         extraLinks={related ? [{ src: NEW_REF, dst: related, rel: "see_also" }] : []}
         folder={folder === undefined ? undefined : folder === "-" ? "" : folder}
         issues={refusal?.issues ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
@@ -214,7 +223,8 @@ function GenericNew({
           if (code !== "deviation") return false;
           const start = deviationStartFrom({ related, about, draft });
           handOver(start.failed);
-          void navigate({ to: "/new", search: { kind: "deviation", was: start.was, about: start.about } });
+          const search = { kind: "deviation", was: start.was, about: start.about };
+          void navigate({ to: "/new", search: writeTo ? { ...search, crystal: writeTo } : search });
           return true;
         }}
         onQueued={() => {

@@ -125,7 +125,7 @@ export interface RecordEditorProps {
   onRejected?: (d: Draft, issues: FieldIssues, newer: boolean) => void;
   /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
   extraLinks?: { src: string; dst: string; rel: string }[];
-  /** Write into this crystal, not the chosen one: a decision goes where its question is. */
+  /** Write into this crystal, not the chosen one: a record goes where the one it is begun at is (NewRecord). */
   writeTo?: string | null;
   /** Папка новой записи («» — корень); без неё — из настроек. */
   folder?: string;
@@ -344,7 +344,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
-  // a decision for a question is written into the question's crystal: its kinds, not the switcher's
+  // one begun at another record is written into the crystal of that one: its kinds, not the chosen crystal's
   const chosenKinds = useAllowedKinds();
   const writeKinds = useKindsOf(p.writeTo);
   const allowed = p.writeTo ? writeKinds : chosenKinds;

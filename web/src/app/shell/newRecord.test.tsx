@@ -1,5 +1,6 @@
 // A new record begun at a folder of one crystal goes into that crystal; one begun where a crystal is only looked at
-// goes where the capture field says. The editor names the crystal in its crumbs.
+// goes where the capture field says; one begun at a record, where that record is. The editor names the crystal in its
+// crumbs.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -20,6 +21,7 @@ import { NewRecord } from "../../features/write/NewRecord";
 import { flushAll, resetQueue } from "../../features/write/submitQueue";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { Route as newRoute } from "../../routes/new";
 import { collapseAll } from "./folderTree";
 import { Library } from "./Library";
@@ -28,6 +30,7 @@ import { TopBar } from "./TopBar";
 const WORK = "0193b7c2-0000-7000-8000-00000000c001";
 const HOME = "0193b7c2-0000-7000-8000-00000000c002";
 const STATION = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
+const SENSOR = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 
 function Frame() {
   return (
@@ -131,4 +134,37 @@ test("the menu of a folder writes into the crystal of its branch, the crumb lead
     expect.stringContaining(`crystal=${WORK}`),
   );
   expect(await written()).toBe(WORK);
+});
+
+/** N on the page of the sensor, a record of this crystal; the crumbs of the editor. */
+async function besideSensor(home: string) {
+  const { router } = await folderOfWork();
+  db.placement[SENSOR] = home;
+  await act(() => router.navigate({ to: "/atom/$ref", params: { ref: SENSOR } }));
+  await userEvent.keyboard("n");
+  const crumbs = await screen.findByRole("navigation", { name: "Куда ляжет новая заметка" });
+  return { router, crumbs: within(crumbs) };
+}
+
+test.each([
+  ["goes into the crystal of that record", WORK, "Работа", WORK],
+  ["stays among the own ones when that crystal is only read", TEAM, "Дом", HOME],
+])("a record begun at another one %s", async (_name, home, named, goes) => {
+  connectTeam({ role: "reader" });
+  const { crumbs } = await besideSensor(home);
+  expect(await crumbs.findByTitle(named)).toBeVisible();
+  expect(await written()).toBe(goes);
+});
+
+test("the form of a deviation opens for the crystal the editor names", async () => {
+  const [form] = db.templates;
+  if (!form) throw new Error("no sample forms");
+  db.templates.push({ ...form, code: "deviation", label: { ru: "отклонение", en: "deviation" } });
+  const { router, crumbs } = await besideSensor(WORK);
+  expect(await crumbs.findByTitle("Работа")).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Отклонение" }));
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ kind: "deviation", about: SENSOR, crystal: WORK }),
+  );
 });
