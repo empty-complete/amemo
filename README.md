@@ -285,7 +285,7 @@ The server is installed from a ready Docker image. One person with several compu
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-dark.png">
-  <img alt="Settings → Crystals: the list of crystals, Connect a crystal, Move notes and projects" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-light.png" width="100%">
+  <img alt="Settings → Crystals: the list of crystals, Connect a crystal, Move notes, and the projects" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-light.png" width="100%">
 </picture>
 
 - **Invitation.** The server administrator issues an invitation. A member opens Settings → Crystals → **Connect a
