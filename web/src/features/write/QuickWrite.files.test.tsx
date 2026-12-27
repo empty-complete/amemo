@@ -252,6 +252,22 @@ test("switching vaults after file selection cannot send its bytes to the new vau
   expect(bytes.size).toBe(1);
 });
 
+test("pasting cells with an image preview inserts the text without staging a file", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(home());
+  const field = screen.getByRole("textbox");
+  await user.click(field);
+  const text = "Понедельник\t12";
+  const image = new File(["cells"], "cells.png", { type: "image/png" });
+  await user.paste({
+    files: [image],
+    getData: (type: string) => (type === "text/plain" || type === "text" ? text : ""),
+  } as unknown as DataTransfer);
+  expect(field).toHaveValue(text);
+  expect(screen.queryByText("cells.png")).toBeNull();
+  expect(bytes.size).toBe(0);
+});
+
 test.each([true, false])("a pasted image is staged once, clipboard files present: %s", async (hasFiles) => {
   await renderWithApp(home());
   const field = screen.getByRole("textbox");

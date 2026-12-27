@@ -27,6 +27,8 @@ export function sends(e: KeyboardEvent, hint: "send" | "enter") {
 
 /** Some clipboards offer the same image as both a file and an item. */
 export function pastedFiles(data: DataTransfer): File[] {
+  // Spreadsheets also put a picture of the copied cells on the clipboard.
+  if (data.getData?.("text/plain").trim()) return [];
   if (data.files?.length) return Array.from(data.files);
   return Array.from(data.items ?? []).flatMap((item) => {
     const file = item.kind === "file" && item.getAsFile();
