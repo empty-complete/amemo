@@ -6,12 +6,13 @@
 test_service_write, test_team_service."""
 import json
 import re
+import unicodedata
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from amemo import api, check, model_v1, packs, records
+from amemo import api, check, model_v1, packs, records, textform, verbatim
 from amemo.agents import install
 from amemo.check import Proposal, level1, writing
 from amemo.check.report import Report
@@ -121,6 +122,25 @@ def test_a_clean_claim_a_table_and_a_computed_number_pass():
     assert judged(claim(body={"en": f"The planks:\n\n- {WALL}\n\n```\n{WALL}\n```\n\n$$\n{WALL}\n$$"})) == {}
 
 
+CREW = [f"Section {n} of the deck was laid on a Friday by the night crew of the yard." for n in range(1, 7)]
+
+
+def test_a_dense_paragraph_goes_back():
+    """Больше 400 знаков и шесть предложений или шесть величин в одном абзаце; ссылка считается за свои слова."""
+    dense = " ".join(CREW)
+    assert 400 < len(dense) < writing.PARAGRAPH_MAX
+    [f] = writing.judge(claim(body={"en": dense}), families=FAMILIES)
+    assert (f.code, f.severity) == ("text_wall", "violation")
+    assert (f.details["length"], f.details["sentences"], f.details["values"]) == (len(dense), 6, 0)
+    assert judged(claim(body={"en": dense.replace(". Section 6", ", and section 6")})) == {}        # пять
+    assert judged(claim(body={"en": "\n\n".join(CREW)})) == {}
+    loads = " and ".join(f"beam {n} carries {n}0 kN along the whole southern approach to the bridge"
+                         for n in range(1, 7))
+    assert judged(claim(body={"en": loads})) == {"text_wall": "violation"}
+    linked = " ".join(f"Beam [[atm:{uuid7()}|B-{n}]] was painted on a Friday by the night crew." for n in range(1, 7))
+    assert len(linked) > 400 and judged(claim(body={"en": linked})) == {}
+
+
 def test_a_hash_in_a_quote_does_not_stop_the_check():
     """«3e7654321» в хэше коммита читается числом, у которого abs() даёт Overflow: ответ — отчёт, а не сбой."""
     commit = quoted("Built from commit 9b1c3e7654321d0f")
@@ -165,6 +185,20 @@ def test_an_old_record_can_be_corrected_in_one_place():
     assert judged(fixed, OLD) == {}                                               # исправлено одно число
     assert judged({**OLD, "body": {"en": f"{WALL}\n\n{SIZES}\n\n{WALL}Oiled."}}, OLD) == {"text_wall": "violation"}
     assert judged({**OLD, "label": {"en": "E" * 90}}, OLD) == {"label_long": "violation"}
+    # прежний абзац с поправленными пробелами — не новый
+    wide = claim(body={"en": WALL.replace(". ", ".  ")})
+    assert judged({**wide, "body": {"en": f"{WALL}\n\nOiled."}}, wide) == {}
+
+
+def test_an_edit_is_not_refused_for_an_old_paragraph():
+    """В прежнем тесном абзаце неразрывный и двойной пробел: он стоит, как стоял, и отказа за него нет."""
+    dense = " ".join(CREW).replace("Section 2", "Section\u00a02").replace(" Section 3", "  Section 3")
+    old = claim(body={"en": dense})
+    assert judged(old) == {"text_wall": "violation"}
+    for sent in (dense, dense.replace("\u00a0", " ")):
+        edit, _ = textform.tidied(claim(body={"en": f"{sent}\n\nOiled."}), old)
+        assert edit["body"] == {"en": f"{dense}\n\nOiled."}
+        assert judged(edit, old) == {}
 
 
 def test_quotes_of_an_old_record_can_be_corrected():
@@ -216,6 +250,11 @@ def test_every_good_example_of_the_skill_passes():
         assert judged(p["payload"]) == {}, p["payload"]["kind"]
     link = json.loads(re.search(r'\{"rel": "part_of".*?\}', SKILL).group())
     model_v1.LinkPayload.model_validate_json(json.dumps(link), strict=True)
+
+
+def test_the_good_text_of_the_skill_needs_no_tidying():
+    text = re.search(r"~~~markdown\n(.*?)\n~~~", SKILL, re.S).group(1)
+    assert textform.tidy(text) == text
 
 
 LETTER = "please renew the offer"
@@ -301,6 +340,56 @@ def test_description_is_written_as_the_body(kb, store, docs):
     stored = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                         (done["records"][0]["record_id"],)).fetchone()[0]
     assert stored["body"] == {"ru": "Доски в два слоя."} and "description" not in stored
+
+
+UNTIDY = "Нужно:\n• доски\n• масло\n\n\n\nНочью  -5 °C."
+TIDY = "Нужно:\n\n- доски\n- масло\n\nНочью −5 °C."
+
+
+def body_of(kb, done: dict) -> dict:
+    return kb.execute("SELECT payload FROM atom_revision WHERE id = %s",
+                      (done["records"][0]["revision_id"],)).fetchone()[0]
+
+
+def test_the_layout_of_a_program_is_tidied_and_of_nobody_else(kb, store, docs):
+    done = submit(kb, store, docs, note("Настил", body={"ru": UNTIDY}), outside=True, tidy=True)
+    assert body_of(kb, done)["body"] == {"ru": TIDY}
+    assert [(i["severity"], i["where"]) for i in done["report"]["issues"] if i["code"] == "text_form"] == [
+        ("info", "@n: body.ru")]
+    # свой запуск Каталиста не судится, но оформление поправлено и у него
+    inside = submit(kb, store, docs, note("Перила", body={"ru": UNTIDY}), tidy=True)
+    assert body_of(kb, inside)["body"] == {"ru": TIDY}
+    # человек и полученное обменом — буква в букву
+    mine = submit(kb, store, docs, note("Опоры", basis="author", body={"ru": UNTIDY}), agent=PERSON, outside=True,
+                  tidy=True)
+    received = check.submit(kb, store, docs, [Proposal("atom", note("Балки", body={"ru": UNTIDY}))], agent=MODEL,
+                            received=True, outside=True, tidy=True)
+    for revision in (mine["records"][0]["revision_id"], received.records[0]["revision_id"]):
+        assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_revision WHERE id = %s",
+                          (revision,)).fetchone()[0] == UNTIDY
+
+
+def test_an_edit_of_a_tag_leaves_the_text_of_a_person(kb, store, docs):
+    def edited(label: str, **change) -> dict:
+        body = note(label, ref=None, body={"ru": UNTIDY})
+        made = submit(kb, store, docs, body, agent=PERSON)["records"][0]["record_id"]
+        return body_of(kb, submit(kb, store, docs, {**body, **change}, record_id=made, outside=True, tidy=True))["body"]
+
+    assert edited("Опоры", tags=["мост"]) == {"ru": UNTIDY}
+    # своё программа приводит в порядок, абзацы человека — нет
+    assert edited("Балки", body={"ru": UNTIDY + "\n\nСрок  - весна."}) == {
+        "ru": "Нужно:\n• доски\n• масло\n\nНочью  -5 °C.\n\nСрок – весна."}
+
+
+def test_an_old_paragraph_keeps_the_letters_it_was_typed_with(kb, store, docs):
+    """«й» из двух знаков и неразрывный пробел: программа прислала абзац с обычными, а в записи он прежний."""
+    typed = unicodedata.normalize("NFD", "Край настила") + " —\u00a0доска."
+    body = note("Край", ref=None, body={"ru": typed})
+    made = submit(kb, store, docs, body, agent=PERSON)["records"][0]["record_id"]
+    sent = unicodedata.normalize("NFC", typed).replace("\u00a0", " ") + "\n\nСрок  - весна."
+    done = submit(kb, store, docs, {**body, "body": {"ru": sent}}, record_id=made, outside=True, tidy=True)
+    exact = verbatim.overlay(kb, "atom", done["records"][0]["revision_id"], body_of(kb, done))
+    assert exact["body"] == {"ru": f"{typed}\n\nСрок – весна."}
 
 
 def test_a_thought_of_the_talk_does_not_go_to_the_person(kb, store, docs):

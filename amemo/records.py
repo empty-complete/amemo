@@ -1181,6 +1181,9 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             # a general revert would reset the status of each record and close its review items
             raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead",
                               code="tag_rename")
+        if row[2] == authorship.FORM_REPORT:
+            raise RecordError(f"the changeset {cs} only tidied the layout: restore the version before it on the page "
+                              "of the record instead", code="layout_tidied")
         made_at = row[1]
         revisions = [("atom", *r) for r in conn.execute(
             "SELECT atom_id, id, n, review_state FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchall()]
@@ -1204,7 +1207,7 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 out["declined"].append(ref)
                 touched.append((t, record_id))
                 continue
-            # a later tag rename changed a label, not the text: the revision of the batch still holds it
+            # a later tag rename or a tidied layout is not a new text: the revision of the batch still holds it
             current = authorship.text_head(conn, record_id)
             if current is None or current[0] != revision_id:
                 out["skipped"].append({"ref": ref, "why": "changed_later"})

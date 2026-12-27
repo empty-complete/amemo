@@ -1250,6 +1250,7 @@
         "label_long",
         "text_place",
         "text_wall",
+        "text_form",
         "facts_packed",
         "quote_beside",
         "numbers_unquoted",

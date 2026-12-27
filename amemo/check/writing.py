@@ -22,11 +22,13 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from .. import lang
+from .. import lang, textform
 from . import numbers
 
 LABEL_MAX = 80           # знаков в названии: оно называет предмет, а не пересказывает запись
 PARAGRAPH_MAX = 700      # знаков в абзаце текста
+DENSE_MAX = 400          # знаков в абзаце, где уже тесно: предложений или величин в нём DENSE_COUNT или больше
+DENSE_COUNT = 6
 THING_VALUES = 3         # с этого числа величин запись вещи — уже не «что это», а её факты
 QUOTED_VALUES = 3        # с этого числа величин хотя бы одна должна стоять в цитатах
 CLAIM_VALUES = 8         # с этого числа величин утверждение — таблица или несколько записей
@@ -143,6 +145,8 @@ _BLOCK = re.compile(r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|\$\$.*?\$\$", re.S)
 _HEADING = re.compile(r"#{1,6}\s")
 _APART = re.compile(r"(?:[-*+•—]|\d{1,3}[.)])\s|[>|]")
 _INLINE = re.compile(r"\$[^$\n]+\$|(?:https?://|www\.)\S+")
+_LINKED = re.compile(r"\[\[(?:[^\]\n|]*\|)?([^\]\n]*)\]\]")       # ссылка [[…|слова]] в абзаце — это её слова
+_SENTENCE = re.compile(r"(?<=[0-9A-Za-zА-Яа-яЁё»)]{3})[.!?…]+(?= +[«\"(]?[A-ZА-ЯЁ])")
 _TABLE = re.compile(r"^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*\|", re.M)
 _RU_MONTHS = "янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек"
 _EN_MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
@@ -183,6 +187,14 @@ def paragraphs(text: str) -> list[str]:
             lines.append(line)
     close()
     return out
+
+
+def _wall(paragraph: str) -> tuple[int, int, int] | None:
+    """(знаков, предложений, величин) абзаца, который пора делить; иначе None."""
+    said = _LINKED.sub(r"\1", paragraph)
+    length, sentences, values = len(_INLINE.sub("", said)), len(_SENTENCE.findall(said)) + 1, len(measured(said))
+    dense = length > DENSE_MAX and max(sentences, values) >= DENSE_COUNT
+    return (length, sentences, values) if dense or length > PARAGRAPH_MAX else None
 
 
 def _strings(value) -> Iterator[str]:
@@ -303,15 +315,19 @@ def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collecti
                 f"The label holds a value or a date: {held[0]}. Keep the subject here and put the value into "
                 "content.values or the body.", found=held)
 
-    kept = {p for _, text in _slots(old, "body", "description") for p in paragraphs(text)}
+    kept = {p for _, text in _slots(old, "body", "description") for shown in (text, textform.tidy(text))
+            for p in paragraphs(shown)}                # прежний абзац с поправленным оформлением — не новый
     for path, text in _slots(payload, "body"):
-        long = [len(_INLINE.sub("", p)) for p in paragraphs(text) if p not in kept]
-        long = [n for n in long if n > PARAGRAPH_MAX]
-        if long:
+        walls = [wall for p in paragraphs(unicodedata.normalize("NFC", text))     # как в прежнем теле
+                 if p not in kept and (wall := _wall(p))]
+        if walls:
+            length, sentences, values = max(walls)
             add("text_wall", "violation", path,
-                f"A paragraph of {max(long)} characters, more than {PARAGRAPH_MAX}. Split it: the claim, an empty "
-                "line, reasons and conditions; several claims are several records.",
-                length=max(long), limit=PARAGRAPH_MAX, paragraphs=len(long))
+                f"One paragraph holds {sentences} sentences and {values} values in {length} characters. Give every "
+                "thought its own paragraph: the claim, the reason, what is open; numbers that changed go into a "
+                "table. Do not drop any of them.",
+                length=length, sentences=sentences, values=values, paragraphs=len(walls),
+                limit=PARAGRAPH_MAX if length > PARAGRAPH_MAX else DENSE_MAX)
 
     text_now, text_was = _values(payload, "summary_plain", "body"), _values(old, "summary_plain", "body", "description")
     more = len(text_now) > len(text_was)              # исправленное число старую запись плотнее не делает

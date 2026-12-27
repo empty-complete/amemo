@@ -65,6 +65,15 @@ test("уход со страницы — сразу и с keepalive", async () =
   spy.mockRestore();
 });
 
+test("свой адрес для записи — такая же её правка: карандаш ждёт её, и удавшаяся — не отказ", async () => {
+  const change = { target: "atom" as const, payload: { kind: "note" }, record_id: "r1" };
+  const run = vi.fn(() => Promise.resolve());
+  enqueue({ ...meta, label: "Оформление", body: { proposals: [change], links: [] }, run });
+  expect(landing("r1")).toBe(true);
+  expect(await landSaves("r1")).toEqual({ kept: false, refused: false });
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
 test("отказ проверки — замечания с путями", async () => {
   const issues = vi.fn();
   enqueue({ ...meta, label: "", body: body(""), onIssues: issues });

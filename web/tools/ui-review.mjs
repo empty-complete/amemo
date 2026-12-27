@@ -5833,6 +5833,30 @@ const scenes = {
     await page.locator(".cm--edit .cm-lp-co-head").last().scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-callouts");
   },
+  // «Поправить оформление»: its line in «⋯» of a record with a crooked layout, then the tidied text with «Отменить»
+  async "68-text-tidy"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const crooked = "Осмотр мачты:\n• хомуты\n• растяжки\n## Замеры\nНатяжение  3,2 кН -- в норме.";
+    await page.route(
+      (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const view = await (await route.fetch()).json();
+        return json(route, { ...view, payload: { ...view.payload, body: { ru: crooked } } });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
+    await page.locator(".prose p").first().waitFor();
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("record.tidy") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "68-text-tidy-menu");
+    await item.click();
+    await page.locator(".prose li").first().waitFor();
+    await shot(page, "68-text-tidy");
+    await page.locator(".undo button").click(); // nothing is written
+  },
   // the same text away from the page of a record: a record of a foreign crystal and a Markdown file, each opened first
   async "68-text-outside"(page) {
     const crystal = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b";

@@ -529,6 +529,14 @@ async def rename_tag(request: Request) -> JSONResponse:
         conn, body.get("from"), body.get("to"), agent=request.state.agent, merge=body.get("merge"))))
 
 
+async def tidy_record(request: Request) -> JSONResponse:
+    """Поправить оформление текста записи (amemo/textform.py): только человек в своей сессии приложения."""
+    session.person_only(request, "tidying a text")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.record_tidy(
+        conn, request.path_params["ref"], body.get("n"), agent=request.state.agent)))
+
+
 def get_suggest(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.suggest(conn, q=_q(request, "q"), target=_q(request, "target"),
@@ -1029,12 +1037,13 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
     """The write of POST /submit; room — what http_live.save gave for a shared text."""
     state, team = request.app.state, getattr(request.state, "team", None)
     together = {0: room[2]} if room is not None and room[2] else None
+    fresh = not (state.team and _resent(body))                         # a new text: the entrance for programs
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
-        outside=not (state.team and _resent(body)),                    # the entrance for programs
+        outside=fresh, tidy=fresh and room is None,                    # a shared text keeps the letters of its room
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
@@ -1767,6 +1776,7 @@ ROUTES = [
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),
     Route(f"{API}/records/{{ref}}/merge/undo", undo_merge_of_record, methods=["POST"]),
+    Route(f"{API}/records/{{ref}}/tidy", tidy_record, methods=["POST"]),
     Route(f"{API}/review/stats", get_review_stats, methods=["GET"]),
     Route(f"{API}/tasks", list_tasks, methods=["GET"]),
     Route(f"{API}/tasks", create_task, methods=["POST"]),

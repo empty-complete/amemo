@@ -22,7 +22,8 @@ submit перечитывает под блокировкой в транзак�
 Место замечания — метка записи (@имя, items[i], links[i]) и путь поля через «: »: «@a1: sources[0].selectors».
 
 outside — пакет пришёл от программы через внешний вход (инструмент, HTTP, команда): судится ещё и то, как написана
-запись (writing.py). Человек, обмен, импорт, личная копия, карточка документа и сама служба этого не видят.
+запись (writing.py). tidy — у записи программы, и своей (Каталист), поправляется оформление текста (textform.py), до
+суда. Человек, обмен, импорт, личная копия и карточка документа ни того ни другого не видят.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from .. import canon, cards, lang, legacy_entities, model_v1, packs
+from .. import canon, cards, lang, legacy_entities, model_v1, packs, textform, verbatim
 from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
 from . import templates, units, writing
 from .report import Report
@@ -144,14 +145,16 @@ class _Link:
 
 
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
-          redirects: bool = False, crystal=None, outside: bool = False) -> Batch:
+          redirects: bool = False, crystal=None, outside: bool = False, tidy: bool = False) -> Batch:
     """Уровень 1 над пачкой: замечания — в report, разобранная пачка — уровням 2–4. В базу ничего не пишет.
 
     proposals — check.Proposal (target, payload, record_id), links — тела связей LinkPayload. agent — кто пишет
     (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются.
-    outside — пакет программы с внешнего входа: судится и то, как написаны записи (writing.py)."""
+    outside — пакет программы с внешнего входа: судится и то, как написаны записи (writing.py). tidy — оформление
+    её текста поправляет служба (textform.py)."""
     run = _Level1(conn, report, agent, crystal)
-    run.outside = outside and not (agent or "").startswith("person:")
+    program = not (agent or "").startswith("person:")
+    run.outside, run.tidy = outside and program, tidy and program
     run.redirects = redirects             # подборка переносит объединения как есть (M5 рецензии)
     for i, proposal in enumerate(proposals):
         run.prepare(i, proposal)
@@ -169,7 +172,7 @@ class _Level1:
     def __init__(self, conn, report: Report, agent: str | None = None, crystal=None):
         from ..ontology import registry
         self.conn, self.report, self.agent = conn, report, agent
-        self.outside = False
+        self.outside = self.tidy = False
         self.scoped = registry.available(conn)
         self.home = crystal
         if self.scoped and crystal is None:
@@ -409,7 +412,8 @@ class _Level1:
     # --- записи ---
 
     def check_item(self, item: Prepared) -> None:
-        said = self.written(item) if self.outside and not cards.is_card(item.code, item.payload) else frozenset()
+        ours = (self.outside or self.tidy) and not cards.is_card(item.code, item.payload)
+        said = self.written(item) if ours else frozenset()
         body, label, target = item.payload, item.label, item.target
         scheme = CODE_FIELD[target]
         if item.code not in self.vocab[scheme]:
@@ -427,22 +431,32 @@ class _Level1:
         self.basis_rules(label, body, kept=item.basis_kept)
 
     def written(self, item: Prepared) -> frozenset[tuple[str, str]]:
-        """Как написана запись (writing.py): текст из description переезжает в body, остальное — замечания. Правка
-        судится по тому, что она меняет в ревизии, от которой начата (base_revision): на сервере команды текущая может
-        быть уже другой — тогда правка станет расхождением. Ответ — (код, путь поля) сказанного, чтобы не повторять."""
+        """Как написана запись (writing.py): текст из description переезжает в body, оформление поправляется
+        (textform.py), остальное — замечания. Правка судится по тому, что она меняет в ревизии, от которой начата
+        (base_revision): на сервере команды текущая может быть уже другой — тогда правка станет расхождением. Ответ —
+        (код, путь поля) сказанного, чтобы не повторять."""
         row = None
         if item.record_id is not None and item.base_revision is not None:
-            row = self.conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+            row = self.conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
                                     (item.record_id, item.base_revision)).fetchone()
         if item.record_id is not None and row is None:
-            row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (item.record_id,)).fetchone()
-        before = row[0] if row else None
+            row = self.conn.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s",
+                                    (item.record_id,)).fetchone()
+        before = row[1] if row else None
         fields = item.rules.fields
-        moved = writing.to_body(item.payload, fields=fields, before=before)
+        moved = writing.to_body(item.payload, fields=fields, before=before) if self.outside else None
         if moved is not None:
             item.payload = moved
             self.add("info", "text_place", f"{item.label}: description",
                      "description was moved to body: all text of a record goes there.")
+        if self.tidy:
+            exact = verbatim.overlay(self.conn, "atom", row[0], before) if row else None
+            item.payload, tidied = textform.tidied(item.payload, exact)
+            for path in tidied:
+                self.add("info", "text_form", f"{item.label}: {path}",
+                         "The layout was tidied: lists, spaces, minus signs. Start the next edit from amemo_get.")
+        if not self.outside:
+            return frozenset()
         found = writing.judge(item.payload, families=self.families, fields=fields, before=before)
         for f in found:
             self.add(f.severity, f.code, f"{item.label}: {f.path}", f.message, **f.details)

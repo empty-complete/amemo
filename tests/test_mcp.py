@@ -268,7 +268,14 @@ def test_submit_judges_how_a_record_is_written(env, kb):
             err, done = await call(client, "amemo_submit", proposals=[long])
             assert err and [i["code"] for i in done["issues"] if i["severity"] == "violation"] == ["label_long"]
             assert "put the claim into body" in json.dumps(done["issues"])
+            # оформление служба поправляет сама (amemo/textform.py)
+            err, done = await call(client, "amemo_submit", proposals=[
+                {"target": "atom", "payload": fact(body={"ru": "Нужно:\n• анкер\n• плита"})}])
+            assert not err, done
     sync(main)
+    # у цитируемого файла появилась и своя карточка
+    assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE payload->>'kind' = 'fact'"
+                      ).fetchall() == [("Нужно:\n\n- анкер\n- плита",)]
 
 
 def test_person_agent_is_refused(env, kb, run):

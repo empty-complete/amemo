@@ -25,8 +25,9 @@ def next_capture(conn):
     row = conn.execute(
         "SELECT r.recorded_at FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE r.recorded_at > coalesce(%s::timestamptz, '-infinity') AND c.agent LIKE 'person:%%' "
-        # a tag rename changes a label: it wakes no model work (spec 2026-12-21-amemo-tag-management-design)
-        f"AND NOT {authorship.renamed_sql('c')} "
+        # a tag rename or a tidied layout is not a new text: it wakes no model work (spec
+        # 2026-12-21-amemo-tag-management-design)
+        f"AND NOT {authorship.relabelled_sql('c')} "
         # nor does a colleague's text that the exchange brought: a pass does not read cloud records (maintenance.scan)
         f"AND {access.writable_record_sql('r.atom_id')} "
         f"AND {visibility.record_sql('r.atom_id')} AND {visibility.revision_sql('r')} "

@@ -17,7 +17,10 @@ person marked authorship.tag_report. A record is written like a record merge (re
 records._write_revision), not through check.submit: its status, its open review items (moved to the new revision with
 their time), its source verdicts, its vector and the text credit of its writer (catalyst.credits.keep_text) stay.
 Each record is written in its own savepoint; a record that cannot be written is skipped and counted. Records with a
-revision waiting for a decision (pending) and records of a connected team crystal (team) are not changed."""
+revision waiting for a decision (pending) and records of a connected team crystal (team) are not changed.
+
+tidy() writes the same way (_relabel) one record whose layout a person asked to tidy (amemo/textform.py): the words
+stay, so everything that rests on them stays too. Its changeset is marked authorship.form_report."""
 from __future__ import annotations
 
 import collections
@@ -29,7 +32,8 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, enrichment, legacy_entities, link_review, objects, records, review, titles, verbatim
+from . import (authorship, enrichment, legacy_entities, link_review, objects, records, review, textform, titles,
+               verbatim)
 from .catalyst import credits
 from .migrate import obsidian
 
@@ -44,7 +48,7 @@ _SEGMENT = re.compile(r"[\w/-]")
 class TagError(ValueError):
     """code: not_found, exists (target — {tag, count, change, stay}: the tag that already has the name, its records,
     and how many records the merge rewrites and leaves), unwritable (the existing target cannot stand after #) or
-    invalid."""
+    invalid; of tidy(): team, moved or pending."""
 
     def __init__(self, message: str, *, code: str, target: dict | None = None):
         super().__init__(message)
@@ -291,14 +295,19 @@ class _Unchanged(Exception):
     """The rewritten body equals a revision the record already has: nothing is written."""
 
 
-def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> str | None:
-    """Rewrite one locked record; None — written, otherwise why it was not (pending, or "" — nothing to do)."""
-    row = conn.execute(
+def _current(conn, atom_id) -> tuple | None:
+    """(revision id, number, body, crystal, a version waits for a decision, the crystal is a connected cloud one)."""
+    return conn.execute(
         "SELECT c.id, c.n, c.payload, a.crystal, "
         "  EXISTS (SELECT 1 FROM atom_revision p WHERE p.atom_id = c.atom_id AND p.review_state = 'pending' "
         "          AND p.n >= c.n), "
         "  EXISTS (SELECT 1 FROM remote t WHERE t.crystal = a.crystal) "
         "FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = %s", (atom_id,)).fetchone()
+
+
+def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> str | None:
+    """Rewrite one locked record; None — written, otherwise why it was not (pending, or "" — nothing to do)."""
+    row = _current(conn, atom_id)
     if row is None:
         return ""
     old_id, old_n, payload, crystal, pending, team = row
@@ -307,6 +316,53 @@ def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> st
     if pending:
         return "pending"
     body = rewrite(legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old_id, payload)), source, target)
+    _, hidden = _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at)
+    out["links_retired"] += hidden
+    out["changed"] += 1
+    return None
+
+
+def tidy(conn: psycopg.Connection, atom_id: uuid.UUID, n: int, *, agent: str) -> tuple[int, bool]:
+    """Tidy the layout of the text of one record (textform.tidied), as the person who saw its revision n asked:
+    (number of the current revision, written). Nothing is written when there is nothing to tidy; TagError team — the
+    record belongs to a connected cloud crystal, moved — another revision came meanwhile, pending — one waits for a
+    decision."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise PermissionError("only a person tidies a text")
+    records._require_autocommit(conn)
+    records._ensure_agent(conn, agent)
+    ref = f"atm:{atom_id}"
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))        # as _batch
+        last = records._lock_many(conn, [("atom", atom_id)])
+        row = _current(conn, atom_id)
+        if row is None:
+            raise records.RecordNotFound(f"{ref}: no such record")
+        old_id, old_n, payload, crystal, pending, team = row
+        if team:
+            raise TagError(f"{ref}: a record of a cloud crystal is changed on its server", code="team")
+        body, paths = textform.tidied(legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old_id, payload)))
+        if not paths:
+            return old_n, False
+        if old_n != n:
+            raise TagError(f"{ref}: revision {old_n} came after revision {n}", code="moved")
+        if pending:
+            raise TagError(f"{ref}: a version waits for a decision", code="pending")
+        at = max(records._now(), last) if last else records._now()
+        reason = "layout tidied"
+
+        def changeset():
+            return records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
+                                          check_report=authorship.form_report(), at=at)
+
+        new_n, _ = _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at)
+        return new_n, True
+
+
+def _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at) -> tuple[int, int]:
+    """Write body as a new revision of a locked record whose words did not change: what rests on them stays (see the
+    module text). changeset — a function that makes the changeset or gives the one made. Returns the number of the
+    new revision and how many links of Catalyst left; _Unchanged — the record already has this body."""
     plan = records._Planned(records.Item("atom", body, atom_id), atom_id, f"atm:{atom_id}", new=False,
                             crystal=crystal)
     records._prepare_body(conn, plan, {})
@@ -344,14 +400,12 @@ def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> st
     link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=rev.n,
                       new_texts=[link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", new_id,
                                                                                         written)])
-    out["links_retired"] += link_review.reconcile(conn, atoms=[atom_id])["hidden"]
-    out["changed"] += 1
-    return None
+    return rev.n, link_review.reconcile(conn, atoms=[atom_id])["hidden"]
 
 
 def _carry_pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:
-    """What Catalyst keeps about the text of the record follows it to the rename revision, since only a label
-    changed: memory notes built on it (catalyst_dependency) and chat exchanges that cited or recalled it
+    """What Catalyst keeps about the text of the record follows it to the new revision, since its words did not
+    change: memory notes built on it (catalyst_dependency) and chat exchanges that cited or recalled it
     (agent_chat_turn: memory_context holds revision ids, sources the revision numbers by ref). Without this they
     would be hidden for good as built on an older text (memory_policy.eligible, chat._permitted)."""
     conn.execute("UPDATE catalyst_dependency SET source_revision = %s WHERE source_revision = %s", (new_id, old_id))

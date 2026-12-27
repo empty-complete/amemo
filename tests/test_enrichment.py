@@ -411,6 +411,26 @@ def test_split_stale_when_owner_edits_parent_before_sealing(kb):
     assert kb.execute("SELECT count(*) FROM derived_op").fetchone()[0] == 0
 
 
+def test_split_follows_the_tidied_layout_of_its_parent(kb):
+    """«Поправить оформление» (tags.tidy) keeps the words: the proposed parts are the same letters of the new text."""
+    from amemo import tags
+
+    parent = note(kb, "parent", "Проверить крепление.  После испытания сравнить  два покрытия.")
+    text = link_review.revision_text(head(kb, parent)[1])
+    quotes = ["Проверить крепление.", "После испытания сравнить  два покрытия."]
+    lnk, rev = linker(kb), reviewer(kb)
+    p = enrichment.propose(kb, principal=lnk, op="split", body={
+        "parent": parent, "revision": 1, "reason": "two independent tasks",
+        "parts": [{"start": text.index(q), "end": text.index(q) + len(q)} for q in quotes]})
+    accept(kb, p, rev)
+    assert tags.tidy(kb, uid(parent), 1, agent=OWNER) == (2, True)
+    moved = enrichment.proposal(kb, p["id"])["body"]
+    assert moved["revision"] == 2 and [x["quote"] for x in moved["parts"]] == [x["text"] for x in moved["parts"]] == [
+        "Проверить крепление.", "После испытания сравнить два покрытия."]
+    seal(kb, lnk, rev)
+    assert enrichment.proposal(kb, p["id"])["state"] == "applied"
+
+
 # --- automatic named groups --------------------------------------------------------------------------------------
 
 def group(kb, lnk, members, name="Закладка"):

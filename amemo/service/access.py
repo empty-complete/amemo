@@ -47,6 +47,7 @@ LOCAL = ("connecting a team crystal, its exchange and the team section of a conn
 HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
 TAGS = ("renaming a tag rewrites every record that carries it; on a team server that is every member's records, "
         "and it is not offered there")
+TIDY = "a text of a cloud crystal is changed with its author's signature, in the editor of a member's own amemo"
 CLOUD = ("access of apps by a sign-in or a key is a feature of the person's local amemo: a team server is never a "
          "direct entry for them")
 
@@ -142,6 +143,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/merges"): _r(MEMBER, person=True), ("POST", f"{V}/duplicates/distinct"): _r(MEMBER, person=True),
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
+    ("POST", f"{V}/records/{{ref}}/tidy"): _r(OFF, why=TIDY),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
     ("POST", f"{V}/crystals"): A, ("POST", f"{V}/crystals/defaults"): OWN, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,

@@ -15,8 +15,8 @@ CODES = frozenset(c.value for c in model_v1.CheckCode)
 SEVERITIES = frozenset(s.value for s in model_v1.Severity)
 LEVELS = (1, 2, 3, 4)
 # сведения, которые агенту нужно увидеть в сводке ответа: статус они не меняют, но запись стоит поправить
-ADVICE = frozenset({"label_long", "text_place", "quote_beside", "label_facts", "facts_many", "numbers_partly",
-                    "place_is_text", "about_missing"})
+ADVICE = frozenset({"label_long", "text_place", "text_form", "quote_beside", "label_facts", "facts_many",
+                    "numbers_partly", "place_is_text", "about_missing"})
 
 
 @dataclass

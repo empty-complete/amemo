@@ -167,12 +167,18 @@ def own_description(payload: dict) -> bool:
     return payload.get("kind") in OWN_DESCRIPTION
 
 
+# правка оформления (amemo/textform.py) меняет вид тире, убирает невидимые знаки и пробел перед запятой, а не слова
+_DASHES = re.compile(r"[-–—−]+")
+_LOOSE = re.compile(r"[\ufeff\u00ad\u200b\u2060]|(?<!\s)\s+(?=[,;!?.](?:\s|$))")
+
+
 def _paragraphs(text: str) -> list[str]:
-    return [" ".join(part.strip().removesuffix("…").split()).removesuffix(".") for part in _BREAK.split(text.strip())]
+    return [" ".join(_DASHES.sub("-", _LOOSE.sub("", part.strip().removesuffix("…"))).split()).removesuffix(".")
+            for part in _BREAK.split(text.strip())]
 
 
 def same_text(a: str, b: str) -> bool:
-    """Те же слова: пробелы, последняя точка и многоточие не считаются."""
+    """Те же слова: оформление, последняя точка и многоточие не считаются."""
     return _paragraphs(a) == _paragraphs(b)
 
 

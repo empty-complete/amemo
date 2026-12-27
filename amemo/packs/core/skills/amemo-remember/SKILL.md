@@ -44,6 +44,24 @@ point, the text reads in parts, the source proves it. Several things to say — 
   the number of a document it only mentions.
 - `aliases` — other names of the same thing. `tags` — only those that exist (`amemo_vocab tag`).
 
+## How a text is written
+
+A person reads it on a page: one thought — one paragraph, with an empty line between them; things of one sort — a list;
+numbers that changed — a table; a heading `##` only in a long text. A paragraph over 400 characters with six sentences or
+six values comes back to you.
+
+Good:
+~~~markdown
+The north span is raised by 200 mm, the rest of the bridge stays.
+
+| What | Was | Now |
+|---|---|---|
+| Top of the span | 3.526 m | 3.726 m |
+| Slope | 5 % | 6 % |
+
+The boat hire asked for more room under the deck.
+~~~
+
 ## A thing: person, organization, project, product, place
 
 The record says what it is and nothing else. Every fact about it is a record of its own with `about`; values from one
