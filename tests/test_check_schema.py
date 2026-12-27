@@ -16,6 +16,8 @@ CHECK_CODES = {
     "quote_not_found", "quote_fuzzy", "quote_ocr", "number_not_found", "page_moved", "place_unresolved", "no_text",
     "source_unchecked", "source_not_here",
     "external_source", "source_error", "numbers_unchecked", "label_long", "edition_filled",
+    "text_place", "text_wall", "facts_packed", "quote_beside", "numbers_unquoted", "link_sort", "code_value",
+    "label_facts", "facts_many", "numbers_partly", "place_is_text", "about_missing",
     "unknown_property", "out_of_range", "unit_mismatch", "conflict",
     "duplicate", "related",
     "basis_author_model", "basis_without_rule", "confidence_person", "bundle_pack_missing", "bundle_key_collision",

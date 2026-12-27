@@ -132,6 +132,15 @@ const advise = (id: string, sure: boolean) => {
   if (it) it.recommendation = { recommend: "accept", sure, reason: "Замечание не меняет смысла." };
 };
 
+test("замечания проверки у пункта — словами, а не кодом", async () => {
+  const item = db.reviewItems.find((i) => i.id === WARN) as unknown as { details: { issues: string[] } };
+  item.details = { ...item.details, issues: ["unit_suspect", "numbers_partly"] };
+  await page(WARN);
+  const issues = await screen.findByRole("region", { name: "Замечания проверки" });
+  expect(issues).toHaveTextContent("Сомнительная единица");
+  expect(issues).toHaveTextContent("Части чисел текста нет в цитатах");
+});
+
 test("по причине: группа со счётчиком и фразой, совет Каталиста у пункта", async () => {
   advise(WARN, true);
   advise(AUDIT, false);
