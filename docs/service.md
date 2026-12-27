@@ -152,14 +152,14 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   default), and `view=library` those of the whole installed library. How a pack template sets the form (the `ui`
   block) is in [amemo/packs/README.md](../amemo/packs/README.md).
 - **My kinds.** A person creates a kind in Settings → Atoms → Kinds → My kinds. To make it available in a crystal, open
-  Settings → Crystals → Crystal ontology, choose **Installed template library**, preview the changes and confirm.
+  Settings → Crystals → Kinds of records, choose **My own set**, preview the changes and add them.
   Changes to a kind are applied the same way. Your kinds are stored in the database as the `mine` pack, one for all
   its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
   (`409 template_in_use`); a code taken by a file pack is refused (`409 template_exists`). Only a person creates, edits
   and deletes kinds.
 - **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
   crystal has another schema, the import answers `bundle_ontology_mismatch`: first apply the schema from the bundle in
-  Settings → Crystals → Crystal ontology. The same kind code with other content is a `bundle_pack_conflict`.
+  Settings → Crystals → Kinds of records. The same kind code with other content is a `bundle_pack_conflict`.
 - **Files.** The **Add files** button on the Capture screen does not copy a PDF or another document: amemo finds the
   file on the disk or holds it until you name its place. Any other file goes into the documents folder, by default as
   `Загрузки/<file name>`. Set the folder in Settings → Documents → Documents folder or in `AMEMO_DOCS`. If

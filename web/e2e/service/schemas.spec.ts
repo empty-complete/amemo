@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { chooseValue, selectButton } from "../select";
 
 // Schemas and kinds through the app: a question is answered with a decision (new or picked), and a crystal with
 // the built-in «Исследование» lists its own kinds and asks for its link with a picker in the record form.
@@ -100,16 +99,17 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Кристаллы", exact: true }).click();
   const row = settings.locator(".cryrow__item").filter({ hasText: LAB });
-  await row.getByRole("button", { name: "Онтология кристалла" }).click();
-  const wizard = settings.getByRole("region", { name: "Онтология кристалла" });
-  await chooseValue(page, selectButton(wizard, "Источник онтологии"), "research");
+  await row.getByRole("button", { name: "Виды записей кристалла" }).click();
+  const wizard = settings.getByRole("region", { name: "Виды записей кристалла" });
+  await wizard.getByText("Исследования", { exact: true }).click();
   await wizard.getByRole("button", { name: "Посмотреть изменения" }).click();
-  await wizard.getByRole("button", { name: "Подтвердить и применить" }).click();
+  await expect(wizard.getByText(/Появятся: .*вид «Гипотеза»/)).toBeVisible();
+  await wizard.getByRole("button", { name: "Добавить в кристалл" }).click();
   await expect(wizard).toHaveCount(0);
   await expect(settings.getByRole("alert")).toHaveCount(0);
 
   // «Виды записей» of this crystal lists its own kinds, in Russian
-  await row.getByRole("button", { name: "Виды записей" }).click();
+  await row.getByRole("button", { name: "Виды записей", exact: true }).click();
   const kinds = page.getByRole("dialog", { name: /Виды записей/ });
   await expect(kinds.getByText("Гипотеза", { exact: true })).toBeVisible();
   await expect(kinds.getByText("Опыт", { exact: true })).toBeVisible();
@@ -212,6 +212,5 @@ test("own kinds go into a crystal: «Добавить в кристалл» open
   await page.getByRole("link", { name: "Настроить шаблоны" }).click();
   await page.getByRole("button", { name: "Добавить в кристалл" }).click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
-  const source = selectButton(settings, "Источник онтологии");
-  await expect(source).toHaveAccessibleName(/^Установленная библиотека заготовок/);
+  await expect(settings.getByRole("radio", { name: "Свой набор" })).toBeChecked();
 });

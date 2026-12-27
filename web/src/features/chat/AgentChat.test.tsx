@@ -70,11 +70,11 @@ test("the ontology command only previews the explicit crystal and discards a sta
   const input = await screen.findByRole("textbox", { name: "Ask about your records" });
   await user.click(input);
   await user.keyboard("{Enter}");
-  expect(await screen.findByText(/Added · kind.hypothesis/)).toBeVisible();
+  expect(await screen.findByText("New: kind “hypothesis”")).toBeVisible();
   expect(screen.queryByRole("button", { name: i18n.t("ontology.apply") })).toBeNull();
   expect(screen.queryByText("01a292a2-77b1-7888-8989-000000000002")).toBeNull();
   await user.clear(input);
-  expect(screen.queryByText(/kind.hypothesis/)).toBeNull();
+  expect(screen.queryByText(/hypothesis/)).toBeNull();
 });
 
 test("/ontology in plain words starts one ontologist run for the crystal, with no preview of its own", async () => {

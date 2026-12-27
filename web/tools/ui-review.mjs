@@ -5436,11 +5436,16 @@ const scenes = {
       .first()
       .getByRole("button", { name: t("ontology.title") })
       .click();
-    await page.waitForLoadState("networkidle").catch(() => {});
-    await page.waitForTimeout(800);
+    const wizard = page.getByRole("region", { name: t("ontology.title") });
+    await wizard.getByRole("radio", { name: t("ontology.library") }).waitFor();
     await shot(page, "78-ontology-wizard");
+    await wizard.getByRole("button", { name: t("ontology.advanced") }).click();
+    await wizard.getByText(t("ontology.import"), { exact: true }).click();
+    await wizard.getByRole("button", { name: t("ontology.file") }).waitFor();
+    await wizard.getByText(t("ontology.question")).scrollIntoViewIfNeeded();
+    await shot(page, "78-ontology-wizard-more");
   },
-  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой «Применить»; ответ, который
+  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой; ответ, который
   // не похож на схему, — одна короткая строка.
   async "79b-ontologist-proposal"(page) {
     const crystal = "0193b7c2-0000-7000-8000-00000000c001";
@@ -5482,7 +5487,7 @@ const scenes = {
     await line.waitFor();
     await shot(page, "79b-ontologist-proposal", {
       card: await box(card),
-      apply: await card.getByRole("button", { name: t("dialogue.ontology_apply") }).count(),
+      apply: await card.getByRole("button", { name: t("ontology.apply") }).count(),
     });
   },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
@@ -6433,8 +6438,7 @@ const scenes = {
     await row.getByRole("button", { name: t("ontology.title") }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.waitFor();
-    await wizard.getByRole("button", { name: new RegExp(`${t("ontology.source")}$`) }).click();
-    await page.locator('.crymenu [role="option"]:has([data-value="project"])').click();
+    await wizard.getByText(t("ontology.project"), { exact: true }).click();
     await wizard.getByRole("button", { name: t("ontology.preview") }).click();
     await wizard.getByRole("button", { name: t("ontology.apply") }).waitFor();
     await wizard.scrollIntoViewIfNeeded();
@@ -7121,7 +7125,7 @@ async function openKinds(page, name) {
   const row = name
     ? page.locator(".cryrow__item").filter({ hasText: name })
     : page.locator(".cryrow__item").first();
-  await row.getByRole("button", { name: t("teamwork.kinds.button") }).click();
+  await row.getByRole("button", { name: t("teamwork.kinds.button"), exact: true }).click();
   await page.locator(".tw-kinds").waitFor();
   await page.waitForTimeout(400);
 }

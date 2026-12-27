@@ -1,12 +1,12 @@
 // The answer of /ontology in plain words: the ontologist's schema in the wizard's preview. Nothing changes in the
-// crystal until the person presses «Применить» here; an answer that is not a schema is one short line.
+// crystal until the person presses the button here; an answer that is not a schema is one short line.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ontology, type Preview } from "../../api/queries/ontology";
-import { OntologyImpact } from "../crystals/OntologyImpact";
+import { OntologyImpact, verdict } from "../crystals/OntologyImpact";
 import "./dialogue-i18n/CatalystTexts";
 
 export type OntologyAnswer = { crystal: string; invalid?: true; preview?: Preview };
@@ -48,9 +48,9 @@ export function OntologyProposal({ answer }: { answer: OntologyAnswer }) {
       {state === "done" ? (
         <p role="status">{t("dialogue.ontology_applied")}</p>
       ) : (
-        preview.preview && (
+        preview.preview && verdict(preview) !== "nothing" && (
           <Button size="sm" isDisabled={state === "busy"} onPress={() => void apply()}>
-            {t("dialogue.ontology_apply")}
+            {t(verdict(preview) === "adds" ? "ontology.apply" : "ontology.change")}
           </Button>
         )
       )}
