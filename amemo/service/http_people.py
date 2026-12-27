@@ -10,7 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import identity, keyfile, people
+from .. import card_step, identity, keyfile, people
 from . import http_identity, problems, session
 from .app import API, connection
 from .http_v1 import _body
@@ -134,6 +134,21 @@ async def sign(request: Request) -> JSONResponse:
     answer = await _run(request, what, run)
     http_identity._windows(request).spend(body["window"])
     return JSONResponse(answer, headers=NO_STORE)
+
+
+async def step(request: Request) -> JSONResponse:
+    """Первый шаг пройден без ключа: сделать его здесь не вышло (card_step). Секрета нет — двери не нужно."""
+    agent = request.app.state.settings.agent
+    state = request.app.state.settings.state
+
+    def run(c, uid):
+        key = http_identity.step_key(request, http_identity.fields(c, agent, state)["key"]["state"])
+        try:
+            card_step.skip(state, key)
+        except OSError as e:
+            raise problems.Problem(503, "no_work", f"the state folder cannot be written: {type(e).__name__}") from None
+        return {"card_step": card_step.now(state, key)}
+    return JSONResponse(await _run(request, "going on without a card", run), headers=NO_STORE)
 
 
 async def show(request: Request) -> JSONResponse:
@@ -303,6 +318,7 @@ ROUTES = [
     Route(f"{API}/people/me", me, methods=["GET"]),
     Route(f"{API}/people/me", draft, methods=["PUT"]),
     Route(f"{API}/people/me/sign", sign, methods=["POST"]),
+    Route(f"{API}/people/me/step", step, methods=["POST"]),
     Route(f"{API}/people/me/show", show, methods=["POST"]),
     Route(f"{API}/people/me/remove", remove_own, methods=["POST"]),
     Route(f"{API}/people/me/deny", deny, methods=["POST"]),

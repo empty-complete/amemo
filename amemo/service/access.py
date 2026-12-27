@@ -348,7 +348,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/people/{{who}}/apart"): LOC,
     # своя визитка (net-12): черновик, подпись, «Показать», «Убрать»
     ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
-    ("POST", f"{V}/people/me/sign"): LOC,
+    ("POST", f"{V}/people/me/sign"): LOC, ("POST", f"{V}/people/me/step"): LOC,
     ("POST", f"{V}/people/me/remove"): LOC, ("POST", f"{V}/people/me/deny"): LOC,
     ("DELETE", f"{V}/people/me/former"): LOC, ("DELETE", f"{V}/people/me/before"): LOC,
     ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,

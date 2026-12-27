@@ -2253,6 +2253,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people/me/step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The person goes on from the first step without a card: the key cannot be made here (no signatures on this computer, a failed service). The step then stays passed until a key can be made; when it already can, it is asked once more after an update of amemo. With a key there is nothing to mark. 503 no_work — the state folder cannot be written: the step comes at the next start. Only the person of the app; off on a team server */
+        post: operations["goOnWithoutCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people/me/show": {
         parameters: {
             query?: never;
@@ -9586,6 +9603,11 @@ export interface components {
             }[];
             /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
             personal?: number;
+            /**
+             * @description The first step «Your Pass Card» on this computer (GET only): due — there is no key yet; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it
+             * @enum {string}
+             */
+            card_step?: "due" | "cannot" | "passed";
         };
         /** @description What opens a key: the password of the saved key, the 12 words, or a key file with its password */
         KeyOpener: {
@@ -17084,6 +17106,32 @@ export interface operations {
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    goOnWithoutCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        card_step: "due" | "cannot" | "passed";
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

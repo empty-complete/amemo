@@ -394,3 +394,46 @@ def test_the_signature_is_checked_again_for_the_page_of_one_person(start, kb):
     kb.execute("UPDATE people_card SET sig = set_byte(sig, 9, get_byte(sig, 9) # 1)")
     assert [right for _, right in seals()] == [False, False]
     assert '"sig"' not in person.get(f"{V1}/people").text
+
+
+# --- первый шаг: пройден, пора или здесь не сделать ---
+
+def test_the_first_step_comes_where_a_key_can_be_made_and_bars_nobody(tmp_path, monkeypatch):
+    from amemo import card_step
+
+    def now(*keys_: str) -> list[str]:
+        return [card_step.now(tmp_path, key) for key in keys_]
+    assert now("none", "no_work", "open", "locked", "absent", "missing") == ["due", "cannot"] + ["passed"] * 4
+    card_step.skip(tmp_path, "open")
+    assert not (tmp_path / card_step.FILE).exists()                       # ключ есть: помечать нечего
+    card_step.skip(tmp_path, "no_work")
+    assert now("no_work", "none") == ["passed", "due"]                    # подпись заработала: шаг возможен
+    card_step.skip(tmp_path, "none")                                      # сбой службы
+    assert now("no_work", "none") == ["passed", "passed"]
+    monkeypatch.setattr(card_step, "__version__", "99.0")
+    assert now("no_work", "none") == ["passed", "due"]                    # новая версия спрашивает ещё раз
+    (tmp_path / card_step.FILE).write_text('{"card": 999}\n', encoding="utf-8")   # тесты и съёмка экранов
+    assert now("no_work", "none") == ["passed", "passed"]
+
+
+def test_the_state_says_whether_the_first_step_is_due(start, kb, monkeypatch):
+    """GET /identity: due, после подписи — passed. Подпись не работает или служба открыта в сеть без входа — cannot, и
+    «дальше» помнится и после перезапуска."""
+    import contract
+    from amemo import keyfile
+    from test_keyfile import window
+    from test_service_write import V1
+    path, person = "/people/me/step", start(person=True)
+
+    def step(client) -> str:
+        return contract.check(client.get(f"{V1}/identity"), "/identity", "get")["card_step"]
+    assert step(person) == "due" and step(start({"AMEMO_HOST": "0.0.0.0"}, person=True)) == "cannot"
+    with monkeypatch.context() as broken:
+        broken.setattr(keyfile, "works", lambda: False)
+        assert step(person) == "cannot"
+        assert start().post(f"{V1}{path}").status_code == 403                          # модель шага не проходит
+        assert contract.check(person.post(f"{V1}{path}"), path, "post") == {"card_step": "passed"}
+        assert step(start(person=True)) == "passed"
+    assert step(person) == "due"
+    assert person.post(f"{V1}/people/me/sign", json={"window": window(person, "card")}).status_code == 200
+    assert step(person) == "passed"

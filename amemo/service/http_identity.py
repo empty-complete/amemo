@@ -15,7 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import identity, keyfile
+from .. import card_step, identity, keyfile
 from . import problems, session
 from .app import API, connection
 from .http_v1 import _body
@@ -106,6 +106,12 @@ def fields(conn, agent: str, state) -> dict:
     except keyfile.KeyfileError:
         return {"id": None, "shown": None, "key": {"state": "no_work", "saved": None}, "was": [], "waiting": [],
                 "computers": [], "asks": [], "personal": 0}
+
+
+def step_key(request: Request, key: str) -> str:
+    """Состояние ключа для первого шага (card_step): в службе, открытой в сеть без входа, ключ не сделать (_person)."""
+    settings = request.app.state.settings
+    return card_step.NO_KEY if key == "none" and settings.tokens is None and not loopback(settings.host) else key
 
 
 async def open_window(request: Request) -> JSONResponse:

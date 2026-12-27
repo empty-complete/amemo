@@ -2138,6 +2138,17 @@ paths:
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /people/me/step:
+    post:
+      tags: [session]
+      operationId: goOnWithoutCard
+      summary: "The person goes on from the first step without a card: the key cannot be made here (no signatures on this computer, a failed service). The step then stays passed until a key can be made; when it already can, it is asked once more after an update of amemo. With a key there is nothing to mark. 503 no_work — the state folder cannot be written: the step comes at the next start. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [card_step], properties: { card_step: { type: string, enum: [due, cannot, passed] } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /people/me/show:
     post:
       tags: [session]
@@ -10004,6 +10015,7 @@ components:
           description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name), and nobody knows a key made here; id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself"
           items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, crystal_name: { type: [string, "null"] }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, shown: { type: [string, "null"] } } }
         personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
+        card_step: { type: string, enum: [due, cannot, passed], description: "The first step «Your Pass Card» on this computer (GET only): due — there is no key yet; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it" }
 
     KeyOpener:
       type: object
