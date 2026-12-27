@@ -862,22 +862,23 @@ def create_key(conn: psycopg.Connection, *, name=None, write: bool | None = None
     return next(g for g in grants(conn) if g["id"] == str(grant_id)), key
 
 
-def authenticate_key(conn: psycopg.Connection, value, *, outside: bool) -> Principal | None:
+def authenticate_key(conn: psycopg.Connection, value, *, outside: bool, touch: bool = True) -> Principal | None:
     """Приложение по ключу доступа: ключ не удалён и не истёк; outside — запрос пришёл из интернета, и ключ этого
-    компьютера не годится. Публичный адрес не сверяется: его смена ключа не касается."""
+    компьютера не годится. Публичный адрес не сверяется: его смена ключа не касается. touch=False — ключом
+    обратилась сама служба (проверка нового ключа): приложение ещё не приходило, время обращения не трогается."""
     if not isinstance(value, str) or not value.startswith(KEY_PREFIX) or len(value) > 128:
         return None
     row = conn.execute(
         "SELECT g.id, g.agent, g.client_name, g.scope, g.last_used_at, g.crystals FROM oauth_token t "
         "JOIN oauth_grant g ON g.id = t.grant_id WHERE t.hash = %s AND t.kind = 'key' AND t.expires_at > now() "
         "AND g.kind = 'key' AND g.revoked_at IS NULL AND (g.outside OR NOT %s)", (digest(value), outside)).fetchone()
-    return None if row is None else _principal(conn, *row)
+    return None if row is None else _principal(conn, *row, touch=touch)
 
 
 def _principal(conn: psycopg.Connection, grant_id, agent: str, name: str, scope: str, last: datetime | None,
-               crystals) -> Principal:
+               crystals, *, touch: bool = True) -> Principal:
     """Вход выданного доступа; время последнего обращения пишется не чаще раза в LAST_USED_EVERY."""
-    if last is None or last < _now() - LAST_USED_EVERY:
+    if touch and (last is None or last < _now() - LAST_USED_EVERY):
         conn.execute("UPDATE oauth_grant SET last_used_at = now() WHERE id = %s", (grant_id,))
     return Principal(grant_id=grant_id, agent=agent, client_name=name, write=WRITE in scope.split(),
                      crystals=frozenset(crystals))

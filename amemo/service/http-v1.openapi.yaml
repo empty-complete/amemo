@@ -6967,11 +6967,50 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [grant, key, address]
+                required: [grant, key, address, texts]
                 properties:
                   grant: { $ref: "#/components/schemas/CloudGrant" }
                   key: { type: string, description: "The key, shown once" }
                   address: { type: [string, "null"], description: "Where the app sends its requests; null — the key is for the internet and there is no public address yet" }
+                  texts:
+                    description: "Ready settings with the address and the key in them, to copy; null while address is null"
+                    oneOf:
+                      - type: "null"
+                      - type: object
+                        required: [mcp_servers, vscode, command]
+                        properties:
+                          mcp_servers: { type: string, description: "A file with mcpServers (Claude Code, Cursor, Zed and others)" }
+                          vscode: { type: string, description: "mcp.json of VS Code" }
+                          command: { type: string, description: "The command claude mcp add" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/keys/check:
+    post:
+      tags: [cloud]
+      operationId: checkAccessKey
+      summary: "Does the address answer an app with this key: amemo calls it once itself, the way an app does. The call does not count as a use of the key: last_used_at stays, so the app is connected only after its own first call. 404 not_found — no such key. Only the person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [key]
+              properties:
+                key: { type: string, description: "The key itself, as the answer of its making showed it" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, reason, detail]
+                properties:
+                  ok: { type: boolean }
+                  reason: { type: string, enum: [ok, service_down, failed, address_closed, not_from_here], description: "service_down — nobody answers at the address; failed — it answered with an error; address_closed — the key is for the internet and the public address is not open; not_from_here — the address cannot be reached from this computer, apps can still reach it" }
+                  detail: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
 
   # --- Versions of one record (spec 2026-12-23-amemo-record-versions-design, plan decisions 6-10) ---

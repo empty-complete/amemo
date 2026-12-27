@@ -106,14 +106,23 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
 → Another app. The app sends it with every request:
 
 ```json
-{ "mcpServers": { "amemo": { "url": "http://127.0.0.1:8767/mcp", "headers": { "Authorization": "Bearer amk_…" } } } }
+{ "mcpServers": { "amemo": { "type": "http", "url": "http://127.0.0.1:8767/mcp",
+                             "headers": { "Authorization": "Bearer amk_…" } } } }
 ```
 
-amemo shows the key once. A **Read only** key gets search and reading; writing tools answer `insufficient_scope`. With a
-key the app has the same tools as a cloud chat: no tasks, no review queue, no documents. Its records are signed
-`model:cloud-key-<name>-…`: leave out `X-Amemo-Agent`, another name there is refused. A wrong key answers `401`. A key
-works on this computer only, unless it was made for the internet: then the address is the public one. Restoring a backup
-switches off every key and every sign-in; make a key again from the same row.
+VS Code names the group `servers` instead of `mcpServers`. In Claude Code the same is one command, and without
+`"type": "http"` it does not read the entry:
+
+```bash
+claude mcp add --transport http --scope user amemo http://127.0.0.1:8767/mcp --header "Authorization: Bearer amk_…"
+```
+
+amemo shows the key once, with these texts filled in. A **Read only** key gets search and reading; writing tools
+answer `insufficient_scope`. With a key the app has the same tools as a cloud chat: no tasks, no review queue, no
+documents. Its records are signed `model:cloud-key-<name>-…`: leave out `X-Amemo-Agent`, another name there is
+refused. A wrong key answers `401`. A key works on this computer only, unless it was made for the internet: then the
+address is the public one. Restoring a backup switches off every key and every sign-in; make a key again from the same
+row.
 
 ## Programs and how amemo connects them
 

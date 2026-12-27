@@ -1004,7 +1004,7 @@ def _post(url: str, body: dict, headers: Mapping[str, str], timeout: float) -> t
 
 def check_url(url: str, headers: Mapping[str, str], timeout: float = CHECK_TIMEOUT) -> tuple[str, str | None]:
     """Обратиться по адресу, как программа: initialize и один поиск по HTTP. X-Amemo-Probe — не обращение программы."""
-    headers = {**headers, "X-Amemo-Probe": "1"}
+    headers = {seen.PROBE_HEADER: "1", **headers}
     try:
         _, got = _post(url, INIT, headers, timeout)
         sid = {k.lower(): v for k, v in got.items()}.get("mcp-session-id")

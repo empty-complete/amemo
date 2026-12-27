@@ -15,6 +15,18 @@ const refused = (status: number, code: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
+/** The ready settings of the answer, as http_cloud.key_texts of the service. */
+function texts(url: string, key: string) {
+  const Authorization = `Bearer ${key}`;
+  const amemo = { type: "http", url, headers: { Authorization } };
+  const add = "claude mcp add --transport http --scope user amemo";
+  return {
+    mcp_servers: JSON.stringify({ mcpServers: { amemo } }, null, 2),
+    vscode: JSON.stringify({ servers: { amemo } }, null, 2),
+    command: `${add} ${url} --header "Authorization: ${Authorization}"`,
+  };
+}
+
 export const accessHandlers = [
   http.get("/api/v1/cloud-access/grants", () => HttpResponse.json(db.access)),
   http.post("/api/v1/cloud-access/keys", async ({ request }) => {
@@ -50,7 +62,15 @@ export const accessHandlers = [
     db.save();
     // the public address of the sample is closed
     const address = outside ? null : "http://127.0.0.1:8767/mcp";
-    return HttpResponse.json({ grant, key, address }, { status: 201 });
+    return HttpResponse.json({ grant, key, address, texts: address && texts(address, key) }, { status: 201 });
+  }),
+  // amemo asks its own address with the new key; the key itself is not kept, only its last 4 characters
+  http.post("/api/v1/cloud-access/keys/check", async ({ request }) => {
+    const { key } = (await request.json()) as { key: string };
+    const grant = db.access.grants.find((g) => g.kind === "key" && g.key_tail === key.slice(-4));
+    if (!grant) return refused(404, "not_found");
+    const reason = grant.outside ? "address_closed" : "ok";
+    return HttpResponse.json({ ok: reason === "ok", reason, detail: null });
   }),
   http.patch("/api/v1/cloud-access/grants/:id", async ({ params, request }) => {
     const grant = db.access.grants.find((g) => g.id === params.id);

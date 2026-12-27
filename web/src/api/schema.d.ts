@@ -6675,6 +6675,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cloud-access/keys/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Does the address answer an app with this key: amemo calls it once itself, the way an app does. The call does not count as a use of the key: last_used_at stays, so the app is connected only after its own first call. 404 not_found — no such key. Only the person */
+        post: operations["checkAccessKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/versions": {
         parameters: {
             query?: never;
@@ -25876,6 +25893,51 @@ export interface operations {
                         key: string;
                         /** @description Where the app sends its requests; null — the key is for the internet and there is no public address yet */
                         address: string | null;
+                        /** @description Ready settings with the address and the key in them, to copy; null while address is null */
+                        texts: null | {
+                            /** @description A file with mcpServers (Claude Code, Cursor, Zed and others) */
+                            mcp_servers: string;
+                            /** @description mcp.json of VS Code */
+                            vscode: string;
+                            /** @description The command claude mcp add */
+                            command: string;
+                        };
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkAccessKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The key itself, as the answer of its making showed it */
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        /**
+                         * @description service_down — nobody answers at the address; failed — it answered with an error; address_closed — the key is for the internet and the public address is not open; not_from_here — the address cannot be reached from this computer, apps can still reach it
+                         * @enum {string}
+                         */
+                        reason: "ok" | "service_down" | "failed" | "address_closed" | "not_from_here";
+                        detail: string | null;
                     };
                 };
             };

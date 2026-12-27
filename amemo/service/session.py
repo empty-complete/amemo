@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import hmac
 import re
+import secrets
 from urllib.parse import unquote_to_bytes, urlsplit
 
 import anyio
@@ -73,6 +74,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .. import oauth
 from .. import settings as settings_
 from .. import team as team_
+from ..agents import seen
 from . import access, problems
 
 COOKIE = "amemo_session"
@@ -114,6 +116,7 @@ KEY_SECRET = "amemo.key_secret"          # то же для ключа дост�
 # ключ доступа в чужом заголовке или в адресе (длина отсекает случайное совпадение в чужих секретах)
 _KEY = re.compile(re.escape(oauth.KEY_PREFIX).encode() + rb"[A-Za-z0-9_-]{16,}")
 AGENT_HEADER = "x-amemo-agent"
+OWN_PROBE = secrets.token_urlsafe(24)    # X-Amemo-Probe самой службы: живёт столько, сколько процесс
 TEAM_PROBE = 1.0                         # с между сверками «не включили ли режим команды» у службы без него
 # заголовки посредника: при включённом доступе из облака запрос с ними на основной порт — облачный (только строже)
 FORWARD_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
@@ -387,7 +390,7 @@ class Guard:
         try:
             if key is not None:              # и без слова Bearer: так ключ вставляют в настройки приложения
                 bearer = key
-                principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], key, True)
+                principal = await anyio.to_thread.run_sync(_key_principal, scope, key, True)
             elif bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
                 principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
         except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
@@ -419,7 +422,7 @@ class Guard:
         действуют со следующего вызова."""
         secret = scope.pop(KEY_SECRET)
         try:
-            principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], secret, False)
+            principal = await anyio.to_thread.run_sync(_key_principal, scope, secret, False)
         except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
             return await problems.handle(Request(scope), e)
         if principal is None:
@@ -584,9 +587,15 @@ def _key_shown(scope: Scope) -> bool:
     return scope["path"] == MCP and _KEY.search(unquote_to_bytes(scope.get("query_string", b""))) is not None
 
 
-def _key_principal(app, secret: str, outside: bool):
-    with app.state.pool.connection() as conn:
-        return oauth.authenticate_key(conn, secret, outside=outside)
+def _own_probe(scope: Scope) -> bool:
+    """Запрос сделала сама служба, проверяя новый ключ (http_cloud.check_key). Любой другой X-Amemo-Probe времени
+    обращения не прячет: иначе чужой с украденным ключом читал бы базу невидимо."""
+    return hmac.compare_digest(Headers(scope=scope).get(seen.PROBE_HEADER, "").encode("utf-8"), OWN_PROBE.encode())
+
+
+def _key_principal(scope: Scope, secret: str, outside: bool):
+    with scope["app"].state.pool.connection() as conn:
+        return oauth.authenticate_key(conn, secret, outside=outside, touch=not _own_probe(scope))
 
 
 def _cloud_principal(app, secret: str, cloud):
