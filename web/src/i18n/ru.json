@@ -1722,6 +1722,8 @@
       "update_busy": "Обновление уже ставится.",
       "auto_update_off": "Автообновление выключено в amemo.toml или AMEMO_AUTO_UPDATE.",
       "update_check_failed": "Проверка обновлений не удалась.",
+      "bundle_empty": "Под условия отбора не подошла ни одна запись.",
+      "bundle_blocked": "Записи ссылаются на личные или отклонённые.",
       "bundle_invalid": "Подборка не принята",
       "bundle_damaged": "Файл подборки повреждён",
       "bundle_key_collision": "Ключи подборки уже заняты",

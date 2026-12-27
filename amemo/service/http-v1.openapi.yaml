@@ -4729,6 +4729,7 @@ paths:
                   default: bundle
                   description: "bundle — подборка amem.bundle/1 для другой базы; markdown — заметки .md по папкам и файлы источников под исходными именами, как в Obsidian (notes_md)"
                 lang: { type: string, enum: [ru, en], description: "Язык названий и текста заметок Markdown" }
+                leave_out: { type: boolean, default: false, description: "Оставить дома записи отбора, которые ведут к личным, отклонённым или пропавшим записям, и назвать их в summary.left. Без него — отказ 422 bundle_blocked: blocked — к чему ведут [{ref, why}], records — записи отбора [{ref, label, why}]; why — private, rejected или missing. Пустой отбор — 422 bundle_empty" }
       responses:
         "200":
           description: OK
@@ -4739,7 +4740,7 @@ paths:
                 required: [id, summary, download]
                 properties:
                   id: { type: string }
-                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out)" }
+                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology; чего в файле нет — missing_files (сколько файлов не найдено), missing_names (первые имена), left (записи, оставленные дома по leave_out, [{ref, label, why}]) и строками — warnings" }
                   download: { type: string }
                   report: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
@@ -9471,7 +9472,7 @@ components:
       type: object
       required: [type, title, status]
       additionalProperties: true
-      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…)"
+      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…)"
       properties:
         type: { type: string }
         title: { type: string }

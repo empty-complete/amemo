@@ -243,7 +243,8 @@ def problems_hint(code: str) -> str | None:
 
 
 def _details(code: str, extra: dict, err) -> None:
-    """Что ещё показать человеку при ошибке: кандидатов, отчёт проверки, коллизии подборки."""
+    """Что ещё показать человеку при ошибке: кандидатов, отчёт проверки, коллизии подборки, записи, которые мешают
+    экспорту."""
     if code == "ambiguous":
         for item in extra.get("candidates", []):
             kind = item.get("kind") or item.get("entity_class") or ""
@@ -258,3 +259,6 @@ def _details(code: str, extra: dict, err) -> None:
     elif code == "bundle_key_collision":
         for item in extra.get("collisions", []) or []:
             print(f"  {item}", file=err)
+    elif code == "bundle_blocked":
+        for item in extra.get("records", []):
+            print(f"  {item['ref']}  {item['label']}  [{item['why']}]", file=err)

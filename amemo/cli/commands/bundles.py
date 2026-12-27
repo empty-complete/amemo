@@ -29,6 +29,8 @@ def register(sub, shared) -> None:
     p.add_argument("--status", action="append", help="filter by status (default: all except rejected)")
     p.add_argument("--since", help="include records changed since this ISO 8601 timestamp (with time zone)")
     p.add_argument("--include-private", action="store_true", help="include records marked private")
+    p.add_argument("--leave-out", action="store_true",
+                   help="leave out records that refer to private or rejected ones instead of refusing")
     p.add_argument("--with-files", action="store_true", help="include copies of object files")
     p.add_argument("--with-packs", action="store_true", help="include ontology packs")
     p.add_argument("--anthology", action="store_true", help="create an anthology with an HTML report")
@@ -73,7 +75,7 @@ def run_export(ctx, args) -> int:
     made = api.bundle_export(ctx.connect(), ctx.store(), state, agent=ctx.agent, owner=ctx.agent,
                              selection=_selection(args), with_files=args.with_files, with_packs=args.with_packs,
                              anthology=args.anthology, title=args.title, quota=ctx.settings.state_quota,
-                             person=ctx.settings.agent)
+                             person=ctx.settings.agent, leave_out=args.leave_out)
     folder = Path(state) / api.BUNDLES / made["id"]
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -88,6 +90,9 @@ def run_export(ctx, args) -> int:
         counts = ", ".join(f"{k} {v}" for k, v in done["summary"]["counts"].items())
         line = f"Bundle written to {done['file']} ({counts})"
         line += "".join(f"\nWarning: {w}" for w in done["summary"].get("warnings") or [])
+        if left := done["summary"].get("left"):
+            line += f"\nLeft out ({len(left)}), they refer to records that do not leave:"
+            line += "".join(f"\n  {r['ref']}  {r['label']}  [{r['why']}]" for r in left)
         return line + (f"\nReport: {done['report_file']}" if done["report_file"] else "")
     ctx.emit(result, text)
     return 0

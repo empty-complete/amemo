@@ -4465,19 +4465,21 @@ def _filename(title: str | None, bid: str) -> str:
 
 def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, agent: str, owner: str,
                   selection, with_files=None, with_packs=None, anthology=None, title=None, notes_format=None,
-                  notes_lang=None, quota: int | None = None, crystal=None,
-                  person: str | None = None) -> dict:
+                  notes_lang=None, quota: int | None = None, crystal=None, person: str | None = None,
+                  leave_out=None) -> dict:
     """Подборка в <state>/bundles/<id>: bundle.export по selection или, с anthology, антология (anthology.export,
     title — заголовок отчёта). Ответ — id, summary (counts, packs по именам, with_files, with_packs, selection,
-    created_at) и has_report; ссылки на скачивание и отчёт добавляет служба. Отказ библиотеки — BundleError.
-    owner — чья папка состояния, person — чьи записи «mine» в selection.authors.
+    created_at, warnings; missing_files, missing_names и left — чего в файле нет, bundle.told) и has_report; ссылки на
+    скачивание и отчёт добавляет служба. Отказ библиотеки — BundleError. owner — чья папка состояния, person — чьи
+    записи «mine» в selection.authors. leave_out — оставить дома записи, которые ведут к личным или отклонённым.
     quota — предел места владельца (байт): подборка сверх него удаляется, QuotaExceeded. notes_format «markdown» —
     заметки .md по папкам и файлы источников под исходными именами (notes_md), notes_lang — их язык."""
     sel = _selection(conn, selection)
+    leave_out = _bool(leave_out, "leave_out", default=False)
     fmt = _str(notes_format, "format") or "bundle"
     if crystal is not None:
         crystal = _crystal(conn, crystal)
-        if not crystal or selection or fmt != "bundle" or anthology:
+        if not crystal or selection or fmt != "bundle" or anthology or leave_out:
             raise BadRequest("select one crystal without filters for its full export")
         with_files = True
     if fmt not in ("bundle", "markdown"):
@@ -4503,22 +4505,24 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
     try:
         if fmt == "markdown":
             manifest = notes_md.export(conn, store=store, out=folder / BUNDLE_FILE, selection=sel, agent=agent,
-                                       with_files=files, lang=md_lang, owner=person) | {"packs": [], "with_packs": False}
+                                       with_files=files, lang=md_lang, owner=person, leave_out=leave_out) \
+                | {"packs": [], "with_packs": False}
         elif is_anthology:
             title = title or default_anthology_title()
             made = anthology_export(conn, store=store, folder=folder / BUNDLE_FILE, agent=agent, selection=sel,
-                                    with_files=files, title=title, owner=person)
+                                    with_files=files, title=title, owner=person, leave_out=leave_out)
             manifest = made["manifest"]
             (folder / REPORT_FILE).write_text(made["report"], encoding="utf-8")
         else:
             manifest = bundle.export(conn, store=store, folder=folder / BUNDLE_FILE, selection=sel, agent=agent,
-                                     with_files=files, with_packs=packs_, crystal=crystal,
-                                     owner=person)
+                                     with_files=files, with_packs=packs_, crystal=crystal, owner=person,
+                                     leave_out=leave_out)
         summary = _jsonable({"format": manifest["format"], "created_at": manifest["created_at"],
                              "counts": manifest["counts"], "packs": [p["name"] for p in manifest["packs"]],
                              "with_files": manifest["with_files"], "with_packs": manifest["with_packs"],
                              "selection": manifest["selection"], "anthology": is_anthology,
-                             **({"warnings": manifest["warnings"]} if manifest.get("warnings") else {})})
+                             **{name: manifest[name] for name in ("warnings", "missing_files", "missing_names", "left")
+                                if manifest.get(name)}})
         _within_quota(state, owner, quota, folder, "bundle export")
         _write_meta(folder, {"owner": owner, "created_at": _now(), "anthology": is_anthology,
                              "filename": _filename(title or ("amemo-notes" if fmt == "markdown" else None), bid)})

@@ -1722,6 +1722,8 @@
       "update_busy": "An update is already being installed.",
       "auto_update_off": "Automatic updates are off in amemo.toml or AMEMO_AUTO_UPDATE.",
       "update_check_failed": "The update check failed.",
+      "bundle_empty": "No record matches the selection.",
+      "bundle_blocked": "Records refer to private or rejected ones.",
       "bundle_invalid": "The bundle is not accepted",
       "bundle_damaged": "The bundle file is damaged",
       "bundle_key_collision": "Keys of the bundle are already taken",

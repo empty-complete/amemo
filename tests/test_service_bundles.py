@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 
 import contract
-from amemo import api, check, db, journal, review
+from amemo import api, check, db, journal, records, review
 from amemo.check import Proposal
+from amemo.records import Item
 from amemo.service import app as service_app
 from amemo.service import http_v1
 from check_support import atom
@@ -159,13 +160,34 @@ def test_export_errors(start, kb, pg):
             "bad_request", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "anthology": True, "title": "я" * 201}), 400,
             "too_long", path, "post")
-    # антология без проверенного — BundleError → 422; папки подборки после отказа нет
-    body = problem(client.post(f"{V1}{path}", json={"selection": {"tags": ["нет такого"]}, "anthology": True}),
-                   422, "bundle_invalid", path, "post")
-    assert "the anthology is empty" in body["detail"]
+    # под отбор не подошло ничего — свой код у подборки, антологии и заметок; папки подборки после отказа нет
+    for how in ({}, {"anthology": True}, {"format": "markdown"}):
+        problem(client.post(f"{V1}{path}", json={"selection": {"tags": ["нет такого"]}, **how}), 422,
+                "bundle_empty", path, "post")
     # ссылка на запись, которой нет, — тоже отказ библиотеки
     problem(client.post(f"{V1}{path}", json={"selection": {"refs": [f"atm:{uuid.uuid4()}"]}}), 422,
             "bundle_invalid", path, "post")
+
+
+def _own(pg, **fields) -> str:
+    done = records.commit(pg, [Item("atom", atom("@own", kind="note", basis="author", sources=None, **fields))],
+                          agent=PERSON)
+    return f"atm:{done.revisions[0].record_id}"
+
+
+def test_a_blocked_export_names_the_records_and_goes_without_them(start, kb, pg):
+    private = _own(pg, scope={"visibility": "private"})
+    client, path = start(person=True), "/bundles/export"
+    about = _own(pg, derived_from=[private])
+    body = problem(client.post(f"{V1}{path}", json={"selection": {}}), 422, "bundle_blocked", path, "post")
+    assert body["blocked"] == [{"ref": private, "why": "private"}]
+    assert [(r["ref"], r["why"]) for r in body["records"]] == [(about, "private")]
+    for how in ({}, {"format": "markdown"}):
+        ask = {"selection": {}, "leave_out": True, **how}
+        contract.check_request(ask, path, "post")
+        summary = export(client, ask)["summary"]
+        assert summary["left"] == body["records"]
+        assert summary["counts"]["notes" if how else "atoms"] == 2
 
 
 def test_export_failure_leaves_nothing(start, kb, tmp_path):

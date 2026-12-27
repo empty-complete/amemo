@@ -1042,6 +1042,7 @@ def test_the_options_of_export_make_a_selection():
     (folders.FolderError("x", code="invalid"), 2),
     (bundle.BundleError("x", code="bundle_key_collision"), 6),
     (bundle.BundleError("x", code="bundle_pack_missing"), 1),
+    (bundle.BundleError("x", code="bundle_empty"), 2),
     (bundle.BundleError("x"), 2),
     (api.StoreUnavailable("x", where="w"), 1),
     (api.QuotaExceeded("x"), 1),

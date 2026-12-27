@@ -119,6 +119,19 @@ def test_export_by_project_takes_parts_of_project_and_their_atoms(world, tmp_pat
     assert {_id(refs["@m"]), _id(u), _id(unit)} <= _ids(out / "atoms.jsonl")   # атом о части проекта — тоже его
 
 
+def test_a_private_object_above_the_project_stays_at_home(world, tmp_path):
+    pg, refs = world
+    done = records.commit(pg, [Item("atom", entity("@box", cls="device", scope={"visibility": "private"}))],
+                          [{"rel": "part_of", "src": refs["@rack"], "dst": "@box"}], agent=PERSON)
+    box = str(done.revisions[0].record_id)
+    bundle.export(pg, store=None, folder=tmp_path / "b", selection=bundle.Selection(project=refs["@p"]), agent=PERSON)
+    ids = _ids(tmp_path / "b" / "atoms.jsonl")
+    assert _id(refs["@rack"]) in ids and box not in ids
+    bundle.export(pg, store=None, folder=tmp_path / "c", agent=PERSON,
+                  selection=bundle.Selection(project=refs["@p"], include_private=True))
+    assert box in _ids(tmp_path / "c" / "atoms.jsonl")
+
+
 def test_crystals_projects_authors_and_tags_mean_the_same_in_the_export_and_the_list(world, tmp_path):
     """taken — подходят под отбор: их показывает список; brought — приходят следом по ссылкам."""
     pg, refs = world
@@ -164,10 +177,11 @@ def test_selection_by_kind_class_status_since_and_everything(world, tmp_path):
     assert got == {_id(refs["@n"]), _id(refs["@other"])}
     got = atoms(bundle.Selection(entity_classes=("device",)), "classes")    # устаревшее имя kinds
     assert got == {_id(refs["@rack"])}                                       # вид не наследуется: sensor — нет
-    got = atoms(bundle.Selection(tags=("shared",), statuses=("draft",)), "status")
-    assert got == set()                                                        # у человека всё verified
-    got = atoms(bundle.Selection(tags=("shared",), since=datetime.now(timezone.utc) + timedelta(hours=1)), "since")
-    assert got == set()
+    soon = datetime.now(timezone.utc) + timedelta(hours=1)
+    for name, empty in (("status", {"statuses": ("draft",)}), ("since", {"since": soon})):     # здесь всё verified
+        with pytest.raises(bundle.BundleError) as e:
+            atoms(bundle.Selection(tags=("shared",), **empty), name)
+        assert e.value.code == "bundle_empty" and not (tmp_path / name).exists()
     got = atoms(bundle.Selection(), "all")                                      # без условий — вся база без private
     assert got == {_id(refs[r]) for r in ("@m", "@n", "@other", "@p", "@rack", "@s")}
 
@@ -323,11 +337,37 @@ def test_closure_refuses_rejected_and_private_targets(world, tmp_path):
     with pytest.raises(bundle.BundleError) as e:
         bundle.export(pg, store=None, folder=tmp_path / "b", selection=bundle.Selection(tags=("dx",)), agent=PERSON)
     assert f"atm:{base} (rejected)" in str(e.value) and f"{refs['@priv']} (private)" in str(e.value)
+    assert e.value.code == "bundle_blocked"
+    assert {(t["ref"], t["why"]) for t in e.value.details["blocked"]} == {(f"atm:{base}", "rejected"),
+                                                                         (refs["@priv"], "private")}
+    [held] = e.value.details["records"]
+    assert held["ref"] == f"atm:{done.revisions[1].record_id}" and held["why"] == "private" and "(d)" in held["label"]
     assert not (tmp_path / "b").exists()
     records.set_status(pg, "atom", base, "draft", agent=PERSON)
     bundle.export(pg, store=None, folder=tmp_path / "c", selection=bundle.Selection(tags=("dx",), include_private=True),
                   agent=PERSON)
     assert {str(base), _id(refs["@priv"])} <= _ids(tmp_path / "c" / "atoms.jsonl")
+
+
+def test_leave_out_keeps_at_home_what_leads_to_a_private_record_and_names_it(world, tmp_path):
+    pg, refs = world
+    done = records.commit(pg, [Item("atom", _note("@mid", derived_from=[refs["@priv"]])),
+                               Item("atom", _note("@far", tags=["dx"], derived_from=["@mid"])),
+                               Item("atom", _note("@near", tags=["dx"], derived_from=[refs["@priv"]])),
+                               Item("atom", _note("@free", tags=["dx"], about=[refs["@rack"]]))], agent=PERSON)
+    _, far, near, free = (f"atm:{r.record_id}" for r in done.revisions)
+    out = tmp_path / "b"
+    made = bundle.export(pg, store=None, folder=out, selection=bundle.Selection(tags=("dx",)), agent=PERSON,
+                         leave_out=True)
+    # @far ведёт к личной через @mid: обе дома, @mid, которую привела только @far, — тоже
+    assert _ids(out / "atoms.jsonl") == {_id(free), _id(refs["@rack"])}
+    assert {(r["ref"], r["why"]) for r in made["left"]} == {(far, "private"), (near, "private")}
+    assert "left" not in json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert bundle.inspect(out)["ok"] is True
+    with pytest.raises(bundle.BundleError) as e:                    # не осталось ничего
+        bundle.export(pg, store=None, folder=tmp_path / "c", selection=bundle.Selection(refs=(near,)), agent=PERSON,
+                      leave_out=True)
+    assert e.value.code == "bundle_blocked" and [r["ref"] for r in e.value.details["records"]] == [near]
 
 
 def test_selection_rejects_string_instead_of_tuple():
@@ -378,6 +418,7 @@ def test_with_files_a_file_that_is_not_here_is_left_out_and_named(world, docs, t
     manifest = bundle.export(pg, store=ObjectStore(tmp_path / "empty"), folder=tmp_path / "b",
                              selection=bundle.Selection(refs=(refs["@m"],)), agent=PERSON, with_files=True)
     assert manifest["warnings"] == ["1 files are not here and are left out: заметка.md v1"]
+    assert (manifest["missing_files"], manifest["missing_names"]) == (1, ["заметка.md"])
     assert not list((tmp_path / "b" / "objects" / "sha256").iterdir())
 
 

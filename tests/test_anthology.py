@@ -72,8 +72,10 @@ def test_export_writes_bundle_and_report(world, tmp_path):
 
 def test_empty_anthology_refuses(world, tmp_path):
     pg, _ = world
-    with pytest.raises(bundle.BundleError, match="the anthology is empty"):
-        anthology.export(pg, store=None, folder=tmp_path / "x", agent=PERSON, selection=bundle.Selection(tags=("нет",)))
+    nothing = bundle.Selection(tags=("нет",))
+    with pytest.raises(bundle.BundleError, match="the anthology is empty") as e:
+        anthology.export(pg, store=None, folder=tmp_path / "x", agent=PERSON, selection=nothing)
+    assert e.value.code == "bundle_empty"
 
 
 def test_report_escapes_html(world, store, docs):

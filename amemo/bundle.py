@@ -16,12 +16,14 @@ concepts; объект (бывшая сущность) — атом вида с�
 part_of, и атомы о них или в их scope (lookup.project_sql, как в списке записей), authors — чьи записи
 (authorship.check_scope, как в списке). Selection() без условий — вся база. Статус (по умолчанию — все, кроме
 rejected), since и приватность ограничивают всегда; visibility: private исключается, пока не задано
-include_private. Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.ref_fields: about,
+include_private. Пустой отбор — отказ bundle_empty.
+Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.ref_fields: about,
 scope.project, sources[].edition, edition_of, derived_from, content.formula.symbols[].term) у записей подборки и
 у записей, пришедших замыканием; связи с обоими концами в подборке (и выведенные из оборота); объекты источников и приложенные файлы;
 пакеты кодов и понятия агентов. Записи замыкания идут с любым статусом и вне since — ради целостности ссылок:
 иначе получатель не примет подборку (ref_unknown). Исключение — атом rejected или приватный (без include_private):
-выгрузить его молча нельзя, и подборка отклоняется с их перечнем.
+выгрузить его молча нельзя, и подборка отклоняется (bundle_blocked) с их перечнем и с записями отбора, которые на
+них ссылаются; с leave_out эти записи остаются дома, и ответ называет их (left).
 
 Personal-memory data (optional parts, absent from older bundles, which import as before): each record names its
 original author (author); splits.jsonl holds every split whose parent and children all travel, bound to the parent
@@ -62,8 +64,8 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from .catalyst import credits
-from . import (__version__, authorship, canon, crystals, identity, keys, legacy_entities, lookup, mine, model_v1, objects,
-               packs, records, review, verbatim, visibility, vocab)
+from . import (__version__, authorship, canon, crystals, identity, keys, lang, legacy_entities, lookup, mine, model_v1,
+               objects, packs, records, review, verbatim, visibility, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
@@ -98,8 +100,9 @@ RATIO_FROM = 1 << 20
 class BundleError(ValueError):
     """Неверный отбор, подборка, которую нельзя записать или принять, или повреждённая подборка.
 
-    code — код отказа импорта из CheckCode (bundle_pack_missing, bundle_key_collision) или None; details — для
-    машины: missing, collisions, report (отчёт amem.check/1 уровня 1)."""
+    code — код отказа импорта из CheckCode (bundle_pack_missing, bundle_key_collision), отказа экспорта (bundle_empty,
+    bundle_blocked) или None; details — для машины: missing, collisions, report (отчёт amem.check/1 уровня 1), blocked
+    и records (_blocked)."""
 
     def __init__(self, message: str, *, code: str | None = None, **details):
         # сообщение уходит наружу (ответ службы, вывод CLI): полных путей на диске в нём нет — только имя файла,
@@ -279,19 +282,24 @@ def _private(row: dict) -> bool:
     return (row["payload"].get("scope") or {}).get("visibility") == "private"
 
 
-def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict]) -> dict[uuid.UUID, dict]:
+def _closure(conn, s: Selection, chosen: dict[uuid.UUID, dict], *,
+             leave_out: bool = False) -> tuple[dict[uuid.UUID, dict], list[dict]]:
     """Отбор и всё, на что ссылаются тела его записей и записей, пришедших так же, — до неподвижной точки.
 
-    Ответ — текущие ревизии записей. Запись-цель rejected, приватная (без include_private) или без действующей
-    ревизии — BundleError с перечнем: подборка без неё сломала бы ссылку у получателя."""
-    atoms = dict(atoms)
+    Ответ — текущие ревизии записей и пустой список. Запись-цель rejected, приватная (без include_private) или без
+    действующей ревизии — BundleError с перечнем: подборка без неё сломала бы ссылку у получателя. С leave_out вместо
+    отказа остаются дома записи отбора, которые ведут к таким сами или через другие: второе в ответе — они
+    (_blocked)."""
+    atoms = dict(chosen)
     want: set[uuid.UUID] = set()
-    fresh = list(atoms.values())
+    fresh = list(atoms.items())
     visited = set(atoms)
-    refused: list[str] = []
+    refs: dict[uuid.UUID, set[uuid.UUID]] = {}
+    refused: dict[uuid.UUID, str] = {}
     while True:
-        for row in fresh:
-            want |= _body_refs(row["payload"])
+        for atom_id, row in fresh:
+            refs[atom_id] = _body_refs(row["payload"])
+            want |= refs[atom_id]
         fresh = []
         new = want - visited
         if not new:
@@ -300,17 +308,58 @@ def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict]) -> dict[uuid.UUID
         got = _current(conn, "atom", new)
         for atom_id in sorted(new):
             row = got.get(atom_id)
-            why = ("no current revision" if row is None else "rejected" if row["status"] == "rejected"
+            why = ("missing" if row is None else "rejected" if row["status"] == "rejected"
                    else "private" if not s.include_private and _private(row) else None)
             if why:
-                refused.append(f"atm:{atom_id} ({why})")
+                refused[atom_id] = why
             else:
                 atoms[atom_id] = row
-                fresh.append(row)
-    if refused:
-        raise BundleError("records of the bundle refer to atoms that cannot be exported: " + ", ".join(refused)
-                          + " — remove the reference from the selection or set include_private")
-    return atoms
+                fresh.append((atom_id, row))
+    if not refused:
+        return atoms, []
+    held = _held(refs, refused)
+    left = _blocked(chosen, held)
+    if not leave_out:
+        targets = ", ".join(f"atm:{atom_id} ({'no current revision' if why == 'missing' else why})"
+                            for atom_id, why in refused.items())
+        raise BundleError(f"records of the bundle refer to atoms that cannot be exported: {targets} — leave out the "
+                          "records that refer to them (leave_out) or set include_private", code="bundle_blocked",
+                          blocked=[{"ref": f"atm:{atom_id}", "why": why} for atom_id, why in refused.items()],
+                          records=left)
+    # what only the records left at home brought in stays at home with them
+    kept: set[uuid.UUID] = set()
+    reached = set(chosen) - held.keys()
+    while reached:
+        kept |= reached
+        reached = {ref for atom_id in reached for ref in refs[atom_id]} - kept
+    return {atom_id: row for atom_id, row in atoms.items() if atom_id in kept}, left
+
+
+def _held(refs: dict[uuid.UUID, set[uuid.UUID]], refused: dict[uuid.UUID, str]) -> dict[uuid.UUID, str]:
+    """Записи, которые ведут к refused по ссылкам refs (сами или через другие), и почему: к чему ведут — private,
+    rejected или missing; ведёт к разным — первое из них."""
+    back: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for atom_id, targets in refs.items():
+        for target in targets:
+            back.setdefault(target, set()).add(atom_id)
+    held: dict[uuid.UUID, str] = {}
+    for why in ("private", "rejected", "missing"):
+        reached = {atom_id for atom_id, reason in refused.items() if reason == why}
+        while reached:
+            reached = {source for target in reached for source in back.get(target, ())} - held.keys()
+            held.update(dict.fromkeys(reached, why))
+    return held
+
+
+def _blocked(chosen: dict[uuid.UUID, dict], held: dict[uuid.UUID, str]) -> list[dict]:
+    """Записи отбора из held для ответа: ссылка, название и причина. Названия того, к чему они ведут, не говорятся:
+    личная запись остаётся личной."""
+    out = []
+    for atom_id in sorted(chosen.keys() & held.keys()):
+        ref = f"atm:{atom_id}"
+        label = lang.pick(chosen[atom_id]["payload"].get("label"), lang.current())
+        out.append({"ref": ref, "label": label or ref, "why": held[atom_id]})
+    return out
 
 
 def _revision(row: dict, persons: dict[str, dict | None]) -> dict:
@@ -643,25 +692,35 @@ def _rows_to_wire(atom_rows: list[dict], wire: dict[str, str]) -> list[dict]:
     return out
 
 
-def gather(conn: psycopg.Connection, selection: Selection, *, owner: str | None = None) -> dict[uuid.UUID, dict]:
+def gather(conn: psycopg.Connection, selection: Selection, *, owner: str | None = None,
+           leave_out: bool = False) -> tuple[dict[uuid.UUID, dict], list[dict]]:
     """Отбор и его замыкание по ссылкам тел: текущие ревизии записей (общее у подборки и заметок Markdown,
-    notes_md). С проектом — и то, во что по part_of входят её объекты (атомы видов семьи object: датчик → стойка)."""
-    atom_ids = {row[0] for row in _select(conn, selection, owner)}
-    atoms = _closure(conn, selection, _current(conn, "atom", atom_ids))
+    notes_md). С проектом — и то, во что по part_of входят её объекты (атомы видов семьи object: датчик → стойка).
+    Второе — записи, оставленные дома (leave_out, _closure). Пустой отбор — BundleError bundle_empty."""
+    chosen = {row[0] for row in _select(conn, selection, owner)}
+    if not chosen:
+        raise BundleError("the selection has no records", code="bundle_empty")
+    atoms, left = _closure(conn, selection, _current(conn, "atom", chosen), leave_out=leave_out)
     if _projects(selection):
         named = set(vocab.object_kinds(conn))            # объекты (бывшие сущности), как до 0029
         more = _containers(conn, {a for a, r in atoms.items() if r["code"] in named},
-                           list(selection.statuses)) - set(atoms)
-        if more:
-            atoms = _closure(conn, selection, {**atoms, **_current(conn, "atom", more)})
-    return atoms
+                           list(selection.statuses)) - set(atoms) - {_ref_uuid(item["ref"]) for item in left}
+        # личное, в которое входит объект проекта, остаётся дома: связь с ним тоже не едет, и ломаться нечему
+        found = {a: r for a, r in _current(conn, "atom", more).items() if selection.include_private or not _private(r)}
+        if found:
+            atoms, also = _closure(conn, selection, {**atoms, **found}, leave_out=leave_out)
+            left += also
+    if not atoms:
+        raise BundleError("every record of the selection refers to atoms that cannot be exported",
+                          code="bundle_blocked", blocked=[], records=left)
+    return atoms, left
 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
            with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
-           owner: str | None = None) -> dict:
+           owner: str | None = None, leave_out: bool = False) -> dict:
     options = dict(store=store, folder=folder, selection=selection, agent=agent, with_files=with_files,
-                   with_history=with_history, with_packs=with_packs, crystal=crystal, owner=owner)
+                   with_history=with_history, with_packs=with_packs, crystal=crystal, owner=owner, leave_out=leave_out)
     if crystal is None:
         return _export(conn, **options)
     with conn.transaction():
@@ -672,12 +731,15 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
 
 def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
             with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
-            owner: str | None = None) -> dict:
+            owner: str | None = None, leave_out: bool = False) -> dict:
     """Записать подборку в папку folder (или zip, если имя кончается на .zip) и вернуть манифест.
 
     Подборка собирается во временной папке рядом и появляется под своим именем только целиком: при ошибке
     ничего не остаётся. with_files — файлы версий из store (обязателен); with_history — все ревизии записей;
-    with_packs — копии пакетов, digest которых совпал с базой. owner — чьи записи «mine» в selection.authors."""
+    with_packs — копии пакетов, digest которых совпал с базой. owner — чьи записи «mine» в selection.authors;
+    leave_out — записи, которые ведут к личным, отклонённым или пропавшим, остаются дома, а не отказ (_closure).
+
+    Ответ говорит и то, чего нет в записанном манифесте (told): получателю этого знать незачем."""
     folder = Path(folder)
     if folder.exists():
         raise BundleError(f"{folder.name}: already exists — a bundle is written to a new place")
@@ -689,8 +751,9 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     work.mkdir()
     try:
         from .ontology import portable
-        if crystal is None:
-            atoms = gather(conn, selection, owner=owner)   # карточка — в виде для отправки (cards.wire, ниже)
+        left: list[dict] = []
+        if crystal is None:                 # карточка — в виде для отправки (cards.wire, ниже)
+            atoms, left = gather(conn, selection, owner=owner, leave_out=leave_out)
         else:
             crystal = crystals.as_id(crystal)
             crystals.require_active(conn, crystal)
@@ -807,13 +870,22 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     if left_out:
         warnings.append(f"{left_out} other versions of records in the bundle (the same record in another crystal) "
                         "are left out: a bundle holds one version per record")
+    return {**manifest, **told(missing, left, warnings)}
+
+
+NAMES_SHOWN = 20
+
+
+def told(missing: list[str], left: list[dict], warnings: list[str] | None = None) -> dict:
+    """Что ответ экспорта говорит сверх записанного манифеста: чего в файле нет. missing — файлы «имя vN», которых нет
+    на месте: строка warnings, их число и первые имена, без версий («Не найдено: N» под «Приложить файлы», lit-31);
+    left — записи, оставленные дома (leave_out)."""
+    warnings, out = [*(warnings or [])], {}
     if missing:
         warnings.append(f"{len(missing)} files are not here and are left out: {', '.join(missing)}")
-    if warnings:
-        manifest = {**manifest, "warnings": warnings}
-    if missing:                                     # «Не найдено: N» under «Приложить файлы» (lit-31)
-        manifest = {**manifest, "missing_files": len(missing)}
-    return manifest
+        names = dict.fromkeys(name.rpartition(" v")[0] for name in missing)
+        out |= {"missing_files": len(missing), "missing_names": list(names)[:NAMES_SHOWN]}
+    return {**out, **({"left": left} if left else {}), **({"warnings": warnings} if warnings else {})}
 
 
 @contextlib.contextmanager

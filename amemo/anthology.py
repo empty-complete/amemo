@@ -183,14 +183,17 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = Non
 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, agent: str, selection: Selection = Selection(),
-           with_files: bool = False, title: str | None = None, owner: str | None = None) -> dict:
+           with_files: bool = False, title: str | None = None, owner: str | None = None,
+           leave_out: bool = False) -> dict:
     """Записать антологию подборкой в folder (zip, если имя кончается на .zip) и вернуть
-    {"manifest": манифест amem.bundle/2, "refs": атомы, "report": HTML-отчёт}. Пустой отбор — BundleError.
-    owner — чьи записи «mine» в selection.authors."""
+    {"manifest": ответ bundle.export, "refs": атомы, "report": HTML-отчёт}. Пустой отбор — BundleError bundle_empty.
+    owner и leave_out — как у bundle.export; оставленных дома записей нет и в отчёте."""
     refs = select(conn, selection, owner)
     if not refs:
-        raise BundleError("the anthology is empty: the selection has no verified records")
-    manifest = bundle.export(conn, store=store, folder=folder, agent=agent, with_files=with_files,
+        raise BundleError("the anthology is empty: the selection has no verified records", code="bundle_empty")
+    manifest = bundle.export(conn, store=store, folder=folder, agent=agent, with_files=with_files, leave_out=leave_out,
                              selection=Selection(refs=tuple(refs), statuses=ANTHOLOGY_STATUSES,
                                                  include_private=selection.include_private))
+    left = {item["ref"] for item in manifest.get("left") or ()}
+    refs = [ref for ref in refs if ref not in left]
     return {"manifest": manifest, "refs": refs, "report": report(conn, refs, title=title)}

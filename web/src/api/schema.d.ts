@@ -9035,7 +9035,7 @@ export interface components {
             ru?: string;
             en?: string;
         };
-        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
+        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
         Problem: {
             type: string;
             title: string;
@@ -21517,6 +21517,11 @@ export interface operations {
                      * @enum {string}
                      */
                     lang?: "ru" | "en";
+                    /**
+                     * @description Оставить дома записи отбора, которые ведут к личным, отклонённым или пропавшим записям, и назвать их в summary.left. Без него — отказ 422 bundle_blocked: blocked — к чему ведут [{ref, why}], records — записи отбора [{ref, label, why}]; why — private, rejected или missing. Пустой отбор — 422 bundle_empty
+                     * @default false
+                     */
+                    leave_out?: boolean;
                 };
             };
         };
@@ -21529,7 +21534,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out) */
+                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology; чего в файле нет — missing_files (сколько файлов не найдено), missing_names (первые имена), left (записи, оставленные дома по leave_out, [{ref, label, why}]) и строками — warnings */
                         summary: Record<string, never>;
                         download: string;
                         report?: string | null;
