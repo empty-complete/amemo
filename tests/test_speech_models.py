@@ -466,6 +466,24 @@ def test_the_list_offers_three_models_and_keeps_what_is_on_the_disk(service):
     assert refused(service.configure, {'model': 'Systran/faster-whisper-base'}).code == 'speech_model_missing'
 
 
+OLD, NEW = next(iter(speech.RENAMED.items()))
+
+
+@pytest.mark.parametrize('here, pasted', [(OLD, NEW), (NEW, OLD), (None, OLD)])
+def test_a_model_whose_page_moved_is_one_model_under_both_names(service, site, here, pasted):
+    hugging(site, name=NEW)
+    page = 'https://huggingface.co/api/models/{}?blobs=true'
+    site.pages[page.format(OLD)] = site.pages[page.format(NEW)]     # the site answers to the old name with the new page
+    if here:
+        _put(service, here, here)
+    facts = service.check(f'https://huggingface.co/{pasted}')
+    assert (facts['id'], facts['installed']) == (here or NEW, here is not None)
+    assert service.install(pasted)['downloading'] == (None if here else NEW)
+    settle()
+    assert service.install(facts['link'])['downloading'] is None
+    assert [m['id'] for m in service.status()['models'] if m['installed']] == [here or NEW]
+
+
 def test_a_model_is_removed_but_never_the_chosen_or_a_working_one(service):
     one, two = 'ann/voice-one', 'ann/voice-two'
     folder = _put(service, one, one)

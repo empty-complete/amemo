@@ -33,7 +33,7 @@ CATALOG = (
     ('Systran/faster-whisper-small', 'normal', 486),
     ('dropbox-dash/faster-whisper-large-v3-turbo', 'exact', 1620),
 )
-# the page moved: a model downloaded under the old name is the same model
+# the page moved: the old name in a link means the new one, and a model downloaded under the old name is the same model
 RENAMED = {'mobiuslabsgmbh/faster-whisper-large-v3-turbo': 'dropbox-dash/faster-whisper-large-v3-turbo'}
 MODEL_ID = re.compile(f'{speech_models.PART}/{speech_models.PART}(~[0-9a-f]{{8}})?')
 WORK = 10 ** 9          # memory beside the model itself: Small, 486 MB, takes 1477 MB (faster-whisper README, int8)
@@ -44,6 +44,12 @@ def model_id(value: object) -> str:
     if not isinstance(value, str) or not MODEL_ID.fullmatch(value):
         raise SpeechError(422, 'speech_model_id')
     return value
+
+
+def _link(value: object) -> speech_models.Link:
+    link = speech_models.parse(value)
+    new = RENAMED.get(link.id.lower())
+    return speech_models.Link(speech_models.HUGGING, new) if new else link
 
 
 def free_memory() -> int | None:
@@ -160,6 +166,11 @@ class Speech:
     def _ready(self, model: str | None) -> bool:
         return bool(model) and (self._folder(model) / '.ready').is_file()
 
+    def _here(self, model: str) -> str | None:
+        """The name under which the model lies on the disk: its own, or the old one of its page."""
+        names = (model, *(old for old, new in RENAMED.items() if new == model))
+        return next((m for m in names if self._ready(m)), None)
+
     def _part(self) -> Path:
         """A new empty folder for a download or for what is being removed."""
         (self.root / 'part').mkdir(parents=True, exist_ok=True)
@@ -200,8 +211,7 @@ class Speech:
             here, prefs, rows = self._installed(), self._prefs(), []
             chosen = prefs['model'] if prefs['model'] in here else None
             for model, name, size in CATALOG:
-                names = (model, *(old for old, new in RENAMED.items() if new == model))
-                model = next((m for m in names if m in here), model)
+                model = self._here(model) or model
                 label = speech_models.Link(speech_models.HUGGING, model).label
                 rows.append({'id': model, 'label': label, 'name': name, 'size_mb': size, 'installed': False,
                              **here.pop(model, {})})
@@ -223,17 +233,18 @@ class Speech:
 
     def check(self, value: object) -> dict:
         """The facts of a pasted link for the person to decide; nothing is downloaded."""
-        facts = speech_models.look(speech_models.parse(value))
+        facts = speech_models.look(_link(value))
         free, memory, model = self._free(), free_memory(), facts.link.id
-        if not self._ready(model):
+        here = self._here(model)
+        if not here:
             self._room(facts, free)
         with self.lock:
             self.checked[model] = facts
             while len(self.checked) > 8:
                 self.checked.pop(next(iter(self.checked)))
-        return {'id': model, 'link': facts.link.url, 'label': facts.link.label, 'bytes': facts.size,
+        return {'id': here or model, 'link': facts.link.url, 'label': facts.link.label, 'bytes': facts.size,
                 'license': facts.license, 'languages': list(facts.languages), 'russian': facts.russian, 'free': free,
-                'heavy': memory is not None and facts.weight + WORK > memory, 'installed': self._ready(model)}
+                'heavy': memory is not None and facts.weight + WORK > memory, 'installed': here is not None}
 
     def _room(self, facts: Facts, free: int) -> None:
         if free < facts.room:
@@ -241,10 +252,10 @@ class Speech:
 
     def install(self, value: object) -> dict:
         """Start a download: a model of the list, or the link that check() gave back."""
-        link = speech_models.parse(value)
+        link = _link(value)
         with self.lock:
             self._sweep()
-            if self._ready(link.id) or (self.job and self.job.model == link.id):
+            if self._here(link.id) or (self.job and self.job.model == link.id):
                 return self.status()
             if self.job:
                 raise SpeechError(409, 'speech_download_busy')
@@ -260,7 +271,7 @@ class Speech:
         try:
             facts = facts or speech_models.look(link)
             job.model, job.label = facts.link.id, facts.link.label
-            if self._ready(job.model):
+            if self._here(job.model):
                 return
             self._room(facts, self._free())
             part = self._part()
