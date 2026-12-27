@@ -29,7 +29,7 @@ _OWN = "NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a.crystal)"
 _VERDICTS = (
     "SELECT CASE WHEN v.outcome = 'confirmed' AND v.confidence >= %(sure)s THEN 'compared' ELSE 'no_proof' END AS grp, "
     "v.id, v.created_at AS at, a.id AS record FROM verification v JOIN review_item ri ON ri.id = v.review_item_id "
-    "JOIN atom a ON a.id = ri.record_id WHERE v.agent = %(keeper)s AND ri.reason = 'semantic' "
+    "JOIN atom a ON a.id = ri.record_id WHERE v.agent = %(keeper)s "
     f"AND v.outcome IN ('confirmed', 'uncertain') AND v.created_at >= %(since)s AND {_OWN} "
     "AND NOT EXISTS (SELECT 1 FROM review_item u WHERE u.record_id = a.id AND u.details->>'undo_of' = v.id::text)")
 _LINKS = (
@@ -192,8 +192,8 @@ def _verdict_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
     are read from the log of statuses."""
     records._ensure_agent(conn, agent)
     last = records._lock(conn, "atom", record)
-    at, item, revision, details, changeset = conn.execute(
-        "SELECT v.created_at, ri.id, ri.atom_revision_id, ri.details, ri.changeset_id FROM verification v "
+    at, item, revision, why, details, changeset = conn.execute(
+        "SELECT v.created_at, ri.id, ri.atom_revision_id, ri.reason, ri.details, ri.changeset_id FROM verification v "
         "JOIN review_item ri ON ri.id = v.review_item_id WHERE v.id = %s", (id_,)).fetchone()
     kept = conn.execute("SELECT status_before, status_after, closed_items FROM review_batch_item "
                         "WHERE verification_id = %s", (id_,)).fetchone()
@@ -212,7 +212,7 @@ def _verdict_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
                  "AND details->>'verification' = %s", (now, record, list(review.OPEN), str(id_)))
     records.set_status_locked(conn, "atom", record, before, agent=agent, reason="review:undo", at=now)
     text = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
-    asked = [("semantic", details, changeset)] + conn.execute(
+    asked = [(why, details, changeset)] + conn.execute(
         "SELECT reason, details, changeset_id FROM review_item WHERE id = ANY(%s::uuid[]) AND id <> %s "
         "ORDER BY created_at, id", ([str(i) for i in closed or []], item)).fetchall()
     for reason, was, package in asked:
