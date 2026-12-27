@@ -371,6 +371,31 @@ def test_records_list_filters_and_about(serve, wind):
     assert listed(project="atm:no_such")["items"] == []
 
 
+def test_list_filters_before_the_first_page_and_keeps_the_author_scope(serve, wind):
+    from amemo.catalyst import credits
+    client, conn = serve(), wind.conn
+    home = str(crystals.main_id(conn))
+    other = crystals.create(conn, "South", agent=PERSON)["id"]
+    row = records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": "Датчик давления"}})],
+                         agent="model:sender", crystal=uuid.UUID(other)).revisions[0]
+    credits.save(conn, row.revision_id, {"writer": None})
+
+    def listed(**params):
+        return contract.check(client.get(f"{V1}/records", params=params), "/records")
+
+    params = {"crystal": [home, other], "writer": [PERSON, "unknown"], "words": "ДАТЧИК"}
+    assert listed(**params, limit=1)["total"] == 2
+    assert listed(**params, author="mine")["total"] == 1
+    assert listed(writer="unknown")["items"][0]["ref"] == f"atm:{row.record_id}"
+    assert listed(writer="model:sender")["total"] == 0
+    assert listed(subject=[wind.station, "ent:sensor", "atm:missing"])["total"] == 2
+    at = listed(writer="unknown")["items"][0]["recorded_at"]
+    assert listed(since=at, writer="unknown")["total"] == 1
+    assert listed(until=at, writer="unknown")["total"] == 0
+    for bad in ({"writer": "mine"}, {"subject": "wrong"}, {"since": "2026-01-01"}, {"until": "bad"}):
+        problem(client.get(f"{V1}/records", params=bad), 400, "bad_request", "/records")
+
+
 def test_deprecated_entity_target_lists_object_kinds(serve, wind):
     """target=entity (до 0.3.0) — атомы видов семьи object; target=atom — все записи: объект — тоже атом."""
     client = serve()

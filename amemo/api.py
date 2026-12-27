@@ -645,32 +645,30 @@ def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: s
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
                 cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None,
-                versions=None, project=None) -> dict:
-    """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID);
-    project — записи проекта или любого из нескольких (lookup.project_sql, как у отбора подборки).
-    author — one or several authors (authorship) relative to owner, in the query itself (recent Mine before a search
-    query); every summary has its author class."""
-    for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
+                versions=None, project=None, subject=None, writer=None, since=None, until=None, words=None) -> dict:
+    """RecordList: сводки под фильтром. subject — прямое упоминание, project — всё дерево проекта.
+    writer — один или несколько авторов внутри области author, unknown — автор неизвестен."""
+    for name, value in (("folder", folder), ("about", about), ("cursor", cursor), ("words", words)):
         _str(value, name)
-    tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
-    for value in tags:
-        _str(value, "tag")
-    projects = [_atm(_ref(value, "project")) for value in _codes(project, "project") or ()] or None
+    writers = _codes(writer, "writer")
+    for value in writers or ():
+        if value != "unknown" and not authorship.WRITER.fullmatch(value):
+            raise BadRequest("writer: person:…, model:… or unknown is required")
+    filters = {"folder": folder or None, "kinds": _record_kinds(conn, target, kind), "statuses": _statuses(status),
+               "tag": _tags(tag), "about": about or None, "nested": _bool(nested, "nested", default=True),
+               "projects": [_atm(_ref(p, "project")) for p in _codes(project, "project") or ()] or None,
+               "subjects": [_atm(_ref(a, "subject")) for a in _codes(subject, "subject") or ()] or None,
+               "author": _author(author), "writers": writers, "since": _moment(since, "since"),
+               "until": _moment(until, "until"), "words": (words or "").strip() or None}
+    places = _crystals(conn, crystal)
     if versions is not None:
-        # the row of a summary obeys every other filter of the list: the list, its count and «Выбрать все» agree
-        # (flows/F22, show/S14)
-        filters = {"folder": folder or None, "kinds": _record_kinds(conn, target, kind),
-                   "statuses": _statuses(status), "tag": [t for t in tags if t] or None, "about": about or None,
-                   "projects": projects, "nested": _bool(nested, "nested", default=True), "author": _author(author)}
-        return _version_list(conn, versions, crystal=crystal, limit=limit, cursor=cursor, owner=owner,
+        if not places or len(places) != 1:
+            raise BadRequest("versions: give one cloud crystal (crystal=…)")
+        return _version_list(conn, versions, crystal=places[0], limit=limit, cursor=cursor, owner=owner,
                              filters=filters)
-    page = lookup.list_records(conn, folder=folder or None,
-                               kinds=_record_kinds(conn, target, kind), statuses=_statuses(status),
-                               tag=[t for t in tags if t] or None, about=about or None, projects=projects,
-                               nested=_bool(nested, "nested", default=True),
-                               limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
-                               cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
-                               crystal=_crystal(conn, crystal), with_credit=True, with_kinds=True)
+    page = lookup.list_records(conn, **filters, limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
+                               cursor=cursor or None, lang=lang.current(), owner=owner,
+                               crystal=places, with_credit=True, with_kinds=True)
     items = [{**item, "author": authorship.classify_credit(item["credit"], owner)}
              for item in _summaries(conn, page["items"])]
     from .versions import view as versions_view
@@ -690,12 +688,10 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
     rows = ("newer", "mine_newer", "sets_only", "look", "kept", "equal")
     if row not in rows:
         raise BadRequest(f"versions: one of {', '.join(rows)}")
-    if crystal is None:
-        raise BadRequest("versions: give the cloud crystal (crystal=…)")
-    cid, _ = versions_store.require_cloud(conn, _crystal(conn, crystal))
+    cid, _ = versions_store.require_cloud(conn, crystal)
     take = _int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50)
     keys = versions_view.row_keys(conn, cid, row)
-    filters = {k: v for k, v in (filters or {}).items() if v not in (None, [], "")}
+    filters = {k: v for k, v in (filters or {}).items() if v not in (None, [], "") and (k, v) != ("author", "all")}
     if filters and filters != {"nested": True} and keys:
         # the rows hold own records (personal crystals): the cloud crystal is no filter of theirs
         allowed = _filtered_ids(conn, [i for _, i in keys], filters, owner=owner)

@@ -332,8 +332,10 @@ def list_records(request: Request) -> JSONResponse:
                                  about=_q(request, "about"), limit=_q(request, "limit"),
                                  cursor=_q(request, "cursor"), nested=_q(request, "nested"),
                                  author=_many(request, "author"), owner=_owner(request),
-                                 crystal=_q(request, "crystal"), versions=_q(request, "versions"),
-                                 project=_many(request, "project"))
+                                 crystal=_many(request, "crystal"), versions=_q(request, "versions"),
+                                 project=_many(request, "project"), subject=_many(request, "subject"),
+                                 writer=_many(request, "writer"), words=_q(request, "words"),
+                                 since=_q(request, "since"), until=_q(request, "until"))
         _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
         return JSONResponse(result, headers=_deprecated(request))
 
