@@ -128,7 +128,7 @@ const SECONDS = {
   "48-capture-same-name": 4,
   "50-duplicate-scan": 4,
   "51-catalyst-duplicates": 5,
-  "53-documents-settings": 9,
+  "53-documents-settings": 10,
   "48-editor-mention": 3,
   "41-fx-dictation-all": 9,
   "42-fx-save-all": 4,

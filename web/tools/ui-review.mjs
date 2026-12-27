@@ -5031,7 +5031,7 @@ const scenes = {
             ocr: {
               mode: "auto",
               languages: ["rus", "eng", "deu"],
-              choices: ["rus", "eng", "deu"],
+              choices: ["rus", "eng", "deu", "fra", "ita", "spa"],
               installed: ["deu", "eng", "rus"],
               working: ["rus", "eng", "deu"],
               locked: false,
@@ -5042,6 +5042,11 @@ const scenes = {
     );
     await section();
     await shot(page, "53-documents-settings");
+    // the field of chips with its list open: the chosen languages are not in it
+    await page.getByRole("combobox", { name: t("docset.ocr_langs") }).click();
+    await page.getByRole("listbox", { name: t("docset.ocr_langs") }).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "53-documents-languages");
     // the model of semantic search is missing: «Скачать» with its size, then the bar while it downloads (G25b)
     const total = 250 * 1048576;
     const download = { state: "idle", bytes: 0, total, error: null };
