@@ -17,9 +17,11 @@ published. Запуск не done (тайм-аут, обрыв): всё void, з
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import timedelta
 
+import psycopg
 from psycopg.types.json import Jsonb
 
 from .. import api, authorship, private, review, visibility
@@ -27,6 +29,8 @@ from ..ids import uuid7
 from ..catalyst import credits
 from ..legacy_entities import QUOTE_JOIN
 from . import access, runs
+
+log = logging.getLogger("amemo.maintenance")
 
 # Каталист не получает и не советует по пунктам, которые проверяют его самого: аудит и калибровка (их решает человек,
 # по одному), пункты, поставленные им самим (его сомнение, выборка аудита его вердиктов), и пункты, которые ссылаются
@@ -380,12 +384,22 @@ def _author_client(conn, item_id) -> str | None:
 
 
 def seal(conn, run_id) -> dict:
-    """Применить или аннулировать то, что поставил запуск run_id. Зовёт бегун после runs.finish и record_evidence."""
+    """Применить или аннулировать то, что поставил запуск run_id. Зовёт бегун после runs.finish и record_evidence.
+    Сбой самого применения падает; второй сбой того же запуска аннулирует его вердикты (runs.failed_before)."""
+    try:
+        with runs.run_operation(conn, run_id):
+            return _seal(conn, run_id)
+    except (api.Forbidden, api.Conflict, psycopg.OperationalError):
+        raise
+    except Exception:
+        if not runs.failed_before(conn, run_id, "failed:seal"):
+            raise
+        log.exception("the verdicts of the run %s failed twice and are void", run_id)
     with runs.run_operation(conn, run_id):
-        return _seal(conn, run_id)
+        return _seal(conn, run_id, drop=True)
 
 
-def _seal(conn, run_id):
+def _seal(conn, run_id, *, drop: bool = False):
     run = conn.execute("SELECT state, client, requested_model, observed_model, model_source, scan_cursor "
                        "FROM maintenance_run WHERE id = %s AND role = 'verifier' FOR UPDATE", (run_id,)).fetchone()
     counts = {"verified": 0, "to_person": 0, "recommended": 0, "void": 0}
@@ -402,11 +416,7 @@ def _seal(conn, run_id):
         "JOIN atom a ON a.id=ri.record_id "
         f"WHERE v.run_id=%s AND v.state='staged' AND {review.visible_item()} AND {access.references_sql('v.reason')} "
         f"AND {access.references_sql('v.place')} ORDER BY a.id, v.id FOR NO KEY UPDATE OF a, ri, v", (run_id,)).fetchall()
-    if state != "done":
-        conn.execute("UPDATE catalyst_verdict SET state = 'void', decided_at = now() WHERE id=ANY(%s::uuid[]) "
-                     "AND state = 'staged'", ([row[0] for row in staged],))
-        counts["void"] = len(staged)
-    else:
+    if state == "done" and not drop:
         model = observed if source == "observed" and observed else requested
         for vid, item_id, kind, outcome, confidence, reason, place, until, holder, item_state in staged:
             if str(item_id) not in leases:
@@ -436,7 +446,7 @@ def _seal(conn, run_id):
                 out = review.resolve(conn, item_id, RESOLVE[outcome], agent=KEEPER,
                                      confidence=0.0 if outcome == "no_source" else float(confidence), note=reason,
                                      run_id=run_id, model=model, place=where)
-            except review.ReviewError:
+            except (review.ReviewError, *access.REFUSED):     # и отказ сторожа облачного кристалла (0036)
                 conn.execute("UPDATE catalyst_verdict SET state = 'void', decided_at = now() WHERE id = %s", (vid,))
                 counts["void"] += 1
                 continue
@@ -453,6 +463,11 @@ def _seal(conn, run_id):
                             "'recommendation', 'reject', false, %s, %s, 'published', now() FROM review_item "
                             "WHERE id = %s", (uuid7(), run_id, reason, Jsonb(place) if place else None, doubt["id"]))
             counts["verified" if out["status"] == "auto_verified" else "to_person"] += 1
+    # запуск не удался или решать это он больше не вправе (аренда прошла, пункт закрыт): закрыть, чтобы следующий
+    # обход не начинал с тех же вердиктов снова
+    counts["void"] += conn.execute("UPDATE catalyst_verdict SET state = 'void', decided_at = now() "
+                                   "WHERE id=ANY(%s::uuid[]) AND state = 'staged'",
+                                   ([row[0] for row in staged],)).rowcount
     # смысловые пункты порции, оставшиеся захваченными, — снова в очередь
     for item_id, until in leases.items():
         if until:

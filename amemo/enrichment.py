@@ -85,6 +85,13 @@ def _translate(e: Exception) -> EnrichError:
     return _BY_STATUS.get(getattr(e, "status", 400), Invalid)(e.code, str(e), **getattr(e, "detail", {}))
 
 
+def writable_sql(alias: str = "p") -> str:
+    """A batch Catalyst can write: a new revision or a part goes only into its own records (access.writable_sql); a
+    group changes no record, and one of a cloud crystal may be its member."""
+    return (f"({alias}.op = 'group' OR NOT EXISTS (SELECT 1 FROM unnest({alias}.atoms) one(id) "
+            f"WHERE NOT {access.writable_record_sql('one.id')}))")
+
+
 class _Closed(Exception):
     """Raised inside an apply transaction: the batch closes (or waits) with this state and reason."""
 
@@ -502,6 +509,7 @@ def _title_body(conn, body) -> tuple[dict, list]:
     open_or_declined = conn.execute(
         "SELECT state FROM enrich_proposal WHERE op = 'clarify' AND body->>'field' = 'label' AND atoms @> %s::uuid[] "
         "AND body->>'lang' = %s AND (state = 'pending' OR (state IN ('rejected', 'withdrawn') "
+        f"AND {access.counted_sql('pending_reason')} "         # what the pass put aside the owner did not decline
         "AND body->>'before' = %s)) LIMIT 1", ([atom_id], slot, before)).fetchone()
     if open_or_declined:
         raise Conflict("title_pending" if open_or_declined[0] == "pending" else "owner_declined",
@@ -581,6 +589,10 @@ def propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
             raise NotFound("no_atom", "a document card is not an input of a proposal")
         pins = [{"atom": a, "revision": n} for a, n in inputs]
         atoms = [a[4:] for a, _ in inputs]
+        own = access.writable(conn, atoms)
+        cloud = [] if op == "group" else [a for a in atoms if uuid.UUID(a) not in own]
+        if cloud:
+            raise Conflict("cloud_record", f"atm:{cloud[0]} is a record of a cloud crystal: it is changed there")
         digest = _digest({"op": op, "body": normal})
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 19))", (digest,))
         seen = conn.execute("SELECT id FROM enrich_proposal WHERE digest = %s", (digest,)).fetchone()
@@ -658,7 +670,7 @@ def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason)
 def _queued(conn, run_id, limit: int) -> list:
     return [r[0] for r in conn.execute(
         f"SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
-        f"AND p.op <> 'define' AND {visible_proposal()} "
+        f"AND p.op <> 'define' AND {visible_proposal()} AND {writable_sql()} "
         "AND NOT (p.op = 'clarify' AND p.body->>'field' IS NOT DISTINCT FROM 'label') AND NOT EXISTS "
         "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
         "ORDER BY p.created_at, p.id LIMIT %s", (run_id, limit))]
@@ -703,6 +715,19 @@ def withdraw(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) 
                      "decided_at = now(), result = %s WHERE id = %s",
                      (Jsonb({"by": agent, "reason": reason}), proposal_id))
         return {**proposal(conn, proposal_id), "replayed": False}
+
+
+def withdraw_unwritable(conn: psycopg.Connection) -> int:
+    """Close the waiting batches that change a record of a connected cloud crystal (writable_sql), offered titles
+    too: state withdrawn, reason cloud_record. The runner calls it beside link_review.withdraw_unwritable."""
+    with conn.transaction():
+        ids = [row[0] for row in conn.execute(
+            "UPDATE enrich_proposal p SET state = 'withdrawn', pending_reason = 'cloud_record', decided_at = now() "
+            f"WHERE state = 'pending' AND op <> 'define' AND NOT {writable_sql()} AND {visible_proposal()} "
+            "RETURNING p.id").fetchall()]
+        conn.execute("UPDATE enrich_review SET outcome = 'void', void_reason = 'cloud_record', finalized_at = now() "
+                     "WHERE outcome = 'staged' AND proposal_id = ANY(%s::uuid[])", ([str(i) for i in ids],))
+    return len(ids)
 
 
 def _open_title(conn, proposal_id) -> dict:
@@ -862,7 +887,8 @@ def proposals(conn: psycopg.Connection, *, atom=None, state=None, op=None, limit
 
 def _ready(conn, run):
     return conn.execute(
-        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
+        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id, p.atoms "
+        "FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
         "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
         "WHERE r.outcome = 'staged' AND p.op <> 'define' "
         "AND (%s::uuid IS NULL OR %s IN (p.proposer_run_id, r.reviewer_run_id)) "
@@ -877,11 +903,13 @@ def apply_ready(conn: psycopg.Connection, *, read_run=None, run=None) -> dict:
     records._require_autocommit(conn)
     counts = {"applied": 0, "rejected": 0, "deferred": 0, "stale": 0, "withdrawn": 0, "waiting": {}}
     for row in _ready(conn, run):
-        result = runs.apply_review(conn, row, _apply, read_run)
+        result = runs.apply_review(conn, row, _apply, read_run, _put_aside)
         if result is None:
             continue
         if result.startswith("waiting:"):
             counts["waiting"][result[8:]] = counts["waiting"].get(result[8:], 0) + 1
+        elif result.startswith("void:"):
+            counts["withdrawn"] += 1
         else:
             counts[result] += 1
     return counts
@@ -913,6 +941,14 @@ class _Store:
 
 
 STORE = _Store()
+
+
+def _put_aside(conn, review_id, reason: str) -> None:
+    """Close a staged verdict that cannot be written, and its batch: no pass takes it again (runs.apply_review)."""
+    pid = conn.execute("UPDATE enrich_review SET outcome = 'void', void_reason = %s, finalized_at = now() "
+                       "WHERE id = %s RETURNING proposal_id", (reason, review_id)).fetchone()[0]
+    conn.execute("UPDATE enrich_proposal SET state = 'withdrawn', pending_reason = %s, decided_at = now() "
+                 "WHERE id = %s AND state = 'pending'", (reason, pid))
 
 
 def _apply(conn, review_id, read_run) -> str | None:
@@ -968,6 +1004,10 @@ def _apply(conn, review_id, read_run) -> str | None:
     except _Closed as closed:
         finish("void", closed.state, closed.reason, void_reason=closed.reason, result=closed.result)
         return closed.state
+    except (link_review.LinkReviewError, derived.DerivedError, records.RecordError) as e:
+        # a check refuses now what it allowed when the batch was offered: closed, not tried at every pass
+        finish("void", "rejected", "not_written", void_reason="not_written", result={"message": str(e)})
+        return "rejected"
     finish("applied", "applied", None, result=result)
     return "applied"
 

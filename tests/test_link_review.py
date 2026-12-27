@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from maintenance_support import run_id
+from maintenance_support import before_the_rule, cloud, run_id
 
 from amemo import db, link_review, records
 from amemo.records import Item
@@ -398,6 +398,10 @@ def test_publication_preserves_a_machine_edge_without_a_delegation(kb, pair):
     assert link_id == legacy and link_review.review_classes(kb) == {legacy: "unknown"}
     assert proposal_state(kb, pid)[:2] == ("pending", "external_link")
     assert review_rows(kb, pid)[0][:2] == ("void", "external_link")
+    # no model is asked about it again while the other link stands
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+    records.retire_link(kb, legacy, agent=OWNER, reason="wrong")
+    assert claims.waiting(kb)
 
 
 def test_manual_edge_written_meanwhile_is_kept_and_referenced(kb, pair, staged_pair):
@@ -501,6 +505,100 @@ def test_publication_with_real_maintenance_runs(kb, pair, reviewer_model, review
     link_review.complete_run(kb, Run(rev_id, "reviewer", reviewer_model, "observed"))
     assert (len(active_links(kb)) == 1) is published
     assert proposal_state(kb, pid)[0] == ("published" if published else "pending")
+
+
+# --- a record of a connected cloud crystal ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("theirs", [0, 1])
+def test_a_link_with_a_cloud_record_starts_in_the_own_one(kb, pair, theirs):
+    """The ends of a symmetric proposal are stored in the order of their ids. Its link is turned round when it would
+    start in the cloud record, and an edit of the own record still finds it."""
+    ends = sorted(pair)
+    own = ends[1 - theirs]
+    cloud(kb, ends[theirs])
+    lnk, rev = running(kb, "linker"), running(kb)
+    q, a = pair
+    pid = link_review.propose(kb, principal=lnk, rel="see_also", src=end(kb, a, "закладке"), dst=end(kb, q, "в книге"),
+                              reason="the same reading habit", rules_version="linking/1")["proposal_id"]
+    staged_accept(kb, pid, rev)
+    assert seal_both(kb, lnk, rev)["published"] == 1
+    [(link_id, _rel, src, dst, _agent)] = active_links(kb, "see_also")
+    assert (src, dst) == (uuid.UUID(own[4:]), uuid.UUID(ends[theirs][4:]))
+    edit(kb, own, "Теперь о другом.")
+    assert active_links(kb) == [] and proposal_state(kb, pid)[:3] == ("stale", "stale_revision", link_id)
+
+
+def test_a_directed_link_from_a_cloud_record_is_not_offered(kb, pair):
+    cloud(kb, pair[1])
+    with pytest.raises(link_review.Conflict) as e:
+        propose(kb, pair)
+    assert e.value.code == "cloud_record"
+    with before_the_rule():
+        pid = propose(kb, pair)["proposal_id"]
+        assert claims.waiting(kb)
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+    assert link_review.withdraw_unwritable(kb) == 1 and link_review.withdraw_unwritable(kb) == 0
+    assert proposal_state(kb, pid) == ("withdrawn", "cloud_record", None, None)
+
+
+def test_the_guard_refuses_one_verdict_and_the_next_is_published(kb, pair):
+    """The database has the last word (0036): nothing of the refused verdict stays, and the run goes on."""
+    q, a = pair
+    own = note(kb, "third", "Два слова помогли в рассказе.")
+    cloud(kb, a)
+    lnk, rev = running(kb, "linker"), running(kb)
+    with before_the_rule():
+        refused = propose(kb, pair, lnk)["proposal_id"]
+        good = link_review.propose(kb, principal=lnk, rel="refines", src=end(kb, own, "Два слова"),
+                                   dst=end(kb, q, "в книге"), reason="a case of the same question",
+                                   rules_version="linking/1")["proposal_id"]
+        for pid in (refused, good):
+            staged_accept(kb, pid, rev)
+        out = seal_both(kb, lnk, rev)
+    assert out["void"] == {"cloud_record": 1} and out["published"] == 1
+    assert proposal_state(kb, refused) == ("withdrawn", "cloud_record", None, None)
+    assert review_rows(kb, refused)[0][:2] == ("void", "cloud_record")
+    assert [row[2] for row in active_links(kb)] == [uuid.UUID(own[4:])]
+
+
+@pytest.mark.parametrize("gone", ["relation", "correction"])
+def test_a_verdict_closed_for_good_is_no_work_done(kb, pair, monkeypatch, gone):
+    """The vocabulary lost the relation, or the reviewer's correction can never be opened: the reason is one the
+    counters of a pass leave out and the history has words for."""
+    from datetime import datetime, timezone
+
+    from amemo.maintenance import progress, runner
+
+    def unavailable(*_args, **_kwargs):
+        raise link_review.Conflict("proposal_unavailable", "proposal unavailable")
+
+    q, a = pair
+    lnk, rev = running(kb, "linker"), running(kb)
+    pid = propose(kb, pair, lnk)["proposal_id"]
+    if gone == "relation":
+        staged_accept(kb, pid, rev)
+        monkeypatch.setattr(link_review, "_recheck", lambda *_: "rel_not_allowed")
+    else:
+        staged_accept(kb, pid, rev, verdict="counter", reason="it only narrows the question", counter={
+            "rel": "refines", "src": end(kb, a, "два слова"), "dst": end(kb, q, "в книге"), "reason": "it narrows it"})
+        monkeypatch.setattr(link_review, "_insert_proposal", unavailable)
+    assert runner._handled(kb, rev.run_id, "reviewer") == 1
+    assert seal_both(kb, lnk, rev)["void"] == {"not_written": 1}
+    assert proposal_state(kb, pid) == ("withdrawn", "not_written", None, None)
+    assert review_rows(kb, pid)[0][:2] == ("void", "not_written")
+    assert runner._handled(kb, rev.run_id, "reviewer") == 0
+    counts = progress._events(kb, [lnk.run_id, rev.run_id], datetime.now(timezone.utc))[1]
+    assert counts == {"links": 0, "groups": 0, "other": 0, "verdicts": 0}
+
+
+def test_a_relation_that_left_the_vocabulary_holds_up_no_reviewer(kb, pair, monkeypatch):
+    propose(kb, pair)
+
+    def gone(_conn, rel):
+        raise link_review.Invalid("rel_not_allowed", rel)
+
+    monkeypatch.setattr(link_review, "_concept", gone)
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
 
 
 # --- stale reconciliation, waiting, owner withdrawal, history ---------------------------------------------------

@@ -20,6 +20,7 @@ the caller has authenticated as the human owner.
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -34,7 +35,10 @@ from . import lang, private, records, verbatim, visibility
 from .maintenance import access, attest, runs
 from .ids import uuid7
 
+log = logging.getLogger("amemo.maintenance")
+
 SEMANTIC_RELS = ("answers", "refines", "example_of", "depends_on", "contradicts", "see_also")
+SYMMETRIC = ("contradicts", "see_also")                # the same from either end (vocabulary rel, symmetric)
 ROLES = ("linker", "reviewer")
 SOURCES = ("observed", "claimed", "unknown")
 VERDICTS = ("accept", "reject", "defer", "counter")
@@ -230,6 +234,22 @@ def _order(concept: dict, src: _End, dst: _End) -> tuple[_End, _End]:
     return src, dst
 
 
+def link_start(src: uuid.UUID, dst: uuid.UUID, own, symmetric: bool) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """(start, end) of the link to write, or None when it cannot be written. A link belongs to the crystal it starts
+    in, so it starts in one of the records Catalyst may change (own, access.writable) and may end in a cloud one. A
+    symmetric relation is turned round for that; a directed one would say something else."""
+    if src in own:
+        return src, dst
+    return (dst, src) if symmetric and dst in own else None
+
+
+def startable_sql(alias: str = "p") -> str:
+    """link_start in SQL: a proposal whose link can be written."""
+    src, dst = (access.writable_record_sql(f"{alias}.{side}_atom") for side in ("src", "dst"))
+    codes = ", ".join(f"'{rel}'" for rel in SYMMETRIC)
+    return f"({src} OR ({alias}.rel IN ({codes}) AND {dst}))"
+
+
 def _strip_text(value, label: str, warnings: list) -> str:
     if not isinstance(value, str):
         raise Invalid("reason_invalid", f"{label} must be text")
@@ -309,6 +329,10 @@ def _check_pair(conn, run: _Run, rel: str, concept: dict, src: _End, dst: _End) 
             raise Conflict("atom_inactive", f"{label}: the atom is {cur[1]}")
     if _vetoed(conn, rel, src.atom, dst.atom, bool(concept.get("symmetric"))):
         raise Conflict("vetoed", "the owner withdrew this relation between these atoms")
+    if link_start(src.atom, dst.atom, access.writable(conn, (src.atom, dst.atom)),
+                  bool(concept.get("symmetric"))) is None:
+        raise Conflict("cloud_record", "a link starts in a record of the person's own crystal; a record of a cloud "
+                                       "crystal may only be its other end")
 
 
 @bound("linker")
@@ -381,6 +405,19 @@ def withdraw_placeholders(conn) -> int:
                          "claimed_by=NULL, claimed_until=NULL, decided_at=now() WHERE id=ANY(%s) AND state='pending' "
                           f"AND {visible_proposal()} RETURNING id", (ids,))]
             _void_staged(conn, ids, "placeholder_reason")
+    return len(ids)
+
+
+def withdraw_unwritable(conn) -> int:
+    """Close the waiting proposals whose link cannot start in an own record (startable_sql): state withdrawn, reason
+    cloud_record. No run is started for them. The runner calls it after the replay of unfinished runs, so that a
+    verdict that is already there is used. Returns how many were closed."""
+    with conn.transaction():
+        ids = [row[0] for row in conn.execute(
+            "UPDATE link_proposal p SET state = 'withdrawn', pending_reason = 'cloud_record', claimed_by = NULL, "
+            f"claimed_until = NULL, decided_at = now() WHERE state = 'pending' AND NOT {startable_sql()} "
+            f"AND {visible_proposal()} RETURNING p.id").fetchall()]
+        _void_staged(conn, ids, "cloud_record")
     return len(ids)
 
 
@@ -477,7 +514,8 @@ def _seal(conn, run: _Run, evidence) -> None:
 def _ready(conn, run):
     """Staged verdicts whose reviewer run and proposer run are both sealed."""
     return conn.execute(
-        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id FROM link_review r JOIN link_proposal p ON p.id = r.proposal_id "
+        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id, ARRAY[p.src_atom, p.dst_atom] "
+        "FROM link_review r JOIN link_proposal p ON p.id = r.proposal_id "
         "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
         f"WHERE r.outcome = 'staged' AND %s IN (p.proposer_run_id, r.reviewer_run_id) "
         f"AND {visible_proposal()} ORDER BY r.id", (run,)).fetchall()
@@ -496,7 +534,7 @@ def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dic
         _seal(conn, run, evidence)
     counts = {"published": 0, "rejected": 0, "deferred": 0, "countered": 0, "void": {}}
     for row in _ready(conn, run.run_id):
-        result = runs.apply_review(conn, row, _apply, read_run)
+        result = runs.apply_review(conn, row, _apply, read_run, _put_aside)
         if result is None:
             continue
         if result.startswith("void:"):
@@ -510,6 +548,14 @@ def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dic
 def _sealed(conn, run_id) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute("SELECT * FROM link_run WHERE run_id = %s", (run_id,)).fetchone()
+
+
+def _put_aside(conn, review_id, reason: str) -> None:
+    """Close a staged verdict that cannot be written, and its proposal: no pass takes it again (runs.apply_review)."""
+    pid = conn.execute("UPDATE link_review SET outcome = 'void', void_reason = %s, finalized_at = now() WHERE id = %s "
+                       "RETURNING proposal_id", (reason, review_id)).fetchone()[0]
+    conn.execute("UPDATE link_proposal SET state = 'withdrawn', pending_reason = %s, claimed_by = NULL, "
+                 "claimed_until = NULL, decided_at = now() WHERE id = %s AND state = 'pending'", (reason, pid))
 
 
 def _apply(conn, review_id, read_run: Callable) -> str | None:
@@ -545,6 +591,13 @@ def _apply(conn, review_id, read_run: Callable) -> str | None:
                          (state, pending, state, p["id"]))
         return "void:" + reason
 
+    def never(why: str) -> str:
+        """Closed for good and not work done: the verdict has the reason the counters leave out (access.PUT_ASIDE)."""
+        if why != "cloud_record":
+            log.warning("the verdict %s on the proposal %s cannot be applied: %s", review_id, p["id"], why)
+            why = "not_written"
+        return void(why, state="withdrawn", pending=why)
+
     if p["state"] != "pending":
         return void("proposal_closed")
     if p["claimed_by"] != review["reviewer_run_id"] or p["claimed_until"] < reviewer["completed_at"]:
@@ -561,15 +614,19 @@ def _apply(conn, review_id, read_run: Callable) -> str | None:
         return void(problem, state="stale", pending=problem)
     if problem == "vetoed":
         return void(problem, state="withdrawn", pending="owner_withdrawn")
+    if problem == "rel_not_allowed":                      # the vocabulary lost the relation: nothing to wait for
+        return never(problem)
     if problem:
         return void(problem, pending=problem)
     if review["verdict"] == "reject":
         return _finish(conn, review_id, p["id"], state="rejected", key="rejected")
     if review["verdict"] == "counter":
-        return _counter(conn, review_id, review["counter"], p, principal, void)
+        return _counter(conn, review_id, review["counter"], p, principal, void, never)
     published = _publish(conn, p)
-    if published is None:
-        return void("external_link", pending="external_link")
+    if published == "external_link":
+        return void(published, pending=published)
+    if published == "cloud_record":
+        return never(published)
     link_id, created = published
     conn.execute("UPDATE link_proposal SET state = 'published', link_id = %s, link_created = %s WHERE id = %s",
                  (link_id, created, p["id"]))
@@ -619,17 +676,23 @@ def _retire(conn, link_id, *, agent: str, reason: str) -> None:
                  f"WHERE link_id = %s AND state = 'published' AND {visible_proposal()}", (link_id,))
 
 
-def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | None:
-    """Make exactly one active link for the proposal: keep a manual one, retire any machine one, insert ours."""
-    symmetric = p["rel"] in ("contradicts", "see_also")
+def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | str:
+    """Make exactly one active link for the proposal: keep a manual one, retire any machine one, insert ours. Returns
+    (link id, whether we made it), or the reason why there is none: cloud_record — it would start in a cloud record,
+    external_link — another program's link stands there. The ends of a proposal of a symmetric relation are stored in
+    order; its link starts in the own record (link_start)."""
+    symmetric = p["rel"] in SYMMETRIC
     existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
+    if existing is not None and _manual(existing[1]):
+        return existing[0], False
+    ends = link_start(p["src_atom"], p["dst_atom"], access.writable(conn, (p["src_atom"], p["dst_atom"])), symmetric)
+    if ends is None:
+        return "cloud_record"
     if existing is not None:
-        if _manual(existing[1]):
-            return existing[0], False
         owned = conn.execute(f"SELECT 1 FROM link_proposal p WHERE link_id=%s AND link_created "
                              f"AND state='published' AND {visible_proposal()} FOR UPDATE", (existing[0],)).fetchone()
         if existing[1] != PUBLISHER or not owned:
-            return None
+            return "external_link"
         _retire(conn, existing[0], agent=PUBLISHER, reason=f"replaced by reviewed proposal {p['id']}")
     at = _now()
     cs = records.new_changeset(conn, agent=PUBLISHER, reason=f"reviewed proposal {p['id']}", at=at)
@@ -638,7 +701,7 @@ def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | None:
         with conn.transaction():
             conn.execute("INSERT INTO link (id, rel, src_atom, dst_atom, changeset_id, agent, created_at) "
                          "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                         (link_id, p["rel"], p["src_atom"], p["dst_atom"], cs, PUBLISHER, at))
+                         (link_id, p["rel"], *ends, cs, PUBLISHER, at))
     except psycopg.errors.UniqueViolation:
         existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
         if existing is None or not _manual(existing[1]):
@@ -647,7 +710,7 @@ def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | None:
     return link_id, True
 
 
-def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void) -> str:
+def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void, never) -> str:
     """Open the reviewer's corrected proposal (its run is the proposer) and close the original as countered."""
     try:
         concept = _concept(conn, body["rel"])
@@ -655,16 +718,18 @@ def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void) -> str
         if {src.atom, dst.atom} != {p["src_atom"], p["dst_atom"]}:
             return void("counter_pair")
         _check_pair(conn, principal, body["rel"], concept, src, dst)
+        reason = body.get("reason") or conn.execute("SELECT reason FROM link_review WHERE id = %s",
+                                                    (review_id,)).fetchone()[0]
+        counter_id, _created = _insert_proposal(conn, rel=body["rel"], concept=concept, src=src, dst=dst,
+                                                reason=reason, rules_version=p["rules_version"], origin="counter",
+                                                parent=p["id"], run=principal)
     except Conflict as e:
+        if e.code in ("cloud_record", "proposal_unavailable"):       # the correction can never be opened
+            return never(e.code)
         return void(e.code, state="stale" if e.code == "stale_revision" else "pending",
                     pending=e.code)
     except LinkReviewError as e:
         return void(e.code)
-    reason = body.get("reason") or conn.execute("SELECT reason FROM link_review WHERE id = %s",
-                                                (review_id,)).fetchone()[0]
-    counter_id, _created = _insert_proposal(conn, rel=body["rel"], concept=concept, src=src, dst=dst, reason=reason,
-                                            rules_version=p["rules_version"], origin="counter", parent=p["id"],
-                                            run=principal)
     conn.execute("UPDATE link_review SET counter_id = %s WHERE id = %s", (counter_id, review_id))
     return _finish(conn, review_id, p["id"], state="countered", key="countered")
 
@@ -731,9 +796,11 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
             f"SELECT p.id, p.link_id, p.link_created, p.state FROM link_proposal p WHERE p.state IN "
             f"('pending', 'published'){scope} AND {_OUTDATED} ORDER BY p.id FOR UPDATE OF p", params).fetchall()
         for pid, link_id, created, state in rows:
+            # the ends of the link may stand the other way round (link_start)
             if state == "published" and created and conn.execute(
-                    "SELECT 1 FROM link l JOIN link_proposal p ON p.link_id=l.id AND p.rel=l.rel AND p.src_atom=l.src_atom "
-                    "AND p.dst_atom=l.dst_atom WHERE p.id=%s AND l.id=%s AND l.agent=%s AND l.retired_at IS NULL "
+                    "SELECT 1 FROM link l JOIN link_proposal p ON p.link_id=l.id AND p.rel=l.rel "
+                    "AND (l.src_atom, l.dst_atom) IN ((p.src_atom, p.dst_atom), (p.dst_atom, p.src_atom)) "
+                    "WHERE p.id=%s AND l.id=%s AND l.agent=%s AND l.retired_at IS NULL "
                     "FOR UPDATE OF l", (pid, link_id, PUBLISHER)).fetchone():
                 _retire(conn, link_id, agent=PUBLISHER, reason=f"pinned revision changed: proposal {pid}")
                 hidden += 1

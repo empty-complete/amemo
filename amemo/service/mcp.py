@@ -1048,7 +1048,7 @@ def build(runtime: Runtime) -> MCPServer:
         "Propose a typed edge between two exact current revisions for independent review. Linker runs only. "
         "Every call without dry_run creates a real proposal: never make probe or test calls; pass dry_run true to "
         "check. Returns pending, duplicate, exists (would_create with dry_run) or a refusal such as vetoed, "
-        "stale_revision, quote_not_found, quote_ambiguous or reason_placeholder."))
+        "stale_revision, quote_not_found, quote_ambiguous, reason_placeholder or cloud_record."))
     async def amemo_link_propose(
             rel: Annotated[Literal["answers", "refines", "example_of", "depends_on", "contradicts", "see_also"],
                            Field(description="relation code, direction src → dst")],

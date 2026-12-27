@@ -15,6 +15,7 @@ spawn, executors and store are injectable; the CLI and the service pass the real
 from __future__ import annotations
 
 import json
+import logging
 import os
 import socket
 import tempfile
@@ -22,10 +23,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psycopg
+
 from .. import api, settings, visibility
 from ..catalyst import limits, resources, scope, spending
-from . import attest, runs, scan
+from . import access, attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
+
+log = logging.getLogger("amemo.maintenance")
 
 RULES_VERSION = "2026-12-04"
 TIMEOUT = 20 * 60
@@ -79,6 +84,8 @@ REASONS = {
     "linker_incomplete": "The reviewer did not run because the linker run did not finish.",
     "policy_changed": "The pass stopped because its authorization changed.",
     "runner_error": "The pass stopped on an internal error.",
+    "cloud_record": "A record of a cloud crystal is changed there; Catalyst leaves it as it is.",
+    "not_written": "The database did not take it; it is not tried again.",
 }
 
 
@@ -245,8 +252,10 @@ def _argv(executors, client: str, model: str, prompt: str, workdir: Path, amemo:
 def _seal(conn, store, run) -> None:
     with runs.run_operation(conn, run):
         row = runs.get(conn, run)
-        store.complete_run(conn, runs.RunPrincipal(run_id=row["id"], role=row["role"], agent=f"model:{row['client']}",
-                                                   model=row["observed_model"], model_source=row["model_source"]))
+    # after that transaction: every verdict has its own, so that one which falls takes none of the others back and
+    # leaves its mark (runs.failed_before)
+    store.complete_run(conn, runs.RunPrincipal(run_id=row["id"], role=row["role"], agent=f"model:{row['client']}",
+                                               model=row["observed_model"], model_source=row["model_source"]))
 
 
 def _idle(conn, run, res) -> bool:
@@ -297,11 +306,13 @@ def _outcome(conn, run, state, reason) -> dict:
 
 
 def _handled(conn, run, role: str) -> int:
-    """How many records the run went through, or how many proposals it judged."""
+    """How many records the run went through, or how many proposals it judged (not those that were put aside)."""
     if role != "reviewer":
         return runs.get(conn, run)["scan_seen"] or 0
-    return conn.execute("SELECT (SELECT count(*) FROM link_review WHERE reviewer_run_id = %s) + "
-                        "(SELECT count(*) FROM enrich_review WHERE reviewer_run_id = %s)", (run, run)).fetchone()[0]
+    counted = access.counted_sql("void_reason")
+    return conn.execute(f"SELECT (SELECT count(*) FROM link_review WHERE reviewer_run_id = %s AND {counted}) + "
+                        f"(SELECT count(*) FROM enrich_review WHERE reviewer_run_id = %s AND {counted})",
+                        (run, run)).fetchone()[0]
 
 
 def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, store, env, amemo) -> dict:
@@ -421,7 +432,8 @@ def _batch_query(conn, checkpoint) -> str:
     from .scan import NOT_CARD, TEXT_JOIN, TEXT_TIME      # the time of the text: a tag rename is not a change
 
     rows = conn.execute(f"SELECT c.payload->'label' FROM atom_current c JOIN atom a ON a.id=c.atom_id {TEXT_JOIN} "
-                        f"WHERE {visibility.sql('a')} AND {NOT_CARD} AND (%s::timestamptz IS NULL "
+                        f"WHERE {visibility.sql('a')} AND {access.writable_sql('a')} AND {NOT_CARD} "
+                        "AND (%s::timestamptz IS NULL "
                         f"OR {TEXT_TIME} > %s) ORDER BY {TEXT_TIME} DESC LIMIT 5", (checkpoint, checkpoint)).fetchall()
     from .. import lang, private
     return " ".join(private.strip(lang.pick(r[0]) or "") for r in rows if r[0])[:400]
@@ -512,6 +524,11 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
                          semantic_ok=semantic_ok, scheduled=scheduled, holder=holder, begin=begin)
     except (api.Forbidden, api.Conflict):
         return _finish(conn, {"result": "failed", "reasons": ["policy_changed"]}, record=False)
+    except psycopg.errors.RaiseException:
+        # The guard of a cloud crystal refused a write that belongs to no single item (runs.apply_review meets those).
+        # The journal says so and keeps the place; any other error falls.
+        log.exception("the pass stopped: the database refused a write")
+        return _finish(conn, {"result": "failed", "reasons": ["runner_error"]})
 
 
 def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder, begin):
@@ -546,18 +563,19 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 getattr(executors, "OBSERVABLE", DEFAULT_OBSERVABLE)):
             return _finish(conn, {**base, "result": "refused", "reasons": [pub["reason"]]})
         store = store or _store()
-        end = scan.window_end(conn, lag=_lag(env))
         flags = (["backfill"] if st["checkpoint"] is None else []) + ([] if semantic_ok else ["text_only"])
         out = {**base, "result": "done", "flags": flags, "reasons": list(flags[1:] if flags[:1] == ["backfill"]
                                                                            else flags)}
         if scheduled:
             flags.extend(("desktop_session", recovery.holder()))
         from ..agents import lessons
-        from .. import link_review
+        from .. import enrichment, link_review
         with runs.publication(conn):
             store.reconcile(conn)
             out["flagged_notes"] = lessons.flag_existing(conn)
             out["withdrawn"] = link_review.withdraw_placeholders(conn)
+        # after the sweep: an own record whose link it closed is read in this pass already (scan.REOPENED)
+        end = scan.window_end(conn, lag=_lag(env))
         # A previous process may have recorded the client's final evidence and revoked its credential,
         # then stopped before sealing it. Replay that step using only the durable run record.
         unsealed = conn.execute(
@@ -576,6 +594,9 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 verify.seal(conn, run_id)
             else:
                 _seal(conn, store, run_id)
+        # after the replay: a verdict that is already there is used first, and no model is asked about the rest
+        with runs.publication(conn):
+            out["put_aside"] = link_review.withdraw_unwritable(conn) + enrichment.withdraw_unwritable(conn)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
         read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
         if not read:
@@ -589,7 +610,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 executors=executors, store=store, env=env, amemo=list(amemo), begin=begin,
                 prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each returned cursor, "
                        f"until it answers complete: true; it lists every atom changed since {since}, up to "
-                       f"{end.isoformat()}. The pass counts only if you page through all of it. "
+                       f"{end.isoformat()}, and an older one whose linked cloud record changed: look for its links "
+                       "again. The pass counts only if you page through all of it. "
                        f"rules_version={RULES_VERSION}.")
         if out["linker"]["state"] != "done":
             out["result"] = out["linker"]["state"]

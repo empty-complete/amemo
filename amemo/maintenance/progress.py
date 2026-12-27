@@ -15,10 +15,10 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from .. import enrichment, lang, link_review, private, review, visibility
+from .. import enrichment, lang, link_review, private, review
 from ..catalyst import scope
-from . import runs
-from .scan import INACTIVE, NOT_CARD, TEXT_JOIN, TEXT_TIME
+from . import access, runs
+from .scan import TEXT_TIME, window_args, window_sql
 
 RECENT = 12
 # what the running run does: the linker reads changed records, the reviewer judges proposals, the verifier checks
@@ -28,10 +28,7 @@ PHASE = {"linker": "reading", "reviewer": "reviewing", "verifier": "verifying"}
 ENRICH_OUTCOME = {"group": "grouped", "classify": "classified", "split": "split"}
 VERDICT_OUTCOME = {"accept": "accepted", "reject": "rejected", "defer": "deferred", "counter": "countered"}
 
-_T = TEXT_TIME           # the window of scan.changed: a renamed record is neither read nor counted again
-_WINDOW = (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} WHERE a.status <> ALL(%s) AND {NOT_CARD} "
-           f"AND {_T} <= %s "
-           f"AND (%s::timestamptz IS NULL OR {_T} > %s)")
+_T = TEXT_TIME           # the order of scan.changed
 
 
 def _iso(v: datetime | None) -> str | None:
@@ -56,8 +53,8 @@ def _scan(conn, run: dict) -> dict:
     since, until = run["interval_start"], run["interval_end"]
     if until is None:
         return {"total": None, "seen": 0, "recent": []}
-    args = (list(INACTIVE), until, since, since)
-    window = _WINDOW + f" AND {visibility.sql('a')} AND {runs.delegated_sql('%s::uuid', 'ARRAY[a.id]')}"
+    args = window_args(since, until)                     # the window of scan.changed itself, so the total agrees
+    window = f"{window_sql()} AND {runs.delegated_sql('%s::uuid', 'ARRAY[a.id]')}"
     if scope.current_step() is not None:
         args += (run["id"],)
     total = conn.execute(f"SELECT count(*) {window}", args).fetchone()[0]
@@ -127,10 +124,14 @@ def _verified(conn, run: dict, binding: str) -> dict:
 
 def _events(conn, run_ids: list, since: datetime) -> tuple[list[dict], dict]:
     """The latest proposals and verdicts of this pass, each with the record it touched, and the counts."""
-    lp = " FROM link_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND " + link_review.visible_proposal()
-    ep = " FROM enrich_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND " + enrichment.visible_proposal()
+    counted = access.counted_sql("p.pending_reason")
+    lp = (f" FROM link_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND {counted} "
+          f"AND {link_review.visible_proposal()}")
+    ep = (f" FROM enrich_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND {counted} "
+          f"AND {enrichment.visible_proposal()}")
     rv = (" FROM link_review r JOIN link_proposal p ON p.id=r.proposal_id WHERE r.reviewer_run_id=ANY(%s::uuid[]) "
-          f"AND {link_review.visible_proposal()} AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')}")
+          f"AND {access.counted_sql('r.void_reason')} AND {link_review.visible_proposal()} "
+          f"AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')}")
     links = conn.execute("SELECT id, src_atom, created_at" + lp + " ORDER BY created_at DESC LIMIT %s",
                          (run_ids, RECENT)).fetchall()
     enrich = conn.execute("SELECT id, op, atoms[1], created_at" + ep + " ORDER BY created_at DESC LIMIT %s",

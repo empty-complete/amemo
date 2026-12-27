@@ -47,7 +47,7 @@ JOIN atom_current cs ON cs.atom_id = p.src_atom AND cs.n = p.src_revision
 JOIN atom_current cd ON cd.atom_id = p.dst_atom AND cd.n = p.dst_revision
 JOIN atom_revision rs ON rs.atom_id = p.src_atom AND rs.n = p.src_revision
 JOIN atom_revision rd ON rd.atom_id = p.dst_atom AND rd.n = p.dst_revision
-WHERE {visible} AND p.state = 'pending' AND p.id > %(after)s
+WHERE {visible} AND {startable} AND p.state = 'pending' AND p.id > %(after)s
   AND (p.claimed_by IS NULL OR p.claimed_until <= now())
   AND p.proposer_run_id <> %(run)s
   AND NOT coalesce(p.proposer_model = %(model)s::text, false)
@@ -68,10 +68,23 @@ FOR UPDATE SKIP LOCKED
 """
 
 
+def _candidates() -> str:
+    """The pending proposals a reviewer may read; one whose link cannot be written is not worth a run."""
+    return _CANDIDATES.format(visible=lr.visible_proposal(), startable=lr.startable_sql())
+
+
 def _item(conn, run: lr._Run, p: dict) -> dict | None:
     """The claim view of a candidate, or None when an end is unreadable, vetoed or its quote no longer sits in the
-    privacy-stripped text of its revision."""
-    concept = lr._concept(conn, p["rel"])
+    privacy-stripped text of its revision, when the vocabulary lost the relation, or when the link of another
+    program that already stopped this proposal still stands (external_link): a verdict could not be written."""
+    try:
+        concept = lr._concept(conn, p["rel"])
+    except lr.Invalid:
+        return None
+    if p["pending_reason"] == "external_link":
+        link = lr._active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], bool(concept.get("symmetric")))
+        if link is not None and not lr._manual(link[1]):
+            return None
     ends = {}
     for side in ("src", "dst"):
         e = _pinned(p, side)
@@ -104,7 +117,7 @@ def claim(conn, *, principal, limit: int = 1) -> list[dict]:
         after = uuid.UUID(int=0)
         with conn.cursor(row_factory=dict_row) as cur:
             while len(out) < limit:
-                rows = cur.execute(_CANDIDATES.format(visible=lr.visible_proposal()),
+                rows = cur.execute(_candidates(),
                                    {"after": after, "run": run.run_id, "model": run.model,
                                     "inactive": list(lr.INACTIVE), "batch": max(limit * 4, 20)}).fetchall()
                 for p in rows:
@@ -132,7 +145,7 @@ def waiting(conn) -> bool:
     run = lr._Run(uuid.UUID(int=0), "reviewer", None, "unknown")
     after = run.run_id
     with conn.cursor(row_factory=dict_row) as cur:
-        while rows := cur.execute(_CANDIDATES.format(visible=lr.visible_proposal()),
+        while rows := cur.execute(_candidates(),
                                   {"after": after, "run": run.run_id, "model": run.model,
                                    "inactive": list(lr.INACTIVE), "batch": MAX_LIMIT}).fetchall():
             if any(_item(conn, run, p) is not None for p in rows):

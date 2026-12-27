@@ -43,10 +43,14 @@ function ProposalCard({ p, self }: { p: Proposal; self: string }) {
   const { t, i18n } = useTranslation();
   const mineIsSrc = atomId(p.src.ref) === atomId(self);
   const [mine, theirs] = mineIsSrc ? [p.src, p.dst] : [p.dst, p.src];
+  // снята не владельцем (запись облачного кристалла, пустая причина): «не установлена», а не «убрана владельцем»
+  const notMade = p.state === "withdrawn" && !!p.pending_reason && p.pending_reason !== "owner_withdrawn";
   return (
     <li className="lev__item" data-state={p.state}>
       <p className="lev__head">
-        <span className="lev__state">{t(`linkhistory.state.${p.state}`, { defaultValue: p.state })}</span>
+        <span className="lev__state">
+          {t(`linkhistory.state.${notMade ? "not_made" : p.state}`, { defaultValue: p.state })}
+        </span>
         {p.pending_reason && p.state !== "published" && (
           <span className="muted">
             {" · "}

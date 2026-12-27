@@ -42,6 +42,9 @@ is `{ref, revision, quote, start, end}` over `revision_text` of that revision (e
 summary, body and description, `<private>` parts removed). The same relation on the same revisions is stored once;
 symmetric relations (`contradicts`, `see_also`) are stored with ordered ends.
 
+A link starts in a record of an own crystal. A record of a connected cloud crystal may only be its other end: a
+symmetric relation is turned round for that, a directed one that would start there is refused with 409 `cloud_record`.
+
 **States** (`link_proposal.state`):
 
 | State | Meaning |
@@ -51,13 +54,14 @@ symmetric relations (`contradicts`, `see_also`) are stored with ordered ends.
 | `rejected` | The review in a separate run rejected it |
 | `countered` | The reviewer replaced it with a counter-proposal (`origin = counter`, `parent_id` points back) |
 | `stale` | An end got a new current revision, or the published link was reverted or retired (`pending_reason`: `stale_revision`, `replaced`, …) |
-| `withdrawn` | The owner withdrew the relation (`owner_withdrawn`) |
+| `withdrawn` | The owner withdrew the relation (`owner_withdrawn`), or the link was not made and is not tried again: it would start in a cloud record (`cloud_record`), the database did not take it (`not_written`), its reason said nothing (`placeholder_reason`) |
 
 `pending_reason` while waiting: `run_incomplete` (a run has no finished runner record), `same_run` (the proposal and
 its review came from one run), `reviewer_unavailable` (no review ran), `access_changed` (an end is no longer readable
-by the run). Only with `independent_review` on: `model_unattested` (a model could not be observed for one run) and
-`same_model` (both runs used the same exact model or model family). Verdicts are `accept`, `reject` and `counter`; a
-verdict is immutable and takes effect only at the gate. Waiting never creates an owner task.
+by the run), `external_link` (the link of another program stands there: no model is asked again while it does). Only
+with `independent_review` on: `model_unattested` (a model could not be observed for one run) and `same_model` (both
+runs used the same exact model or model family). Verdicts are `accept`, `reject` and `counter`; a verdict is immutable
+and takes effect only at the gate. Waiting never creates an owner task.
 
 **Routes.** `GET/POST /link-proposals`, `GET /link-proposals/{id}`, `POST /link-proposals/{id}/resolve`,
 `POST /link-proposals/{id}/release`, `POST /link-reviews/claim`, `GET /link-changes` are for the one-run

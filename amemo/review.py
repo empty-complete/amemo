@@ -247,8 +247,7 @@ def _body(conn, item: dict) -> dict:
 # (record_id NOT NULL: NOT IN is NOT EXISTS here; the private set is computed once, not the view once per item)
 PUBLIC_ONLY = ("AND ri.record_id NOT IN (SELECT pc.atom_id FROM atom_current pc "
                "WHERE pc.payload #>> '{scope,visibility}' = 'private') "
-               "AND NOT EXISTS (SELECT 1 FROM atom ta JOIN remote tr ON tr.crystal = ta.crystal "
-               "WHERE ta.id = ri.record_id) "
+               f"AND {access.writable_record_sql('ri.record_id')} "
                "AND NOT EXISTS (SELECT 1 FROM atom ka JOIN atom_revision kr ON kr.atom_id = ka.id "
                "WHERE ka.id = ri.record_id AND ka.kind = 'document' AND kr.id = ri.atom_revision_id "
                "AND kr.payload ? 'bib') ")
@@ -267,7 +266,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
     запись, исходный автор которой она сама (Каталист не проверяет свои заметки, даже правленные потом другими);
     человек свои пункты получает (разд. 8.2). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются. FOR UPDATE SKIP
     LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
-    пункт закрывается obsolete и не выдаётся — вместо него берётся следующий."""
+    пункт закрывается obsolete и не выдаётся — вместо него берётся следующий. Пункт подключённого облачного кристалла
+    не выдаётся никому: захват меняет строку, а её меняет только сервер; человек решает такой пункт на своём экране."""
     _require_autocommit(conn)
     allowed = _allowed(agent)
     if reasons is not None:
@@ -297,7 +297,7 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 "IS NOT DISTINCT FROM %(agent)s) "
                 f"AND NOT (%(model)s AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
                 "IS NOT DISTINCT FROM %(agent)s) "
-                "AND NOT ri.id = ANY(%(taken)s) "
+                f"AND NOT ri.id = ANY(%(taken)s) AND {access.writable_record_sql('ri.record_id')} "
                 # проход Каталиста не берёт записи, закрытые владельцем от моделей: их решает человек
                 + (PUBLIC_ONLY if public_only else "") +
                 "ORDER BY ri.created_at, ri.id LIMIT %(limit)s FOR UPDATE OF ri SKIP LOCKED",

@@ -266,7 +266,8 @@ These steps were not tried in a signed-in Claude or ChatGPT account.
 ## Catalyst's background work
 
 **Catalyst's background work (`amemo maintain`).** Catalyst reads new and changed records, proposes links, kinds and
-groups, and looks for duplicates. It works with every crystal where its access is **Read and maintain**. It checks
+groups, and looks for duplicates. It works with every crystal where its access is **Read and maintain**. A record
+of a connected cloud crystal it only reads: it can link your record to it, and changes nothing in it. It checks
 every proposal in a separate run. To have another model check them, turn on **Check with another model** in Settings →
 Catalyst and choose the model.
 

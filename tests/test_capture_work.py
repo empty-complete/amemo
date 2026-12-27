@@ -5,6 +5,7 @@ from threading import Event
 from amemo import api, db, records
 from amemo.maintenance import runs, scan
 from amemo.service.capture_work import child_env, next_capture
+from maintenance_support import cloud
 
 
 def note(text):
@@ -29,6 +30,16 @@ def test_checkpoint_only_reopens_for_human_writes(pg, store, docs):
     assert next_capture(pg) is None
     runs.set_flags(pg, paused=False)
     assert next_capture(pg) > old
+
+
+def test_a_text_of_a_connected_crystal_wakes_no_pass(pg, store, docs):
+    db.prepare(pg)
+    runs.set_flags(pg, enabled=True)
+    api.submit(pg, store, docs, agent="person:ann", proposals=note("A thought of a colleague"))
+    assert next_capture(pg) is not None
+    [(atom,)] = pg.execute("SELECT id FROM atom").fetchall()
+    cloud(pg, f"atm:{atom}")
+    assert next_capture(pg) is None
 
 
 def test_http_capture_wakes_after_commit_without_waiting_for_timer(serve, pg, monkeypatch):

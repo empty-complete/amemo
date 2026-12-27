@@ -1,15 +1,39 @@
 """Use the same persisted grant as the runner when testing a store with explicit model evidence."""
+import contextlib
+import uuid
+
+import pytest
 from psycopg.types.json import Jsonb
 
 from ontology_support import activate_library
 
-from amemo import enrichment, mine
+from amemo import crystals, enrichment, mine
 from amemo.ids import uuid7
-from amemo.maintenance import runs
+from amemo.maintenance import access, runs
 
 
 def run_id(conn, role):
     return runs.start(conn, role=role, client="claude-code", requested=None, interval_end=None)
+
+
+def cloud(conn, *refs) -> str:
+    """Put the records refs into a crystal connected to a server: only the exchange changes them now (0036). Before
+    the runs and proposals of the test: a new connection ends every earlier delegation."""
+    crystal = crystals.create(conn, "Команда", agent="person:owner")["id"]
+    crystals.move(conn, crystal, list(refs), agent="person:owner")
+    conn.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, state) "
+                 "VALUES (%s, 'team', 'http://127.0.0.1:1', 'amt_x', %s, %s, 'Команда', 'member', %s, 'connected')",
+                 (uuid7(), uuid7(), crystal, uuid7()))
+    return crystal
+
+
+@contextlib.contextmanager
+def before_the_rule():
+    """The proposals and queues of 0.1.0a19, which did not ask whose record it is (access.writable_sql)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(access, "writable", lambda _conn, atoms: frozenset(uuid.UUID(str(a)) for a in atoms))
+        patch.setattr(access, "writable_record_sql", lambda _record: "true")
+        yield
 
 
 def historical_definition(conn, body, *, proposer=None, reviewer=None, applied=False):
