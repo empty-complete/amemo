@@ -35,7 +35,8 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   const block = page.getByRole("region", { name: "Файл" });
   await expect(block.getByText("Не найден", { exact: true })).toBeVisible();
 
-  const other = join(root, "other.pdf");
+  // in a folder of its own: a folder with a known file is searched on opening, and root holds the moved one
+  const other = join(filesFolder("other"), "other.pdf");
   writeFileSync(other, pdf("Another survey"));
   await block.getByRole("button", { name: "Указать" }).first().click();
   await block.getByLabel("Путь").fill(other);
