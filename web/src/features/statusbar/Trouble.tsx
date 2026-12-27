@@ -253,7 +253,7 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
                   size="sm"
                   variant="outline"
                   aria-disabled={busy || done}
-                  aria-busy={busy}
+                  data-busy={busy || undefined}
                   className="sbar__spin"
                   onPress={() => (e.point ? go(e) : void act(e))}
                 >

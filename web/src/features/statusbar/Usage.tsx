@@ -105,7 +105,7 @@ export function UsageDetails({ limits, close }: { limits: Limits; close: () => v
         <Button
           className="iconbtn sbar__spin"
           aria-label={t("statusbar.refresh")}
-          aria-busy={busy || reading}
+          data-busy={busy || reading || undefined}
           onPress={async () => {
             if (busy || reading) return;
             setBusy(true);

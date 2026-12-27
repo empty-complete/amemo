@@ -326,11 +326,17 @@ const provider = (percent: number): ProviderUsage => ({
 
 test("one limits button, one fullest window and model, pale figures after a failed refresh", async () => {
   const user = userEvent.setup();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   server.use(
     keeper("idle"),
-    http.get("/api/v1/chat/usage", ({ request }) =>
-      new URL(request.url).searchParams.has("refresh") ? HttpResponse.error() : undefined,
-    ),
+    http.get("/api/v1/chat/usage", async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("refresh")) return;
+      await held;
+      return HttpResponse.error();
+    }),
   );
   const { bar: footer } = await bar();
   const limits = await within(footer).findByRole("button", { name: /^Limits\. Claude:.*OpenAI:/ });
@@ -342,7 +348,14 @@ test("one limits button, one fullest window and model, pale figures after a fail
   expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
   const refresh = win.getByRole("button", { name: "Refresh" });
   await user.click(refresh);
+  try {
+    expect(refresh).toHaveAttribute("data-busy");
+    expect(win.getAllByText(/resets in/)).not.toHaveLength(0);
+  } finally {
+    release();
+  }
   await waitFor(() => expect(win.getAllByText(/No answer, read at/)).toHaveLength(2));
+  expect(refresh).not.toHaveAttribute("data-busy");
   expect(win.queryByText(/resets in/)).toBeNull();
   expect(refresh).toHaveFocus();
   expect(limits.querySelectorAll("[data-stale]")).toHaveLength(2);
@@ -517,9 +530,10 @@ test("the browser waits for the install result before saying Done", async () => 
   const button = win.getByRole("button", { name: "Update" });
   await user.click(button);
   await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
-  expect(button).toHaveAttribute("aria-busy", "true");
+  expect(button).toHaveAttribute("data-busy");
   expect(button).toHaveTextContent("Update");
   await win.findByRole("button", { name: "Done" }, { timeout: 4_000 });
+  expect(button).not.toHaveAttribute("data-busy");
   expect(button).toHaveFocus();
 });
 
