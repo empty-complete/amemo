@@ -9,7 +9,9 @@ import { useTranslation } from "react-i18next";
 import { saveFile } from "../../../api/auth";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
+import { type LangString, pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
+import { summaryOf, textOf } from "../../../ui/textOf";
 import { arriveOwn } from "../../record/arrival";
 import { Body } from "../../record/Body";
 import { type Content, RecordContent } from "../../record/Content";
@@ -30,17 +32,6 @@ export function farStrip(rec: Shown): string | null {
   return null;
 }
 
-/** A text of a body: a string, or the slot of the language of a {ru, en} text. */
-function plain(v: unknown, lang: string): string {
-  if (typeof v === "string") return v;
-  if (v && typeof v === "object") {
-    const slots = v as Record<string, unknown>;
-    const got = [slots[lang], slots.ru, slots.en, ...Object.values(slots)].find((x) => typeof x === "string");
-    return typeof got === "string" ? got : "";
-  }
-  return "";
-}
-
 /** A source of the page: its file by digest while the server holds it (a server before it was named gives none). */
 type Cited = {
   key: string;
@@ -56,7 +47,7 @@ function text(
   lang: string,
 ): {
   label: string;
-  lines: string[];
+  summary: string;
   body: string;
   content: Content | null;
   tags: string[];
@@ -64,18 +55,13 @@ function text(
   files: { digest: string; label: string }[];
 } {
   const payload = (page?.payload ?? {}) as Record<string, unknown>;
-  const label = plain(payload.label, lang);
-  const str = (v: unknown) => {
-    const got = plain(v, lang);
-    // a note keeps its title in summary_plain too: it is shown once, as the heading
-    return got.trim() && got.trim() !== label.trim() ? [got] : [];
-  };
   const list = (v: unknown) =>
     (Array.isArray(v) ? v : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
   return {
-    label,
-    lines: [...str(payload.summary_plain), ...str(payload.description)],
-    body: plain(payload.body, lang),
+    label: pickText(payload.label as LangString | string | null | undefined, lang),
+    // a note keeps its title in summary_plain too: it is shown once, as the heading
+    summary: summaryOf(payload, lang),
+    body: textOf(payload, lang),
     content: (payload.content as Content | null | undefined) ?? null,
     tags: Array.isArray(payload.tags) ? payload.tags.filter((t): t is string => typeof t === "string") : [],
     sources: list(page?.sources)
@@ -228,12 +214,8 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
       {rec.page ? (
         <>
           <h1>{body.label}</h1>
-          {body.lines.map((line) => (
-            <p key={line} className="far__text">
-              {line}
-            </p>
-          ))}
-          {body.body.trim() && <Body text={body.body} target={search} />}
+          {body.summary && <p className="far__text">{body.summary}</p>}
+          {body.body && <Body text={body.body} target={search} />}
           <RecordContent content={body.content} />
           {body.tags.length > 0 && <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>}
           {body.sources.length > 0 && (

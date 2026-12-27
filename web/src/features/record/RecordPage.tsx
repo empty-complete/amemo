@@ -13,6 +13,17 @@ import { Icon } from "../../ui/icons";
 import { langOf, pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
+import {
+  ownDescription,
+  placeOf,
+  summaryOf,
+  type TextField,
+  type TextPlace,
+  textOf,
+  textPieces,
+  wholePieces,
+  wholeText,
+} from "../../ui/textOf";
 import { useCopy } from "../../ui/useCopy";
 import {
   type Entry,
@@ -65,7 +76,6 @@ import { MergedBar } from "./MergedBar";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
-import { distinctSummary } from "./summary";
 import { TitleProposal } from "./TitleProposal";
 import { versionsTip } from "./versionsTip";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
@@ -684,7 +694,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
 
   // [[подпись]] ведёт на запись: из связей и «О чём», иначе — запись или объект с тем же названием в базе (как в
   // Obsidian); не нашлось — поиск
-  const wiki = useWikiRefs(pickText(p.body, lang));
+  const wiki = useWikiRefs(wholeText(p, lang));
   const target = useCallback(
     (l: string): WikiTarget => {
       const key = l.trim().toLowerCase();
@@ -704,10 +714,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     });
 
   const pending = view.open_items.find((i) => i.state === "queued" || i.state === "claimed");
-  const summary = distinctSummary(pickText(p.label, lang), pickText(p.summary_plain ?? p.description, lang));
-  const body = pickText(p.body, lang);
+  const summary = summaryOf(p, lang);
+  const body = textOf(p, lang);
   const scopeKey = ownerKey(session.data?.base, session.data?.agent);
-  const field: Source["field"] = body ? "body" : pickText(p.summary_plain, lang) ? "summary_plain" : "label";
+  const field: Source["field"] =
+    (["body", "description", "summary_plain"] as const).find((x) => pickText(p[x], lang)) ?? "label";
   const slot = slotOf(p[field], lang);
   const text = pickText(p[field], lang);
   const [picked, setPicked] = useState<{ key: string; entry: Entry } | null>(null);
@@ -727,13 +738,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     [uuid, view.crystal, view.revision, view.revision_id, field, slot],
   );
   const pick = useCallback(
-    (range: ReturnType<typeof selectionRange>, unsaved: string) => {
+    (place: TextPlace | null, unsaved: string) => {
       const entry: Entry | null = unsaved
         ? { kind: "draft", quote: unsaved }
-        : range && noteSource
+        : place && noteSource
           ? {
               kind: "source",
-              source: { ...noteSource, ...range },
+              source: { ...noteSource, ...place },
               title: label || undefined,
             }
           : null;
@@ -741,10 +752,17 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     },
     [contextKey, noteSource, label],
   );
+  // field: the words stand under a name of their own; else they are the text of the record, from its body and its
+  // description. What is in no single field of the saved revision goes as a quote without a place
   const onBodySelection = useCallback(
-    (range: ReturnType<typeof selectionRange>, ambiguous: string) =>
-      pick(range, ambiguous || (queued ? (range?.quote ?? "") : "")),
-    [pick, queued],
+    (range: ReturnType<typeof selectionRange>, ambiguous: string, field?: TextField) => {
+      const pieces = field
+        ? [{ field, slot: slotOf(p[field], lang), skip: 0, text: pickText(p[field], lang) }]
+        : textPieces(p, lang);
+      const place = range && !queued ? placeOf(pieces, range) : null;
+      pick(place, ambiguous || (place ? "" : (range?.quote ?? "")));
+    },
+    [pick, queued, p, lang],
   );
   const noteEntries = useMemo<Entry[]>(() => {
     if (!session.data?.owner || !noteSource) return [];
@@ -1043,7 +1061,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
                 onBodySelection={(value, from, to) => {
                   const range = selectionRange(value, from, to);
-                  pick(range, range && (queued || value !== body) ? range.quote : "");
+                  // the text field holds the whole text; one with a description of its own, the body alone
+                  const stored = ownDescription(p) ? { ...p, description: null } : p;
+                  const same = !queued && value === wholeText(stored, lang);
+                  const place = range && same ? placeOf(wholePieces(stored, lang), range) : null;
+                  pick(place, place ? "" : (range?.quote ?? ""));
                 }}
                 recordId={view.ref}
                 // the fields the form does not show come from the revision the text began from, as its tags do
@@ -1125,7 +1147,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 {PARTED.has(kind) && (kind === "deviation" || body) ? null : body ? (
                   <Body text={body} target={target} onSelection={onBodySelection} />
                 ) : (
-                  !summary && <p className="muted">{t("record.no_body")}</p>
+                  !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>
                 )}
                 <PropertyView recordRef={view.ref} />
                 {/* a document with a text of its own: the note, and its bibliography under the text */}

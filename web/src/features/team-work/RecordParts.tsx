@@ -11,6 +11,8 @@ import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { type TextField, textOf } from "../../ui/textOf";
+import type { selectionRange } from "../chat/context";
 import { Body, type WikiTarget } from "../record/Body";
 import { recordPath } from "../records/RecordList";
 import { AnswerQuestion } from "./AnswerQuestion";
@@ -18,6 +20,12 @@ import "./parts.css";
 import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 
 type View = components["schemas"]["RecordView"];
+/** Выделение в тексте записи; field — часть, показанная своим полем: место в ней и есть место в поле. */
+export type OnTextSelection = (
+  range: ReturnType<typeof selectionRange>,
+  ambiguous: string,
+  field?: TextField,
+) => void;
 type Payload = {
   kind?: string;
   body?: LangString;
@@ -61,12 +69,14 @@ export function RecordParts({
   onSelection,
 }: {
   view: View;
-  onSelection?: ComponentProps<typeof Body>["onSelection"];
+  onSelection?: OnTextSelection;
   target?: (label: string) => WikiTarget;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const p = view.payload as unknown as Payload;
+  const inField = (field: TextField): OnTextSelection | undefined =>
+    onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field));
   const links = useQuery({ ...q.links(view.ref), enabled: p.kind === "deviation" || p.kind === "question" });
   if (p.kind === "deviation") {
     const was = (links.data ?? []).filter((l) => l.rel === "supersedes" && l.direction === "out");
@@ -92,14 +102,13 @@ export function RecordParts({
           </p>
         </Part>
         <Part name={t("teamwork.deviation.failed")}>
-          <PartText text={pickText(p.body, lang)} target={target} onSelection={onSelection} />
+          <PartText text={pickText(p.body, lang)} target={target} onSelection={inField("body")} />
         </Part>
         <Part name={t("teamwork.deviation.decided")}>
-          {/* Description cannot be cited as a range of body. Keep it as an unverified excerpt. */}
           <PartText
             text={pickText(p.description, lang)}
             target={target}
-            onSelection={onSelection && ((range, raw) => onSelection(null, range?.quote ?? raw))}
+            onSelection={inField("description")}
           />
         </Part>
         {!!view.about?.length && (
@@ -118,7 +127,7 @@ export function RecordParts({
     );
   }
   if (p.kind === "decision") {
-    const body = pickText(p.body, lang);
+    const body = textOf(p, lang);
     // with an end date the Properties row shows the whole range, so the start is not shown twice
     const since = p.valid_to ? undefined : p.valid_from;
     if (!body && !since) return null;

@@ -13,7 +13,7 @@ import { readable } from "../review/diff";
 
 type Out = components["schemas"]["OutgoingRecord"];
 /** Fields a person reads first; the rest follow in the order the service sent them. */
-const FIRST = ["label", "summary_plain", "body", "text", "tags"];
+const FIRST = ["label", "summary_plain", "body", "description", "text", "tags"];
 
 type OutFile = Out["files"][number];
 

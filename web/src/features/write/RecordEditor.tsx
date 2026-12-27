@@ -459,8 +459,6 @@ export function RecordEditor(p: RecordEditorProps) {
         {
           kind: d.kind,
           label: langString(d.label, lang),
-          summary_plain: langString(d.summary, lang),
-          body: langString(d.body, lang),
           tags: (d.values.tags as string[]) ?? [],
           basis: d.basis,
           qualifiers: inSource(d.extra).map((x) => ({
@@ -472,6 +470,7 @@ export function RecordEditor(p: RecordEditorProps) {
         ((d.values.about as string[]) ?? []).map((r) => ({ ref: r, label: labels[r] ?? r })),
         d.sources as never,
         lang,
+        d,
       ),
     );
     setSourceErr(null);
@@ -479,7 +478,7 @@ export function RecordEditor(p: RecordEditorProps) {
   };
   const fromSource = (): Draft | null => {
     try {
-      const r = documentToRecord(sourceText);
+      const r = documentToRecord(sourceText, !!d.summary.trim());
       // a property the source does not show stays as it is: its absence there says nothing
       const shown = inSource(d.extra);
       const gone = shown.filter((x) => !(x.property in r.qualifiers));

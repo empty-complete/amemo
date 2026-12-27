@@ -1,6 +1,7 @@
 // Документ записи: шапка YAML (поля и свои ключи) + тело Markdown — правила разд. 5.4 спецификации.
 import { parse, stringify } from "yaml";
 import { type LangString, pickText } from "../../ui/lang";
+import { summaryOf, textOf } from "../../ui/textOf";
 
 type Qualifier = { property: string; label?: LangString; value_text?: string | null };
 export interface AtomPayload {
@@ -43,11 +44,14 @@ const WIKI = /\[\[([^\]\n]+)\]\]/g;
 
 const wikiLabels = (s: string) => [...s.matchAll(WIKI)].map((m) => m[1] as string);
 
+/** words: the plain sentence and the text; without it they are the ones a reader sees (the draft of an editor gives
+ * its own, whole). */
 export function recordToDocument(
   p: AtomPayload,
   about: RefLabel[] = [],
   sources: SourceLike[] = [],
   lang = "ru",
+  words = { summary: summaryOf(p, lang), body: textOf(p, lang) },
 ): string {
   const head: Record<string, unknown> = { kind: p.kind ?? "note" };
   // «о чём» и теги в шапке всегда, пустые тоже: видно, что их можно заполнить
@@ -67,13 +71,14 @@ export function recordToDocument(
   const yaml = stringify(head, { lineWidth: 0 })
     .replace(/"(\[\[[^"]+\]\](?:, \[\[[^"]+\]\])*)"/g, "$1")
     .replace(/^about: null$/m, "about:");
-  const summary = pickText(p.summary_plain ?? p.description, lang);
+  const { summary, body } = words;
   const quote = s?.quote ? `\n## Цитата\n> ${s.quote}\n` : "";
-  const body = pickText(p.body, lang);
   return `---\n${yaml}---\n# ${pickText(p.label, lang)}\n${summary ? `\n${summary}\n` : ""}${quote}${body ? `\n${body}\n` : ""}`;
 }
 
-export function documentToRecord(doc: string): DocRecord {
+/** summary — the document was written with a plain sentence of its own; without one its first paragraph is the start
+ * of the text and stays there. */
+export function documentToRecord(doc: string, summary = true): DocRecord {
   const m = doc.match(/^---\n([\s\S]*?)\n?---\n([\s\S]*)$/);
   const rawHead = (m?.[1] ?? "").replace(
     /^(\w+): (\[\[.*\]\])\s*$/gm,
@@ -90,7 +95,7 @@ export function documentToRecord(doc: string): DocRecord {
     rest = rest.replace(qm[0], "\n").trim();
   }
   const first = rest.split(/\n\s*\n/)[0] ?? "";
-  const isPara = first && !/^(#|>|-|\*|\d+\.|\$\$|```)/.test(first.trimStart());
+  const isPara = summary && first && !/^(#|>|-|\*|\d+\.|\$\$|```)/.test(first.trimStart());
   const summary_plain = isPara ? first.trim() : "";
   const body = (isPara ? rest.slice(first.length) : rest).trim();
   const qualifiers: Record<string, string> = {};

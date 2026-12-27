@@ -3,13 +3,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { pickText } from "../../ui/lang";
-
-type LangLike = { ru?: string | null; en?: string | null };
+import { summaryOf, textOf } from "../../ui/textOf";
 
 export function firstLine(payload: unknown, lang: string): string {
-  const p = (payload ?? {}) as { summary_plain?: LangLike; body?: LangLike };
-  const text = pickText(p.summary_plain, lang) || pickText(p.body, lang);
+  const text = summaryOf(payload, lang) || textOf(payload, lang);
   return (
     text
       .split("\n")
