@@ -7,9 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from amemo import db
+from amemo import db, enrichment, link_review
 from amemo.maintenance import runner, runs, scan
 from amemo.maintenance.attest import ModelEvidence
+from maintenance_support import before_the_rule, cloud
 
 
 @pytest.fixture
@@ -190,38 +191,130 @@ def test_same_cli_distinct_models_publish_path(kb):
     assert runs.state(kb)["checkpoint"] is not None and runs.state(kb)["last_result"] == "done"
 
 
-def test_next_pass_finishes_a_review_after_runner_stopped_between_finish_and_seal(kb):
-    from amemo import enrichment, link_review
+def left_staged(kb, *answers):
+    """A pass that stopped between the end of its reviewer and the seal: an accepted link from each of the records to
+    one question. The ids of the proposals in this order, and the run of the reviewer."""
     from test_link_review import end, note, staged_accept
 
-    q = note(kb, "question", "When did it arrive?", kind="question")
-    a = note(kb, "answer", "It arrived at noon.")
-    client = "claude-code"
     def principal_for(role, model):
-        run = runs.start(kb, role=role, client=client, requested=model, interval_end=None)
+        run = runs.start(kb, role=role, client="claude-code", requested=model, interval_end=None)
         principal = runs.principal(kb, runs.issue_credential(kb, run))
         runs.record_evidence(kb, run, FakeExecutors().evidence(
-            client, model, json.dumps({"modelUsage": {model: {}}}), run_id=str(run)))
+            "claude-code", model, json.dumps({"modelUsage": {model: {}}}), run_id=str(run)))
         return principal
 
+    q = note(kb, "question", "When did it arrive?", kind="question")
     proposer = principal_for("linker", "claude-opus-5-5")
-    pid = link_review.propose(kb, principal=proposer, rel="answers", src=end(kb, a, "at noon"),
-                              dst=end(kb, q, "When"), reason="gives the arrival time",
-                              rules_version="linking/1")["proposal_id"]
+    pids = [link_review.propose(kb, principal=proposer, rel="answers", src=end(kb, a, "at noon"),
+                                dst=end(kb, q, "When"), reason="gives the arrival time",
+                                rules_version="linking/1")["proposal_id"] for a in answers]
     runs.finish(kb, proposer.run_id, state="done")
     runner._seal(kb, enrichment.STORE, proposer.run_id)
     reviewer = principal_for("reviewer", "claude-sonnet-5-5")
-    staged_accept(kb, pid, reviewer)
+    for pid in pids:
+        staged_accept(kb, pid, reviewer)
     runs.finish(kb, reviewer.run_id, state="done")
-    assert kb.execute("SELECT outcome FROM link_review").fetchone() == ("staged",)
+    assert kb.execute("SELECT DISTINCT outcome FROM link_review").fetchall() == [("staged",)]
+    return pids, reviewer.run_id
 
+
+def ended(kb, pid):
+    return kb.execute("SELECT state, pending_reason FROM link_proposal WHERE id = %s", (pid,)).fetchone()
+
+
+def starts(kb):
+    """The records the active links start in."""
+    return [f"atm:{row[0]}" for row in kb.execute("SELECT src_atom FROM link WHERE retired_at IS NULL")]
+
+
+def test_next_pass_finishes_a_review_after_runner_stopped_between_finish_and_seal(kb):
+    from test_link_review import note
+
+    a = note(kb, "answer", "It arrived at noon.")
+    (pid,), _run = left_staged(kb, a)
     go(kb, SAME_CLI, store=enrichment.STORE)
-    assert kb.execute("SELECT state FROM link_proposal WHERE id = %s", (pid,)).fetchone() == ("published",)
-    assert kb.execute("SELECT count(*) FROM link WHERE retired_at IS NULL").fetchone() == (1,)
+    assert ended(kb, pid) == ("published", None) and starts(kb) == [a]
+
+
+def test_a_verdict_stuck_on_a_cloud_record_is_closed_by_the_next_pass(kb):
+    """0.1.0a19 left accepted links that the guard of the crystal refuses: every pass began with them and fell. The
+    next pass closes such a verdict with its reason, uses the one after it and asks no model about either again."""
+    from test_link_review import note
+
+    theirs, own = note(kb, "theirs", "It arrived at noon."), note(kb, "own", "The driver came at noon.")
+    cloud(kb, theirs)
+    with before_the_rule():
+        (stuck, good), reviewer = left_staged(kb, theirs, own)
+    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, window=contextlib.nullcontext)
+    assert out["result"] == "done" and spawn.seen == []
+    assert ended(kb, stuck) == ("withdrawn", "cloud_record") and ended(kb, good) == ("published", None)
+    assert starts(kb) == [own]
+
+
+def test_a_verdict_that_fails_twice_no_longer_stops_the_pass(kb, monkeypatch):
+    from test_link_review import note
+
+    first, second = note(kb, "first", "It arrived at noon."), note(kb, "second", "The driver came at noon.")
+    (broken, good), _run = left_staged(kb, first, second)
+    publish = link_review._publish
+
+    def fails(conn, p):
+        if str(p["id"]) == broken:
+            raise KeyError("kind")
+        return publish(conn, p)
+
+    monkeypatch.setattr(link_review, "_publish", fails)
+    with pytest.raises(KeyError):                                            # a fault is not hidden the first time
+        go(kb, SAME_CLI, store=enrichment.STORE, window=contextlib.nullcontext)
+    assert ended(kb, broken) == ("pending", None)
+    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, window=contextlib.nullcontext)
+    assert out["result"] == "done" and spawn.seen == []
+    assert ended(kb, broken) == ("withdrawn", "not_written") and ended(kb, good) == ("published", None)
+    assert starts(kb) == [second]
+
+
+def test_a_pass_over_an_own_and_a_cloud_record_goes_to_its_end(kb):
+    from amemo import link_review_claims as claims
+    from test_link_review import end, note
+
+    theirs, own = note(kb, "theirs", "Ten pages a day is enough."), note(kb, "own", "We read ten pages a day.")
+    cloud(kb, theirs)
+
+    class Working(Spawner):
+        """The linker offers one link and the reviewer accepts what it is given."""
+        def __call__(self, argv, **kw):
+            done = super().__call__(argv, **kw)
+            principal = self.seen[-1]["principal"]
+            if self.seen[-1]["role"] == "linker":
+                link_review.propose(kb, principal=principal, rel="see_also", src=end(kb, own, "ten pages"),
+                                    dst=end(kb, theirs, "Ten pages"), reason="the same reading habit",
+                                    rules_version="linking/1")
+            else:
+                for item in claims.claim(kb, principal=principal, limit=20):
+                    claims.resolve(kb, item["proposal_id"], principal=principal, verdict="accept",
+                                   reason="both notes speak of ten pages")
+            return done
+
+    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, spawn=Working(kb))
+    assert out["result"] == "done" and [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+    assert starts(kb) == [own]                         # the proposal keeps the ends in the order of their ids
+    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, window=contextlib.nullcontext)
+    assert out["result"] == "done" and spawn.seen == []
+
+
+def test_a_refusal_that_belongs_to_no_item_ends_the_pass_with_a_reason(kb):
+    import psycopg
+
+    class Refused(FakeStore):
+        def reconcile(self, conn):
+            raise psycopg.errors.RaiseException("amemo_sync: change its records through the server")
+
+    out, spawn, _ = go(kb, SAME_CLI, store=Refused())
+    assert (out["result"], out["reasons"]) == ("failed", ["runner_error"]) and spawn.seen == []
+    assert runs.state(kb)["last_result"] == "failed"
 
 
 def test_models_start_only_for_something_to_read_or_to_judge(kb, strict):
-    from amemo import enrichment, link_review
     from test_link_review import end, note
 
     def real():

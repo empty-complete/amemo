@@ -405,6 +405,19 @@ def withdraw_placeholders(conn) -> int:
     return len(ids)
 
 
+def withdraw_unwritable(conn) -> int:
+    """Close the waiting proposals whose link cannot start in an own record (startable_sql): state withdrawn, reason
+    cloud_record. No run is started for them. The runner calls it after the replay of unfinished runs, so that a
+    verdict that is already there is used. Returns how many were closed."""
+    with conn.transaction():
+        ids = [row[0] for row in conn.execute(
+            "UPDATE link_proposal p SET state = 'withdrawn', pending_reason = 'cloud_record', claimed_by = NULL, "
+            f"claimed_until = NULL, decided_at = now() WHERE state = 'pending' AND NOT {startable_sql()} "
+            f"AND {visible_proposal()} RETURNING p.id").fetchall()]
+        _void_staged(conn, ids, "cloud_record")
+    return len(ids)
+
+
 # --- review class of active links (graph projection) ---------------------------------------------------------
 
 def classify(agent: str, accepted: bool, independent: bool = True) -> str:
@@ -498,7 +511,8 @@ def _seal(conn, run: _Run, evidence) -> None:
 def _ready(conn, run):
     """Staged verdicts whose reviewer run and proposer run are both sealed."""
     return conn.execute(
-        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id FROM link_review r JOIN link_proposal p ON p.id = r.proposal_id "
+        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id, ARRAY[p.src_atom, p.dst_atom] "
+        "FROM link_review r JOIN link_proposal p ON p.id = r.proposal_id "
         "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
         f"WHERE r.outcome = 'staged' AND %s IN (p.proposer_run_id, r.reviewer_run_id) "
         f"AND {visible_proposal()} ORDER BY r.id", (run,)).fetchall()
@@ -517,7 +531,7 @@ def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dic
         _seal(conn, run, evidence)
     counts = {"published": 0, "rejected": 0, "deferred": 0, "countered": 0, "void": {}}
     for row in _ready(conn, run.run_id):
-        result = runs.apply_review(conn, row, _apply, read_run)
+        result = runs.apply_review(conn, row, _apply, read_run, _put_aside)
         if result is None:
             continue
         if result.startswith("void:"):
@@ -531,6 +545,14 @@ def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dic
 def _sealed(conn, run_id) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute("SELECT * FROM link_run WHERE run_id = %s", (run_id,)).fetchone()
+
+
+def _put_aside(conn, review_id, reason: str) -> None:
+    """Close a staged verdict that cannot be written, and its proposal: no pass takes it again (runs.apply_review)."""
+    pid = conn.execute("UPDATE link_review SET outcome = 'void', void_reason = %s, finalized_at = now() WHERE id = %s "
+                       "RETURNING proposal_id", (reason, review_id)).fetchone()[0]
+    conn.execute("UPDATE link_proposal SET state = 'withdrawn', pending_reason = %s, claimed_by = NULL, "
+                 "claimed_until = NULL, decided_at = now() WHERE id = %s AND state = 'pending'", (reason, pid))
 
 
 def _apply(conn, review_id, read_run: Callable) -> str | None:

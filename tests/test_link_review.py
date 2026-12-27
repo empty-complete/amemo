@@ -533,6 +533,28 @@ def test_a_directed_link_from_a_cloud_record_is_not_offered(kb, pair):
         pid = propose(kb, pair)["proposal_id"]
         assert claims.waiting(kb)
     assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+    assert link_review.withdraw_unwritable(kb) == 1 and link_review.withdraw_unwritable(kb) == 0
+    assert proposal_state(kb, pid) == ("withdrawn", "cloud_record", None, None)
+
+
+def test_the_guard_refuses_one_verdict_and_the_next_is_published(kb, pair):
+    """The database has the last word (0036): nothing of the refused verdict stays, and the run goes on."""
+    q, a = pair
+    own = note(kb, "third", "Два слова помогли в рассказе.")
+    cloud(kb, a)
+    lnk, rev = running(kb, "linker"), running(kb)
+    with before_the_rule():
+        refused = propose(kb, pair, lnk)["proposal_id"]
+        good = link_review.propose(kb, principal=lnk, rel="refines", src=end(kb, own, "Два слова"),
+                                   dst=end(kb, q, "в книге"), reason="a case of the same question",
+                                   rules_version="linking/1")["proposal_id"]
+        for pid in (refused, good):
+            staged_accept(kb, pid, rev)
+        out = seal_both(kb, lnk, rev)
+    assert out["void"] == {"cloud_record": 1} and out["published"] == 1
+    assert proposal_state(kb, refused) == ("withdrawn", "cloud_record", None, None)
+    assert review_rows(kb, refused)[0][:2] == ("void", "cloud_record")
+    assert [row[2] for row in active_links(kb)] == [uuid.UUID(own[4:])]
 
 
 def test_a_relation_that_left_the_vocabulary_holds_up_no_reviewer(kb, pair, monkeypatch):

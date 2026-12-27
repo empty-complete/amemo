@@ -862,7 +862,8 @@ def proposals(conn: psycopg.Connection, *, atom=None, state=None, op=None, limit
 
 def _ready(conn, run):
     return conn.execute(
-        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
+        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id, p.atoms "
+        "FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
         "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
         "WHERE r.outcome = 'staged' AND p.op <> 'define' "
         "AND (%s::uuid IS NULL OR %s IN (p.proposer_run_id, r.reviewer_run_id)) "
@@ -877,11 +878,13 @@ def apply_ready(conn: psycopg.Connection, *, read_run=None, run=None) -> dict:
     records._require_autocommit(conn)
     counts = {"applied": 0, "rejected": 0, "deferred": 0, "stale": 0, "withdrawn": 0, "waiting": {}}
     for row in _ready(conn, run):
-        result = runs.apply_review(conn, row, _apply, read_run)
+        result = runs.apply_review(conn, row, _apply, read_run, _put_aside)
         if result is None:
             continue
         if result.startswith("waiting:"):
             counts["waiting"][result[8:]] = counts["waiting"].get(result[8:], 0) + 1
+        elif result.startswith("void:"):
+            counts["withdrawn"] += 1
         else:
             counts[result] += 1
     return counts
@@ -913,6 +916,14 @@ class _Store:
 
 
 STORE = _Store()
+
+
+def _put_aside(conn, review_id, reason: str) -> None:
+    """Close a staged verdict that cannot be written, and its batch: no pass takes it again (runs.apply_review)."""
+    pid = conn.execute("UPDATE enrich_review SET outcome = 'void', void_reason = %s, finalized_at = now() "
+                       "WHERE id = %s RETURNING proposal_id", (reason, review_id)).fetchone()[0]
+    conn.execute("UPDATE enrich_proposal SET state = 'withdrawn', pending_reason = %s, decided_at = now() "
+                 "WHERE id = %s AND state = 'pending'", (reason, pid))
 
 
 def _apply(conn, review_id, read_run) -> str | None:
@@ -968,6 +979,10 @@ def _apply(conn, review_id, read_run) -> str | None:
     except _Closed as closed:
         finish("void", closed.state, closed.reason, void_reason=closed.reason, result=closed.result)
         return closed.state
+    except (link_review.LinkReviewError, derived.DerivedError, records.RecordError) as e:
+        # a check refuses now what it allowed when the batch was offered: closed, not tried at every pass
+        finish("void", "rejected", "not_written", void_reason="not_written", result={"message": str(e)})
+        return "rejected"
     finish("applied", "applied", None, result=result)
     return "applied"
 

@@ -11,17 +11,22 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import logging
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import settings, visibility
 from ..ids import uuid7
+from . import access
+
+log = logging.getLogger("amemo.maintenance")
 
 LEASE = timedelta(minutes=30)
 CREDENTIAL_TTL = timedelta(hours=1)
@@ -220,19 +225,48 @@ def run_operation(conn, run):
     return scope.run_operation(conn, owner(), run)
 
 
-def apply_review(conn, row, apply, read_run):
-    """Both delegations must still authorize the decision, including defer and reject."""
+def failed_before(conn, run, mark: str) -> bool:
+    """Did applying this work of a finished run fail once already? The first failure is noted in the flags of the run
+    (False: let it fall). What fails twice is put aside by the caller, so that no pass begins with it for ever.
+    Call it outside a transaction: the note has to stay when the error falls."""
+    noted = conn.execute("UPDATE maintenance_run SET flags = array_append(flags, %(mark)s::text) WHERE id = %(run)s "
+                         "AND NOT %(mark)s::text = ANY(flags) RETURNING 1", {"mark": mark, "run": run}).fetchone()
+    return noted is None
+
+
+def apply_review(conn, row, apply, read_run, put_aside):
+    """Both delegations must still authorize the decision, including defer and reject.
+
+    One verdict never holds up the rest of the pass. What the database refuses (access.REFUSED) is put aside at once:
+    put_aside closes the verdict and its proposal with the reason, and the answer is void:<reason>. Any other failure
+    falls, and a verdict that fails a second time is put aside too (failed_before)."""
     from .. import api
     from ..catalyst import scope
 
-    review, proposer, reviewer = row
+    review, proposer, reviewer, atoms = row
     try:
         with run_operation(conn, proposer), run_operation(conn, reviewer):
             scope.recheck(conn)
-            return apply(conn, review, read_run)
+            try:
+                with conn.transaction():           # nothing of a refused verdict stays behind
+                    return apply(conn, review, read_run)
+            except access.REFUSED as e:
+                log.warning("the database refused the verdict %s: %s", review, e)
+                reason = access.refusal(conn, atoms)
+                put_aside(conn, review, reason)
+                return "void:" + reason
     except (api.Forbidden, api.Conflict):
         # Leave inaccessible staged work for explicit human withdrawal or recovery.
         return None
+    except psycopg.OperationalError:               # a lost connection or a deadlock is no fault of the verdict
+        raise
+    except Exception:
+        if not failed_before(conn, reviewer, f"failed:{review}"):
+            raise
+        log.exception("the verdict %s failed twice and is put aside", review)
+    with conn.transaction():
+        put_aside(conn, review, "not_written")
+    return "void:not_written"
 
 
 def start(conn, *, role: str, client: str, requested: str | None, interval_end, interval_start=None,

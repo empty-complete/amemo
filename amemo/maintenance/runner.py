@@ -15,6 +15,7 @@ spawn, executors and store are injectable; the CLI and the service pass the real
 from __future__ import annotations
 
 import json
+import logging
 import os
 import socket
 import tempfile
@@ -22,10 +23,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psycopg
+
 from .. import api, settings, visibility
 from ..catalyst import limits, resources, scope, spending
-from . import attest, runs, scan
+from . import access, attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
+
+log = logging.getLogger("amemo.maintenance")
 
 RULES_VERSION = "2026-12-04"
 TIMEOUT = 20 * 60
@@ -79,6 +84,8 @@ REASONS = {
     "linker_incomplete": "The reviewer did not run because the linker run did not finish.",
     "policy_changed": "The pass stopped because its authorization changed.",
     "runner_error": "The pass stopped on an internal error.",
+    "cloud_record": "A record of a cloud crystal is changed there; Catalyst leaves it as it is.",
+    "not_written": "The database did not take it; it is not tried again.",
 }
 
 
@@ -245,8 +252,10 @@ def _argv(executors, client: str, model: str, prompt: str, workdir: Path, amemo:
 def _seal(conn, store, run) -> None:
     with runs.run_operation(conn, run):
         row = runs.get(conn, run)
-        store.complete_run(conn, runs.RunPrincipal(run_id=row["id"], role=row["role"], agent=f"model:{row['client']}",
-                                                   model=row["observed_model"], model_source=row["model_source"]))
+    # after that transaction: every verdict has its own, so that one which falls takes none of the others back and
+    # leaves its mark (runs.failed_before)
+    store.complete_run(conn, runs.RunPrincipal(run_id=row["id"], role=row["role"], agent=f"model:{row['client']}",
+                                               model=row["observed_model"], model_source=row["model_source"]))
 
 
 def _idle(conn, run, res) -> bool:
@@ -512,6 +521,11 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
                          semantic_ok=semantic_ok, scheduled=scheduled, holder=holder, begin=begin)
     except (api.Forbidden, api.Conflict):
         return _finish(conn, {"result": "failed", "reasons": ["policy_changed"]}, record=False)
+    except psycopg.errors.RaiseException:
+        # The guard of a cloud crystal refused a write that belongs to no single item (runs.apply_review meets those).
+        # The journal says so and keeps the place; any other error falls.
+        log.exception("the pass stopped: the database refused a write")
+        return _finish(conn, {"result": "failed", "reasons": ["runner_error"]})
 
 
 def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder, begin):
