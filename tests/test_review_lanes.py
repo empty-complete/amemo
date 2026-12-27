@@ -111,11 +111,12 @@ def test_only_an_own_always_of_the_person_is_a_question(code, rules, risk, quest
     assert (plan.risk, plan.question) == (risk, question)
 
 
-def test_a_record_written_before_its_file_is_compared_when_the_file_comes(kb, store, docs):
+def before_its_file(kb, store, docs, *, paths=()) -> tuple:
+    """Запись о файле, которого здесь ещё нет: (байты файла, объект, ревизия, now — итог сверки, статус, дорожка)."""
     raw = f"# Узел\n\n## Кронштейн\n\n{QUOTE}.\n".encode()
     digest, oid = "sha256:" + hashlib.sha256(raw).hexdigest(), uuid7()
     objects.adopt(kb, store, {"id": str(oid), "kind": "file", "original_name": "заметка.md",
-                              "media_type": "text/markdown", "logical_paths": [],
+                              "media_type": "text/markdown", "logical_paths": list(paths),
                               "versions": [{"n": 1, "digest": digest, "size": len(raw),
                                             "recorded_at": "2026-01-01T00:00:00+00:00"}]}, files={}, agent=PERSON)
     body = atom("@a", sources=[{**source_md(None, QUOTE), "object": f"obj:{oid}", "object_version": 1,
@@ -128,12 +129,43 @@ def test_a_record_written_before_its_file_is_compared_when_the_file_comes(kb, st
                           "WHERE a.id = %s AND ri.state = 'queued'", (rec["record_id"],)).fetchone()
 
     assert now() == ("no_file", "draft", "quiet")
+    return raw, oid, rec["revision_id"], now
+
+
+def test_a_record_written_before_its_file_is_compared_when_the_file_comes(kb, store, docs):
+    raw, _, revision, now = before_its_file(kb, store, docs)
     (docs / NOTE).write_bytes(raw)
-    objects.ingest(kb, store, docs, NOTE, agent=PERSON)
+    digest = objects.ingest(kb, store, docs, NOTE, agent=PERSON).digest
     assert now() == ("ok", "draft", "catalyst")
     # скан: файл здесь был, а текст прочитали только теперь
-    kb.execute("UPDATE source SET verdict = 'no_text' WHERE atom_revision_id = %s", (rec["revision_id"],))
+    kb.execute("UPDATE source SET verdict = 'no_text' WHERE atom_revision_id = %s", (revision,))
     moved.arrived(kb, store, digest)
     assert now()[0] == "no_text"
     moved.arrived(kb, store, digest, read=True)
+    assert now() == ("ok", "draft", "catalyst")
+
+
+def test_a_file_the_look_finds_at_its_known_path_is_compared(kb, store, docs):
+    raw, oid, _, now = before_its_file(kb, store, docs, paths=[NOTE])
+    (docs / NOTE).write_bytes(raw)
+    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+    assert moved.look_by_path(kb, store, oid, 1, digest, len(raw), agent=PERSON) == "there"
+    assert now() == ("ok", "draft", "catalyst")
+
+
+def test_the_bytes_of_a_known_file_that_come_as_an_attachment_are_compared(kb, store, docs, tmp_path):
+    raw, oid, _, now = before_its_file(kb, store, docs)
+    outside = tmp_path / "вложение.md"
+    outside.write_bytes(raw)
+    assert objects.store_file(kb, store, outside, outside.name, agent=PERSON).object_id == oid
+    assert now() == ("ok", "draft", "catalyst")
+
+
+def test_a_known_file_moved_onto_the_place_of_another_is_compared(kb, store, docs):
+    raw, _, _, now = before_its_file(kb, store, docs)
+    (docs / NOTE).write_text("# Другая заметка\n", encoding="utf-8")
+    other = objects.ingest(kb, store, docs, NOTE, agent=PERSON)
+    assert now()[0] == "no_file"
+    (docs / NOTE).write_bytes(raw)
+    assert moved.new_version(kb, store, other.object_id, docs / NOTE, agent=PERSON) is None
     assert now() == ("ok", "draft", "catalyst")

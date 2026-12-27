@@ -515,6 +515,13 @@ def arrived(conn: psycopg.Connection, store: ObjectStore, digest: str | None, *,
 def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID, file: Path, *,
                 agent: str) -> int | None:
     """Новая версия объекта из file (тот же путь, другие байты). Номер новой версии или None — такие байты уже есть."""
+    n, digest = _new_version(conn, store, object_id, file, agent=agent)
+    arrived(conn, store, digest)                 # bytes known before too: until now they may have been only named here
+    return n
+
+
+def _new_version(conn, store: ObjectStore, object_id: uuid.UUID, file: Path, *, agent: str) -> tuple[int | None, str]:
+    """new_version до сверки записей: (номер новой версии или None, отпечаток)."""
     digest, st, got = objects._read_once(Path(file))
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -523,7 +530,7 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
                            (object_id, digest)).fetchone()
         if row is not None:
             places.note(conn, object_id, row[0], Path(file), added_by=agent, at=at, st=st)
-            return None
+            return None, digest
         # these bytes are another known personal file moved or renamed onto this path, not an edit of this one: the
         # place goes to that file, this object's place is marked gone (note) and _not_found looks for it
         other = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s AND NOT "
@@ -532,7 +539,7 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
                              (digest, object_id)).fetchone()
         if other is not None:
             places.note(conn, other[0], other[1], Path(file), added_by=agent, at=at, st=st)
-            return None
+            return None, digest
         old = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (object_id,)).fetchone()[0]
         n = old + 1
         conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
@@ -543,8 +550,7 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         if got is not None and got is not objects._NOT_READ:
             objects._keep_text(conn, digest, got, at)
         questions(conn, object_id, old, n, got, agent=agent, at=at)
-    arrived(conn, store, digest)
-    return n
+    return n, digest
 
 
 def questions(conn: psycopg.Connection, object_id: uuid.UUID, old: int, n: int, got, *, agent: str, at) -> None:
@@ -627,6 +633,7 @@ def look_by_path(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.U
     if file is not None:
         with conn.transaction():
             places.note(conn, object_id, n, file, added_by=agent, at=objects._lock(conn))
+        arrived(conn, store, digest)                 # its path was known before the file: records may name it already
         return "there"
     row = conn.execute("SELECT op.path FROM object_path op WHERE op.object_id = %s ORDER BY op.added_at DESC, op.path "
                        "LIMIT 1", (object_id,)).fetchone()

@@ -996,7 +996,14 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
     """Файл не из папки документов (вложение перенесённой заметки, amemo.migrate) → объект и версия, без пути
     в object_path: путь чужой папки не должен стать ключом пути документов. Такое содержимое (digest) уже есть — та
     же версия (created False); иначе новый объект с одной версией и копией в хранилище. Блокировка и порядок — как у
-    ingest."""
+    ingest; записи, которые цитировали файл раньше, тоже сверяются с ним (moved.arrived)."""
+    from . import moved
+    version = _store_file(conn, store, file, name, agent=agent)
+    moved.arrived(conn, store, version.digest)
+    return version
+
+
+def _store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, agent: str) -> Version:
     _require_autocommit(conn)
     _check_agent(agent)
     name = _nfc(PurePosixPath(_clean(name)).name) or "file"
