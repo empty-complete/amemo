@@ -28,8 +28,9 @@ const initial: SpeechSettings = {
   language: "auto",
   runtime: true,
   downloading: null,
+  download: null,
   failure: null,
-  models: [{ id: model, label: "Whisper Tiny", installed: true, size_mb: 78 }],
+  models: [{ id: model, label: "Whisper Tiny", name: null, installed: true, size_mb: 78 }],
 };
 const originalMedia = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
 function device(getUserMedia: () => Promise<unknown>) {

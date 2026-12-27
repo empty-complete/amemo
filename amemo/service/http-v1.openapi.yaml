@@ -1466,14 +1466,48 @@ paths:
     post:
       tags: [speech]
       operationId: downloadSpeechModel
-      summary: Download a multilingual CTranslate2 Whisper model from a public Hugging Face model repository (owner)
+      summary: Download a multilingual CTranslate2 Whisper model from Hugging Face or a GitHub release in the background; its progress is in download, a refusal in failure (owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [model], properties: { model: { type: string, description: "An id of models, or link of SpeechModelFacts: exactly the files that were shown" } } }
+      responses:
+        "202": { description: Download accepted, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /speech/models/check:
+    post:
+      tags: [speech]
+      operationId: checkSpeechModel
+      summary: "The facts of a model by its link, asked from the open interface of huggingface.co or github.com; nothing is downloaded (owner). Refusals: 422 speech_model_id (not a link of these sites), speech_model_ggml, speech_model_original, speech_model_english, speech_model_file (file: the missing one), speech_model_closed, speech_model_many (several models: a link to one folder is needed), speech_model_none; 404 speech_page_missing; 409 speech_no_space (needed, free: bytes); 503 speech_offline, speech_site_failed"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [link], properties: { link: { type: string, description: "author/model, or an address of huggingface.co, hf.co or github.com" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechModelFacts" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /speech/models/cancel:
+    post:
+      tags: [speech]
+      operationId: cancelSpeechDownload
+      summary: Stop the download and remove what it brought; without a download nothing changes (owner)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /speech/models/remove:
+    post:
+      tags: [speech]
+      operationId: removeSpeechModel
+      summary: "Remove a downloaded model from the computer (owner). 409 speech_model_chosen: another model is chosen first; 409 speech_busy: it works now"
       requestBody:
         required: true
         content:
           application/json:
             schema: { type: object, required: [model], properties: { model: { type: string } } }
       responses:
-        "202": { description: Download accepted, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /speech/transcribe:
     post:
@@ -9442,22 +9476,57 @@ components:
         config: { type: string, description: "The settings file written" }
     SpeechSettings:
       type: object
-      required: [model, language, runtime, models, downloading, failure]
+      required: [model, language, runtime, models, downloading, download, failure]
       properties:
-        model: { type: [string, "null"] }
+        model: { type: [string, "null"], description: "The chosen model, while it is on the computer" }
         language: { type: string, enum: [auto, ru, en] }
         runtime: { type: boolean }
-        downloading: { type: [string, "null"] }
+        downloading: { type: [string, "null"], description: "The id of download" }
+        download:
+          type: [object, "null"]
+          required: [model, label, phase, bytes, total]
+          properties:
+            model: { type: string }
+            label: { type: string }
+            phase: { type: string, enum: [checking, downloading, unpacking, testing] }
+            bytes: { type: integer }
+            total: { type: [integer, "null"], description: "null: the size is not known yet (checking)" }
         failure:
           type: [object, "null"]
-          required: [model, code]
-          properties: { model: { type: string }, code: { type: string } }
+          description: "Why the last download did not end well: code as of the check of a link, or speech_download_damaged, speech_download_failed, speech_model_incompatible (the test start failed), speech_runtime_missing"
+          required: [model, label, code]
+          properties:
+            model: { type: string }
+            label: { type: string }
+            code: { type: string }
+            file: { type: string, description: "speech_model_file: the missing file" }
+            needed: { type: integer, description: "speech_no_space: bytes" }
+            free: { type: integer, description: "speech_no_space: bytes" }
         models:
           type: array
           items:
             type: object
-            required: [id, label, size_mb, installed]
-            properties: { id: { type: string }, label: { type: string }, size_mb: { type: [integer, "null"] }, installed: { type: boolean } }
+            required: [id, label, name, size_mb, installed]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              name: { type: [string, "null"], enum: [fast, normal, exact, null], description: "One of the three models amemo offers; null: another model on the computer" }
+              size_mb: { type: integer, description: "Of a downloaded model: measured on the disk" }
+              installed: { type: boolean }
+    SpeechModelFacts:
+      type: object
+      required: [id, link, label, bytes, license, languages, russian, free, heavy, installed]
+      properties:
+        id: { type: string }
+        link: { type: string, description: "The model as POST /speech/models takes it" }
+        label: { type: string }
+        bytes: { type: integer, description: "To download" }
+        license: { type: [string, "null"], description: "null: the author named none" }
+        languages: { type: array, items: { type: string }, description: "As the page lists them; empty: it lists none" }
+        russian: { type: boolean, description: "Russian is in the list" }
+        free: { type: integer, description: "Free bytes on the disk" }
+        heavy: { type: boolean, description: "The model needs about as much memory as is free now, or more" }
+        installed: { type: boolean }
     LangString:
       type: object
       description: "Текст на нескольких языках (LangString схемы v1): нужен хотя бы один из слотов ru, en"
