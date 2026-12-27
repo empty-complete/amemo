@@ -199,7 +199,7 @@ def available(root, login, receipts):
                 receipt["missing"] = True
 
 
-def budget(documents):
+def budget(documents, *, room=None):
     """Round robin, always a prefix of each document. One oversized page cannot starve the next file."""
     left = TEXT
     active = list(documents)
@@ -207,13 +207,16 @@ def budget(documents):
         again = []
         for doc in active:
             page = doc["pages"][doc["read"]]
-            if len(page["text"]) > left:
+            size = len(json.dumps(page, ensure_ascii=False).encode()) + 2 if room is not None else 0
+            if len(page["text"]) > left or (room is not None and size > room):
                 if not doc["read"]:
                     raise chat.ChatError(422, "page_too_long", "the first pages exceed the text limit")
                 continue
+            if room is not None:
+                room -= size
             left -= len(page["text"])
             doc["read"] += 1
-            if doc["read"] < doc["total"]:
+            if doc["read"] < len(doc["pages"]):
                 again.append(doc)
         active = again
     for doc in documents:

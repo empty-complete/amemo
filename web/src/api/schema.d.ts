@@ -8815,6 +8815,8 @@ export interface components {
             confirm?: boolean;
             sources: components["schemas"]["DialogueSource"][];
             drafts?: string[];
+            /** @description Local text uploads for a question about selected records. */
+            files?: string[];
             documents?: {
                 /** Format: uuid */
                 object: string;
@@ -8858,6 +8860,7 @@ export interface components {
             items: {
                 message: string;
                 job: components["schemas"]["CatalystJob"];
+                files?: components["schemas"]["ChatAttachment"][];
                 /**
                  * Format: date-time
                  * @description When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at

@@ -221,7 +221,7 @@ def pinned_rules(conn, crystal):
 
 def resolve(conn, owner, context, *, allow_empty=False):
     if not {"scope", "message", "sources"} <= set(context) or set(context) - {
-            "scope", "message", "sources", "drafts", "documents", "mentions", "edges", "ui_language"}:
+            "scope", "message", "sources", "drafts", "documents", "mentions", "edges", "ui_language", "files"}:
         raise Refused("invalid_context")
     message, sources = context["message"], context["sources"]
     if (not isinstance(message, str) or not 1 <= len(message.strip()) <= 4000 or private.marked(message)
@@ -379,6 +379,10 @@ def register(registry, *, connections=tariffs.candidates):
         # a file read in part, cut inside a page or without text says so in one line of the answer
         if any(r["pages"] < r["total"] or r["total"] == 0 or r.get("cut") for r in envelope.inputs.get("read") or []):
             value["read"] = envelope.inputs["read"]
+        for doc in envelope.inputs.get("attached_files", ()):
+            if doc["read"] < doc["total"]:
+                value.setdefault("read", []).append({"name": doc["name"], "pages": doc["read"],
+                                                     "total": doc["total"], "cut": False})
         # so does a record sent only in part (fit)
         if envelope.inputs.get("cut"):
             value["cut"] = envelope.inputs["cut"]

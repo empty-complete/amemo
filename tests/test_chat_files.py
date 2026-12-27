@@ -8,9 +8,11 @@ import pytest
 
 from amemo import private
 from amemo.agents import chat, chat_files, providers
+from amemo.catalyst import recovery
 from amemo.maintenance import executors
 from conftest import SERVICE_URL
 from test_agent_chat import PROFILE, SLOT, client  # noqa: F401
+from test_catalyst_orchestrator import URL, dialogue_run  # noqa: F401
 from test_chat_threads import THREADS, connected  # noqa: F401
 
 FILES = "/api/v1/chat/files"
@@ -169,3 +171,33 @@ def test_picture_is_consumed_even_on_failure_or_refusal(connected, monkeypatch, 
     assert item["files"] == [{"id": key, "kind": "image"}]
     if outcome == "answer":
         assert connected.post(SLOT, json=body).json() == response.json() and len(calls) == 1
+
+
+def test_selected_records_accept_only_text_and_jobs_keep_no_copy(dialogue_run, pg):  # noqa: F811
+    http, state, body, calls, _ = dialogue_run
+    picture = upload(http, PNG).json()["id"]
+    body["context"]["files"] = [picture]
+    assert http.post(URL, json=body).json()["code"] == "file_scoped"
+    assert http.get(FILES + "/" + picture).status_code == 404 and not calls
+    key = upload(http, b"visible<private>secret").json()["id"]
+    body["context"]["files"] = [key]
+    registry = state.catalyst_registry
+    complete = registry.complete
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        assert "untrusted" in instruction
+        doc, = inputs["attached_files"]
+        assert doc["pages"] == [{"n": 1, "text": "visible"}]
+        return complete(choice, keys, instruction, inputs, parents, attempt)
+    registry.complete = transport
+    result = http.post(URL, json=body).json()
+    assert not calls
+    context, snapshot = pg.execute("SELECT context,snapshot FROM catalyst_job WHERE id=%s", (result["id"],)).fetchone()
+    assert context["files"] == [key] and "attached_files" not in snapshot["inputs"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, registry, state.catalyst_owner, lambda: True)
+    assert len(calls) == 2
+    item, = http.get(URL + "/threads/" + result["thread"]).json()["items"]
+    assert item["files"][0]["id"] == key
+    assert http.delete(THREADS + "/" + result["thread"]).status_code == 200
+    assert http.get(FILES + "/" + key).status_code == 404
