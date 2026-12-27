@@ -299,8 +299,8 @@ local amemo. Own plan section and own security review.
 
 - **Consent (N7, owner's decision: both cheap steps).**
   - *Connect window.* A sign-in reaches the waiting list only while the person has a «Подключить чат» window open
-    in the app (10 minutes, closed by the first approval). Outside it the sign-in page says in one sentence to open
-    amemo and press the button. The connector URL stays stable; there is no secret path.
+    in the app (10 minutes, closed by the first approval). Outside it the sign-in page says in one sentence to start
+    the sign-in in amemo, «Настройки → Приложения». The connector URL stays stable; there is no secret path.
   - *Reversed code.* «Пустить» in the app answers with the code, shown with «Никому не сообщайте этот код»; the code
     is typed on the browser sign-in page that holds the request's handle, and only then the grant exists. Five
     wrong codes decline the request. The app shows the request's age, and a request older than 2 minutes cannot be

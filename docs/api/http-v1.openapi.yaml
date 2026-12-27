@@ -6818,7 +6818,7 @@ paths:
     post:
       tags: [cloud]
       operationId: openCloudConnectWindow
-      summary: "«Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page asks the person to press the button. Only the person"
+      summary: "«Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
         default: { $ref: "#/components/responses/Problem" }

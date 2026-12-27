@@ -6564,7 +6564,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page asks the person to press the button. Only the person */
+        /** «Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person */
         post: operations["openCloudConnectWindow"];
         delete?: never;
         options?: never;
