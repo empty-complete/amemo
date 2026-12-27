@@ -352,7 +352,8 @@ a.pill:hover {
   gap: var(--s-lg);
   margin-top: var(--s-xl);
 }
-.widget h2 {
+/* the name of a part. A heading of a text shown in it (a Markdown file) keeps the look of .prose */
+.widget h2:not(:where(.prose *)) {
   display: flex;
   align-items: center;
   gap: var(--s-xs);

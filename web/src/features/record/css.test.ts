@@ -15,3 +15,9 @@ test("страница с текстом записи сама берёт его
   ])
     expect(src(f), f).toMatch(/^import "[./]+(?:record\/)?record\.css";$/m);
 });
+
+test("название части и слова окна не задают вид тексту внутри них", () => {
+  expect(src("record/record.css")).toContain("\n.widget h2:not(:where(.prose *)) {");
+  for (const tag of ["h2", "p"])
+    expect(src("write/write.css")).toContain(`\n.modal__in ${tag}:not(:where(.prose *)) {`);
+});

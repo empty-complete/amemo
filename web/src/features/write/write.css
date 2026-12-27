@@ -489,7 +489,8 @@ body:has(.editor__foot--stick) .undo-stack {
   padding: var(--s-lg);
   outline: none;
 }
-.modal__in h2 {
+/* the words of the window itself: a text shown in it (a Markdown file) keeps the look of .prose */
+.modal__in h2:not(:where(.prose *)) {
   margin: 0;
   font-size: var(--t-section);
 }
@@ -506,7 +507,7 @@ body:has(.editor__foot--stick) .undo-stack {
   gap: var(--s-2xs);
   font-size: var(--t-label);
 }
-.modal__in p {
+.modal__in p:not(:where(.prose *)) {
   margin: 0;
   color: var(--ink-2);
   font-size: var(--t-label);
