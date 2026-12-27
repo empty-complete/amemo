@@ -27,7 +27,7 @@
     "card_gone": "Pass Card not shown",
     "card": {
       "title": "Pass Card",
-      "tip": "Change your details any time. The same key signs them again, number and picture stay. Others get them when they connect.",
+      "tip": "Change it any time: the key, number and picture stay. Others get it when they connect.",
       "only_you": "Only you see it",
       "unsigned": "Not signed",
       "seen_in": "Seen in: {{crystals}}",
