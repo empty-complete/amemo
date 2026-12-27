@@ -1,7 +1,7 @@
 """Визитка (net-12; спецификация «Люди», раздел «Визитка»): подпись ключом человека, правила полей, номер по дню,
 победа большего `n`, порог. Проверки без базы — проверка визитки; с базой — что лежит в people_card."""
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -79,6 +79,17 @@ def test_fields_go_together_as_the_rules_say():
     assert verdict == "fits" and fields["gone"] and fields["name"] is None
     pointer = people.sign_own(PAIR, ID, n=N + 2, today=TODAY, now=keys.key_id(OTHER.public()))
     assert people.judge_card(pointer, PAIR.public(), today=TODAY)[1]["now_id"] == keys.key_id(OTHER.public())
+
+
+@pytest.mark.parametrize("days,old", [(364, False), (365, False), (366, True)])
+def test_only_a_card_with_a_text_grows_too_old(days, old):
+    n = 10_000
+    today = people.card_day(n) + timedelta(days=days)
+
+    def fields(**kw):
+        return people.judge_card(people.sign_own(PAIR, ID, n=n, today=today, **kw), PAIR.public(), today=today)[1]
+    assert people.aged(fields(name="Анна"), today) is old
+    assert not people.aged(fields(now=OTHER.id()), today) and not people.aged(fields(gone=True), today)
 
 
 def test_the_larger_n_wins_and_a_threshold_holds_older_versions(kb):
@@ -258,8 +269,6 @@ def test_an_id_accepted_later_still_belongs_to_the_one_who_presented_it_first(kb
 def test_a_card_named_by_another_crystal_never_replaces_the_known_one_by_date(kb):
     """signatures-3: кристалл A назвал id X человека раньше, кристалл B позже назвал свой Z и дал визитку Z с датой
     завтра. На странице — визитка X; визитка Z — отдельно, «по словам: B»."""
-    from datetime import timedelta
-
     from amemo import crystals
     from test_person_keys import Who
     uid = uuid.uuid4()
@@ -389,8 +398,6 @@ def test_show_makes_no_second_key_when_a_server_already_names_an_id_of_this_pers
 def test_a_card_set_aside_for_its_date_is_checked_again_at_the_next_exchange(kb, monkeypatch):
     """signatures-6: часы отстают на три дня — визитка отложена; часы поправили — следующий обмен проверяет
     отложенные первым шагом и кладёт её, отложенной она больше не числится."""
-    from datetime import timedelta
-
     from amemo import ids, people_net
     from test_person_keys import Who
     remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
@@ -647,8 +654,6 @@ def test_the_press_of_the_card_answers_with_what_the_server_of_a_crystal_in_brie
 def test_a_known_person_s_card_set_aside_keeps_its_seven_days(kb, monkeypatch):
     """repairs-net-6: Anna's card has been known for a month (row read 30 days ago); her new version is set aside
     for its date. The next exchange, still with the slow clock, keeps it aside; once the clock is right it is taken."""
-    from datetime import timedelta
-
     from amemo import ids, people_net
     from test_person_keys import Who
     remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
@@ -730,6 +735,38 @@ def test_the_server_takes_the_pointer_of_a_replaced_id_and_not_its_card(kb, worl
     assert people_net.take(kb, member, {"cards": cards, "mine": mine}, crystal=crystal)["results"] == \
         ["kept", "other", "kept"]
     assert pointer["signed"] in [c["signed"] for c in people_net.listing(kb, after=0, limit=100)["cards"]]
+
+
+def test_a_pointer_and_a_revocation_older_than_a_year_are_still_taken_and_passed_on(kb, world, monkeypatch):
+    """The former secret is not kept, so a pointer cannot be signed again: the server, a reader and «Передавать» take it
+    at any age, as a revocation. A card with a text of the same day is refused."""
+    from amemo import ids, people_net, sync_docs
+    from test_person_keys import Who
+    crystal, n = sync_docs.team_crystal(kb), 10_000
+    today = people.card_day(n) + timedelta(days=400)
+    boris, member = _member(kb, world)
+    old, far, plain = Who(45), Who(46), Who(47)
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, %s, %s, 'replaced', "
+               "'put', %s)", (member.person, crystal, old.id, boris.id))
+    mine, brought = _own(old, n=n, now=boris.id), _own(far, n=n, now=Who(48).id)
+    text = _own(plain, n=n)
+    body = {"cards": [mine, _own(boris, n=n, gone=True), brought, text], "mine": [boris.id, old.id]}
+    assert people_net.take(kb, member, body, crystal=crystal, today=today)["results"] == \
+        ["kept", "kept", "kept", "bad"]
+    people.keep_card(kb, text, plain.pair.public(), people.judge_card(text, plain.pair.public(), today=today)[1])
+    kb.execute("UPDATE people_card SET got_at = now() - interval '8 days'")
+    there = {c["id"] for c in people_net.candidates(kb, ids.uuid7(), [], today=today)}
+    assert there == {old.id, boris.id, far.id}
+
+    class Later(date):
+        @classmethod
+        def today(cls):
+            return today
+    monkeypatch.setattr(people_net, "date", Later)
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    assert [people_net._take_home(kb, remote, env, page=0) for env in (mine, brought, text)] == [1, 1, 0]
 
 
 @pytest.mark.parametrize("role", ["member", "reader"])

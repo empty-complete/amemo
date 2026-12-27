@@ -886,6 +886,12 @@ def judge_card(envelope, public: bytes, *, today: date | None = None) -> tuple[s
     return "fits", fields
 
 
+def aged(fields: dict, today: date) -> bool:
+    """Визитка старше года не берётся. Отзыв и указатель берутся и позже: в них нет текста, а подписать указатель
+    заново нечем — прежний секрет не хранится."""
+    return not fields["gone"] and fields["now_id"] is None and fields["at"] < today - timedelta(days=YEAR)
+
+
 def newer(n: int, signed: str, than_n: int | None, than_signed: str | None) -> bool:
     """Побеждает больший `n`; при равном — больший SHA-256 строки signed."""
     if than_n is None:

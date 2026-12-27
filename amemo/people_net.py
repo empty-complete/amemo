@@ -230,7 +230,7 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     if public is None:
         return "bad"
     verdict, checked = people.judge_card(env, public, today=today)
-    if verdict != "fits" or checked["at"] < today - timedelta(days=people.YEAR):
+    if verdict != "fits" or people.aged(checked, today):
         return "bad"                      # отложенного сервер не хранит: день впереди — тоже bad
     with conn.transaction():
         got = people.keep_card(conn, env, public, checked, own=acts)
@@ -272,7 +272,7 @@ def _take_brought(conn, env, claim, uid: uuid.UUID, today: date) -> str:
         if row is None:
             return "later"                # отзыв — только визитке, которая здесь есть или была
     else:
-        if fields["at"] < today - timedelta(days=people.YEAR):
+        if people.aged(fields, today):
             return "bad"
         if row is not None and row[1] is not None and row[3]:
             return "later"                # новая версия чужой визитки — не чаще раза в 7 дней
@@ -646,7 +646,7 @@ def _take_home(conn, remote, env, *, page: int, verdict: list | None = None) -> 
         return 0
     if judged != "fits":
         return 0
-    if fields["at"] < date.today() - timedelta(days=people.YEAR) and not fields["gone"]:
+    if people.aged(fields, date.today()):
         return 0
     _keep_losing_text(conn, kid, env, fields)
     people.keep_card(conn, env, public, fields, source=remote.id)
@@ -827,8 +827,8 @@ def _server_note(conn, remote_id, **values) -> dict:
 
 def candidates(conn, remote_id, own: list[str], *, today: date | None = None) -> list[dict]:
     """Что нести на этот сервер: отзывы — первыми; дальше до 50 визиток, которых там нет, не больше 13 от одного
-    источника; только лежащие здесь 7 дней или есть на двух моих серверах, не старше 365 дней. Свою и своих прежних
-    id amemo не несёт, убранных мной — тоже."""
+    источника; только лежащие здесь 7 дней или есть на двух моих серверах, не старше 365 дней (указатель — любой,
+    people.aged). Свою и своих прежних id amemo не несёт, убранных мной — тоже."""
     import random
 
     today = today or date.today()
@@ -837,7 +837,8 @@ def candidates(conn, remote_id, own: list[str], *, today: date | None = None) ->
         "WHERE c.signed IS NOT NULL AND NOT (c.id = ANY(%(own)s::text[])) "
         "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND n.removed_at IS NOT NULL) "
         "AND NOT EXISTS (SELECT 1 FROM people_there t WHERE t.remote = %(r)s AND t.id = c.id AND t.n >= c.n) "
-        "AND (c.gone OR (c.at >= %(year)s AND (c.got_at <= now() - make_interval(days => %(days)s) "
+        "AND (c.gone OR ((c.at >= %(year)s OR c.now_id IS NOT NULL) "
+        "AND (c.got_at <= now() - make_interval(days => %(days)s) "
         "OR (SELECT count(*) FROM people_there t WHERE t.id = c.id AND t.n = c.n AND t.aside IS NULL) >= 2)))",
         {"own": own, "r": remote_id, "year": today - timedelta(days=people.YEAR),
          "days": limits.BRING_AFTER_DAYS}).fetchall()
