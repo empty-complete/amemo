@@ -197,7 +197,7 @@ export function SourcePicker({
                 close();
               }}
             >
-              {t("pick.done")}
+              {t("pick.add")}
             </button>
           </Fold>
           <div className="pick__find">
@@ -453,7 +453,7 @@ export function SourcePicker({
         )}
         {obj && (
           <Button className="pillbtn" onPress={done} isDisabled={!version}>
-            {t("pick.done")}
+            {t("pick.add")}
           </Button>
         )}
       </WindowFoot>

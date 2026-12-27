@@ -215,7 +215,7 @@ test("запись по шаблону пакета с источником-та
   await to.dispatchEvent("pointerenter");
   await to.dispatchEvent("pointerup", { bubbles: true });
   await expect(page.getByRole("textbox", { name: "Диапазон" })).toHaveValue(/^B\d+:C\d+$/);
-  await page.getByRole("button", { name: "Готово" }).click();
+  await dlg.getByRole("button", { name: "Добавить", exact: true }).click();
   await expect(page.getByRole("region", { name: "Источники" })).toContainText("Наблюдения_ноябрь.xlsx");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);
@@ -231,7 +231,7 @@ test("неверная цитата — замечание уровня 2 у и�
   const dlg = page.getByRole("dialog", { name: "Источник" });
   await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();
   await dlg.getByRole("textbox", { name: /Цитата/ }).fill("Погрешность ±2 % во всём диапазоне");
-  await dlg.getByRole("button", { name: "Готово" }).click();
+  await dlg.getByRole("button", { name: "Добавить", exact: true }).click();
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);
   const alert = page.getByRole("alert").filter({ hasText: "Цитаты на странице нет" });
