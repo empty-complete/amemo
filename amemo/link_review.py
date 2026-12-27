@@ -567,14 +567,14 @@ def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dic
     records._require_autocommit(conn)
     with runs.run_operation(conn, run.run_id):
         _seal(conn, run, evidence)
-    counts = {"published": 0, "rejected": 0, "deferred": 0, "countered": 0, "void": {}}
+    counts = {"published": 0, "rejected": 0, "deferred": 0, "countered": 0, "void": {}, "waiting": {}}
     for row in _ready(conn, run.run_id):
         result = runs.apply_review(conn, row, _apply, read_run, _put_aside)
         if result is None:
             continue
-        if result.startswith("void:"):
-            reason = result[5:]
-            counts["void"][reason] = counts["void"].get(reason, 0) + 1
+        kind, _, reason = result.partition(":")
+        if reason:
+            counts[kind][reason] = counts[kind].get(reason, 0) + 1
         else:
             counts[result] += 1
     return counts
@@ -594,7 +594,8 @@ def _put_aside(conn, review_id, reason: str) -> None:
 
 
 def _apply(conn, review_id, read_run: Callable) -> str | None:
-    """Apply or void one staged verdict; returns the counter key, void:<reason>, or None if already done."""
+    """Apply or void one staged verdict; returns the counter key, void:<reason>, waiting:<reason> when the verdict stays
+    for the next pass, or None if already done."""
     with conn.cursor(row_factory=dict_row) as cur:
         ends = cur.execute("SELECT p.id, p.src_atom, p.dst_atom FROM link_proposal p "
                            "JOIN link_review r ON r.proposal_id=p.id "
@@ -662,6 +663,8 @@ def _apply(conn, review_id, read_run: Callable) -> str | None:
         return void(published, pending=published)
     if published == "cloud_record":
         return never(published)
+    if published == "not_answered":
+        return "waiting:" + published
     link_id, created = published
     conn.execute("UPDATE link_proposal SET state = 'published', link_id = %s, link_created = %s WHERE id = %s",
                  (link_id, created, p["id"]))
@@ -714,8 +717,9 @@ def _retire(conn, link_id, *, agent: str, reason: str) -> None:
 def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | str:
     """Make exactly one active link for the proposal: keep a manual one, retire any machine one, insert ours. Returns
     (link id, whether we made it), or the reason why there is none: cloud_record — it may not start in either record,
-    external_link — another program's link stands there. The ends of a proposal of a symmetric relation are stored in
-    order; its link starts where Catalyst may write it (link_start).
+    external_link — another program's link stands there, not_answered — the record it starts in is on its way to the
+    server (_on_its_way). The ends of a proposal of a symmetric relation are stored in order; its link starts where
+    Catalyst may write it (link_start).
 
     A link that starts in a record of a cloud crystal is made here and leaves with the next exchange, as Catalyst of
     this member (sync.queue_units, identity.on_server); the server checks it like any other. What stands there already
@@ -734,6 +738,8 @@ def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | str:
                              f"AND state='published' AND {visible_proposal()} FOR UPDATE", (existing[0],)).fetchone()
         if existing[1] != PUBLISHER or not owned:
             return "external_link"
+    if _on_its_way(conn, ends[0]):
+        return "not_answered"
     link_id = uuid7()
     with _writing(conn, ends[0]):
         if existing is not None:
@@ -751,6 +757,14 @@ def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | str:
                 raise
             return existing[0], False                     # a person wrote the same link a moment ago
     return link_id, True
+
+
+def _on_its_way(conn, record: uuid.UUID) -> bool:
+    """The record has left for the server of its cloud crystal and the answer has not come: until it does, the guard of
+    the copy (0059) takes nothing of this record, a link that starts there either."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM atom a JOIN remote r ON r.crystal = a.crystal JOIN sync_outbox o "
+        "ON o.remote = r.id WHERE a.id = %s AND o.state = 'sent' AND a.id = ANY(o.records))", (record,)).fetchone()[0]
 
 
 def _writing(conn, start: uuid.UUID):

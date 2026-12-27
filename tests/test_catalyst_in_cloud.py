@@ -7,7 +7,7 @@ from amemo import enrichment, identity, link_review, rights, sync, sync_docs
 from amemo.catalyst import credits, done, scope
 from amemo.maintenance import runs, scan
 from test_enrichment import accept, classify, head, linker, reviewer, seal
-from test_link_review import end, running, seal_both, staged_accept
+from test_link_review import end, proposal_state, running, seal_both, staged_accept
 from test_maintenance_scan import linker as reading
 from test_program_names import CLAUDE, by_program, rid, writers
 
@@ -36,13 +36,19 @@ def shared(two) -> tuple:
     return mine, theirs
 
 
-def linked(conn, src, dst):
-    """A link of Catalyst the whole way: offered by one run, accepted by another, written when both are over."""
+def checked(conn, src, dst) -> tuple:
+    """A link offered by one run and accepted by another: (the proposal, the two runs)."""
     lnk, rev = running(conn, "linker"), running(conn)
     pid = link_review.propose(conn, principal=lnk, rel="refines", src=end(conn, f"atm:{src}", "место"),
                               dst=end(conn, f"atm:{dst}", "место"), reason="one habit explains the other",
                               rules_version="linking/1")["proposal_id"]
     staged_accept(conn, pid, rev)
+    return pid, lnk, rev
+
+
+def linked(conn, src, dst):
+    """A link of Catalyst the whole way: checked, and written when both runs are over."""
+    pid, lnk, rev = checked(conn, src, dst)
     assert seal_both(conn, lnk, rev)["published"] == 1
     return conn.execute("SELECT link_id FROM link_proposal WHERE id = %s", (pid,)).fetchone()[0]
 
@@ -75,6 +81,25 @@ def test_his_link_is_made_there_and_taken_back_there_when_its_text_changes(two):
     with scope.operation(a.conn, runs.owner(), service=True):
         assert (link_review.take_back(a.conn), link_review.take_back(a.conn)) == (1, 0)
     assert ended(server, link) and ended(a.conn, link)
+
+
+def test_a_link_from_a_record_on_its_way_waits_for_the_answer(two):
+    a, server = two["a"], two["server"]
+    mine, _ = shared(two)
+    let(a)
+    fresh = rid(a.write(note("Новое место для закладки")))
+    a.transport.drop_answer = 1
+    with pytest.raises(sync.SyncError):
+        sync.push(a.conn, "team", a.transport)
+    pid, lnk, rev = checked(a.conn, fresh, mine)
+    assert seal_both(a.conn, lnk, rev)["waiting"] == {"not_answered": 1}
+    assert proposal_state(a.conn, pid)[0] == "pending"
+    a.exchange()
+    seal_both(a.conn, lnk, rev)                              # as the next pass does with a verdict that is still there
+    state, _, link, _ = proposal_state(a.conn, pid)
+    assert state == "published"
+    a.exchange()
+    assert server.execute("SELECT agent FROM link WHERE id = %s", (link,)).fetchone() == (KEEPER,)
 
 
 def test_what_he_did_there_is_in_the_list_and_goes_back_with_a_connection(two):
