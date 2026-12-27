@@ -245,10 +245,11 @@
 | `room.open` | `moved` (текст продолжен в новом документе), `try` (на какой заход ответ), `room`, `key`, `record`, `base {id, n}`, `version`, `payload`, `slot`, `links`, `people`, `dirty`, `left []` | вошедшему: всё состояние |
 | `room.change` | `room`, `from`, `updates [{by, changes \| set}]` | всем в комнате |
 | `room.at` | `room`, `by`, `pos {anchor, head, version}` | курсор; не хранится |
+| `room.set` | `room`, `key`, `value`, `version`, `from` | поле формы получило значение |
 | `room.people` | `room`, `people [{conn, uid, name, colour, hold []}]` | вход, выход, занятое поле |
 | `room.link` | `room`, `label`, `ref` | выбрана ссылка `[[…]]` |
 | `room.revision` | `room`, `base {id, n}`, `by {uid, name, agent?, model?, effort?}`, `doubled`, `left []`, `from`, `updates` | ревизия извне объединена; `left` — названия полей, где осталось значение комнаты |
-| `room.saved` | `room`, `revision {id, n}`, `version`, `by {uid, name}`, `with []` | общий текст записан |
+| `room.saved` | `room`, `revision {id, n}`, `version`, `written`, `by {uid, name}`, `with []` | общий текст записан; `written` — шаг комнаты, чей текст попал в ревизию: у кого всё своё не новее, тот выходит без вопроса |
 | `room.end` | `room`, `reason`: `reader`, `retired`, `stopped` | комната закрыта человеку или всем |
 | `look` | — | в `sync_log` новая строка: обменяться сейчас. О новой заявке события нет |
 | `end` | `reason`: `revoked`, `behind`, `stopped` | поток закрывается |
@@ -270,6 +271,7 @@
 | `room.change` | `room`, `version`, `updates`, `pos?` | 200 `{version}`; 409 `behind`, `held`; 422 `bad_change`, `private_mark`, `local_ref` |
 | `room.freeze` | `room`, `version`, `updates` | 200 `{version, base, with [], touched, unknown}`; отказы как у `room.change` |
 | `room.at` | `room`, `pos` или `hold []` | 204; 409 `held {by}` |
+| `room.set` | `room`, `key`, `value`, `seen` (последний шаг комнаты, который видел редактор) | 204; 409 `held`, `field_moved` (после `seen` поле изменил другой: сначала взять его значение) |
 | `room.link` | `room`, `label`, `ref` | 204 |
 | `room.leave` | `room` | 204 |
 
