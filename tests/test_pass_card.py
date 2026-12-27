@@ -331,6 +331,24 @@ def test_a_removal_that_waits_goes_as_a_revocation_also_after_a_new_signature(kb
     assert server.revoked == [False, True, False]
 
 
+def test_a_removal_that_waits_stays_a_revocation_when_the_card_is_shown_in_another_crystal(kb, me, monkeypatch):
+    """«Убрать» без связи, а потом «Показать» только в другом кристалле: первый сервер получает отзыв, а не токен."""
+    from amemo import keyfile, people_net
+    monkeypatch.setattr(keyfile, "works", lambda: True)
+    lab, kitchen, server = _remote(kb), _remote(kb, "kitchen"), _Server()
+    remote = type("R", (), {"id": uuid.UUID(lab), "name": "lab"})()
+    state = {"features": ["keys", "people"], "key_sets": [keys.SET], "people": 0}
+    for where in (lab, kitchen):
+        people.save_draft(kb, me, {"about": "раз", "where": [where]})
+        people.show(kb, None, me, "Анна", OPEN)
+        if where == lab:
+            people_net.exchange(kb, remote, server, state)
+            people.remove_own(kb, None, me, "Анна")
+    people_net.exchange(kb, remote, server, state)
+    assert (server.brought, server.revoked) == ([ID, ID], [False, True])
+    assert {c["remote"]: c["want"] for c in people.mine(kb, me, "Анна")["crystals"]} == {lab: False, kitchen: True}
+
+
 @pytest.mark.parametrize("road", ["show", "a member brings it"])
 def test_a_base_that_became_a_server_does_not_list_the_card_of_its_owner_that_was_not_shown(kb, me, world, road):
     """Третья дорога: список сервера отдал бы визитку каждому участнику. Не отдаёт ни её, ни указатель прежнего id на

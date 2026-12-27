@@ -1125,8 +1125,9 @@ def _kept_gone(conn, kid: str | None) -> dict:
 
 
 def _keep_leaving(conn, kid: str) -> None:
-    """«Убрать» ещё ждёт связи, а новая подпись (sign) встаёт на место отзыва: он лежит отдельно, пока обмен его не
-    отнесёт (people_net._take_off). Иначе сервер убрал бы визитку токеном, а копии у других остались бы."""
+    """«Убрать» ещё ждёт связи, а новая подпись (sign, show в другом кристалле) встаёт на место отзыва: он лежит
+    отдельно, пока обмен его не отнесёт (people_net._take_off). Иначе сервер убрал бы визитку токеном, а копии у других
+    остались бы."""
     from . import people_net
 
     row = conn.execute("SELECT signed, sig, public, proof FROM people_card c WHERE id = %s AND gone "
@@ -1403,6 +1404,7 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
         kid = fields["id"]
     with conn.transaction():
         if not same:
+            _keep_leaving(conn, kid)
             keep_card(conn, envelope, pair.public(), fields)
             _gone_ready(conn, pair, kid, fields["n"])
         reveal(conn, kid)

@@ -769,7 +769,7 @@ def _take_off(conn, remote, kid: str, transport, *, lies: bool) -> int | None:
         "ON c.id = t.id AND c.signed IS NOT NULL AND c.gone AND t.result = 'remove' WHERE t.remote = %s "
         "AND NOT t.want AND t.result IN ('remove', 'unshow') ORDER BY t.id", (remote.id,)).fetchall()
     signed = {r[0]: envelope_of(r[1], r[2], r[3], r[0], r[4]) for r in rows if r[1] is not None}
-    leaving = people.leaving(conn)          # на месте отзыва уже новая подпись, которую ещё не показали
+    leaving = people.leaving(conn)          # на месте отзыва уже новая подпись: здесь её не показывали
     signed |= {r[0]: leaving["card"] for r in rows if r[1] is None and r[5] == "remove" and r[0] == leaving.get("id")}
     done = 0
     if len(signed) < len(rows) and not lies:
