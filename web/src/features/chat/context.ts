@@ -1,6 +1,6 @@
 import { auth } from "../../api/auth";
 import type { components } from "../../api/schema";
-import { WIKI, wikiParts } from "../../ui/textMarks";
+import { selectedWords, WIKI, wikiParts } from "../../ui/textMarks";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
@@ -80,10 +80,7 @@ export function renderedRange(root: HTMLElement, text: string, selection: Select
   if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
-  // the word of a callout without a title is drawn, not written: it has no place in the text
-  const drawn = range.cloneContents();
-  for (const word of drawn.querySelectorAll("[data-drawn]")) word.remove();
-  const quote = drawn.textContent ?? "";
+  const quote = selectedWords(range);
   if (!quote) return null;
   let from: number;
   if (root.textContent === text || root.textContent === text + "\n") {

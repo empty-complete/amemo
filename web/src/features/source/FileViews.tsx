@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
+import { selectedWords } from "../../ui/textMarks";
 import { renderMarkdown } from "../record/markdown";
 import { markQuote, scrollWithin } from "./mark";
 import { TextFragment } from "./TextFragment";
@@ -22,9 +23,15 @@ export function SelectQuote({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: выделение мышью; с клавиатуры цитата вводится полем рядом
     <div
-      onMouseUp={() => {
-        const text = window.getSelection()?.toString().replace(/\s+/g, " ").trim();
-        if (text && onQuote) onQuote(text);
+      onMouseUp={(e) => {
+        const selection = window.getSelection();
+        if (!selection?.rangeCount || !onQuote) return;
+        // слова, которое нарисовала выноска, в файле нет; прочие файлы делит на абзацы сам браузер
+        const words = e.currentTarget.querySelector("[data-drawn]")
+          ? selectedWords(selection.getRangeAt(0))
+          : selection.toString();
+        const text = words.replace(/\s+/g, " ").trim();
+        if (text) onQuote(text);
       }}
     >
       {children}

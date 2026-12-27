@@ -64,6 +64,19 @@ export function parseCallout(line: string) {
   return { look: known?.look ?? ("note" as const), fold, lead, title, mark: line.length - title.length };
 }
 
+/** Написанные слова нарисованного куска: слово выноски без заголовка (data-drawn) страница добавила сама. */
+export function writtenWords(piece: DocumentFragment | HTMLElement) {
+  for (const word of piece.querySelectorAll("[data-drawn]")) word.remove();
+  return piece.textContent ?? "";
+}
+
+/** Написанные слова выделенного: их ищут в тексте записи и в файле. */
+export function selectedWords(range: Range) {
+  const place = range.commonAncestorContainer;
+  const box = place instanceof Element ? place : place.parentElement;
+  return box?.closest("[data-drawn]") ? "" : writtenWords(range.cloneContents());
+}
+
 /** Единицы, которые стоят в одной строке со своим числом. */
 export const UNITS = (
   "мкм мм см дм км м кг мг кН кПа МПа ГПа Па кВт МВт Вт кВ мВ мА Ом кГц Гц дБА дБ мин руб " +

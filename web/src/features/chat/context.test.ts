@@ -88,6 +88,7 @@ it("finds the place of drawn words in the stored text", async () => {
   // the word of a head without a title is drawn, not written
   const callout = "> [!tip]-\n> Смазать **7** роликов";
   expect(await drawnOver(callout, "Совет", "роликов")).toBe("Смазать **7** роликов");
+  expect(await drawnOver("> [!tip]\n> Совет один", "Совет")).toBeNull();
   expect(await drawnOver("**5** м и `5` м", "5")).toBeNull();
 });
 
