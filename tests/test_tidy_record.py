@@ -35,8 +35,8 @@ def press(client, rev, **body):
 def test_the_press_changes_the_layout_and_nothing_else(start, kb):
     rev = put(kb, status="needs_review")
     with kb.transaction():
-        review.insert_item(kb, "atom", rev.record_id, rev.revision_id, "semantic", details={}, agent=BOT,
-                           at=records._now())
+        review.insert_item(kb, "atom", rev.record_id, rev.revision_id, "semantic", changeset_id=None, details={},
+                           agent=BOT, at=records._now())
     was = head(kb, rev)[1]
     client = start(person=True)
     got = contract.check(press(client, rev, n=1), PATH, "post")

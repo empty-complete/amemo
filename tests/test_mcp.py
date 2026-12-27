@@ -273,8 +273,9 @@ def test_submit_judges_how_a_record_is_written(env, kb):
                 {"target": "atom", "payload": fact(body={"ru": "Нужно:\n• анкер\n• плита"})}])
             assert not err, done
     sync(main)
-    assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_current").fetchall() == [
-        ("Нужно:\n\n- анкер\n- плита",)]
+    # у цитируемого файла появилась и своя карточка
+    assert kb.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE payload->>'kind' = 'fact'"
+                      ).fetchall() == [("Нужно:\n\n- анкер\n- плита",)]
 
 
 def test_person_agent_is_refused(env, kb, run):
