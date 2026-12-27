@@ -348,3 +348,24 @@ def test_the_card_is_signed_through_the_service_with_a_window_of_its_own(start, 
     assert contract.check(person.get(f"{V1}/identity"), "/identity", "get")["key"]["state"] == "open"
     problem(person.post(f"{V1}{path}", json={"window": w}), 403, "window", path, "post")
     assert start().post(f"{V1}{path}", json={"window": w}).status_code == 403
+
+
+def test_the_signature_is_checked_again_for_the_page_of_one_person(start, kb):
+    """«Подпись верна» — ответ проверки при этом запросе: подпись в базе испорчена — verified ложно. В списке людей
+    подписей нет."""
+    import contract
+    from test_keyfile import window
+    from test_service_write import V1
+    person = start(person=True)
+    own = person.post(f"{V1}/people/me/sign", json={"window": window(person, "card")}).json()["card"]
+    assert own["verified"] is True and len(keys.unb64url(own["sig"])) == keys.SIG_SIZE
+    page = f"{V1}/people/{person.get(f'{V1}/identity').json()['uid']}"
+
+    def seals() -> list[tuple]:
+        both = (contract.check(person.get(page), "/people/{who}", "get"),
+                contract.check(person.get(f"{V1}/people/me"), "/people/me", "get"))
+        return [(answer["card"]["sig"], answer["card"]["verified"]) for answer in both]
+    assert seals() == [(own["sig"], True)] * 2
+    kb.execute("UPDATE people_card SET sig = set_byte(sig, 9, get_byte(sig, 9) # 1)")
+    assert [right for _, right in seals()] == [False, False]
+    assert '"sig"' not in person.get(f"{V1}/people").text

@@ -9749,6 +9749,8 @@ components:
                 link: { type: [string, "null"] }
                 at: { type: [string, "null"], format: date }
                 gone: { type: boolean }
+                sig: { type: string, description: "The signature of this card (base64url): the pattern on the card is drawn from it" }
+                verified: { type: boolean, description: "The signature was checked on this computer for this answer and is right" }
         crystals:
           type: array
           items:
@@ -9908,6 +9910,8 @@ components:
                     link: { type: [string, "null"] }
                     at: { type: [string, "null"], format: date }
                     gone: { type: boolean }
+                    sig: { type: string, description: "The signature of this card (base64url): the pattern on the card is drawn from it" }
+                    verified: { type: boolean, description: "The signature was checked on this computer for this answer and is right" }
                     by: { type: [string, "null"], description: "The crystal that named the id of this card («по словам: …»)" }
                     others:
                       type: array

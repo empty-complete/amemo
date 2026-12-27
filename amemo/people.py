@@ -539,7 +539,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
             "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met, me),
             "same_id": _same_id(conn, uid, everyone), "signed": _signed(conn, uid),
-            "card": _card_view(card),
+            "card": {**_card_view(card), **_sealed(conn, card["id"])} if card else None,
             "claim": None if p["who"] == me else _claim(conn, p, everyone, met, [i["id"] for i in ids]),
             "claims": _claims_on(conn, [i["id"] for i in ids], p)}
 
@@ -600,14 +600,26 @@ def _claims_on(conn, ids: list[str], p: dict) -> int:
 CARD_VIEW = ("id", "name", "about", *MORE, "at", "gone", "by")
 
 
-def _card_view(card: dict | None) -> dict | None:
+def _card_view(card: dict) -> dict:
     """The card of the page: its text, the crystal that named its id (by), and the cards of other ids (others)."""
-    if not card:
-        return None
     out = {k: card[k] for k in CARD_VIEW}
     if card.get("others"):
         out["others"] = [{k: c[k] for k in CARD_VIEW} for c in card["others"]]
     return out
+
+
+def _sealed(conn, kid: str) -> dict:
+    """{sig, verified}: подпись визитки (из неё — узор на карточке) и сошлась ли она здесь сейчас. Проверка идёт при
+    каждом чтении одного человека: «Подпись верна» — её ответ, а не память о том, как визитку приняли."""
+    from . import keyfile, keys
+
+    row = conn.execute("SELECT signed, sig, public FROM people_card WHERE id = %s AND signed IS NOT NULL",
+                       (kid,)).fetchone()
+    if row is None:
+        return {}
+    envelope = {"signed": row[0], "sig": keys.b64url(bytes(row[1]))}
+    return {"sig": envelope["sig"], "verified": bool(
+        keyfile.works() and judge_card(envelope, bytes(row[2]))[0] in ("fits", "aside"))}
 
 
 def _signed(conn, uid: str) -> dict | None:
@@ -1073,7 +1085,7 @@ def mine(conn: psycopg.Connection, uid: str, name: str | None) -> dict:
     row = conn.execute("SELECT name, about, at, gone, signed FROM people_card WHERE id = %s AND signed IS NOT NULL "
                        "AND now_id IS NULL", (kid,)).fetchone() if kid else None
     card = {"name": row[0], "about": row[1], **more(row[4]), "at": row[2].isoformat() if row[2] else None,
-            "gone": row[3]} if row else None
+            "gone": row[3], **_sealed(conn, kid)} if row else None
     note = conn.execute("SELECT coalesce(apart, '{}') FROM people_note WHERE who = %s", (uid,)).fetchone()
     apart = set(note[0]) if note else set()
     before = []

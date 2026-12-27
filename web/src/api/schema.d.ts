@@ -9329,6 +9329,10 @@ export interface components {
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
+                /** @description The signature of this card (base64url): the pattern on the card is drawn from it */
+                sig?: string;
+                /** @description The signature was checked on this computer for this answer and is right */
+                verified?: boolean;
             };
             crystals: {
                 /** Format: uuid */
@@ -9473,6 +9477,10 @@ export interface components {
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
+                /** @description The signature of this card (base64url): the pattern on the card is drawn from it */
+                sig?: string;
+                /** @description The signature was checked on this computer for this answer and is right */
+                verified?: boolean;
                 /** @description The crystal that named the id of this card («по словам: …») */
                 by?: string | null;
                 /** @description signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date */
