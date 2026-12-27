@@ -58,9 +58,10 @@ symmetric relation is turned round for that, a directed one that would start the
 
 `pending_reason` while waiting: `run_incomplete` (a run has no finished runner record), `same_run` (the proposal and
 its review came from one run), `reviewer_unavailable` (no review ran), `access_changed` (an end is no longer readable
-by the run), `external_link` (the link of another program stands there: no model is asked again while it does). Only with `independent_review` on: `model_unattested` (a model could not be observed for one run) and
-`same_model` (both runs used the same exact model or model family). Verdicts are `accept`, `reject` and `counter`; a
-verdict is immutable and takes effect only at the gate. Waiting never creates an owner task.
+by the run), `external_link` (the link of another program stands there: no model is asked again while it does). Only
+with `independent_review` on: `model_unattested` (a model could not be observed for one run) and `same_model` (both
+runs used the same exact model or model family). Verdicts are `accept`, `reject` and `counter`; a verdict is immutable
+and takes effect only at the gate. Waiting never creates an owner task.
 
 **Routes.** `GET/POST /link-proposals`, `GET /link-proposals/{id}`, `POST /link-proposals/{id}/resolve`,
 `POST /link-proposals/{id}/release`, `POST /link-reviews/claim`, `GET /link-changes` are for the one-run
