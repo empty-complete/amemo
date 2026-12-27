@@ -2329,6 +2329,7 @@
     "consent": "While on, Catalyst remembers and uses observations about you."
   },
   "keeper": {
+    "login_command": "Run in a terminal:",
     "title": "Catalyst",
     "provider": "Provider",
     "model": "Model",

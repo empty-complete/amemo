@@ -266,16 +266,19 @@ test("the sign-in window can be opened a second time without waiting for a poll"
     keeper("offline", "auth_required"),
     http.post("/api/v1/chat/providers/claude/login", () => {
       asked++;
-      return HttpResponse.json({ opened: true, command: "claude /login" });
+      return HttpResponse.json({ opened: asked === 1, command: "claude /login" });
     }),
   );
   const { bar: footer } = await bar();
   await user.click(await within(footer).findByText("Sign-in needed"));
-  const button = await screen.findByRole("button", { name: "Sign in" });
+  const win = within(await screen.findByRole("dialog"));
+  const button = win.getByRole("button", { name: "Sign in" });
   await user.click(button);
-  await screen.findByText("Finish signing in in the open window");
+  await win.findByText("Finish signing in in the open window");
   await user.click(button);
-  await waitFor(() => expect(asked).toBe(2));
+  const code = await win.findByText("claude /login", { selector: "code" });
+  expect(code.parentElement).toHaveTextContent("Run in a terminal: claude /login");
+  expect(asked).toBe(2);
 });
 
 test("pause stops the pass and Run resumes it, without closing the window", async () => {

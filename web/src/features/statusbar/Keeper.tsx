@@ -137,14 +137,18 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const last = useLastPass(person, open && owner && !working && !problem, finished);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [finish, setFinish] = useState("");
+  const [finish, setFinish] = useState<{ opened: boolean; command: string }>();
+  const command = problem === "signin" && finish && !finish.opened ? finish.command : null;
   useEffect(() => {
-    if (!open || problem !== "signin") setFinish("");
+    if (!open || problem !== "signin") setFinish(undefined);
     if (!open) setFailed(false);
     if (open && !problem && result) seenJob(result.id);
   }, [open, problem, result]);
   const line = () => {
-    if (problem === "signin") return finish || t("statusbar.asks_signin", { name });
+    if (problem === "signin") {
+      if (command) return `${t("keeper.login_command")} ${command}`;
+      return finish?.opened ? t("statusbar.finish_signin") : t("statusbar.asks_signin", { name });
+    }
     if (problem === "failed") {
       if (!reason) return t("statusbar.failed");
       if (reason.includes("timeout")) return t("statusbar.timeout", { name });
@@ -184,8 +188,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     setFailed(false);
     try {
       if (problem === "signin") {
-        const answer = await login.mutateAsync(id);
-        setFinish(answer.opened ? t("statusbar.finish_signin") : answer.command);
+        setFinish(await login.mutateAsync(id));
       } else if (error || offline) {
         if (session.isError || !session.data) await session.refetch({ throwOnError: true });
         else await query.refetch({ throwOnError: true });
@@ -236,7 +239,13 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
               <CatalystCrystal state={state()} level={crystal.level} size={40} decorative />
               <div>
                 <h3>{title}</h3>
-                {text && <p>{text}</p>}
+                {command ? (
+                  <p>
+                    {t("keeper.login_command")} <code>{command}</code>
+                  </p>
+                ) : (
+                  text && <p>{text}</p>
+                )}
                 {failed && <p role="alert">{t("statusbar.again")}</p>}
                 <div className="small__buttons">
                   {!problem && (
