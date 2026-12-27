@@ -52,11 +52,18 @@
   overflow: auto;
   border-radius: var(--radius);
 }
+/* the button above the page takes its own row: only the page scrolls, not the view around it */
+.srcpanel__view:has(> .srcpanel__as-text + .pdf) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
 /* in a low window a long quote does not squeeze the view to a strip: the view keeps its height, the panel scrolls */
 .srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview)) {
-  grid-template-rows: auto minmax(17rem, 1fr) auto;
+  grid-template-rows: auto minmax(19rem, 1fr) auto;
 }
-.srcpanel:has(> .srcpanel__view > :is(.textfrag, .mdfile, .sheet)) {
+/* .tabs: the sheets of a table */
+.srcpanel:has(> .srcpanel__view > :is(.textfrag, .mdfile, .tabs)) {
   grid-template-rows: auto minmax(10rem, 1fr) auto;
 }
 .srcpanel__foot {
@@ -372,8 +379,8 @@ blockquote.quote {
 }
 /* на узком экране панель стоит под записью: у документа своя высота, листается внутри */
 @media (max-width: 64rem) {
-  .side .srcpanel .pdf:not([data-full]) {
-    height: 70dvh;
+  .side .srcpanel .pdf:not([data-full], [data-empty]) {
+    height: calc(70dvh - 2.25rem);
   }
 }
 
