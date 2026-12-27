@@ -42,7 +42,7 @@
     "@tanstack/react-virtual": "^3.14.26",
     "3d-force-graph": "^1.80.2",
     "docx-preview": "0.4.1",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.2",
     "force-graph": "^1.52.0",
     "i18next": "^26.7.2",
     "katex": "^0.19.1",
@@ -82,7 +82,7 @@
     "size-limit": "^14.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.9",
-    "vite": "^8.3.6",
+    "vite": "^8.4.6",
     "vitest": "^5.1.0",
     "yaml": "^2.9.1"
   }
