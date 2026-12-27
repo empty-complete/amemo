@@ -71,7 +71,8 @@ and takes effect only at the gate. Waiting never creates an owner task.
 waiting proposals rest: no reader shows or counts them and no reviewer gets them (`link_review.shown_sql`,
 `in_use_sql`). Nothing is retired by it, so they are there again with the record, unless the text of an end changed
 meanwhile. A publication neither asks about the other end of a resting link nor sends it: it stays at home. A record
-that another one replaced (`superseded`) does not keep them.
+that another one replaced (`superseded`) does not keep them. 0.1.0a19 retired the links instead: `POST /records/back`
+gives such a decision a new link (`link_review.revive`) while both texts are the reviewed ones.
 
 **Routes.** `GET/POST /link-proposals`, `GET /link-proposals/{id}`, `POST /link-proposals/{id}/resolve`,
 `POST /link-proposals/{id}/release`, `POST /link-reviews/claim`, `GET /link-changes` are for the one-run

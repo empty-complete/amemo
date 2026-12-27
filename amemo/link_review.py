@@ -829,6 +829,40 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
     return {"stale": len(rows), "hidden": hidden}
 
 
+def revive(conn, atom: uuid.UUID) -> int:
+    """amemo 0.1.0a19 retired a published machine link when an end of it went out of use, and the same proposal is never
+    made twice. The record is in use again: a decision about the very texts that stand now gets a new link, since a
+    retired row never comes back. In the caller's transaction; the number of new links."""
+    params = {"atom": atom, "publisher": PUBLISHER, "replaced": REPLACED}
+    retired = ("FROM link_proposal p JOIN link l ON l.id = p.link_id WHERE %(atom)s IN (p.src_atom, p.dst_atom) "
+               "AND p.state = 'stale' AND p.pending_reason = 'stale_revision' AND p.link_created "
+               "AND l.agent = %(publisher)s AND l.retired_at IS NOT NULL")
+    ends = [r[0] for r in conn.execute(f"SELECT DISTINCT unnest(ARRAY[p.src_atom, p.dst_atom]) {retired}", params)]
+    if not ends:
+        return 0
+    _lock_atoms(conn, *ends)                              # no edit lands between the check and the publication
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            f"SELECT p.id, p.rel, p.src_atom, p.dst_atom, p.link_id {retired} AND {in_use_sql('p')} "
+            f"AND {visible_proposal()} AND NOT {_OUTDATED} ORDER BY p.id FOR UPDATE OF p", params).fetchall()
+    made = 0
+    for p in rows:
+        symmetric = p["rel"] in SYMMETRIC
+        if _vetoed(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric) or _active_link(
+                conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric):
+            continue
+        published = _publish(conn, p)
+        if isinstance(published, str):                    # the link would start in a record of a cloud crystal
+            continue
+        link_id, created = published
+        conn.execute("UPDATE link_proposal SET state = 'published', pending_reason = NULL, link_id = %s, "
+                     "link_created = %s WHERE id = %s", (link_id, created, p["id"]))
+        conn.execute("UPDATE link_review SET link_id = %s WHERE proposal_id = %s AND link_id = %s "
+                     "AND outcome = 'applied'", (link_id, p["id"], p["link_id"]))
+        made += 1
+    return made
+
+
 _WORD = re.compile(r"\S+\s*|\s+")
 
 

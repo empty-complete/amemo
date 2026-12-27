@@ -657,6 +657,33 @@ def test_links_and_proposals_of_a_record_out_of_use_rest_and_are_back_with_it(kb
     assert proposal_state(kb, pid)[:2] == ("stale", "stale_revision")
 
 
+@pytest.mark.parametrize("meanwhile", ["nothing", "edited", "withdrawn"])
+def test_a_link_that_a19_retired_with_its_record_is_back_as_a_new_one(kb, pair, published, meanwhile):
+    """0.1.0a19 retired the link when an end went out of use. «Вернуть» gives the decision a new one while both texts
+    are the reviewed ones and the owner did not withdraw the relation."""
+    from amemo import away
+
+    pid, link_id = published
+    q, a = pair
+    assert away.put_away(kb, [a], agent=OWNER)["done"] == [a]
+    with kb.transaction():
+        link_review._retire(kb, link_id, agent=link_review.PUBLISHER, reason="as 0.1.0a19 did")
+        kb.execute("UPDATE link_proposal SET pending_reason = 'stale_revision' WHERE id = %s", (pid,))
+    assert active_links(kb) == [] and proposal_state(kb, pid)[:3] == ("stale", "stale_revision", link_id)
+    if meanwhile == "edited":
+        edit(kb, q, QUESTION + " И утром тоже.")
+    if meanwhile == "withdrawn":
+        link_review.withdraw(kb, owner=OWNER, rel="answers", src=a, dst=q, reason="не об этом")
+    assert away.bring_back(kb, [a], agent=OWNER)["done"] == [a]
+    if meanwhile != "nothing":
+        assert active_links(kb) == []
+        return
+    [(new, *link)] = active_links(kb)
+    assert new != link_id and link == ["answers", uuid.UUID(a[4:]), uuid.UUID(q[4:]), link_review.PUBLISHER]
+    assert proposal_state(kb, pid) == ("published", None, new, None) and review_rows(kb, pid)[0][4] == new
+    assert link_review.review_classes(kb) == {new: "accepted"}
+
+
 def test_background_sweep_catches_a_change_that_skipped_the_writer(kb, pair, published):
     """A status set outside records (an old client, a restore) is caught by the full sweep, not by a scoped one."""
     pid, link_id = published

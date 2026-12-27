@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 import psycopg
 
-from . import authorship, merges, records, review, visibility
+from . import authorship, link_review, merges, records, review, visibility
 from .ids import uuid7
 
 PUT_AWAY, BACK = "put away", "brought back"     # the reasons in status_log
@@ -204,6 +204,7 @@ def _bring_back(conn, record: uuid.UUID, *, agent: str) -> str | None:
         fell = status != before
         records.set_status_locked(conn, "atom", record, status, agent=agent, reason=BACK,
                                   at=max(records._now(), last), pending_body=True)
+    link_review.revive(conn, record)
     _ask_again(conn, record, since, fell=fell, agent=agent, at=_facts(conn, [record])[record].since)
     return None
 
