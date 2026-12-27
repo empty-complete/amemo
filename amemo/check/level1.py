@@ -146,8 +146,8 @@ class _Link:
     symmetric: bool
 
 
-def unknown_link(ref: str) -> str:
-    return f"No such record {ref}. Use amemo_search or leave plain words."
+def unknown_link(number: int) -> str:
+    return f"No such record: link {number} in this text. Use amemo_search or leave plain words."
 
 
 def _link_reader(conn, crystal=None, *, program=None):
@@ -537,21 +537,21 @@ class _Level1:
 
     def text_links(self, item: Prepared, before: dict | None) -> None:
         """Только добавленные ссылки, в том числе в тексте карточки и у Каталиста."""
-        kept = Counter((ref, words) for _, _, _, ref, words in textform.links(before or {}))
+        kept = Counter((link.ref, link.words) for link in textform.links(before or {}))
         added = []
-        for key, slot, at, ref, words in textform.links(item.payload):
-            if kept[ref, words]:
-                kept[ref, words] -= 1
-                if ref not in self.names:           # старый сервер мог оставить ссылку на @имя как есть
+        for link in textform.links(item.payload):
+            if kept[link.ref, link.words]:
+                kept[link.ref, link.words] -= 1
+                if link.ref not in self.names:      # старый сервер мог оставить ссылку на @имя как есть
                     continue
-            added.append((key, slot, at, ref))
+            added.append(link)
         if not added:
             return
         # Не preserving: разрешение сохранить старую ссылку в about не даёт права упомянуть её в новом тексте.
         with _link_reader(self.conn, item.crystal, program=self.agent or "") as allowed:
             targets = {}
             seen = set()
-            for ref in {ref for _, _, _, ref in added}:
+            for ref in {link.ref for link in added}:
                 if ref.startswith("@"):
                     node = self.node(ref)
                     if node is None or node.target != "atom":
@@ -578,12 +578,14 @@ class _Level1:
             seen.update(ref for ref, addr in targets.items() if addr in visible)
         others = {r for r in targets.keys() - seen if not r.startswith("@")}
         there = _cloud_links(self.conn, item.crystal, others, program=self.agent or "")
-        for key, slot, at, ref in added:
+        for link in added:
+            ref = link.ref
             if ref not in seen and ref not in there:
-                where = f"{item.label}: {key}.{slot}"
-                self.add("violation", "ref_unknown", where, unknown_link(ref), ref=ref, skill=writing.SKILL)
+                where = f"{item.label}: {link.field}.{link.slot}"
+                self.add("violation", "ref_unknown", where, unknown_link(link.number),
+                         link=link.number, skill=writing.SKILL)
             elif ref.startswith("@") or ref in there:
-                item.text_refs.setdefault((key, slot), []).append((at, ref, there.get(ref, ref)))
+                item.text_refs.setdefault((link.field, link.slot), []).append((link.at, ref, there.get(ref, ref)))
 
     def label_length(self, label: str, body: dict, said: Collection[tuple[str, str]] = ()) -> None:
         """Название — предмет записи, а не утверждение целиком: длиннее LABEL_MAX — замечание «сведения» (статус не

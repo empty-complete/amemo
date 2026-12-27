@@ -89,15 +89,16 @@ def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: It
 def _guarded_payload(payload, kept=None):
     """Без адресов проверяемых ссылок. Их подписи и все прочие упоминания UUID остаются под общей проверкой."""
     masked, refs, spans = dict(payload), [], {}
-    for key, slot, at, ref, words in textform.links(payload):
-        if not _REF_UUID.fullmatch(ref):
+    for link in textform.links(payload):
+        if not _REF_UUID.fullmatch(link.ref):
             continue
         if kept is not None:
-            if not kept[key, slot, ref, words]:
+            signature = (link.field, link.slot, link.ref, link.words)
+            if not kept[signature]:
                 continue
-            kept[key, slot, ref, words] -= 1
-        spans.setdefault((key, slot), []).append((at, at + len(ref)))
-        refs.append((key, slot, ref, words))
+            kept[signature] -= 1
+        spans.setdefault((link.field, link.slot), []).append((link.at, link.at + len(link.ref)))
+        refs.append(link)
     for (key, slot), addresses in spans.items():
         text = payload[key][slot]
         parts, last = [], 0
@@ -124,16 +125,16 @@ def submit_links(arguments):
 
 
 def check_submit_links(conn, arguments, links):
-    """После проверки record_id. В отказе только адрес и место из запроса, одинаково для чужого и отсутствующего."""
+    """После проверки record_id. В отказе только место ссылки, одинаково для чужого и отсутствующего."""
     if not links:
         return
     from .check import level1
     from .service import problems
 
-    visible = level1.visible_text_refs(conn, {ref for group in links.values() for _, _, ref, _ in group})
+    visible = level1.visible_text_refs(conn, {link.ref for group in links.values() for link in group})
     issues = []
     for i, refs in links.items():
-        if all(ref in visible for _, _, ref, _ in refs):
+        if all(link.ref in visible for link in refs):
             continue
         proposal = arguments["proposals"][i]
         kept = Counter()
@@ -150,17 +151,17 @@ def check_submit_links(conn, arguments, links):
                 "AND r.review_state <> 'declined' ORDER BY r.n = %s DESC, r.review_state = 'pending', r.n DESC LIMIT 1",
                 (rid, base)).fetchone()
             if row:
-                kept.update((ref, words) for _, _, _, ref, words in textform.links(row[0]))
+                kept.update((link.ref, link.words) for link in textform.links(row[0]))
         name = proposal["payload"].get("ref")
         label = name if isinstance(name, str) and level1.NAME.fullmatch(name) else f"proposals[{i}]"
-        for key, slot, ref, words in refs:
-            if ref in visible:
+        for link in refs:
+            if link.ref in visible:
                 continue
-            if kept[ref, words]:
-                kept[ref, words] -= 1
+            if kept[link.ref, link.words]:
+                kept[link.ref, link.words] -= 1
                 continue
-            issues.append({"code": "ref_unknown", "severity": "violation", "ref": label, "path": f"{key}.{slot}",
-                           "message": level1.unknown_link(ref)})
+            issues.append({"code": "ref_unknown", "severity": "violation", "ref": label,
+                           "path": f"{link.field}.{link.slot}", "message": level1.unknown_link(link.number)})
     if issues:
         raise problems.Problem(422, "check_rejected", "Check the links in the text.", issues=issues, warnings=[])
 
@@ -266,7 +267,7 @@ def keep_hidden(conn: psycopg.Connection, proposals):
             out.append(proposal)
             continue
         merged = dict(payload)
-        kept = Counter((key, slot, ref, words) for key, slot, _, ref, words in textform.links(payload))
+        kept = Counter((link.field, link.slot, link.ref, link.words) for link in textform.links(payload))
         guarded, _ = _guarded_payload(current, kept)
         for key, value in current.items():
             hidden = [item for item in value if _ids(item) & bad] if _ref_list(key, value) else []

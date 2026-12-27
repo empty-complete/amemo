@@ -1585,14 +1585,15 @@ def test_submit_reports_the_location_of_an_unreadable_text_link(svc, kb, target)
     if target == "denied":
         owner = svc.app.state.settings.agent
         rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="deny")
-    payload = {**BOILER[0]["payload"], "description": {"ru": rf"[[{ref}\|Г-4]]"}}
+    seen = _note(kb, "Visible station")
+    payload = {**BOILER[0]["payload"], "description": {"ru": rf"[[{seen}|Станция]]: [[{ref}\|Г-4]]"}}
     args = {"crystal": main, "proposals": [*BOILER, {"target": "atom", "payload": payload}]}
     answer = _tool(svc, token, sid, "amemo_submit", args)
     assert _refused(answer) == "check_rejected"
     assert answer["structuredContent"]["issues"] == [{
         "code": "ref_unknown", "severity": "violation", "ref": "proposals[1]", "path": "description.ru",
-        "message": f"No such record {ref}. Use amemo_search or leave plain words."}]
-    assert "Unlisted station" not in json.dumps(answer)
+        "message": "No such record: link 2 in this text. Use amemo_search or leave plain words."}]
+    assert ref[4:] not in json.dumps(answer) and "Unlisted station" not in json.dumps(answer)
     payload["aliases"] = [ref]
     assert _refused(_tool(svc, token, sid, "amemo_submit", args)) == "not_found"
 

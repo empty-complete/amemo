@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
+from typing import NamedTuple
 
 from . import lang
 
@@ -77,12 +78,21 @@ def link_spans(text: str):
             yield m.start(), m.end(), start, to, _nfc(words)
 
 
+class TextLink(NamedTuple):
+    field: str
+    slot: str
+    at: int
+    ref: str
+    words: str
+    number: int
+
+
 def links(payload: dict):
-    """Поле, язык, начало адреса, адрес и подпись ссылки на запись."""
+    """Номер ссылки в каждом тексте, до отбора новых и проверки адресов."""
     for field in FIELDS:
         for slot, text in lang.texts(payload.get(field)):
-            for _, _, at, to, words in link_spans(text):
-                yield field, slot, at, to, words
+            for number, (_, _, at, to, words) in enumerate(link_spans(text), 1):
+                yield TextLink(field, slot, at, to, words, number)
 
 
 def _near(units: list[str]) -> str:

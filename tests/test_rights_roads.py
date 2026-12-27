@@ -104,9 +104,10 @@ def test_text_links_use_the_programs_read_right_even_during_a_write(env, kb):
             for ref in (hidden, "atm:018f0000-0000-7000-8000-000000000001"):
                 err, body = await submit(ref)
                 assert err and body["code"] == "check_rejected"
-                assert body["issues"] == [{"code": "ref_unknown", "severity": "violation", "ref": "proposals[0]",
-                                           "path": "body.ru",
-                                           "message": f"No such record {ref}. Use amemo_search or leave plain words."}]
+                assert body["issues"] == [{
+                    "code": "ref_unknown", "severity": "violation", "ref": "proposals[0]", "path": "body.ru",
+                    "message": "No such record: link 1 in this text. Use amemo_search or leave plain words."}]
+                assert ref[4:] not in json.dumps(body)
                 assert str(shut) not in json.dumps(body) and "закрыта" not in json.dumps(body, ensure_ascii=False)
             err, body = await submit(seen)
             assert not err, body

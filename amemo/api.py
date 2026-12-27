@@ -4131,7 +4131,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             for i, proposal in enumerate(proposals):
                 payload = proposal.get("payload") if isinstance(proposal, dict) else None
                 if not agent.startswith("person:") and isinstance(payload, dict) and any(
-                        ref.startswith("@") for _, _, _, ref, _ in textform.links(payload)) and \
+                        link.ref.startswith("@") for link in textform.links(payload)) and \
                         not sync.server_has(conn, remote.crystal, "batch_text_links"):
                     raise BadRequest("This server needs the record first. Create it, then link it by its atm: id.")
                 for j, source in enumerate((payload or {}).get("sources") or []):

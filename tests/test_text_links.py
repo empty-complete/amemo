@@ -49,12 +49,13 @@ def test_an_unreadable_link_gets_the_same_refusal_as_a_missing_one(kb):
     with visibility.using([crystals.main_id(kb)], atoms=[root, hidden]):
         visibility.keep([part, hidden])
         for rid in (hidden, part, uuid7()):
-            text = rf"[[{ref(rid)}\|XR-4]]"
+            text = rf"[[{ref(root)}|Hall]]: [[{ref(rid)}\|XR-4]]"
             body = {**note(root, "Check"), "description": {"ru": text}}
             issues = [i for i in judge(kb, body).issues if i.code == "ref_unknown"]
-            message = f"No such record {ref(rid)}. Use amemo_search or leave plain words."
+            message = "No such record: link 2 in this text. Use amemo_search or leave plain words."
             assert [(i.severity, i.where, i.message) for i in issues] == [
                 ("violation", "items[0]: description.ru", message)]
+            assert str(rid) not in str(issues)
     main = crystals.main_id(kb)
     text = f"[[{ref(part)}|XR-4]]"
     rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), crystal=main, mode="deny")
@@ -98,6 +99,7 @@ def test_only_new_links_of_a_program_are_checked(kb):
         assert all(i.code != "ref_unknown" for i in report.issues)
     added = judge(kb, note(root, f"{missing} and {missing}"), rid=rid)
     assert [i.code for i in added.violations()] == ["ref_unknown"]
+    assert "link 2 in this text" in added.violations()[0].message
     kept = note(root, "[[@gate|Cafe\u0301]]")
     retained = judge(kb, {**kept, "body": {"en": "[[@gate|Cafe\u0301]] stays."}}, rid=write(kb, kept))
     assert not retained.has_violations()
@@ -122,7 +124,7 @@ def test_link_scanner_keeps_plain_mentions_code_and_formulas():
                "```[[@gate|G-4]]``` and $x +\n[[@gate|G-4]]$\n"
                "~~~md\n[[@gate|G-4]]\n~~~\n```\n[[@gate|G-4]]\n```\n$$\n[[@gate|G-4]]\n$$")
     text = literal + "\n\nCheck [[ @gate |G-4]]."
-    assert list(textform.links({"body": {"en": text}})) == [("body", "en", text.rindex("@gate"), "@gate", "G-4")]
+    assert list(textform.links({"body": {"en": text}})) == [("body", "en", text.rindex("@gate"), "@gate", "G-4", 1)]
     assert textform.link_words(text) == literal + "\n\nCheck G-4."
 
 
@@ -202,12 +204,12 @@ def test_missing_batch_link_is_refused_only_to_a_program(kb, store, docs):
     private = {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}, "scope": {"visibility": "private"}}
     report = Report()
     level1.check(kb, [Proposal("atom", payload), Proposal("atom", private)], [], report, agent=BOT, outside=True)
-    assert any(i.code == "ref_unknown" and i.details["ref"] == "@gate" for i in report.violations())
+    assert any(i.code == "ref_unknown" and i.details["link"] == 1 for i in report.violations())
     for who, received in [(BOT, False), (PERSON, False), (BOT, True)]:
         done = check.submit(kb, store, docs, [Proposal("atom", payload)], agent=who, outside=True, received=received)
         if who == BOT and not received:
             assert done.state == "rejected"
-            assert any(i["code"] == "ref_unknown" and i["details"]["ref"] == "@gate" for i in done.report["issues"])
+            assert any(i["code"] == "ref_unknown" and i["details"]["link"] == 1 for i in done.report["issues"])
         else:
             assert done.state == "approved", done.report
             row = kb.execute("SELECT payload FROM atom_revision WHERE id = %s", (done.records[0]["revision_id"],))
