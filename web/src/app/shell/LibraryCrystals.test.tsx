@@ -107,6 +107,18 @@ test("choosing a crystal in the tree is the choice of the screens, a folder is o
   expect(localStorage.getItem("amemo.crystal")).toBe(WORK);
 });
 
+test("the menu of a folder opens its list in the crystal of its branch", async () => {
+  threeCrystals();
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<Library />);
+  await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Работа»" }));
+  fireEvent.contextMenu(await link(/^Проекты 1$/));
+  await user.click(await screen.findByRole("menuitem", { name: "Открыть списком" }));
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ folder: "Проекты", crystal: WORK }),
+  );
+});
+
 test("creating a root folder reveals its main crystal without opening unrelated branches", async () => {
   threeCrystals();
   const user = userEvent.setup();
