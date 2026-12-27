@@ -1,3 +1,4 @@
+import { act, renderHook } from "@testing-library/react";
 import {
   draftKey,
   draftMark,
@@ -8,6 +9,7 @@ import {
   ownDraftKey,
   saveBeside,
   saveDraft,
+  useWaiting,
 } from "./drafts";
 import type { Draft } from "./proposal";
 
@@ -54,4 +56,22 @@ test("a text the full storage did not take lives in this window, and goes there 
   dropDraft(key);
   dropDraft(ownDraftKey(id));
   expect(leftDrafts()).toEqual([]);
+});
+
+test("the page of a record hears that a text waits, not each letter of it", () => {
+  const key = draftKey("edit", "atm:1");
+  let drawn = 0;
+  const { result } = renderHook(() => {
+    drawn += 1;
+    return useWaiting(key);
+  });
+  expect(result.current).toBe(false);
+  act(() => saveDraft(key, text("М")));
+  expect(result.current).toBe(true);
+  const before = drawn;
+  act(() => saveDraft(key, text("Ма")));
+  act(() => saveDraft(key, text("Мачта")));
+  expect(drawn).toBe(before);
+  act(() => dropDraft(key));
+  expect(result.current).toBe(false);
 });

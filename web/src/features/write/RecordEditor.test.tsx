@@ -6,7 +6,7 @@ import {
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { QueryClient } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -31,8 +31,12 @@ vi.mock("../source/PdfPage", () => ({ default: () => null }));
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
-afterEach(() => {
+// an editor left with a text in it sends it: nothing of it goes into the next test
+afterEach(async () => {
+  cleanup();
+  await act(async () => {});
   resetQueue();
+  window.localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -118,7 +122,7 @@ test("своя заметка правится: заголовок → нова�
   expect(
     await screen.findByRole("heading", { level: 1, name: "Проверить мачту после бури" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("версия 2")).toBeInTheDocument();
+  expect(await screen.findByText("версия 2")).toBeInTheDocument();
 });
 
 test("a #tag written in the body joins the tags in the pool's spelling; # completes from the pool", async () => {
@@ -212,6 +216,7 @@ test.each([
   try {
     await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
     await user.click(await screen.findByRole("button", { name: i18n.t("edit.edit") }));
+    await user.type(await screen.findByRole("textbox", { name: i18n.t("edit.title") }), " 2");
     await user.click(await screen.findByRole("button", { name: i18n.t("edit.save") }));
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
     const alert = await screen.findByRole("alert");

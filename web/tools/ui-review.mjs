@@ -3852,6 +3852,51 @@ const scenes = {
     await page.waitForTimeout(200);
     await shot(page, "115-access-ended", { strip: await box(strip) });
   },
+  // 116. a text typed over a stored record: the editor with its one button, the text in its place at once after the
+  // pencil, then the line of a text that waits, on the page and over the versions. Nothing goes to the service
+  async "116-typed-text"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/submit"),
+      (route) => route.abort(),
+    );
+    const at = (view) => `/ui/atom/${encodeURIComponent(ref)}?view=${view}`;
+    await open(page, at("human"));
+    await page.locator("h1").first().waitFor();
+    await page.keyboard.press("ControlOrMeta+e");
+    const typed = "Проверить крепление мачты и растяжки";
+    await page.getByRole("textbox", { name: t("edit.title") }).fill(typed);
+    await shot(page, "116-typed-editor", { foot: await box(page.locator(".editor__foot")) });
+    const draft = `amemo.draft:edit:${ref}`;
+    const text = await page.evaluate((key) => localStorage.getItem(key), draft);
+    await page.keyboard.press("ControlOrMeta+e");
+    await page.getByRole("heading", { level: 1, name: typed }).waitFor();
+    const toast = page.locator(".undo");
+    await toast.getByText(t("session.saved"), { exact: true }).waitFor();
+    await shot(page, "116-typed-saved");
+    await toast.getByRole("button", { name: t("write.undo") }).click();
+    await toast.getByText(t("session.undone"), { exact: true }).waitFor();
+    const line = page.locator(".sessline");
+    for (const [name, view, now] of [
+      ["held", "human", { state: "held" }],
+      ["refused", "human", { state: "refused", why: t("session.why.source") }],
+      ["changed", "human", { state: "apart" }],
+      ["versions", "versions", { state: "held" }],
+    ]) {
+      if (view === "versions")
+        await fakeVersions(page, ref, { record: stripVersions("apart_same"), graph: "one" });
+      await page.evaluate(
+        ([key, was, over]) => {
+          const d = JSON.parse(was);
+          localStorage.setItem(key, JSON.stringify({ ...d, session: { ...d.session, ...over } }));
+        },
+        [draft, text, now],
+      );
+      await open(page, at(view), 600);
+      await line.waitFor();
+      await shot(page, `116-typed-${name}`, { line: await box(line), text: await line.textContent() });
+    }
+  },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
   // before the first exchange, and a refused move that says why instead of vanishing
   async "53-cloud-actions"(page) {

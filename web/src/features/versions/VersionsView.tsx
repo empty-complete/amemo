@@ -23,6 +23,9 @@ import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { eventText } from "../changes/event";
+import { arriveOwn } from "../record/arrival";
+import { SessionLine } from "../record/SessionLine";
+import { useTyped } from "../record/typed";
 import { FamilyRows } from "./FamilyRows";
 import { foldRows } from "./fold";
 import { RowPicture, Swatch } from "./Graph";
@@ -155,6 +158,7 @@ export function VersionsView({
   const [next, setNext] = useState<string | null | undefined>(undefined);
   const [paging, setPaging] = useState(false);
   const view: View | undefined = rec.data;
+  const typed = useTyped(view);
 
   const graph: VersionGraph | undefined = useMemo(() => {
     if (!legacy) return graphQ.data ? { ...graphQ.data, nodes: [...graphQ.data.nodes, ...more] } : undefined;
@@ -309,6 +313,15 @@ export function VersionsView({
         <IconButton icon="back" label={t("versions.back")} onPress={toRecord} />
         <h1 className="versions__title">{t("versions.title_of", { label })}</h1>
       </header>
+      {/* no version holds what is typed and not saved */}
+      <SessionLine
+        typed={typed}
+        recordRef={recordRef}
+        onGo={() => {
+          arriveOwn(recordRef);
+          toRecord();
+        }}
+      />
       <FamilyRows recordRef={recordRef} family={view?.versions?.family} />
       <div className="versions__legend">
         <ul className="vlegend" aria-label={t("versions.title")}>

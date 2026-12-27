@@ -613,6 +613,10 @@ body:has(.editor__foot--stick) .undo-stack {
   max-width: 760px;
   margin-inline: auto;
 }
+/* the page scrolls, not the note: the foot of the editor sticks to the window here too */
+.note.note--new {
+  overflow: visible;
+}
 
 .kindinline {
   display: grid;

@@ -17,6 +17,7 @@ import {
 } from "../../ui/lang";
 import { oneText, sameText, wholeText } from "../../ui/textOf";
 import { same } from "../live/fields";
+import type { Session } from "./session";
 import { bodyTags } from "./tokens";
 
 export type Template = components["schemas"]["TemplateView"];
@@ -86,6 +87,10 @@ export interface Draft {
   links?: Record<string, string[]>;
   /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
   beside?: string;
+  /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */
+  session?: Session;
+  /** The text lies aside under a key of its own (session.setAside), why and since when. */
+  kept?: { as: "undone" | "removed" | "private" | "other"; at: number };
 }
 export interface Proposal {
   target: "atom" | "entity";
