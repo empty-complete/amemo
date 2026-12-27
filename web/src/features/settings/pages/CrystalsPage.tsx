@@ -19,7 +19,11 @@ export function CrystalsPage() {
       </div>
       {!migrating && (
         <>
-          <Link className="settings__row settings__row--page" to="/base" onClick={() => settingsWindow.close()}>
+          <Link
+            className="settings__row settings__row--page"
+            to="/base"
+            onClick={() => settingsWindow.close()}
+          >
             <PageFace label={t("nav.base")} />
           </Link>
           {/* the forms of export and import are long and rarely used: they open under one line */}

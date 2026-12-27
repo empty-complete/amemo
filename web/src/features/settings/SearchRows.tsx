@@ -88,7 +88,12 @@ export function SearchRows({ shown }: { shown?: boolean }) {
               </span>
             </span>
           ) : (
-            <Button size="sm" variant="outline" isPending={download.isPending} onPress={() => download.mutate()}>
+            <Button
+              size="sm"
+              variant="outline"
+              isPending={download.isPending}
+              onPress={() => download.mutate()}
+            >
               {t(failed ? "region.retry" : "docset.model_download")}
             </Button>
           )}
