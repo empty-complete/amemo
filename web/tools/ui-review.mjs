@@ -3994,6 +3994,12 @@ const scenes = {
     const ref = await find("Проверить крепление мачты");
     const lay = await typedText(page, ref);
     const line = page.locator(".sessline");
+    // what goes out meets the own service, which has no connection to the server of the crystal
+    const away = { type: "about:blank", title: "x", status: 409, code: "needs_connection" };
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/submit"),
+      (route) => json(route, away, 409),
+    );
     for (const [name, link, now, word] of [
       ["held", "in_sync", { state: "held" }, "send"],
       ["offline", "offline", { state: "ended" }, "again"],

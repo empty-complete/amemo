@@ -43,6 +43,7 @@ test.each<[Service["answers"], Fate, SessionState]>([
   ["ok", "written", "written"],
   ["refused", "kept", "refused"],
   ["lost", "silent", "ended"],
+  ["unlinked", "silent", "ended"],
   ["away", "silent", "ended"],
   ["signin", "silent", "ended"],
 ])("the answer is «%s»: the text is %s, and its words are always somewhere", async (answers, fate, state) => {
@@ -62,9 +63,10 @@ test.each<[Service["answers"], Fate, SessionState]>([
   expect(lost()).toBe(0);
 });
 
-test("the answer was lost: the very same goes again under its key, and is written once", async () => {
+const LOST: Service["answers"][] = ["lost", "unlinked"];
+test.each(LOST)("no answer (%s): the very same goes again under its key, and is written once", async (no) => {
   const seen = typedService();
-  seen.answers = "lost";
+  seen.answers = no;
   lay();
   const qc = known();
   await landText(qc, KEY, {}, true);

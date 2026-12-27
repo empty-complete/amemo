@@ -171,9 +171,13 @@ function fail(p: Pending, issues: CheckIssue[], e: unknown) {
 
 const url = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/submit`;
 
+/** The own service could not ask the server of a crystal, or cannot yet: the server may have the packet by now. */
+const NOT_ASKED = ["needs_connection", "first_read_running"];
 /** There was no answer: the service may have the packet or not. Any other error is a refusal. */
 export const noAnswer = (e: unknown) =>
-  !(e instanceof ApiError) || [0, 408, 429, 502, 503, 504].includes(e.status);
+  !(e instanceof ApiError) ||
+  [0, 408, 429, 502, 503, 504].includes(e.status) ||
+  NOT_ASKED.includes(e.code ?? "");
 
 async function request(body: Batch, key: string, keepalive: boolean): Promise<Submitted> {
   const res = await apiFetch(url(), {

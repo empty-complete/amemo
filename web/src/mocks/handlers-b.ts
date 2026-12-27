@@ -12,9 +12,9 @@ import textManual from "./fixtures/text-manual.json";
 import { filterSummaries } from "./handlers";
 import { recordVersions } from "./versions";
 
-export const problem = (status: number, title: string, detail?: string) =>
+export const problem = (status: number, title: string, detail?: string, code?: string) =>
   HttpResponse.json(
-    { type: "about:blank", title, status, detail },
+    { type: "about:blank", title, status, detail, code },
     { status, headers: { "content-type": "application/problem+json" } },
   );
 

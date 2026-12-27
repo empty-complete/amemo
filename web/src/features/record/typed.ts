@@ -201,7 +201,8 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   if (!draft || !saved) return { ...about, draft: null, shown: false, waits: alone };
   const closed = !who?.can_write || CLOSED.includes(team.change ?? "");
   const news = known && says && !open;
-  const gone = away || (server && !navigator.onLine);
+  // the list of crystals may say it later than the answer to the save did
+  const gone = away || !!draft.session?.silent?.away || (server && !navigator.onLine);
   const nobody = signin ? "signin" : gone ? "offline" : null;
   const around = { way, slow, news, closed, lives, lost: nobody, full };
   return { ...about, draft, ...standing(draft, saved, around) };

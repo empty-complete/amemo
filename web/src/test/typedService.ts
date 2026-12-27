@@ -18,8 +18,9 @@ export interface Service {
   /** What came, in order: whole, and its proposals. */
   packets: { client_key: string }[];
   sent: { base_revision?: number; payload: Record<string, unknown> }[];
-  /** What it answers. lost: it writes, and the answer does not come; away: nothing gets to it. */
-  answers: "ok" | "refused" | "lost" | "away" | "signin";
+  /** What it answers. lost: it writes, and the answer does not come; unlinked: the same between the own service and
+   * the server of a crystal; away: nothing gets to it. */
+  answers: "ok" | "refused" | "lost" | "unlinked" | "away" | "signin";
   /** The record is not read again before this. */
   slow: Promise<void> | null;
   /** How often it was read after a save. */
@@ -65,6 +66,7 @@ export function typedService(
       const n = written.get(client_key) ?? revisions.push(...proposals.map((x) => x.payload));
       written.set(client_key, n);
       if (seen.answers === "lost") return problem(504, "late");
+      if (seen.answers === "unlinked") return problem(409, "x", "no connection", "needs_connection");
       return HttpResponse.json({
         changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
         complete: true,

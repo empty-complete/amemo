@@ -470,22 +470,27 @@ test.each([
   if (state === "lost") expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
 });
 
-test("without a connection what is typed over a record of the server waits on this computer", async () => {
+test.each([
+  ["known before the save", "offline"],
+  ["the save finds it out", "in_sync"],
+])("without a connection (%s) what is typed over a record of the server waits here", async (_name, state) => {
   onTestFinished(() => {
     resetQueue();
     window.localStorage.clear();
   });
   const user = userEvent.setup();
-  connectTeam({ state: "offline" });
+  connectTeam({ state });
   db.placement[A3] = TEAM;
   server.use(
     http.get("*/api/v1/live/drafts/:ref", () => problem(404, "нет")),
     http.post("*/api/v1/live", () => new HttpResponse(null, { status: 204 })),
-    http.post("*/api/v1/submit", () => problem(503, "no connection")),
+    http.post("*/api/v1/submit", () => problem(409, "x", "no connection", "needs_connection")),
   );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  expect(await screen.findByText(ru.team.record.needs_server)).toBeInTheDocument();
   const pencil = () => screen.getByRole("button", { name: /^Править/ });
+  await waitFor(() => expect(pencil()).toBeEnabled());
+  const told = () => screen.queryByText(ru.team.record.needs_server) !== null;
+  await waitFor(() => expect(told()).toBe(state === "offline"));
   await user.click(pencil());
   await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " (замер)");
   await user.click(pencil());

@@ -52,8 +52,8 @@ export interface Session {
   hand?: string;
   /** What went out while its answer is not known: the very same goes again under its key, before later letters. */
   sent?: { key: string; body: Batch };
-  /** Nobody answered: how many times, and when the last one was. */
-  silent?: { times: number; at: number };
+  /** Nobody answered: how many times, and when the last one was. away: the server of the crystal was not there. */
+  silent?: { times: number; at: number; away?: true };
   /** refused: the words after «Не сохранилось:», and what is wrong at which field. */
   why?: string;
   issues?: FieldIssues;

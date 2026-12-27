@@ -203,8 +203,9 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (draftMark(key) !== null) note(key, was, then);
       else saveDraft(key, { ...text, session: { ...was, ...then } });
     };
-    const unanswered = () => {
-      keep({ silent: { times: (was.silent?.times ?? 0) + 1, at: Date.now() } });
+    const unanswered = (e?: unknown) => {
+      const away = (e instanceof ApiError && e.code === "needs_connection") || undefined;
+      keep({ silent: { times: (was.silent?.times ?? 0) + 1, at: Date.now(), away } });
       return end("silent");
     };
     const apart = (draft: Draft, issues: FieldIssues | null) => {
@@ -253,7 +254,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
           now: true,
           onDone: (answer) => written(answer, body.proposals[0]?.base_revision),
           onIssues: (_, __, e) => {
-            if (mute(e)) return unanswered();
+            if (mute(e)) return unanswered(e);
             // it was not written then, and the record may be another by now: it is packed and joined anew
             keep({ sent: undefined, n: (was.n ?? 0) + 1 });
             void landText(qc, key, {}, true).then(tell);
@@ -334,7 +335,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
             taken,
             onSend: (body) => keep({ sent: { key: keyOf(was), body } }),
             onDone: (answer) => written(answer, going.base_revision),
-            onIssues: (list, message, e) => (mute(e) ? unanswered() : refused(list, message, form)),
+            onIssues: (list, message, e) => (mute(e) ? unanswered(e) : refused(list, message, form)),
             onUndo: () => {
               const other = loadDraft(key)?.session;
               const back = other && sameText(other, was) ? setAside(key, draftMark(key), "undone") : null;
@@ -350,7 +351,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
     } catch (e) {
       asks(false);
       if (!there()) return end("gone");
-      return !(e instanceof ApiError) || mute(e) ? unanswered() : refused(e.issues, problemText(e));
+      return !(e instanceof ApiError) || mute(e) ? unanswered(e) : refused(e.issues, problemText(e));
     }
   };
   return new Promise((tell) => {

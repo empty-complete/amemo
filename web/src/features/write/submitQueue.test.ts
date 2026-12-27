@@ -6,6 +6,7 @@ import {
   landing,
   landSaves,
   lands,
+  noAnswer,
   packetOf,
   resetQueue,
   say,
@@ -144,6 +145,13 @@ test("an edit whose text is already the current one («same: main») is done, no
   await vi.waitFor(() => expect(done).toHaveBeenCalled());
   expect(done.mock.calls[0]?.[0].records[0].same).toBe("main");
   expect(issues).not.toHaveBeenCalled();
+});
+
+test("the server of a crystal that was not asked has refused nothing", async () => {
+  const { ApiError } = await import("../../api/errors");
+  const silent = (code: string) => noAnswer(new ApiError(409, "", undefined, code));
+  const codes = ["needs_connection", "first_read_running", "private_record"];
+  expect(codes.map(silent)).toEqual([true, true, false]);
 });
 
 const NOTE = "0193b7c2-5e1a-7d40-9f2e-00000000001e";
