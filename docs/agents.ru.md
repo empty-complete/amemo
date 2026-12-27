@@ -258,7 +258,8 @@ Claude Code и OpenAI с ключом API. Вход Codex и OpenCode модел
 
 В «Настройки → Каталист» выберите провайдера и модель: Claude (через Claude Code), OpenAI (через Codex) или OpenCode.
 Модель выбирается из списка провайдера. В чате у модели нет инструментов, в фоновой работе — только инструменты
-amemo. `amemo install opencode` подключает интерактивный OpenCode глобально или с `--project DIR`.
+amemo. Если OpenCode начал без них, amemo запускает его ещё один раз, а потом называет причину.
+`amemo install opencode` подключает интерактивный OpenCode глобально или с `--project DIR`.
 
 В «Настройки → Каталист» у каждого провайдера свои аккаунты. «Вход Claude Code» — вход самой программы на этом
 компьютере, то есть ваша подписка. amemo убирает `ANTHROPIC_API_KEY` и `ANTHROPIC_AUTH_TOKEN` из окружения каждого

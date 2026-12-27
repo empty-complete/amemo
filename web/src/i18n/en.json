@@ -2179,6 +2179,7 @@
       "output_undecodable": "The program's answer could not be read.",
       "policy_changed": "The pass stopped because its authorization changed.",
       "scan_incomplete": "Not every note was read; the next pass continues.",
+      "tools_missing": "OpenCode did not see the amemo tools.",
       "linker_incomplete": "Not all links found; the next pass continues.",
       "runner_error": "The pass stopped; the next one tries again.",
       "exit": "The program exited with an error code.",

@@ -2,7 +2,8 @@
 
 lease → paused / disabled → duplicates (amemo.duplicates.scan) → executors → reconcile → linker run → reviewer run →
 result. Each run is one child
-process with its own one-run credential, passed only in the child's environment. After the process ends the
+process with its own one-run credential, passed only in the child's environment; OpenCode that went on without the
+amemo tools is started once more in the same run. After the process ends the
 runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
 completed linker, moving the checkpoint), then seals it in the link store (link_review.complete_run). Staged
 verdicts are applied only when both runs are sealed (link_review.gate): an interrupted or expired run, or one run
@@ -17,6 +18,7 @@ import json
 import os
 import socket
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,6 +73,7 @@ REASONS = {
     "output_undecodable": "The agent client's output could not be read.",
     "client_error": "The agent client reported an error.",
     "scan_incomplete": "The linker did not read every changed note; the interval will be read again next time.",
+    "tools_missing": "OpenCode did not see the amemo tools.",
     "linker_incomplete": "The reviewer did not run because the linker run did not finish.",
     "policy_changed": "The pass stopped because its authorization changed.",
     "runner_error": "The pass stopped on an internal error.",
@@ -244,12 +247,21 @@ def _seal(conn, store, run) -> None:
                                                    model=row["observed_model"], model_source=row["model_source"]))
 
 
+def _idle(conn, run, res) -> bool:
+    """OpenCode ended well but called no amemo tool, and the server saw nothing of this run."""
+    from ..agents import opencode
+    if res.state != "done" or not opencode.idle(res.stdout):
+        return False
+    row = runs.get(conn, run)
+    return not row["scan_seen"] and row["scan_complete_at"] is None
+
+
 def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo,
          interval_start=None) -> dict:
     run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
                      interval_end=interval_end, flags=flags, writer_role="catalyst",
                      effort=None if role.client == "opencode" else role.effort)
-    state, reason, evidence = "failed", "runner_error", None
+    state, reason, evidence, toolless = "failed", "runner_error", None, False
     try:
         from ..catalyst import recovery
         if "desktop_session" in flags and not recovery.credential_live(conn, flags):
@@ -295,9 +307,16 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                     if res.state == "done":
                         evidence = observations.evidence(role.model, res.stdout, str(run))
                 else:
+                    started = time.monotonic()
                     res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
-            state, reason = res.state, res.reason
-            if res.state == "done" and evidence is None:
+                    toolless = role.client == "opencode" and _idle(conn, run, res)
+                    left = TIMEOUT - (time.monotonic() - started)
+                    # once more, if the owner still allows the run: the files of the amemo server are in the cache now
+                    if toolless and left > 0 and runs.principal(conn, secret) and not runs.state(conn)["paused"]:
+                        res = spawn(argv, env=child_env, timeout=left, cwd=cwd)
+                        toolless = _idle(conn, run, res)
+            state, reason = ("failed", "tools_missing") if toolless else (res.state, res.reason)
+            if state == "done" and evidence is None:
                 evidence = executors.evidence(role.client, role.model, res.stdout or "", run_id=str(run))
     finally:
         try:
@@ -377,7 +396,7 @@ def keeper_memory(conn, st, owner=None) -> str:
 
 
 CLIENT_DOWN = ("auth_required", "usage_limit", "model_unavailable", "spawn_failed", "executor_missing",
-               "executor_incompatible", "cancelled", "killed")
+               "executor_incompatible", "cancelled", "killed", "tools_missing")
 
 
 def reasonless(code: str | None) -> str:

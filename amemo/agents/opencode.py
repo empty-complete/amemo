@@ -29,6 +29,27 @@ def environment(env, cwd: Path, amemo=None):
             "OPENCODE_DISABLE_PROJECT_CONFIG": "true", "OPENCODE_DISABLE_CLAUDE_CODE": "true"}
 
 
+# The events of `--format json` that name no tool. Any other event may be a tool call.
+_QUIET = {"step_start", "text", "reasoning", "step_finish", "background_wait", "retry"}
+
+
+def idle(stdout) -> bool:
+    """True when the output surely holds no tool call: OpenCode waits two seconds for a server, then goes on without
+    its tools. Empty, broken or unknown output is not idle."""
+    quiet = False
+    for line in (stdout or "").splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return False
+        if not isinstance(event, dict) or event.get("type") not in _QUIET:
+            return False
+        quiet = True
+    return quiet
+
+
 def answer(stdout):
     chunks = []
     for line in stdout.splitlines():
