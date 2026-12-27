@@ -98,7 +98,7 @@ test("the card of a former id is seen where it lies, and its «Убрать» go
   Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-24T05:02:11Z" });
   Object.assign(peopleMock.own.crystals[1] ?? {}, { former: true });
   const old = `Кухня · ${w.old}`;
-  const { client } = await renderWithApp(<Card name="Анна" />);
+  await renderWithApp(<Card name="Анна" />);
   expect(await screen.findByText(old)).toBeInTheDocument();
   expect(screen.getByText(w.not_shown)).toBeInTheDocument();
   // the server kept it (another member presented the id first): the row stays and says so
@@ -108,16 +108,36 @@ test("the card of a former id is seen where it lies, and its «Убрать» go
   const drop = () => screen.getByRole("button", { name: `${w.remove}: Кухня` });
   await user.click(drop());
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.people.failed);
-  // no connection yet: the removal waits, and «Убрать» repeats it without a password — no key signs it
+  // no connection yet: the removal waits, and the same «Убрать» sends it again without a window — no key signs it
   await user.click(drop());
   expect(await screen.findByText(`${w.remove}: Кухня · ${w.waits}`)).toBeInTheDocument();
   expect(screen.queryByText(old)).toBeNull();
-  await user.click(screen.getByRole("button", { name: w.remove }));
-  const ask = await screen.findByRole("dialog", { name: w.remove_title });
-  await waitFor(() => expect(client.getQueryData(["identity"])).toMatchObject({ key: { state: "locked" } }));
-  expect(within(ask).queryByLabelText(w.password_others)).toBeNull();
-  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  expect(screen.queryByRole("button", { name: w.remove })).toBeNull();
+  await user.click(drop());
+  expect(await screen.findByText(w.not_shown)).toBeInTheDocument();
+  expect(screen.queryByText(`${w.remove}: Кухня · ${w.waits}`)).toBeNull();
+});
+
+test.each([
+  ["an old card", { former: true, result: "unshow" }],
+  ["an unticked crystal", { result: "unshow" }],
+  ["a removal before the card was shown again", { result: "remove" }],
+])("%s that waits is sent again alone: the card stays where it is shown", async (_, waiting) => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, {
+    id: SAMPLE_IDS.made,
+    card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
+  });
+  Object.assign(peopleMock.own.crystals[0] ?? {}, { want: true, result: "seen" });
+  Object.assign(peopleMock.own.crystals[1] ?? {}, waiting);
+  await renderWithApp(<Card name="Анна" />);
+  expect(await screen.findByText(`${w.remove}: Кухня · ${w.waits}`)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: `${w.remove}: Кухня` }));
   await waitFor(() => expect(screen.queryByText(`${w.remove}: Кухня · ${w.waits}`)).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Лаборатория")).toBeInTheDocument();
+  expect(peopleMock.own.crystals[0]).toMatchObject({ want: true, result: "seen" });
+  expect(peopleMock.own.card?.gone).toBe(false);
 });
 
 test("«Назвались вами» · «Это я» opens «Ввести ключ»", async () => {

@@ -722,6 +722,10 @@ def test_a_former_card_leaves_a_crystal_in_brief_with_the_press_and_waits_withou
     assert press() == (False, "unshow", True) and server.cards() == []
     server.there = True
     assert press() == (False, None, False) and server.cards() == ["DELETE"]
+    # снятая галочка, чей уход там ещё ждёт: то же нажатие шлёт и его, а показанная в A визитка остаётся
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'unshow')", (b.id, ID))
+    assert press() == (False, None, False) and server.cards() == ["DELETE", "DELETE"]
+    assert _states(people._clouds(kb))["a"] == (True, "seen", False)
 
 
 def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait_without_connection(kb, monkeypatch):

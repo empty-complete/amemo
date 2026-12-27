@@ -320,7 +320,8 @@ lays a revocation, which reaches the others too. It is signed together with the 
 only in the member's own base, so no password is asked. A card shown by 0.1.0a19 or changed on another computer has none
 there: when the key is saved with a password, the window offers a field for it; without it the servers drop the card by
 the token and copies others hold may stay. After «Новый ключ» the card shown with the former id stays where the new one
-is not shown: the Profile names it («Кухня · старая визитка»), and «Убрать» beside it takes it off that server. An
+is not shown: the Profile names it («Кухня · старая визитка»), and «Убрать» beside it takes it off that server only.
+Without a connection the line is «Убрать: Кухня · ждёт связи», and the same «Убрать» sends it again. An
 administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
 `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
 `people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in

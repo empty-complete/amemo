@@ -74,17 +74,12 @@ function where(own: OwnCard, t: (k: string) => string): string {
     .join(", ");
 }
 
-/** The crystals whose server has not removed the card yet (no connection): «Убрать» goes there again. */
-const leaving = (own: OwnCard) =>
-  own.crystals.filter((c) => !c.want && (c.result === "remove" || c.result === "unshow"));
-
-/** The crystals where only the card of a former id lies: «старая визитка». Its removal that waits is in leaving. */
-const former = (own: OwnCard) =>
-  own.crystals.filter((c) => c.former && c.result !== "remove" && c.result !== "unshow");
+/** A crystal whose server has not removed a card yet (no connection): «Убрать» goes there again. */
+const leaving = (c: OwnCard["crystals"][number]) =>
+  !c.want && (c.result === "remove" || c.result === "unshow");
 
 const WAIT_EVERY = 10_000; // ms: something waits for connection, the exchange may have carried it meanwhile
-const waits = (own?: OwnCard) =>
-  !!own && (leaving(own).length > 0 || own.crystals.some((c) => c.want && c.result === null));
+const waits = (own?: OwnCard) => !!own?.crystals.some((c) => leaving(c) || (c.want && c.result === null));
 
 export default function Card({ name }: { name: string }) {
   const { t } = useTranslation();
@@ -112,11 +107,12 @@ export default function Card({ name }: { name: string }) {
   // with the password removes it
   const held = own.data.crystals.some((c) => c.result === "held");
   // a key saved with a password signs nothing by itself. The removal is signed when the card is shown; a card shown
-  // by an older amemo or on another computer has none here: the password is offered, and may stay empty. A card of a
-  // former id goes without any key
-  const left = leaving(own.data);
-  const mine = !!own.data.card || left.some((c) => !c.former);
-  const unsigned = mine && me.data?.key?.state === "locked" && !own.data.revocable;
+  // by an older amemo or on another computer has none here: the password is offered, and may stay empty
+  const unsigned = me.data?.key?.state === "locked" && !own.data.revocable;
+  // «Убрать» of the card takes it off everywhere. A crystal that goes alone has its own «Убрать», which leaves the
+  // card shown in the others and needs no key: an old card, an unticked crystal, a removal still on its way
+  const left = own.data.crystals.filter((c) => !shown && leaving(c) && c.result === "remove");
+  const alone = own.data.crystals.filter((c) => (c.former || leaving(c)) && !left.includes(c));
   const remove = async () => {
     setBusy(true);
     setFailed("");
@@ -143,13 +139,15 @@ export default function Card({ name }: { name: string }) {
   const drop = async (remote: string) => {
     setDropping(remote);
     setKept("");
+    let stays = true;
     try {
       const after = await removeFormer(remote);
-      if (former(after).some((c) => c.remote === remote)) setKept(remote);
+      stays = after.crystals.some((c) => c.remote === remote && c.former && !leaving(c));
     } catch {
-      setKept(remote);
+      // it stays, and the row says so
     }
     await refresh();
+    if (stays) setKept(remote);
     setDropping("");
   };
   const deny = async () => {
@@ -222,10 +220,12 @@ export default function Card({ name }: { name: string }) {
           </Button>
         </span>
       )}
-      {former(own.data).map((c) => (
+      {alone.map((c) => (
         <span key={c.remote} className="people__claim">
           <span className="people__muted">
-            {c.crystal} · {t("people.card.old")}
+            {leaving(c)
+              ? `${t("people.card.remove")}: ${c.crystal} · ${t("people.card.waits")}`
+              : `${c.crystal} · ${t("people.card.old")}`}
           </span>
           <Button
             size="sm"
@@ -269,7 +269,7 @@ export default function Card({ name }: { name: string }) {
         </>
       ) : (
         <>
-          {(held || left.length === 0) && (
+          {(held || !own.data.crystals.some(leaving)) && (
             <span className="people__muted">{held ? t("people.card.held") : t("people.card.not_shown")}</span>
           )}
           {(held || left.length > 0) && (

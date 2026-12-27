@@ -213,10 +213,15 @@ export const peopleHandlers = [
     for (const c of o.crystals) c.want = false;
     return HttpResponse.json(ownView());
   }),
-  // the card of a former id leaves one crystal; the exchange carries the removal there
+  // the card of a former id leaves one crystal: the first press meets no connection, the same press again arrives
   http.delete("/api/v1/people/me/former", async ({ request }) => {
     const { remote } = (await request.json()) as { remote: string };
-    for (const c of peopleMock.own.crystals) if (c.remote === remote && c.former) c.result = "unshow";
+    for (const c of peopleMock.own.crystals) {
+      if (c.remote !== remote || c.want) continue;
+      const again = c.result === "remove" || c.result === "unshow";
+      if (again) Object.assign(c, { result: null, former: undefined });
+      else if (c.former) c.result = "unshow";
+    }
     return HttpResponse.json(ownView());
   }),
   // like the service: q reads the name, «Имя у меня» and «О себе» of everybody, limit cuts the rows, not the counts

@@ -44,6 +44,7 @@
 | показана | «Лаборатория, Кухня» · «Изменить» · «Убрать» | "Laboratory, Kitchen" · "Edit" · "Remove" |
 | после имени кристалла | «ждёт связи», «id ждёт», «другой id», «старая визитка», «убрана администратором» | "waiting for connection", "id waiting", "another id", "old card", "removed by administrator" |
 | новый id, а в кристалле лежит визитка прежнего | «Кухня · старая визитка» · «Убрать» | "Kitchen · old card" · "Remove" |
+| визитка уходит из одного кристалла, связи нет | «Убрать: Кухня · ждёт связи» · «Убрать»: только там, без пароля | "Remove: Kitchen · waiting for connection" · "Remove" |
 | имя в Профиле и в визитке разное | «Имя изменилось» · «Обновить» | "Name changed" · "Update" |
 | визитке год | «Визитке год» · «Продлить» | "Card is a year old" · "Renew" |
 | база знает прежний свой id | «Раньше вы были: Анна · K7QF» · «Да» · «Нет» | "You were: Anna · K7QF" · "Yes" · "No" |
@@ -601,7 +602,7 @@ ALTER TABLE remote ADD COLUMN people_after bigint;   -- до какого seq п
 | `PUT /api/v1/people/me {about, where, was}` | черновик; не подписывает и не шлёт |
 | `POST /api/v1/people/me/show` | подписывает и кладёт; тело — пароль, слова или файл, если секрет не `open` |
 | `POST /api/v1/people/me/remove` | отзыв |
-| `DELETE /api/v1/people/me/former {remote}` | «Убрать» у «старая визитка» одного кристалла |
+| `DELETE /api/v1/people/me/former {remote}` | «Убрать» у одного кристалла: «старая визитка» или уход, который ждёт связи |
 | `POST /api/v1/people/me/deny` | «Это не я» |
 | `GET`, `PUT /api/v1/crystals/{id}/team/people`, `DELETE`, `PUT …/team/people/{card}` | администратору, через `_team_proxy`; сегодня он читает тело только у `POST` и `PATCH` — добавляется `PUT`. В `api.remote_team`: новые строки `TEAM_PATHS`; хвост `people/` — id из 43 знаков, а не UUID |
 

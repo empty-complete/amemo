@@ -148,7 +148,7 @@ async def deny(request: Request) -> JSONResponse:
 
 
 async def remove_former(request: Request) -> JSONResponse:
-    """«Убрать» у «старая визитка»: {remote}."""
+    """«Убрать» у «старая визитка»: {remote}. Уход, который у кристалла «кратко» уже ждёт, уходит ещё раз (_sent)."""
     body = await _body(request)
     agent = request.app.state.settings.agent
 

@@ -2280,7 +2280,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** «Remove» at «old card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange. no-store. Only the person of the app; off on a team server */
+        /** «Remove» at «old card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange; a removal that already waits for a crystal in brief goes there again. no-store. Only the person of the app; off on a team server */
         delete: operations["removeFormerCard"];
         options?: never;
         head?: never;
