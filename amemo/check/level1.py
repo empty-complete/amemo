@@ -33,7 +33,7 @@ import re
 import uuid
 from collections import Counter
 from collections.abc import Collection, Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -105,6 +105,7 @@ class Prepared:
     # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
     distinct_from: list[dict] = field(default_factory=list)
     distinct_ok: list[dict] = field(default_factory=list)   # те из них, что уровень 4 назвал той же вещью
+    text_refs: records.TextRefs = field(default_factory=dict)   # новые ссылки на записи этой же пачки
 
 
 @dataclass
@@ -152,18 +153,17 @@ def _link_reader(conn, crystal):
     from ..versions import store
     if team.initialised(conn):
         return visibility.using([crystals.main_id(conn)])
-    if store.is_cloud(conn, crystal):
-        return visibility.using([crystal])
-    if visibility.current() is not None:
-        return nullcontext()
+    allowed = visibility.current()
     owner = identity.current()
-    if owner:
-        return visibility.using(policy.readable(conn, owner))
-    # У входа по токену общей службы своего человека нет. Отказ любого владельца остаётся в силе.
-    return visibility.using(c for c, in conn.execute(
-        "SELECT c.id FROM crystal c LEFT JOIN remote r ON r.crystal = c.id "
-        "WHERE c.retired_at IS NULL AND amemo_catalyst_server_mode(r) <> 'deny' "
-        "AND NOT EXISTS (SELECT 1 FROM catalyst_policy p WHERE p.crystal = c.id AND p.mode = 'deny')"))
+    if allowed is None:
+        # У входа по токену общей службы своего человека нет. Отказ любого владельца остаётся в силе.
+        allowed = policy.readable(conn, owner) if owner else frozenset(c for c, in conn.execute(
+            "SELECT c.id FROM crystal c LEFT JOIN remote r ON r.crystal = c.id "
+            "WHERE c.retired_at IS NULL AND amemo_catalyst_server_mode(r) <> 'deny' "
+            "AND NOT EXISTS (SELECT 1 FROM catalyst_policy p WHERE p.crystal = c.id AND p.mode = 'deny')"))
+    if store.is_cloud(conn, crystal):
+        allowed = allowed.intersection([crystal])
+    return visibility.using(allowed)
 
 
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
@@ -492,7 +492,17 @@ class _Level1:
             if kept[ref, words]:
                 kept[ref, words] -= 1
                 continue
-            added.append((f"{item.label}: {field}.{slot}", ref))
+            where = f"{item.label}: {field}.{slot}"
+            if ref.startswith("@"):
+                if self.resolve(ref, where, "atom") is None:
+                    continue
+                item.text_refs.setdefault((field, slot), []).append((at, ref))
+                # Ссылка на правку в той же пачке не открывает ранее скрытую запись.
+                rid = self.items[self.names[ref]].record_id
+                if rid is None:
+                    continue
+                ref = f"atm:{rid}"
+            added.append((where, ref))
         if not added:
             return
         # Не preserving: разрешение сохранить старую ссылку в about не даёт права упомянуть её в новом тексте.

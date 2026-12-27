@@ -61,6 +61,7 @@ from .cite import citekeys
 from .ids import uuid7
 
 Target = Literal["atom"]
+TextRefs = dict[tuple[str, str], list[tuple[int, str]]]     # (поле, язык) → (начало адреса, @имя пачки)
 PREFIX = {"atom": "atm", "entity": "atm"}          # entity — устаревшее имя той же записи (до 0.3.0)
 TARGET = {"atm": "atom", "ent": "atom"}            # ent: — постоянный псевдоним atm:
 SCHEMA_VERSION = {"atom": "amem.atom/1"}
@@ -107,6 +108,7 @@ class Item:
     proposal: bool = False
     parents: list[uuid.UUID] | None = None      # atom_revision.parents (0059): wire ids of the revisions it comes from
     together: dict | None = None                # atom_revision.together (0065): a revision of a shared text
+    text_refs: TextRefs = field(default_factory=dict)      # только новые ссылки, написанные программой
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -411,10 +413,20 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crysta
     return f"{PREFIX[target]}:{record_id}"
 
 
-def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], crystal=None) -> dict:
+def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], crystal=None, *,
+                     text_refs: TextRefs | None = None) -> dict:
     body = {**payload}
     for path in canon.ref_fields(target):
         _replace(conn, body, path.split("."), refs, "", crystal)
+    for (field, slot), links in (text_refs or {}).items():
+        text = payload[field][slot]
+        parts, last = [], 0
+        for at, ref in links:
+            if at < last or not text.startswith(ref, at):
+                raise RecordError(f"{field}.{slot}: the text changed after checking {ref}")
+            parts.extend((text[last:at], resolve_ref(conn, ref, refs, crystal)))
+            last = at + len(ref)
+        body[field] = {**body[field], slot: "".join(parts) + text[last:]}
     return body
 
 
@@ -488,7 +500,7 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     """Ссылки тела → UUID, каноническая форма, хэш; ошибка — с меткой записи."""
     target = plan.item.target
     try:
-        resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal)
+        resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal, text_refs=plan.item.text_refs)
         resolved = _to_versions_there(conn, resolved, plan.crystal)
         resolved = attachments.pin(conn, resolved)
         body = canon.canonical(resolved, target)

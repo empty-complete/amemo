@@ -73,7 +73,7 @@ def links(payload: dict):
                 if m["to"] is None:
                     continue
                 to = m["to"].split("#", 1)[0].strip()
-                if to.startswith(("atm:", "ent:")):
+                if to.startswith(("atm:", "ent:", "@")):
                     start = m.start("to") + len(m["to"]) - len(m["to"].lstrip())
                     yield field, slot, start, to, (m["words"] or "").replace(r"\|", "|").strip()
 

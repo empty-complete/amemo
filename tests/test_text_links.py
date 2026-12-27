@@ -1,7 +1,9 @@
 """Ссылки, которые программа написала в тексте. Недоступный адрес неотличим от отсутствующего."""
+import unicodedata
+
 import pytest
 
-from amemo import crystals, identity, outgoing, search, sync_ids, visibility
+from amemo import canon, check, crystals, identity, outgoing, records, search, sync_ids, textform, verbatim, visibility
 from amemo.catalyst import scope
 from amemo.check import Proposal, level1
 from amemo.check.report import Report
@@ -79,6 +81,67 @@ def test_search_and_vectors_read_the_words_of_the_link_in_both_languages():
     assert text.document == "Вал XR-7 Rotor XR-7"
     assert text.weighted["B"] == ("Вал XR-7",) and text.english["C"] == ("Rotor XR-7",)
     assert addr not in search.shown_text(payload, "atom", "en")
+
+
+def test_link_scanner_keeps_plain_mentions_code_and_formulas():
+    literal = ("@gate `[[@gate|G-4]]` ``[[@gate|`]]`` $[[@gate|G-4]]$\n"
+               "~~~md\n[[@gate|G-4]]\n~~~\n```\n[[@gate|G-4]]\n```\n$$\n[[@gate|G-4]]\n$$")
+    text = literal + "\n\nCheck [[ @gate |G-4]]."
+    assert list(textform.links({"body": {"en": text}})) == [("body", "en", text.rindex("@gate"), "@gate", "G-4")]
+    assert textform.link_words(text) == literal + "\n\nCheck G-4."
+
+
+def test_batch_link_in_the_stored_text_hash_exact_copy_and_undo(kb, store, docs):
+    gate = {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4, Reed Lock"}, "codes": ["G-4"]}
+    text = "Cafe\u0301 @gate [[@gate|G-4]] and `[[@gate|code]]`.\n\n| Part |\n|---|\n| [[@gate\\|G-4]] |"
+    plan = {"kind": "note", "label": {"en": "Service"}, "summary_plain": {"en": "Inspect the gate."},
+            "body": {"en": text}, "about": ["@gate"], "basis": "assumed"}
+    proposals = [Proposal("atom", plan), Proposal("atom", gate)]
+    preview = Report()
+    batch = level1.check(kb, proposals, [], preview, agent=BOT, outside=True)
+    assert not preview.has_violations() and batch.items[0].payload["body"]["en"] == text
+    done = check.submit(kb, store, docs, proposals, agent=BOT, outside=True)
+    assert done.state == "approved", done.report
+    rid, part = (r["record_id"] for r in done.records)
+    exact = text.replace("[[@gate|G-4", f"[[{ref(part)}|G-4").replace(r"[[@gate\|", rf"[[{ref(part)}\|")
+
+    def stored():
+        rev, body, digest = kb.execute("SELECT id, payload, content_hash FROM atom_current WHERE atom_id = %s",
+                                       (rid,)).fetchone()
+        assert body["about"] == [ref(part)]
+        assert body["body"]["en"] == unicodedata.normalize("NFC", exact)
+        assert digest == canon.content_hash(body)
+        assert verbatim.overlay(kb, "atom", rev, body)["body"]["en"] == exact
+    stored()
+    edit = records.commit(kb, [records.Item("atom", note(part, "New text"), rid)], agent=PERSON)
+    records.revert(kb, edit.changeset_id, agent=PERSON)
+    stored()
+
+
+def test_missing_batch_link_is_refused_only_to_a_program(kb, store, docs):
+    payload = {"kind": "note", "label": {"en": "Service"}, "summary_plain": {"en": "Inspect the gate."},
+               "body": {"en": "[[@gate|G-4]]"}, "basis": "assumed"}
+    for who, received in [(BOT, False), (PERSON, False), (BOT, True)]:
+        done = check.submit(kb, store, docs, [Proposal("atom", payload)], agent=who, outside=True, received=received)
+        if who == BOT and not received:
+            assert done.state == "rejected"
+            assert any(i["code"] == "ref_unknown" and i["details"]["ref"] == "@gate" for i in done.report["issues"])
+        else:
+            assert done.state == "approved", done.report
+            row = kb.execute("SELECT payload FROM atom_revision WHERE id = %s", (done.records[0]["revision_id"],))
+            assert row.fetchone()[0]["body"] == payload["body"]
+
+
+@pytest.mark.parametrize("field", ["body", "description"])
+def test_catalyst_resolves_batch_links_in_either_field(kb, store, docs, field):
+    gate = {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4, Reed Lock"}}
+    body = {"kind": "note", "label": {"en": "Service"}, "summary_plain": {"en": "Inspect the gate."},
+            field: {"ru": "[[@gate|G-4]]", "en": "[[@gate]]"}, "basis": "assumed"}
+    done = check.submit(kb, store, docs, [Proposal("atom", gate), Proposal("atom", body)], agent=BOT, tidy=True)
+    assert done.state == "approved", done.report
+    to = ref(done.records[0]["record_id"])
+    row = kb.execute("SELECT payload FROM atom_revision WHERE id = %s", (done.records[1]["revision_id"],))
+    assert row.fetchone()[0][field] == {"ru": f"[[{to}|G-4]]", "en": f"[[{to}]]"}
 
 
 def test_a_table_link_travels_by_id_and_the_preview_knows_escaped_bars(kb):
