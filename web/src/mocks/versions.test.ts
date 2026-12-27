@@ -93,6 +93,17 @@ test("no versions, one revision, no own version, kept, offline and an old server
   expect(sent.status).toBe(409);
 });
 
+test("a service revision is marked and not counted; a version has its shared id and its code", async () => {
+  Object.assign(versionsMock, { state: "newer", technical: true });
+  const { nodes, shown } = await (await get(`/records/${enc(VERSIONED)}/versions`)).json();
+  expect(shown).toBe(R.service);
+  expect(nodes[0]).toMatchObject({ id: R.service, wire: R.service, technical: true, current: true });
+  expect(R.service.endsWith(nodes[0].code)).toBe(true);
+  const view = await (await get(`/records/${enc(VERSIONED)}`)).json();
+  expect(view.version_count).toBe(nodes.length - 1);
+  expect(view.versions.count).toBe(view.version_count);
+});
+
 test("a failure of the next action, a stale stamp and a bulk run with stop", async () => {
   versionsMock.state = "newer";
   for (const code of ["version_moved", "template_check", "person_required"]) {

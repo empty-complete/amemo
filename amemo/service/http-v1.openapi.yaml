@@ -11331,6 +11331,7 @@ components:
               by_person: { type: boolean }
         redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
         versions: { $ref: "#/components/schemas/RecordVersions" }
+        version_count: { type: integer, minimum: 0, description: "How many versions «Версии» lists for this login, over all lines, without the technical ones (a service from 0.1.0a20). Here and not only in versions: a record without another version has no versions block" }
 
     LinkEnd:
       type: object
@@ -13154,6 +13155,7 @@ components:
       required: [total, other, dot, can]
       properties:
         total: { type: integer, minimum: 1, description: "Versions (lines) this login may read, mine included" }
+        count: { type: integer, minimum: 0, description: "RecordView.version_count" }
         other:
           oneOf:
             - type: "null"
@@ -13237,7 +13239,11 @@ components:
       properties:
         id: { type: string, format: uuid, description: "Revision id (local)" }
         line: { type: string, description: "VersionLine.id" }
-        n: { type: integer, minimum: 1, description: "Number within its line: the screen says «Моя 5», «Лаборатория 5», never a bare number" }
+        n: { type: integer, minimum: 1, description: "Number within its line: calls and old links (?revision=n) name a version by it; it differs between the copies of a record, so the screen shows code" }
+        wire: { type: string, format: uuid, description: "The shared id of the revision, the same on every computer and on the server (a service from 0.1.0a20): a link to a version carries it" }
+        code: { type: string, pattern: "^[0-9a-f]{7,32}$", description: "The short name of the change (with wire): the last 7 signs of the shared id, longer while two versions of the record would have the same. It names a change, not a text: two codes never say that two texts are equal" }
+        technical: { type: boolean, description: "Only true: the program wrote this revision and its text is that of its only parent (an update of amemo changed the form). No version for a reader: not in the count, never named the current one; calls that carry a head still carry its id" }
+        event: { $ref: "#/components/schemas/VersionEvent" }
         together: { type: object, required: ["with", more], properties: { with: { type: array, items: { type: string } }, more: { type: boolean } }, description: "A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна»" }
         parents: { type: array, items: { type: string, format: uuid }, description: "Two for a merge; a parent this login cannot read is left out" }
         at: { type: string, format: date-time }
@@ -13256,6 +13262,20 @@ components:
           maxItems: 3
           items: { type: string, enum: [take, merge, own, send, accept, branch, withdraw, restore] }
           description: "What the screen may offer at this dot. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record"
+
+    VersionEvent:
+      type: object
+      required: [kind]
+      description: "How a version came about (a service from 0.1.0a20); absent — somebody just wrote it. created — the first version of its line; merge — two versions, or two records, were joined; taken — the text of another line was taken into mine (who — its author); accepted — a proposal was accepted (who — the author of the proposal); restored — an older text came back (from — that version, when it is in the answer's lines); declined — a person did not accept it: the text stays here, and the decision can be taken back (reopen)"
+      properties:
+        kind: { type: string, enum: [created, merge, taken, accepted, restored, declined] }
+        who: { $ref: "#/components/schemas/VersionPerson" }
+        from:
+          type: object
+          required: [id, at]
+          properties:
+            id: { type: string, format: uuid, description: "VersionNode.id" }
+            at: { type: string, format: date-time }
 
     VersionGraph:
       type: object

@@ -800,16 +800,16 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
 
 
 def _versions_of(conn: psycopg.Connection, record_id: uuid.UUID, agent: str | None) -> dict:
-    """{"versions": RecordVersions} when the record has a version this call may read; a model or an agent sees it
-    but can do nothing with it (every can is false)."""
+    """version_count — the rows of «Версии» — and, when the record has a version this call may read, versions:
+    RecordVersions; a model or an agent sees it but can do nothing with it (every can is false)."""
     from .versions import view as versions_view
-    found = versions_view.record_versions(conn, record_id, agent=agent)
+    found, count = versions_view.of_record(conn, record_id, agent=agent)
     if found is None:
-        return {}
+        return {"version_count": count}
     if not str(agent or "").startswith("person:"):
         found = {**found, "can": {k: False for k in found["can"]}, "send_off": None}
         found.pop("exposes", None)
-    return {"versions": found}
+    return {"version_count": count, "versions": found}
 
 
 def record_for_agent(conn: psycopg.Connection, ref) -> dict:

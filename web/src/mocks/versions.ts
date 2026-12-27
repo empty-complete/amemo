@@ -19,6 +19,7 @@ export const R = {
   shared: rev(1),
   mine2: rev(2),
   mine3: rev(3),
+  service: rev(5),
   lab2: rev(12),
   lab3: rev(13),
   branch: rev(21),
@@ -47,6 +48,15 @@ const PETR: S["VersionPerson"] = {
   effort: null,
 };
 
+/** The program itself: nobody known wrote this revision. */
+const PROGRAM: S["VersionPerson"] = {
+  name: null,
+  others: true,
+  agent: null,
+  observed_model: null,
+  effort: null,
+};
+
 /** What the mock answers; tests change it, resetVersions() puts it back. */
 export const versionsMock = {
   /** null (the default in tests): the record has no other version (RecordView.versions absent); the browser
@@ -61,6 +71,8 @@ export const versionsMock = {
   fail: null as string | null,
   /** one revision only: «Других версий нет» */
   single: false,
+  /** an update of amemo wrote my newest text once more in a new form: the true head, and no version for a reader */
+  technical: false,
   /** the cloud record (CLOUD_REF) has no own version yet: «Вести свою версию» */
   ownMissing: false,
   places: 2,
@@ -191,6 +203,8 @@ export function inVersionsRow(ref: string, row: string | null): boolean {
 function node(id: string, line: string, n: number, over: Partial<S["VersionNode"]> = {}): S["VersionNode"] {
   return {
     id,
+    wire: id,
+    code: id.slice(-7),
     line,
     n,
     parents: [],
@@ -246,7 +260,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     retired: false,
   };
   if (m.single || m.state === null) {
-    const nodes = [node(R.shared, "mine", 1, { current: true })];
+    const nodes = [node(R.shared, "mine", 1, { current: true, event: { kind: "created" } })];
     return {
       shown: R.mine3,
       versions: [{ ...own, head: R.shared }],
@@ -307,8 +321,30 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       only_yours: true,
       can: ["take"],
     }),
-    node(R.shared, "mine", 1, { shared: true, at: "2026-12-10T09:00:00Z", can: ["take"] }),
+    node(R.shared, "mine", 1, {
+      shared: true,
+      at: "2026-12-10T09:00:00Z",
+      can: ["take"],
+      event: { kind: "created" },
+    }),
   ];
+  const newest = nodes[0];
+  if (m.technical && newest) {
+    own.head = R.service;
+    nodes.splice(
+      0,
+      1,
+      node(R.service, "mine", 4, {
+        current: true,
+        technical: true,
+        parents: [R.mine3],
+        who: PROGRAM,
+        at: "2026-12-23T08:30:00Z",
+        can: newest.can,
+      }),
+      { ...newest, current: false, can: ["take"] },
+    );
+  }
   if (m.state === "suggested_other" || m.state === "suggested_mine") {
     versions.push({
       id: "branch",
@@ -341,7 +377,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     );
   }
   return {
-    shown: R.mine3,
+    shown: own.head,
     versions,
     nodes,
     next: null,
@@ -349,6 +385,11 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     server: m.server,
     wanted: wanted(nodes, ref, revision),
   };
+}
+
+/** RecordView.version_count: the rows of «Версии», without the technical ones; revision — of a record alone. */
+export function versionCount(ref: string, revision: number): number {
+  return recordVersions(ref) ? graph(ref).nodes.filter((n) => !n.technical).length : revision;
 }
 
 const point = (id: string): S["VersionPoint"] => {

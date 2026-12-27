@@ -11246,6 +11246,8 @@ export interface components {
             /** @description Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into */
             redirected_from?: string;
             versions?: components["schemas"]["RecordVersions"];
+            /** @description How many versions «Версии» lists for this login, over all lines, without the technical ones (a service from 0.1.0a20). Here and not only in versions: a record without another version has no versions block */
+            version_count?: number;
         };
         LinkEnd: {
             /** @description atm: reference */
@@ -13293,6 +13295,8 @@ export interface components {
         RecordVersions: {
             /** @description Versions (lines) this login may read, mine included */
             total: number;
+            /** @description RecordView.version_count */
+            count?: number;
             other: null | {
                 /** @description atm: reference of the other version */
                 ref: string;
@@ -13417,8 +13421,18 @@ export interface components {
             id: string;
             /** @description VersionLine.id */
             line: string;
-            /** @description Number within its line: the screen says «Моя 5», «Лаборатория 5», never a bare number */
+            /** @description Number within its line: calls and old links (?revision=n) name a version by it; it differs between the copies of a record, so the screen shows code */
             n: number;
+            /**
+             * Format: uuid
+             * @description The shared id of the revision, the same on every computer and on the server (a service from 0.1.0a20): a link to a version carries it
+             */
+            wire?: string;
+            /** @description The short name of the change (with wire): the last 7 signs of the shared id, longer while two versions of the record would have the same. It names a change, not a text: two codes never say that two texts are equal */
+            code?: string;
+            /** @description Only true: the program wrote this revision and its text is that of its only parent (an update of amemo changed the form). No version for a reader: not in the count, never named the current one; calls that carry a head still carry its id */
+            technical?: boolean;
+            event?: components["schemas"]["VersionEvent"];
             /** @description A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна» */
             together?: {
                 with: string[];
@@ -13455,6 +13469,21 @@ export interface components {
             proposal?: string | null;
             /** @description What the screen may offer at this dot. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record */
             can: ("take" | "merge" | "own" | "send" | "accept" | "branch" | "withdraw" | "restore")[];
+        };
+        /** @description How a version came about (a service from 0.1.0a20); absent — somebody just wrote it. created — the first version of its line; merge — two versions, or two records, were joined; taken — the text of another line was taken into mine (who — its author); accepted — a proposal was accepted (who — the author of the proposal); restored — an older text came back (from — that version, when it is in the answer's lines); declined — a person did not accept it: the text stays here, and the decision can be taken back (reopen) */
+        VersionEvent: {
+            /** @enum {string} */
+            kind: "created" | "merge" | "taken" | "accepted" | "restored" | "declined";
+            who?: components["schemas"]["VersionPerson"];
+            from?: {
+                /**
+                 * Format: uuid
+                 * @description VersionNode.id
+                 */
+                id: string;
+                /** Format: date-time */
+                at: string;
+            };
         };
         VersionGraph: {
             /** @description Only with the revision parameter */

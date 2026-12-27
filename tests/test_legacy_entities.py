@@ -114,6 +114,11 @@ def test_a_text_before_0029_compares_opens_and_comes_back_in_the_form_of_today(p
     compared = view.compare(pg, record, old, service, agent=v.OWNER)
     assert compared["same"] is True and compared["changes"] == []
     assert api.record(pg, record, revision=1)["payload"] == api.record(pg, record)["payload"] == body
+    # the service revision is no version for a reader: it is marked, and the record has one version
+    nodes = view.graph(pg, record, agent=v.OWNER)["nodes"]
+    assert [(n["id"], n.get("technical"), n.get("event")) for n in nodes] == [
+        (str(service), True, None), (str(old), None, {"kind": "created"})]
+    assert api.record(pg, record)["version_count"] == 1
 
     later = records.commit(pg, [records.Item("atom", body | {"label": {"ru": "Бета"}}, rid)], agent=v.OWNER)
     taken = actions.take(pg, record, {"revision": str(old), "head": str(later.revisions[0].revision_id)},

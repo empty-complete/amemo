@@ -10,7 +10,7 @@ import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
 import { filterSummaries } from "./handlers";
-import { recordVersions } from "./versions";
+import { recordVersions, versionCount } from "./versions";
 
 export const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -80,10 +80,17 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     const n = Number(new URL(request.url).searchParams.get("revision") ?? v.revision);
     const crystal = crystalOf(String(params.ref));
     const versions = recordVersions(String(params.ref));
-    if (n === v.revision) return HttpResponse.json({ ...v, crystal, ...(versions ? { versions } : {}) });
+    const count = versionCount(String(params.ref), v.revision);
+    if (n === v.revision)
+      return HttpResponse.json({
+        ...v,
+        crystal,
+        version_count: count,
+        ...(versions ? { versions: { ...versions, count } } : {}),
+      });
     const old = db.revisions[String(params.ref)]?.[n];
     return old
-      ? HttpResponse.json({ ...v, crystal, revision: n, payload: old })
+      ? HttpResponse.json({ ...v, crystal, version_count: count, revision: n, payload: old })
       : problem(404, `Ревизии ${n} нет`);
   }),
   http.get("/api/v1/records/:ref/history", ({ params }) =>
