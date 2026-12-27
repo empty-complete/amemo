@@ -307,10 +307,14 @@ def _trim_revocations(conn, shelf) -> None:
 
 
 def team_people(conn: psycopg.Connection) -> dict:
-    """GET /api/v1/team/people: переключатель чужих визиток и их число («Чужие визитки: 1 240»)."""
+    """GET /api/v1/team/people: переключатель чужих визиток и их число («Чужие визитки: 1 240»); closed — id, закрытые
+    «Убрать с сервера»: по ним страница человека показывает «Вернуть на сервер». Списком, а не ответом об одном id:
+    сервер не узнаёт, чью страницу открыл администратор."""
     count = conn.execute("SELECT count(*) FROM people_card WHERE brought_by IS NOT NULL AND signed IS NOT NULL "
                          "AND NOT gone").fetchone()[0]
-    return {"brought": brought_on(conn), "count": count}
+    closed = conn.execute("SELECT who FROM people_note WHERE removed_at IS NOT NULL AND length(who) = 43 "
+                          "ORDER BY removed_at, who").fetchall()
+    return {"brought": brought_on(conn), "count": count, "closed": [who for (who,) in closed]}
 
 
 def set_team_people(conn: psycopg.Connection, body: Any, *, actor: uuid.UUID) -> dict:

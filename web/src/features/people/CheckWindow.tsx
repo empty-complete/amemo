@@ -3,8 +3,9 @@
 import { Button } from "@heroui/react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { IconButton } from "../../ui/IconButton";
+import { shownId } from "../settings/identity/api";
 import type { PersonPage } from "./api";
+import { CopyId } from "./CopyId";
 import "./i18n/load";
 import "./people.css";
 
@@ -45,12 +46,7 @@ export function CheckWindow({
             </>
           )}
           <p className="people__id">
-            {t("people.claim.new_id", { id: newId })}{" "}
-            <IconButton
-              icon="copy"
-              label={t("people.claim.new_id", { id: "" })}
-              onPress={() => void navigator.clipboard?.writeText(newId)}
-            />
+            <CopyId id={newId}>{t("people.claim.new_id", { id: shownId(newId) })}</CopyId>
           </p>
           <p className="people__line">{t("people.claim.find")}</p>
           <div className="crymerge__actions">

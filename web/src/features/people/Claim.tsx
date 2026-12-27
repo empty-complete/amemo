@@ -4,12 +4,11 @@
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { crystalsOf, type PersonPage } from "./api";
+import { crystalsOf, type PersonPage, shortId } from "./api";
 import { CheckWindow } from "./CheckWindow";
 import "./i18n/load";
 import "./people.css";
 
-const short = (id: string) => id.slice(0, 4).toUpperCase();
 const day = (iso: string, lang: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(lang, { day: "numeric", month: "long" });
 
@@ -34,7 +33,7 @@ export function Claim({
         <>
           <span>
             {t("people.claim.says", {
-              id: short(claim.was),
+              id: shortId(claim.was),
               name: claim.name ?? "",
               crystal: crystalsOf(claim.met),
             })}
@@ -44,7 +43,7 @@ export function Claim({
           </Button>
         </>
       ) : (
-        <span className="people__muted">{t("people.claim.unknown", { id: short(claim.was) })}</span>
+        <span className="people__muted">{t("people.claim.unknown", { id: shortId(claim.was) })}</span>
       )}
       {!claim.old && <span className="people__muted">{t("people.claim.no_old")}</span>}
       {claim.denied && (

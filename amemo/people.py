@@ -30,7 +30,8 @@ from .ids import uuid7
 ID = re.compile(r"^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
 UID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 LABEL_MAX = 80
-PAGE = 200
+PAGE = 200                                    # строк одной группы «Людей», пока не нажали «Показать ещё»
+PAGE_MAX = 10_000
 
 
 class PeopleError(ValueError):
@@ -262,6 +263,25 @@ def _ids(conn, uid: str) -> list[dict]:
     return out
 
 
+def _same_id(conn, uid: str, everyone: list[dict]) -> dict | None:
+    """«Тот же id: Анна (2)»: в кристалле, где я администратор, тот же id назван ещё у одного человека (вошёл дважды
+    или взял чужой ключ). Остальным — None; кристалл в ответе — чтобы открыть его «Команду»."""
+    if ID.match(uid) or not conn.execute("SELECT to_regclass('person_key')").fetchone()[0]:
+        return None
+    rows = conn.execute(
+        "SELECT o.person::text, r.crystal::text, coalesce(c.name, r.crystal_name) FROM person_key k "
+        "JOIN remote r ON r.crystal = k.crystal AND r.role = 'admin' AND r.token <> '' "
+        "JOIN person_key o ON o.id = k.id AND o.crystal = k.crystal AND o.person <> k.person "
+        "AND o.state = 'bound' AND o.by <> 'import' LEFT JOIN crystal c ON c.id = k.crystal "
+        "WHERE k.person = %s AND k.state = 'bound' AND k.by <> 'import' ORDER BY o.since, 1", (uid,)).fetchall()
+    for other, crystal, name in rows:
+        found = next((p for p in everyone if p["who"] == other), None)
+        if found is not None:
+            return {"crystal": name, "crystal_id": crystal, "uid": other, "name": found["name"],
+                    "num": _shown(found)["num"]}
+    return None
+
+
 def _group(everyone: list[dict]) -> list[list[dict]]:
     """Строки «Людей»: люди с одним значением `one` — одна строка; внутри по порядку появления."""
     rows: dict[object, list[dict]] = {}
@@ -295,9 +315,11 @@ def _row(group: list[dict], met: dict) -> dict:
             "also": [_shown(p) for p in group[:-1]]}
 
 
-def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, group: str | None = None) -> dict:
-    """«Люди»: своя строка, «Знакомы», число убранных (и они сами при group=removed). q ищет по имени и «Имени у
-    меня»."""
+def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, group: str | None = None,
+            limit: int = PAGE) -> dict:
+    """«Люди»: своя строка, «Знакомы», число убранных (и они сами при group=removed). q ищет по имени, «Имени у
+    меня» и «О себе» среди всех; limit — сколько строк каждой группы отдать, числа считают все."""
+    limit = min(max(limit, 1), PAGE_MAX)
     refresh(conn)
     everyone = _people(conn)
     met = _with_cards(everyone, _met(conn, [p["who"] for p in everyone]))
@@ -312,13 +334,13 @@ def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, g
     strangers = [g for g in rows if not g[-1]["removed"] and not any(met.get(p["who"]) for p in g)
                  and all(ID.match(p["who"]) for p in g)]
     from . import people_net
-    out = {"me": _row([mine], met) if mine else None, "met": [_row(g, met) for g in known[:PAGE]],
+    out = {"me": _row([mine], met) if mine else None, "met": [_row(g, met) for g in known[:limit]],
            "met_count": len(known), "removed": len(removed),
-           "not_met": [_row(g, met) for g in strangers[:PAGE]], "not_met_count": len(strangers),
+           "not_met": [_row(g, met) for g in strangers[:limit]], "not_met_count": len(strangers),
            **people_net.settings(conn),
            "servers": sum(people_net.servers_with_cards(conn).values())}
     if group == "removed":
-        out["removed_rows"] = [_row(g, met) for g in removed[:PAGE]]
+        out["removed_rows"] = [_row(g, met) for g in removed[:limit]]
     return out
 
 
@@ -360,7 +382,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     row["also"] = [_shown(x) for x in group if x["who"] != p["who"]]   # другие из общей строки, не он сам
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
             "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met, me),
-            "same_id": None, "signed": _signed(conn, uid),
+            "same_id": _same_id(conn, uid, everyone), "signed": _signed(conn, uid),
             "card": _card_view(card),
             "claim": None if p["who"] == me else _claim(conn, p, everyone, met, [i["id"] for i in ids]),
             "claims": _claims_on(conn, [i["id"] for i in ids], p)}

@@ -62,6 +62,7 @@
       "remove_line": "Copies others hold may stay and come back.",
       "switch": "Show business card",
       "password": "Password",
+      "password_others": "Password, to remove it for others too",
       "wrong_password": "Wrong password",
       "year": "Card is a year old",
       "renew": "Renew",
@@ -95,6 +96,7 @@
       "same": "Same person",
       "no": "No"
     },
-    "from_server": "Remove from server"
+    "from_server": "Remove from server",
+    "to_server": "Return to server"
   }
 }

@@ -34,9 +34,12 @@ async def _run(request: Request, what: str, operation):
 
 
 async def listing(request: Request) -> JSONResponse:
+    from .http_sync import _int
+
     q, group = request.query_params.get("q"), request.query_params.get("group")
+    limit = _int(request, "limit", people.PAGE)
     return JSONResponse(await _run(request, "reading people",
-                                   lambda c, me: people.listing(c, me, q=q, group=group)))
+                                   lambda c, me: people.listing(c, me, q=q, group=group, limit=limit)))
 
 
 async def one_person(request: Request) -> JSONResponse:

@@ -18,7 +18,7 @@ import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
-import { settingsWindow } from "../settings/store";
+import { settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
@@ -42,7 +42,9 @@ export function RemoteRow({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const remote = crystal.remote;
-  const [open, setOpen] = useState(false);
+  // «Тот же id» on the page of a person leads straight to «Команда» of this crystal
+  const asked = useSettingsWindow() === teamOf(crystal.id);
+  const [open, setOpen] = useState(asked);
   const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   // «Перейти» (net-17): the connect window on the address of the owner's checked statement

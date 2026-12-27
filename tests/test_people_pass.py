@@ -54,9 +54,24 @@ def test_the_switch_of_the_server_removes_brought_cards_and_answers_off(kb, worl
     kid, env = _card(80)
     people_net.take(kb, boris, {"cards": [env], "mine": []}, crystal=crystal)
     admin = uuid.UUID(world["admin"]["uid"])
-    assert people_net.set_team_people(kb, {"brought": False}, actor=admin) == {"brought": False, "count": 0}
+    assert people_net.set_team_people(kb, {"brought": False}, actor=admin) \
+        == {"brought": False, "count": 0, "closed": []}
     assert people_net.take(kb, boris, {"cards": [_card(81)[1]], "mine": []}, crystal=crystal)["results"] == ["off"]
     assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'people_brought'").fetchone()[0] == 1
+
+
+def test_an_id_closed_by_the_administrator_is_named_until_it_is_opened_again(kb, world):
+    """«Убрать с сервера» · «Вернуть на сервер»: закрытый id стоит в closed и визитки не берёт; после «Вернуть» его
+    там нет, и визитка ложится снова."""
+    crystal = sync_docs.team_crystal(kb)
+    boris, admin = _who(kb, world), uuid.UUID(world["admin"]["uid"])
+    kid, env = _card(82)
+    assert people_net.take(kb, boris, {"cards": [env], "mine": []}, crystal=crystal)["results"] == ["kept"]
+    people_net.close_id(kb, kid, actor=admin, close=True)
+    assert people_net.team_people(kb) == {"brought": True, "count": 0, "closed": [kid]}
+    assert people_net.take(kb, boris, {"cards": [env], "mine": []}, crystal=crystal)["results"] != ["kept"]
+    people_net.close_id(kb, kid, actor=admin, close=False)
+    assert people_net.team_people(kb)["closed"] == []
 
 
 class _Server:

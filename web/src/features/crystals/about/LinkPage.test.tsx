@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
 import team from "../../team/i18n/ru.json";
+import { OWN_SERVICE } from "../../team/JoinPage";
 import ru from "./i18n/ru.json";
 import { AboutLinkPage } from "./LinkPage";
 
@@ -25,6 +26,12 @@ test("a stranger opens the link: the code goes to /about/look and the page shows
   expect(screen.getByText("Ножи и рецепты")).toBeInTheDocument();
   expect(screen.getByText("Записей: 410")).toBeInTheDocument();
   expect(asked).toEqual([{ link: "secret-code-1" }]);
+  // «Открыть в amemo» stands on top and carries the whole link to the own amemo
+  const link = `${window.location.origin}/about#secret-code-1`;
+  expect(screen.getByRole("link", { name: "Открыть в amemo" })).toHaveAttribute(
+    "href",
+    `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`,
+  );
   expect(window.location.hash).toBe("");
 });
 
@@ -40,6 +47,7 @@ test("a closed link says «Ссылка закрыта»", async () => {
   window.history.replaceState(null, "", "/ui/about#closed-code-1");
   render(<AboutLinkPage />);
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.about.link_closed);
+  expect(screen.queryByRole("link", { name: "Открыть в amemo" })).toBeNull();
 });
 
 test("«Попросить здесь»: the code stays in this browser, only its hash goes; the same link shows the answer and «Войти»", async () => {

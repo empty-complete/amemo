@@ -1,9 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { db } from "../../mocks/db";
+import { SAMPLE_IDS, SAMPLE_PASSWORD } from "../../mocks/keys";
 import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
+import { shownId } from "../settings/identity/api";
 import Card from "./Card";
 import ru from "./i18n/ru.json";
 
@@ -93,6 +96,13 @@ test("«Раньше вы были» · «Да», then «Показать»: the
   expect(peopleMock.own.draft.was).toEqual([before]);
 });
 
+test("«Раньше вы были» names the former id by the beginning the Profile shows", async () => {
+  const id = "K7QFxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";
+  Object.assign(peopleMock.own, { before: [{ id, name: "Анна" }] });
+  await renderWithApp(<Card name="Анна" />);
+  expect(await screen.findByText(`Раньше вы были: Анна · ${shownId(id).slice(0, 4)}`)).toBeInTheDocument();
+});
+
 test("«Это не я» with a key saved with a password asks for it, then refuses the claim", async () => {
   const user = userEvent.setup();
   Object.assign(peopleMock.own, {
@@ -107,6 +117,41 @@ test("«Это не я» with a key saved with a password asks for it, then refu
   await user.type(await screen.findByLabelText(w.password), "липа-Кедр-47-ольха");
   await user.click(screen.getByRole("button", { name: w.not_me }));
   await waitFor(() => expect(screen.queryByRole("button", { name: w.not_me })).toBeNull());
+});
+
+test("a key saved with a password: «Убрать» offers it for the others too, and goes without it as well", async () => {
+  const user = userEvent.setup();
+  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-24T05:02:11Z" });
+  const shown = () => {
+    Object.assign(peopleMock.own, {
+      id: SAMPLE_IDS.made,
+      card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
+    });
+    for (const c of peopleMock.own.crystals.slice(0, 1)) c.want = true;
+  };
+  shown();
+  const { client } = await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.remove }));
+  let ask = await screen.findByRole("dialog", { name: w.remove_title });
+  await user.type(await within(ask).findByLabelText(w.password_others), "не-тот-пароль");
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  expect(await within(ask).findByRole("alert")).toHaveTextContent(w.wrong_password);
+  expect(peopleMock.own.card?.gone).toBe(false);
+  await user.clear(within(ask).getByLabelText(w.password_others));
+  await user.type(within(ask).getByLabelText(w.password_others), SAMPLE_PASSWORD);
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  await waitFor(() => expect(screen.getByText(w.not_shown)).toBeInTheDocument());
+  expect(peopleMock.own.signed).toBe(true);
+
+  // the field may stay empty: the servers drop the card, as before; the former password is not kept in the window
+  shown();
+  await act(() => client.invalidateQueries());
+  await user.click(await screen.findByRole("button", { name: w.remove }));
+  ask = await screen.findByRole("dialog", { name: w.remove_title });
+  expect(within(ask).getByLabelText(w.password_others)).toHaveValue("");
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  await waitFor(() => expect(screen.getByText(w.not_shown)).toBeInTheDocument());
+  expect(peopleMock.own.signed).toBe(false);
 });
 
 test("a server kept the card: «Убрать» asks for the password and sends the revocation", async () => {

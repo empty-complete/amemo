@@ -2,6 +2,7 @@
 // changes as the service changes it; tests steer it through peopleMock.
 import { HttpResponse, http } from "msw";
 import { db } from "./db";
+import { SAMPLE_PASSWORD } from "./keys";
 
 type Row = {
   who: string;
@@ -11,6 +12,8 @@ type Row = {
   met: { crystal: string; host: string | null }[];
   removed: boolean;
   one?: string | null;
+  /** «О себе» of the card: the search reads it */
+  about?: string;
 };
 
 const LAB = { crystal: "Лаборатория", host: null };
@@ -61,6 +64,8 @@ type Own = {
   name_changed: boolean;
   /** the secret is locked: «Показать» without a password answers 409 key_needed */
   locked?: boolean;
+  /** «Убрать» came with the password: the revocation is signed and reaches the others */
+  signed?: boolean;
 };
 const LAB_REMOTE = "0193b000-0000-7000-8000-00000000c001";
 const KITCHEN_REMOTE = "0193b000-0000-7000-8000-00000000c002";
@@ -80,13 +85,21 @@ function own(): Own {
 export const peopleMock = {
   rows: sample(),
   own: own(),
+  /** «Не встречались»: cards whose id belongs to nobody here */
+  strangers: [] as Row[],
+  /** connected servers with cards, and «Получать» */
+  servers: 0,
+  get: true,
   reset: () => {
     peopleMock.rows = sample();
     peopleMock.own = own();
+    peopleMock.strangers = [];
+    peopleMock.servers = 0;
+    peopleMock.get = true;
   },
 };
 const ownView = () => {
-  const { locked: _, ...rest } = peopleMock.own;
+  const { locked: _, signed: __, ...rest } = peopleMock.own;
   return rest;
 };
 
@@ -181,26 +194,51 @@ export const peopleHandlers = [
   http.post("/api/v1/people/me/remove", async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as { opener?: { password?: string } };
     const o = peopleMock.own;
+    if (body.opener && body.opener.password !== SAMPLE_PASSWORD)
+      return HttpResponse.json(
+        { type: "about:blank", title: "Wrong password", status: 400, code: "wrong_password" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      );
+    o.signed = !!body.opener;
     // a server kept the card: the revocation signed with the password goes to it again
     for (const c of o.crystals) if (c.result === "held" && body.opener?.password) c.result = "remove";
     if (o.card) o.card = { ...o.card, gone: true };
     for (const c of o.crystals) c.want = false;
     return HttpResponse.json(ownView());
   }),
-  http.get("/api/v1/people", () => {
+  // like the service: q reads the name, «Имя у меня» and «О себе» of everybody, limit cuts the rows, not the counts
+  http.get("/api/v1/people", ({ request }) => {
+    const asked = new URL(request.url).searchParams;
+    const needle = (asked.get("q") ?? "").toLocaleLowerCase();
+    const limit = Number(asked.get("limit") ?? 200);
+    const hit = (r: Row) =>
+      `${r.name} ${r.label ?? ""} ${r.about ?? ""}`.toLocaleLowerCase().includes(needle);
     const rows = peopleMock.rows;
     const shown = rows.filter(
       (r) =>
         !r.removed &&
+        hit(r) &&
         !rows.some((x) => x.one && x.one === r.one && x !== r && rows.indexOf(x) > rows.indexOf(r)),
     );
+    const removed = rows.filter((r) => r.removed && hit(r));
+    const strangers = peopleMock.strangers.filter(hit);
     return HttpResponse.json({
       me: me(),
-      met: shown.map(view),
+      met: shown.slice(0, limit).map(view),
       met_count: shown.length,
-      removed: rows.filter((r) => r.removed).length,
-      removed_rows: rows.filter((r) => r.removed).map(view),
+      removed: removed.length,
+      removed_rows: removed.slice(0, limit).map(view),
+      not_met: strangers.slice(0, limit).map(view),
+      not_met_count: strangers.length,
+      pass: false,
+      get: peopleMock.get,
+      servers: peopleMock.servers,
     });
+  }),
+  http.put("/api/v1/people/settings", async ({ request }) => {
+    const { get } = (await request.json()) as { get?: boolean };
+    if (get !== undefined) peopleMock.get = get;
+    return HttpResponse.json({ pass: false, get: peopleMock.get });
   }),
   http.get("/api/v1/people/:who", ({ params }) => {
     const p = page(String(params.who));

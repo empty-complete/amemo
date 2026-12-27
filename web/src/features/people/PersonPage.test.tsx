@@ -4,7 +4,10 @@ import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
+import { connectTeam, ME, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import { shownId } from "../settings/identity/api";
+import { settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
 import ru from "./i18n/ru.json";
 import PersonPage from "./PersonPage";
 import { personPage } from "./store";
@@ -57,6 +60,45 @@ test("«Один человек с…» joins two rows, «Разделить» p
   expect(await screen.findByRole("button", { name: ru.people.separate })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: ru.people.separate }));
   await waitFor(() => expect(screen.queryByRole("button", { name: ru.people.separate })).toBeNull());
+});
+
+test("«Id» stands in the form of the Profile and is copied so; a former id is its first four characters", async () => {
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const NOW = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
+  const WAS = "9TRAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";
+  server.use(
+    http.get("*/api/v1/people/u-anna", () =>
+      HttpResponse.json({
+        who: "u-anna",
+        name: "Анна",
+        num: null,
+        label: null,
+        met: [{ crystal: "Лаборатория", host: null }],
+        removed: false,
+        also: [],
+        me: false,
+        ids: [
+          { id: NOW, now: true, by: "Лаборатория" },
+          { id: WAS, now: false, until: "2026-03-03", by: "Лаборатория" },
+        ],
+        like: null,
+        same_id: null,
+        card: null,
+        claim: null,
+        claims: 0,
+      }),
+    ),
+  );
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open("u-anna"));
+  expect(shownId(NOW)).toMatch(/^([2-9A-Z]{4}-){4}[2-9A-Z]{4}$/);
+  expect(await screen.findByText(`Id: ${shownId(NOW)}`)).toBeInTheDocument();
+  expect(screen.queryByText(NOW, { exact: false })).toBeNull();
+  expect(screen.getByText(`раньше: ${shownId(WAS).slice(0, 4)} · до 3 марта`)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Скопировать" }));
+  expect(write).toHaveBeenCalledWith(shownId(NOW));
+  expect(await screen.findByText("Скопировано")).toBeInTheDocument();
 });
 
 test("«Мой прежний id» on a card of nobody here puts its id into the own draft", async () => {
@@ -114,4 +156,124 @@ test("тот же адрес в «О себе»: строка «Тот же ад
   act(() => personPage.open(WHO));
   expect(await screen.findByRole("button", { name: "Тот же адрес: Анна · Лаборатория" })).toBeInTheDocument();
   expect(screen.queryByText(/Похожее имя/)).toBeNull();
+});
+
+/** A member of the cloud crystal «Метеостанция» whose id its server named. */
+const BORIS = "0193b7c2-0000-7000-8000-00000000a002";
+const HIS = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
+const member = (over: Record<string, unknown> = {}) =>
+  http.get(`*/api/v1/people/${BORIS}`, () =>
+    HttpResponse.json({
+      who: BORIS,
+      name: "Борис",
+      num: null,
+      label: null,
+      met: [{ crystal: "Метеостанция", host: null }],
+      removed: false,
+      also: [],
+      me: false,
+      ids: [{ id: HIS, now: true, by: "Метеостанция" }],
+      like: null,
+      same_id: null,
+      card: null,
+      claim: null,
+      claims: 0,
+      ...over,
+    }),
+  );
+
+test("«Убрать с сервера» turns into «Вернуть на сервер» in the same place, also after a reload", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  let closed: string[] = [];
+  const asked: string[] = [];
+  server.use(
+    member(),
+    http.get("*/api/v1/crystals/:id/team/people", () =>
+      HttpResponse.json({ brought: true, count: 0, closed }),
+    ),
+    http.delete("*/api/v1/crystals/:id/team/people/:card", ({ params }) => {
+      asked.push(`close ${params.id} ${params.card}`);
+      closed = [HIS];
+      return HttpResponse.json({ id: HIS, closed: true });
+    }),
+    http.put("*/api/v1/crystals/:id/team/people/:card", ({ params }) => {
+      asked.push(`open ${params.id} ${params.card}`);
+      closed = [];
+      return HttpResponse.json({ id: HIS, closed: false });
+    }),
+  );
+  const first = await renderWithApp(<PersonPage />);
+  act(() => personPage.open(BORIS));
+  await user.click(await screen.findByRole("button", { name: ru.people.from_server }));
+  expect(await screen.findByRole("button", { name: ru.people.to_server })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.people.from_server })).toBeNull();
+  first.unmount();
+  await renderWithApp(<PersonPage />);
+  await user.click(await screen.findByRole("button", { name: ru.people.to_server }));
+  expect(await screen.findByRole("button", { name: ru.people.from_server })).toBeInTheDocument();
+  expect(asked).toEqual([`close ${TEAM} ${HIS}`, `open ${TEAM} ${HIS}`]);
+});
+
+test("«Убрать с сервера»: a refusal says so; a server that does not answer about cards has no button", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  const refused = (status: number, code: string) =>
+    HttpResponse.json(
+      { type: "about:blank", title: code, status, code },
+      { status, headers: { "content-type": "application/problem+json" } },
+    );
+  server.use(
+    member(),
+    http.get("*/api/v1/crystals/:id/team/people", () => HttpResponse.json({ brought: true, count: 0 })),
+    http.delete("*/api/v1/crystals/:id/team/people/:card", () => refused(502, "unreachable")),
+  );
+  const first = await renderWithApp(<PersonPage />);
+  act(() => personPage.open(BORIS));
+  await user.click(await screen.findByRole("button", { name: ru.people.from_server }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.people.failed);
+  expect(screen.getByRole("button", { name: ru.people.from_server })).toBeInTheDocument();
+  first.unmount();
+  let older = 0;
+  server.use(
+    http.get("*/api/v1/crystals/:id/team/people", () => {
+      older += 1;
+      return refused(404, "not_found");
+    }),
+  );
+  await renderWithApp(<PersonPage />);
+  expect(await screen.findByRole("heading", { name: "Борис" })).toBeInTheDocument();
+  await waitFor(() => expect(older).toBe(1));
+  expect(screen.queryByRole("button", { name: ru.people.from_server })).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.people.to_server })).toBeNull();
+});
+
+function Settings() {
+  return <span data-testid="settings">{useSettingsWindow() ?? ""}</span>;
+}
+
+test("«Тот же id» leads the administrator to «Команда» and goes when one of the two has left", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  const twin = { crystal: "Метеостанция", crystal_id: TEAM, uid: ME, name: "Анна", num: 2 };
+  server.use(member({ same_id: twin }));
+  const first = await renderWithApp(
+    <>
+      <PersonPage />
+      <Settings />
+    </>,
+  );
+  act(() => personPage.open(BORIS));
+  await user.click(await screen.findByRole("button", { name: "Тот же id: Анна (2)" }));
+  expect(screen.getByTestId("settings").textContent).toBe(teamOf(TEAM));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Борис" })).toBeNull());
+  act(() => settingsWindow.close());
+  first.unmount();
+
+  team.members = team.members.map((m) => (m.uid === ME ? { ...m, removed_at: "2026-12-26T10:00:00Z" } : m));
+  const { client } = await renderWithApp(<PersonPage />);
+  act(() => personPage.open(BORIS));
+  expect(await screen.findByRole("heading", { name: "Борис" })).toBeInTheDocument();
+  await waitFor(() => expect(client.getQueryData(["team", TEAM, "members"])).toBeDefined());
+  expect(screen.queryByRole("button", { name: /^Тот же id/ })).toBeNull();
 });

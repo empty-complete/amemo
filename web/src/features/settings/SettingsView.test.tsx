@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db } from "../../mocks/db";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
 import { keyChords, SettingsView } from "./SettingsView";
-import { MY_KINDS, settingsWindow } from "./store";
+import { MY_KINDS, settingsWindow, teamOf } from "./store";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -95,6 +96,15 @@ test("Settings can open straight on «Мои виды», as «Настроить
   const page = await screen.findByRole("region", { name: "Мои виды" });
   expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
   expect(within(page).getByRole("button", { name: "Виды записей" })).toBeInTheDocument();
+});
+
+test("Settings can open straight on «Команда» of a cloud crystal, as «Тот же id» of a person does", async () => {
+  connectTeam({ role: "admin" });
+  act(() => settingsWindow.open(teamOf(TEAM)));
+  await renderWithApp(<SettingsView initial={teamOf(TEAM)} />);
+  expect(await screen.findByRole("region", { name: "Участники" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Команда" })).toHaveAttribute("aria-expanded", "true");
+  act(() => settingsWindow.close());
 });
 
 test("key chords split into keys, without a doubled plus", () => {

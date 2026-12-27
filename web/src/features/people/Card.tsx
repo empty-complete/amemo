@@ -1,6 +1,6 @@
 // Профиль, строка «Визитка» (net-12): «не показана» · «Показать»; показана — кристаллы с состояниями · «Изменить» ·
-// «Убрать»; имя в Профиле и в визитке разное — «Имя изменилось» · «Обновить». «Убрать» спрашивает одну строку и
-// пароля не просит.
+// «Убрать»; имя в Профиле и в визитке разное — «Имя изменилось» · «Обновить». «Убрать» спрашивает одну строку; ключ
+// заперт — поле пароля можно оставить пустым: визитку уберёт сервер; с паролем отзыв подписан и доходит до других.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
@@ -8,7 +8,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { denyClaims, keepDraft, notBefore, type OwnCard, ownCard, PEOPLE, removeCard } from "./api";
+import { denyClaims, keepDraft, notBefore, type OwnCard, ownCard, PEOPLE, removeCard, shortId } from "./api";
 import { CardWindow } from "./CardWindow";
 import "./i18n/load";
 import "./people.css";
@@ -18,14 +18,16 @@ const EnterKey = lazy(async () => {
   return { default: (await import("../settings/identity/EnterKey")).EnterKey };
 });
 
+const IDENTITY = {
+  queryKey: ["identity"],
+  queryFn: async () => data(await api.GET("/identity")),
+  retry: false,
+};
+
 /** «Это я» (net-13): «Ввести ключ» with the key of the id others name as theirs. */
 function EnterYours({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
-  const me = useQuery({
-    queryKey: ["identity"],
-    queryFn: async () => data(await api.GET("/identity")),
-    retry: false,
-  });
+  const me = useQuery(IDENTITY);
   if (!me.data) return null;
   return (
     <Suspense fallback={null}>
@@ -66,6 +68,7 @@ export default function Card({ name }: { name: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const own = useQuery(ownCard);
+  const me = useQuery(IDENTITY);
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -81,20 +84,23 @@ export default function Card({ name }: { name: string }) {
   // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
   // with the password removes it
   const held = own.data.crystals.some((c) => c.result === "held");
+  // a key saved with a password signs nothing by itself: the password is offered, and may stay empty
+  const locked = me.data?.key?.state === "locked";
   const remove = async () => {
     setBusy(true);
     setFailed("");
     try {
-      await removeCard(held ? { password: removePass } : undefined);
+      await removeCard(removePass ? { password: removePass } : undefined);
       await qc.invalidateQueries({ queryKey: PEOPLE });
       setAsking(false);
+      setRemovePass("");
     } catch (e) {
       // the window stays open and says why: the card is still where it was
       const code = e instanceof ApiError ? e.code : "";
       setFailed(
         code === "later"
           ? t("people.card.tomorrow")
-          : held
+          : held || code === "wrong_password" || code === "not_own"
             ? t("people.card.wrong_password")
             : t("people.failed"),
       );
@@ -116,13 +122,12 @@ export default function Card({ name }: { name: string }) {
     }
   };
   const was = own.data.draft.was ?? [];
-  const short = (id: string) => id.slice(0, 4).toUpperCase();
   return (
     <span className="people__cardrow">
       {entering && <EnterYours onClose={() => setEntering(false)} />}
       {own.data.before?.map((b) => (
         <span key={b.id} className="people__claim">
-          <span>{t("people.card.were", { name: b.name ?? name, id: short(b.id) })}</span>
+          <span>{t("people.card.were", { name: b.name ?? name, id: shortId(b.id) })}</span>
           <Button
             size="sm"
             variant="ghost"
@@ -184,6 +189,7 @@ export default function Card({ name }: { name: string }) {
             variant="ghost"
             onPress={() => {
               setFailed("");
+              setRemovePass("");
               setAsking(true);
             }}
           >
@@ -222,9 +228,9 @@ export default function Card({ name }: { name: string }) {
           <Dialog className="modal__in">
             <Heading slot="title">{t("people.card.remove_title")}</Heading>
             <p>{t("people.card.remove_line")}</p>
-            {held && (
+            {(held || locked) && (
               <label className="people__label">
-                <span>{t("people.card.password")}</span>
+                <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
                 <input
                   className="fld"
                   type="password"

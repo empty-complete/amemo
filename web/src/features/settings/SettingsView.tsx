@@ -54,6 +54,7 @@ import {
   ONTOLOGY_LIBRARY,
   setCorePlugin,
   settingsWindow,
+  teamOf,
   useCorePlugin,
 } from "./store";
 import { TagsSection } from "./TagsSection";
@@ -803,7 +804,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           ? "kinds"
           : initial === CLOUD_CHATS
             ? "connections"
-            : initial === ONTOLOGY_LIBRARY
+            : initial === ONTOLOGY_LIBRARY || initial.startsWith(teamOf(""))
               ? "storage"
               : initial; // прежние разделы
     return sections.some((x) => x.id === start) ? start : "profile";

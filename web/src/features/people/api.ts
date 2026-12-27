@@ -1,16 +1,21 @@
 // The addresses of «Люди» in the own service (net-4): only the person of their own app reaches them.
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
+import { shownId } from "../settings/identity/api";
 
 export type PersonRow = components["schemas"]["PersonRow"];
 export type PeopleList = components["schemas"]["PeopleList"];
 
 export const PEOPLE = ["people"] as const;
+/** Rows of each group in one answer; «Показать ещё» asks for as many again. */
+export const PAGE = 200;
 
 export const people = {
-  list: () => ({
-    queryKey: [...PEOPLE, "list"],
-    queryFn: async () => data(await api.GET("/people", { params: { query: { group: "removed" } } })),
+  /** The service searches the name, «Имя у меня» and «О себе» of everybody, not only of the rows that came. */
+  list: (q = "", limit = PAGE) => ({
+    queryKey: [...PEOPLE, "list", q, limit],
+    queryFn: async () =>
+      data(await api.GET("/people", { params: { query: { group: "removed", limit, ...(q ? { q } : {}) } } })),
   }),
   one: (who: string) => ({
     queryKey: [...PEOPLE, "one", who],
@@ -56,6 +61,9 @@ export function crystalsOf(met: PersonRow["met"]): string {
   return met.map((m) => (m.host ? `${m.crystal} (${m.host})` : m.crystal)).join(", ");
 }
 
+/** «K7QF»: the beginning of the id as the Profile and the person page show it (shownId). */
+export const shortId = (id: string) => shownId(id).slice(0, 4);
+
 /** The page of one person as the service answers it (GET /people/{who}). */
 export type PersonPage = Awaited<ReturnType<ReturnType<typeof people.one>["queryFn"]>>;
 
@@ -76,6 +84,16 @@ export async function showCard(opener?: KeyOpener) {
 }
 export async function removeCard(opener?: KeyOpener) {
   return data(await api.POST("/people/me/remove", opener ? { body: { opener } } : {}));
+}
+
+/** «Убрать с сервера» takes the card away and closes its id there; «Вернуть на сервер» opens the id again. */
+export async function closeOnServer(crystal: string, card: string, close: boolean) {
+  const at = { params: { path: { id: crystal, card } } };
+  done(
+    close
+      ? await api.DELETE("/crystals/{id}/team/people/{card}", at)
+      : await api.PUT("/crystals/{id}/team/people/{card}", { ...at, body: {} }),
+  );
 }
 
 // net-13: «Передавать», «Получать», «Очистить»; «Это не я»; «Нет» у «Раньше вы были».

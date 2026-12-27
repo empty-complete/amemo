@@ -88,7 +88,9 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
   const commands = useMemo(() => {
     const s = text.trim().toLowerCase();
     if (!s) return [];
-    return [...registry.commands.values()].filter((c) => c.title[lang].toLowerCase().includes(s));
+    return [...registry.commands.values()].filter(
+      (c) => (c.when?.() ?? true) && c.title[lang].toLowerCase().includes(s),
+    );
   }, [text, lang]);
 
   const sections: { name: string; items: Item[] }[] = [

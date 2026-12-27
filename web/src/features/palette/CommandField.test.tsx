@@ -1,6 +1,8 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithApp } from "../../test/render";
+import { personPage } from "../people/store";
+import { settingsWindow, useSettingsWindow } from "../settings/store";
 import { CommandField } from "./CommandField";
 
 test("записи по запросу; выбор открывает запись", async () => {
@@ -70,4 +72,29 @@ test("a quoted or trailing ! stays in the query, and Backspace on an empty field
   await user.type(box, "Работает!{Enter}");
   expect(router.state.location.search).toMatchObject({ q: "Работает!" });
   expect(router.state.location.search).not.toHaveProperty("author", "mine");
+});
+
+function Settings() {
+  return <span data-testid="settings">{useSettingsWindow() ?? ""}</span>;
+}
+
+test("«Люди» opens the section, and only for the person of their own app", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <CommandField />
+      <Settings />
+    </>,
+  );
+  const box = screen.getByRole("combobox", { name: "Найти в памяти" });
+  await user.type(box, "люд");
+  expect(screen.queryByRole("option", { name: "Люди" })).toBeNull();
+  act(() => personPage.enable(true));
+  await user.type(box, "и");
+  await user.click(await screen.findByRole("option", { name: "Люди" }));
+  expect(screen.getByTestId("settings").textContent).toBe("people");
+  act(() => {
+    settingsWindow.close();
+    personPage.enable(false);
+  });
 });

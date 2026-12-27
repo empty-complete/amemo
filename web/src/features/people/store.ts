@@ -31,6 +31,8 @@ export const personPage = {
     if (!on) shown = null;
     emit();
   },
+  /** For the command «Люди»: outside of a component. */
+  enabled: () => on,
 };
 
 export const usePersonPage = () => useSyncExternalStore(subscribe, () => shown);

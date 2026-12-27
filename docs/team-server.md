@@ -290,30 +290,36 @@ A backup of the member's own amemo does not contain the key (`amemo backup creat
 ### People of the crystals
 
 Each member's own amemo has Settings → «Люди» ("People"): the people who wrote in the cloud crystals of this computer
-(«Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared here). A
-press on an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides
-them from the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of
-it stays on that computer: records, the names at them and signatures do not change, nothing goes to the server, and
-models, AI tokens and the server page never see these names or numbers. Text written by AI carries a small «AI»
-bubble at the person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
+(«Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared here). The
+search reads the name, «Имя у меня» and «О себе» of all of them; the command «Люди» opens the section. A press on an
+author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides them from
+the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of it stays
+on that computer: records, the names at them and signatures do not change, nothing goes to the server, and models, AI
+tokens and the server page never see these names or numbers. Text written by AI carries a small «AI» bubble at the
+person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
 
 A member may write a business card (Profile → «Визитка»): the name of the Profile and a few words «О себе», signed by
 the member's own key. It reaches a server only after «Показать» for that crystal; the server keeps it only for an id it
 knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every member's amemo checks the
 signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
-lays a revocation (or removes it by the token when the key is locked); copies others hold may stay. An administrator
-removes a card from the server and closes its id with `DELETE /api/v1/team/people/{id}` and opens it with `PUT`
-(access log `people_close`, `people_open`). Readers lay their own card only; AI tokens get 403 on every card address,
-and cards are not in search, MCP or the Catalyst.
+lays a revocation. When the key is saved with a password, the window offers a field for it: with the password the
+revocation is signed and reaches the others, without it the servers drop the card by the token and copies others hold
+may stay. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
+`DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
+`people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in
+`GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
+person's page; a press opens «Команда». Readers lay their own card only; AI tokens get 403 on every card address, and
+cards are not in search, MCP or the Catalyst.
 
 Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
 member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
 member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
 brought by others. Servers never talk to each other. An administrator sees «Чужие визитки: N» and switches them off
 with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
-they are «Не встречались» until the person meets them; «Очистить» removes them. A person who lost the key names the
-old id on the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить»
-with the old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right.
+they are «Не встречались» until the person meets them; «Очистить» removes them, and «Получать» off reads no new ones
+(the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
+the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
+old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right.
 
 ### Signatures of texts
 
@@ -590,8 +596,9 @@ the frequent tags are counted at most once an hour.
 
 Nobody outside sees the crystal until an administrator makes a link (`POST /api/v1/about/links`, at most 20 open). The
 link `https://<address>/about#<code>` shows only the name, «О чём», the chosen topics and the number rounded to two
-digits; the code is shown once and kept only as a hash. Without a link, with a wrong or a closed one the server answers
-404, the same way each time.
+digits; the code is shown once and kept only as a hash. Its page begins with «Открыть в amemo» (Open in amemo): the
+reader's own amemo opens «Подключить кристалл» with this link and asks the server only after «Продолжить». Without a
+link, with a wrong or a closed one the server answers 404, the same way each time.
 
 A neighbour is an introduction: the page of another crystal, added by its link (`POST /api/v1/neighbours`, at most 50).
 Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server

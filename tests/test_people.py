@@ -102,6 +102,51 @@ def test_people_are_the_person_s_own_and_a_model_gets_403_everywhere(start, kb):
     assert kb.execute("SELECT label FROM people_note WHERE who = %s", (anna,)).fetchone() == ("Аня",)
 
 
+def test_the_search_reads_about_of_everybody_and_limit_cuts_the_rows_not_the_counts(start, kb):
+    """«Люди»: q ищет и в «О себе» среди всех, limit — сколько строк группы пришло («Показать ещё»); числа полные."""
+    from amemo import keys
+    from test_people_pass import _card
+    for seed, about in ((40, "Повар, kitchen.example.org"), (41, "Лаборатория"), (42, "")):
+        kid, env = _card(seed, about=about)
+        public = keys.unb64url(env["public"][kid])
+        people.keep_card(kb, env, public, people.judge_card(env, public)[1])
+    person = start(person=True)
+    found = person.get(f"{V1}/people", params={"q": "KITCHEN.example"}).json()
+    assert [r["name"] for r in found["not_met"]] == ["Человек 40"] and found["not_met_count"] == 1
+    cut = person.get(f"{V1}/people", params={"limit": 2}).json()
+    assert (len(cut["not_met"]), cut["not_met_count"]) == (2, 3)
+    # the last one is outside of the cut, and the search still finds it
+    last = next(n for n in ("Человек 40", "Человек 41", "Человек 42") if n not in [r["name"] for r in cut["not_met"]])
+    again = person.get(f"{V1}/people", params={"limit": 2, "q": last}).json()
+    assert [r["name"] for r in again["not_met"]] == [last]
+    problem(person.get(f"{V1}/people", params={"limit": "all"}), 400, "bad_request", "/people")
+
+
+def test_the_same_id_of_two_members_is_told_only_to_the_administrator(kb):
+    """«Тот же id: Анна (2)»: один id назван у двух uid кристалла — строку получает только администратор его, пока
+    подключён; участнику, при другом id и при слове «import» — null."""
+    from amemo import keys
+    first, second, other = _people(kb, "Анна", "Анна", "Борис")
+    shared, alone = (keys.derive(bytes([seed]) * 16, "identity").id() for seed in (50, 51))
+    crystal = ids.uuid7()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role) VALUES "
+               "(%s, 'lab', 'https://lab.example.org', 'amt_x', %s, 'Лаборатория', 'member')", (ids.uuid7(), crystal))
+    for uid, kid in ((first, shared), (second, shared), (other, alone)):
+        kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
+                   (uid, crystal, kid))
+    assert people.person(kb, first, None)["same_id"] is None                      # участник: не администратор
+    kb.execute("UPDATE remote SET role = 'admin'")
+    assert people.person(kb, first, None)["same_id"] == {
+        "crystal": "Лаборатория", "crystal_id": str(crystal), "uid": second, "name": "Анна", "num": 2}
+    assert people.person(kb, second, None)["same_id"]["uid"] == first
+    assert people.person(kb, other, None)["same_id"] is None
+    kb.execute("UPDATE person_key SET by = 'import' WHERE person = %s", (second,))
+    assert people.person(kb, first, None)["same_id"] is None                      # слово пакета — не слово сервера
+    kb.execute("UPDATE person_key SET by = 'server'")
+    kb.execute("UPDATE remote SET token = ''")
+    assert people.person(kb, first, None)["same_id"] is None                      # отключён: «Команды» нет
+
+
 def test_numbers_and_labels_reach_only_the_person_not_a_model(start, kb):
     """Поиск модели — имя как сегодня; человеку своего приложения — ещё num и label (people.decorate)."""
     persons = [{"uid": u, "name": "Анна"} for u in _people(kb, "Анна", "Анна")]

@@ -15,13 +15,16 @@ import {
   Popover,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
+import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
 import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
+import { shownId } from "../settings/identity/api";
+import { settingsWindow, teamOf } from "../settings/store";
 import {
   apart,
+  closeOnServer,
   crystalsOf,
   keepDraft,
   nameOf,
@@ -34,15 +37,16 @@ import {
   same,
   separate,
   setLabel,
+  shortId,
 } from "./api";
 import { Claim } from "./Claim";
+import { CopyId } from "./CopyId";
 import { personPage, usePersonPage } from "./store";
 import "./i18n/load";
 import "./people.css";
 
 const day = (iso: string | null | undefined, lang: string) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(lang, { day: "numeric", month: "long" }) : "";
-const short = (id: string) => id.slice(0, 4).toUpperCase();
 
 function Label({ page }: { page: Page }) {
   const { t } = useTranslation();
@@ -151,28 +155,100 @@ function OldId({ page }: { page: Page }) {
   );
 }
 
-/** «Убрать с сервера»: only to an administrator of a cloud crystal; the card goes and its id is closed there. */
-function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
+/** «Убрать с сервера»: the card goes and its id is closed there; «Вернуть на сервер» opens it again in the same
+ * place, also after a reload: the server lists the ids it closed. It is asked for the whole list, not for this id. No
+ * answer (no connection, an older server without cards) — no button. */
+function OnServer({
+  crystal,
+  id,
+  named,
+  onDone,
+}: {
+  crystal: { id: string; name: string };
+  id: string;
+  /** Several crystals: each button says which. */
+  named: boolean;
+  onDone: () => void;
+}) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
+  const queryKey = ["team", crystal.id, "people"];
+  const server = useQuery({
+    queryKey,
+    queryFn: teamApi({ kind: "remote", crystal: crystal.id }).people,
+    retry: false,
+  });
+  const closed = !!server.data?.closed?.includes(id);
+  const turn = useMutation({
+    mutationFn: (close: boolean) => closeOnServer(crystal.id, id, close),
+    onSuccess: (_, close) => {
+      qc.setQueryData<TeamPeople>(queryKey, (old) => {
+        const rest = (old?.closed ?? []).filter((x) => x !== id);
+        return old && { ...old, closed: close ? [...rest, id] : rest };
+      });
+      // the number of cards beside it in «Команда» is read anew there
+      void qc.invalidateQueries({ queryKey, refetchType: "none" });
+      onDone();
+    },
+  });
+  if (!server.data) return null;
+  const word = closed ? t("people.to_server") : t("people.from_server");
+  return (
+    <>
+      <Button size="sm" variant="ghost" isPending={turn.isPending} onPress={() => turn.mutate(!closed)}>
+        {named ? `${word} · ${crystal.name}` : word}
+      </Button>
+      {turn.isError && (
+        <span className="fielderr" role="alert">
+          {t("people.failed")}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Only to an administrator of a cloud crystal, a button for each. */
+function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   const crystals = useQuery(q.crystals());
   const list = crystals.data && "crystals" in crystals.data ? crystals.data.crystals : [];
   const admin = list.filter((c) => c.remote?.role === "admin");
   const id = page.ids.find((i) => !i.until)?.id;
   if (!admin.length || !id) return null;
-  const drop = async (crystal: string) => {
-    const r = await api.DELETE("/crystals/{id}/team/people/{card}", {
-      params: { path: { id: crystal, card: id } },
-    });
-    if (r.error === undefined) onDone();
-  };
   return (
     <>
       {admin.map((c) => (
-        <Button key={c.id} size="sm" variant="ghost" onPress={() => void drop(c.id)}>
-          {admin.length > 1 ? `${t("people.from_server")} · ${c.name}` : t("people.from_server")}
-        </Button>
+        <OnServer key={c.id} crystal={c} id={id} named={admin.length > 1} onDone={onDone} />
       ))}
     </>
+  );
+}
+
+/** «Тот же id: Анна (2)»: the service says it only to an administrator of the crystal. Who has left is known to the
+ * server alone, so the line stands while both are members; a press opens «Команда», where the extra one is removed. */
+function SameId({ who, twin }: { who: string; twin: NonNullable<Page["same_id"]> }) {
+  const { t } = useTranslation();
+  const members = useQuery({
+    queryKey: ["team", twin.crystal_id, "members"],
+    queryFn: teamApi({ kind: "remote", crystal: twin.crystal_id }).members,
+    retry: false,
+  });
+  if (members.isPending) return null;
+  const here = members.data?.members.filter((m) => !m.removed_at).map((m) => m.uid);
+  // without an answer the line stays: what this computer knows says there are two
+  if (here && !(here.includes(who) && here.includes(twin.uid))) return null;
+  return (
+    <p>
+      <button
+        type="button"
+        className="people__link"
+        onClick={() => {
+          personPage.close();
+          settingsWindow.open(teamOf(twin.crystal_id));
+        }}
+      >
+        {t("people.same_id", { name: nameOf(twin) })}
+      </button>
+    </p>
   );
 }
 
@@ -256,17 +332,18 @@ function Body({ who }: { who: string }) {
         {p.ids.map((id) =>
           id.until ? (
             <p key={id.id} className="people__muted">
-              {t("people.before", { id: short(id.id), date: day(id.until, i18n.language) })}
+              {t("people.before", { id: shortId(id.id), date: day(id.until, i18n.language) })}
             </p>
           ) : (
             <p key={id.id} className="people__id">
-              {t("people.id", { id: id.id })}
+              <CopyId id={id.id}>{t("people.id", { id: shownId(id.id) })}</CopyId>
               {id.by && p.ids.filter((x) => !x.until).length > 1 && (
                 <span className="people__muted"> · {t("people.by", { crystal: id.by })}</span>
               )}
             </p>
           ),
         )}
+        {p.same_id && <SameId who={p.who} twin={p.same_id} />}
         {p.signed && (
           <p className="people__muted">{t("people.signed", { n: p.signed.n, all: p.signed.all })}</p>
         )}

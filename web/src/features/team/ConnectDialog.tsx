@@ -426,7 +426,16 @@ export function ConnectDialog({
                   onPress={() => {
                     // a link from another page: only an explicit https:// — the http exception and a host without a
                     // scheme are for an address typed here
-                    const link = /^\s*https:\/\//i.test(waiting) ? splitLink(waiting) : null;
+                    const https = /^\s*https:\/\//i.test(waiting);
+                    const link = https ? splitLink(waiting) : null;
+                    // a link to a crystal: its page opens here; the server asked is the one named in this window
+                    const about = https && !link ? splitAbout(waiting) : null;
+                    if (about && hostOf(about) === hostOf(waiting)) {
+                      setWaiting(null);
+                      setText(about);
+                      void lookAbout(about);
+                      return;
+                    }
                     if (!link) return setFailure({ text: t("team.error.not_https") });
                     setWaiting(null);
                     setText(waiting);

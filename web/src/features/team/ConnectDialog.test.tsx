@@ -327,6 +327,48 @@ test("ссылка на кристалл …/about#… показывает ег
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
 });
 
+test("ссылка на кристалл из #open=: до «Продолжить» никуда не ходит, потом показывает его страницу", async () => {
+  const looked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/about/look", async ({ request }) => {
+      looked.push(await request.json());
+      return HttpResponse.json({
+        crystal: { id: "01938a4c-0000-7000-8000-000000000009", name: "Кухня" },
+        about: "Ножи и рецепты",
+        topics: [],
+        records: 410,
+      });
+    }),
+  );
+  const link = "https://team.example.org/about#abc";
+  await renderWithApp(<ConnectDialog offered={link} onClose={() => {}} />);
+  expect(
+    await screen.findByText(ru.team.from_browser.replace("{{host}}", "team.example.org")),
+  ).toBeInTheDocument();
+  expect(looked).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: ru.team.go_on }));
+  expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
+  expect(screen.getByLabelText(ru.team.link)).toHaveValue(link);
+  expect(looked).toEqual([{ link }]);
+});
+
+test.each([
+  "http://team.example.org/about#abc",
+  "https://team.example.org/?to=other.example.org/about#abc",
+])("ссылка на кристалл из #open= не по https или с другим сервером внутри не идёт: %s", async (link) => {
+  const looked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/about/look", async ({ request }) => {
+      looked.push(await request.json());
+      return HttpResponse.json({});
+    }),
+  );
+  await renderWithApp(<ConnectDialog offered={link} onClose={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.go_on }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.not_https);
+  expect(looked).toEqual([]);
+});
+
 test("закрытая ссылка на кристалл — «Ссылка закрыта»", async () => {
   server.use(
     http.post("/api/v1/about/look", () =>

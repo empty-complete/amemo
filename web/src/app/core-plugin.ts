@@ -1,4 +1,5 @@
 import { api, data } from "../api/client";
+import { personPage } from "../features/people/store";
 import { NeighbourhoodWidget, SourceWidget } from "../features/record/side";
 import { settingsWindow } from "../features/settings/store";
 import { placeStore } from "../features/write/place";
@@ -70,6 +71,13 @@ export const corePlugin: Plugin = {
       id: "amemo.base",
       title: { ru: "О кристалле", en: "About this crystal" },
       run: ({ navigate }) => navigate("/base"),
+    },
+    // only the person of their own app has the section
+    {
+      id: "amemo.people",
+      title: { ru: "Люди", en: "People" },
+      when: personPage.enabled,
+      run: () => settingsWindow.open("people"),
     },
     {
       id: "amemo.settings",

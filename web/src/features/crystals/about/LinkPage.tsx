@@ -1,13 +1,14 @@
 // The page a stranger opens by the link of an administrator (net-8): https://<address>/about#<code> → /ui/about. No
 // sign-in: the code from the fragment goes to POST /about/look, the answer is the name, «О чём», the topics and the
-// number of records, or «Ссылка закрыта» (a wrong, a closed and no code look the same). «Попросить здесь» (net-14;
-// spec «Доступ», «Человек в браузере»): the page makes the code itself and keeps it in localStorage, only its hash goes
-// to this server; the same link in the same browser shows the answer and «Войти».
+// number of records, or «Ссылка закрыта» (a wrong, a closed and no code look the same). «Открыть в amemo» stands on
+// top, as on the page of an invitation: the own amemo opens «Подключить кристалл» with this link. «Попросить здесь»
+// (net-14; spec «Доступ», «Человек в браузере»): the page makes the code itself and keeps it in localStorage, only its
+// hash goes to this server; the same link in the same browser shows the answer and «Войти».
 import { Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../../api/schema";
-import { takeCode } from "../../team/JoinPage";
+import { OWN_SERVICE, takeCode } from "../../team/JoinPage";
 import "../../team/i18n/load";
 import "./i18n/load";
 import "./about.css";
@@ -40,6 +41,7 @@ export function AboutLinkPage() {
     };
   }, [code]);
 
+  const link = `${window.location.origin}/about#${code}`;
   return (
     <main className="signin">
       <section className="signin__box about" aria-label={t("about.title")} aria-busy={!page && !failure}>
@@ -51,6 +53,16 @@ export function AboutLinkPage() {
         {!page && !failure && <p className="muted">…</p>}
         {page && (
           <>
+            <div className="signin__row">
+              <a
+                className="pillbtn"
+                href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("join.open_app")}
+              </a>
+            </div>
             <h1 className="title">{page.crystal.name}</h1>
             {page.about && (
               <div>

@@ -1996,7 +1996,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** «People»: the own row, «Met» (people who wrote in a cloud crystal of this base) and how many were removed; q searches the name and «My name for them»; group=removed lists the removed too. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** «People»: the own row, «Met» (people who wrote in a cloud crystal of this base) and how many were removed; q searches the name, «My name for them» and «About»; limit — how many rows of each group come (200 without it, up to 10 000), the counts are of all; group=removed lists the removed too. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         get: operations["listPeople"];
         put?: never;
         post?: never;
@@ -2136,7 +2136,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Cards from outside on this server: the switch and their number. Administrator */
+        /** Cards from outside on this server: the switch and their number; the ids the administrator closed. Administrator */
         get: operations["getTeamPeople"];
         /** Switch cards from outside {brought}; off removes the brought cards (thresholds stay); access log people_brought. Administrator */
         put: operations["changeTeamPeople"];
@@ -9240,6 +9240,8 @@ export interface components {
         TeamPeople: {
             brought: boolean;
             count: number;
+            /** @description Ids the administrator closed («Remove from server»): «Return to server» shows for them. An older server sends none */
+            closed?: string[];
         };
         /** @description A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer */
         CardEnvelope: {
@@ -9287,7 +9289,7 @@ export interface components {
             not_met_count?: number;
             pass?: boolean;
             get?: boolean;
-            /** @description Connected servers with business cards: «Pass cards» shows from two */
+            /** @description Connected servers with business cards: the switch «Receive» shows from one, «Pass cards» from two */
             servers?: number;
         };
         PersonPage: components["schemas"]["PersonRow"] & {
@@ -9312,8 +9314,15 @@ export interface components {
                 /** Format: date */
                 since: string | null;
             };
-            /** @description Comes with the ids of people (net-6) */
-            same_id: null;
+            /** @description Only to an administrator of the crystal: another member of it holds the same id («Same id: Anna (2)»); otherwise null */
+            same_id: null | {
+                crystal: string | null;
+                /** Format: uuid */
+                crystal_id: string;
+                uid: string;
+                name: string | null;
+                num: number | null;
+            };
             /** @description net-11: «С подписью: n из all» — texts of the person in my cloud crystals since the id is known here; n with a right signature. null — the id is not known or no such texts */
             signed?: {
                 n: number;
@@ -16300,6 +16309,7 @@ export interface operations {
             query?: {
                 q?: string;
                 group?: "removed";
+                limit?: number;
             };
             header?: never;
             path?: never;
