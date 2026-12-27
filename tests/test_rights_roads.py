@@ -3,10 +3,11 @@ writing, through each entrance. What the database answers and how the guard stan
 import json
 
 import anyio
+import psycopg
 import pytest
 
 import contract
-from amemo import binding, bundle, crystals, db, folders, rights
+from amemo import api, binding, bundle, crystals, db, folders, rights
 from amemo.agents import hooks
 from amemo.service import access, http_v1
 from test_mcp import call, connect
@@ -261,6 +262,43 @@ def test_a_request_without_the_cookie_is_held_to_the_rights_of_its_program(start
         assert found(by=theirs) == {seen}
     moved = person.patch(f"{V1}/records/{hidden}/folder", json={"folder": "Архив"})
     assert moved.status_code == 200, moved.text
+
+
+def test_a_choice_of_the_person_holds_for_a_write_begun_before_it_and_then_waits_for_it(start, kb, told, monkeypatch):
+    """By HTTP and by a command, as by a tool of MCP: the rights are read again, and held until the write is done."""
+    client, home = start(), crystals.main_id(kb)
+    mine = f"atm:{write(kb, note('Рама своя'))}"
+    folders.create(kb, "Архив", agent=OWNER)
+    read, move, late, held = rights.of, api.record_folder, [], []
+
+    def of(conn, owner, who=rights.CATALYST, **grant):
+        found = read(conn, owner, who, **grant)
+        if late:                                                 # the person chooses right after the first reading
+            choose(kb, "codex", late.pop(), crystal=home)
+        return found
+
+    def record_folder(conn, *args, **more):
+        try:
+            kb.execute("SELECT 1 FROM catalyst_policy_epoch WHERE owner = %s FOR UPDATE NOWAIT", (OWNER,))
+            held.append(False)
+        except psycopg.errors.LockNotAvailable:                  # what choose() would wait for
+            held.append(True)
+        return move(conn, *args, **more)
+
+    def by_http(status):
+        return asked(client, f"/records/{mine}/folder", method="patch", route="/records/{ref}/folder", status=status,
+                     folder="Архив")
+
+    def by_command(status):
+        return told("folders", "move", mine, "Архив", code=0 if status == 200 else 2)
+
+    monkeypatch.setattr(rights, "of", of)
+    monkeypatch.setattr(api, "record_folder", record_folder)
+    for road in (by_http, by_command):
+        late.append("read")
+        assert road(403)["code"] == "crystal_read_only", road
+        choose(kb, "codex", "service", crystal=home)
+        assert road(200)["folder"] == "Архив" and held.pop(), road
 
 
 def test_what_is_not_divided_by_crystals_waits_until_every_one_is_open(start, kb):

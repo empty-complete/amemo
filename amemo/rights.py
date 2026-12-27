@@ -155,6 +155,33 @@ def using(conn, rights: Rights, *, atoms: Iterable | None = None,
 
 
 @contextlib.contextmanager
+def held(conn, owner) -> Iterator[None]:
+    """Around a write of a program that came by HTTP or by a command (a tool of MCP does the same in _authorized_tool):
+    one transaction that holds the row choose() waits for, with the rights read again under it. So a choice of the
+    person made since the call began holds for this write, and after a later one is answered no older call writes. The
+    person has no limit, and nothing is held for them."""
+    who = acting()
+    if not who:
+        yield
+        return
+    from . import api
+
+    refused = None
+    with conn.transaction():
+        conn.execute("INSERT INTO catalyst_policy_epoch(owner) SELECT %s WHERE NOT EXISTS "
+                     "(SELECT 1 FROM catalyst_policy_epoch WHERE owner = %s) ON CONFLICT DO NOTHING",
+                     (_owner(owner), owner))
+        conn.execute("SELECT 1 FROM catalyst_policy_epoch WHERE owner = %s FOR SHARE", (owner,))
+        try:
+            with using(conn, of(conn, owner, who)):
+                yield
+        except api.CheckRejected as e:
+            refused = e              # no record is written, but what the batch asks of the person (a file) stays
+    if refused is not None:
+        raise refused
+
+
+@contextlib.contextmanager
 def pressed(conn, crystals: Iterable) -> Iterator[None]:
     """The person's own press inside a step of an agent (an offer in the talk, a memory they correct): these crystals
     are written as by the person themself. What the step sees stays narrow. tests/test_rights.py holds the callers."""
