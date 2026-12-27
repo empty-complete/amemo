@@ -98,9 +98,9 @@ async def conversation(request: Request) -> JSONResponse:
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
             search_provider=lambda: provider(request), store=request.app.state.store,
             docs=request.app.state.settings.docs, thread=body.get("thread")))
-    thread = request.query_params.get("thread") or None
+    thread, activity = request.query_params.get("thread") or None, _activity(request)
     return await _scoped(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
-                                                          os.environ, thread=thread, owner=owner))
+                                                          os.environ, thread=thread, owner=owner, activity=activity))
 
 
 def _slot(request):
@@ -122,7 +122,8 @@ async def thread_item(request: Request) -> JSONResponse:
     _owner(request)
     slot, login, thread = _slot(request), _login(request), str(request.path_params["thread_id"])
     if request.method == "DELETE":
-        return await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread))
+        activity = _activity(request)
+        return await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity))
     body = await _body(request)
     if set(body) != {"title"}:
         raise problems.Problem(400, "bad_request", "expected title")

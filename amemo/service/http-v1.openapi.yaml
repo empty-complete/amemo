@@ -4501,7 +4501,7 @@ paths:
     post:
       operationId: askAgent
       summary: Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
-      description: The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions and its theme come from the same model turn (a <followups> block and a <theme> line that the service removes from the answer).
+      description: The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The question is kept in its chat from the start and stays there without an answer when the answer fails (ChatHistory.unanswered). The same client_key is never answered twice; an answered question comes back as it is, one without an answer is asked again. One question of a person at a time — 409 chat_busy names the chat that works (thread, thread_title). The reply's follow-up questions and its theme come from the same model turn (a <followups> block and a <theme> line that the service removes from the answer).
       requestBody:
         required: true
         content:
@@ -11993,6 +11993,7 @@ components:
           properties:
             state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
+        asking: { oneOf: [{ $ref: "#/components/schemas/ChatQuestion" }, { type: "null" }], description: "The question in work, in whichever window it was asked; null when nothing is asked" }
         enabled: { type: boolean }
         paused: { type: boolean }
         independent_review: { type: boolean }
@@ -12047,6 +12048,7 @@ components:
         followups_pending: { type: boolean, description: "This answer came without questions and can still get them (POST /chat/threads/{slot}/{thread_id}/followups while it is the last of its chat)" }
         theme: { type: [string, "null"], maxLength: 40, description: "Theme of the exchange, from the same model turn; exchanges in a row with one theme are one section of the talk. Null when the model gave none and in older exchanges" }
         created_at: { type: string, format: date-time }
+        answered_at: { type: [string, "null"], format: date-time, description: "When the answer was ready; null in older exchanges" }
         question: { type: string }
         answer: { type: string }
         grouping:
@@ -12095,6 +12097,19 @@ components:
       properties:
         thread: { oneOf: [{ $ref: "#/components/schemas/ChatThread" }, { type: "null" }] }
         turns: { type: array, items: { $ref: "#/components/schemas/ChatTurn" } }
+        unanswered: { type: array, items: { $ref: "#/components/schemas/ChatQuestion" }, description: "The questions of this chat without an answer, oldest first: in work, stopped, cut off by a restart or failed. Sending one again with its id as client_key puts it at the end of its chat" }
+    ChatQuestion:
+      type: object
+      required: [id, thread, question, task, created_at, state, stage, reason]
+      properties:
+        id: { type: string, format: uuid, description: "The client_key it was sent with" }
+        thread: { type: string, format: uuid }
+        question: { type: string }
+        task: { type: string, enum: [ask, statistics, organize, duplicates] }
+        created_at: { type: string, format: date-time }
+        state: { type: string, enum: [working, interrupted, failed], description: "working — being answered; interrupted — the service stopped before the answer; failed — see reason" }
+        stage: { type: [string, "null"], enum: [working, searching, organizing, statistics, answering, null], description: "What Catalyst is doing with it; null when it is not in work" }
+        reason: { type: [string, "null"], description: "Code of the failure (failed only)" }
     ChatThread:
       type: object
       required: [id, title, created_at, updated_at]

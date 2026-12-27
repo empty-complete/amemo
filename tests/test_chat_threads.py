@@ -125,7 +125,8 @@ def test_a_chat_sees_only_its_own_turns_and_keeps_the_followups(connected, pg):
     assert title.startswith("Где мои заметки о насосах") and title.endswith("…") and len(title) == chat.TITLE_LIMIT
     opened = chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann", thread=first["thread"])
     assert [t["id"] for t in opened["turns"]] == [first["id"], second["id"]]
-    assert chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann") == {"thread": None, "turns": []}
+    assert chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann") == {
+        "thread": None, "turns": [], "unanswered": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
         chat.history(pg, "bob", "linker", PROFILE, os.environ, owner="person:ann", thread=first["thread"])
     with pytest.raises(chat.ChatError, match="does not exist"):

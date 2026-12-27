@@ -8,8 +8,8 @@ import re
 import tempfile
 import uuid
 from collections import OrderedDict
-from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
@@ -36,7 +36,8 @@ TITLE_LIMIT = 60
 FOLLOWUP_LIMIT = 3
 THEME_LIMIT = 40
 TURN_FIELDS = ("client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule, "
-               "thread, followups, memory_context, duplicates, theme")
+               "thread, followups, memory_context, duplicates, theme, answered_at")
+UNANSWERED = "question <> '' AND answer = ''"      # in work, cut off or stopped; a forgotten exchange has neither
 TASKS = ("ask", "statistics", "organize", "duplicates")
 THREAD_FIELDS = "id, title, created_at, updated_at"
 GLOSSARY = json.loads((Path(__file__).with_name("glossary.json")).read_text(encoding="utf-8"))
@@ -152,6 +153,8 @@ class Tail:
     """What came with the answer besides its text, from the reply that is shown."""
     theme: str | None = None                    # raw: clean_theme() makes the name of it
     followups: list[str] | None = None          # clean_followups(); None — not asked yet
+    remember: str | None = None                 # a note Catalyst wants to keep: written together with the answer
+    pairs: list = field(default_factory=list)   # pairs of duplicates shown as cards
 
 
 log = logging.getLogger("amemo.agents")
@@ -163,39 +166,75 @@ class ChatError(ValueError):
         self.status, self.code, self.extra = status, code, extra
 
 
+@dataclass
+class Asking:
+    """A question in work."""
+    id: str
+    thread: str
+    question: str
+    task: str
+    profile: str
+    created_at: str
+    stage: str = "working"
+
+
 class Activity:
-    """Live progress of this HTTP service's interactive work, isolated by login and exact profile."""
+    """The questions in work in this service and how the last ones ended. A person (login) has one question at a time
+    in a slot; the state of the status line belongs to the exact profile as well. The question itself is in its chat
+    from the start (agent_chat_turn): after a restart nothing works on it, and it reads as interrupted."""
+    KEPT = 128
 
     def __init__(self):
         self.lock = Lock()
-        self.active = {}
-        self.errors = OrderedDict()
+        self.asked = {}                 # (login, slot): Asking
+        self.errors = OrderedDict()     # (login, slot, profile): the last failure, until the next answer
+        self.failed = OrderedDict()     # (login, slot, id of the question): why it has no answer
 
     def get(self, key):
+        login, slot, profile = key
         with self.lock:
-            return self.active.get(key) or self.errors.get(key)
+            asking = self.asked.get((login, slot))
+            if asking and asking.profile == profile:
+                return {"state": asking.stage, "reason": None}
+            return self.errors.get(key)
 
-    @contextmanager
-    def track(self, key):
-        def stage(name):
-            with self.lock:
-                self.active[key] = {"state": name, "reason": None}
-        stage("working")
-        try:
-            yield stage
-        except Exception as exc:
-            with self.lock:
-                self.errors[key] = {"state": "error", "reason": getattr(exc, "code", "client_error")}
-                self.errors.move_to_end(key)
-                if len(self.errors) > 128:
-                    self.errors.popitem(last=False)
-            raise
-        else:
-            with self.lock:
-                self.errors.pop(key, None)
-        finally:
-            with self.lock:
-                self.active.pop(key, None)
+    def now(self, login, slot):
+        with self.lock:
+            return self.asked.get((login, slot))
+
+    def reason(self, login, slot, question):
+        with self.lock:
+            return self.failed.get((login, slot, question))
+
+    def begin(self, login, slot, asking):
+        with self.lock:
+            self.asked[(login, slot)] = asking
+            self.failed.pop((login, slot, asking.id), None)
+
+    def stage(self, asking, name):
+        with self.lock:
+            asking.stage = name
+
+    def end(self, login, slot, asking, reason=None):
+        """reason — why the question stays without an answer; None — it has one."""
+        with self.lock:
+            if self.asked.get((login, slot)) is asking:
+                del self.asked[(login, slot)]
+            if reason is None:
+                self.errors.pop((login, slot, asking.profile), None)
+                return
+            for kept, key, value in ((self.errors, (login, slot, asking.profile), {"state": "error", "reason": reason}),
+                                     (self.failed, (login, slot, asking.id), reason)):
+                kept[key] = value
+                kept.move_to_end(key)
+                if len(kept) > self.KEPT:
+                    kept.popitem(last=False)
+
+
+def _question(asking, state, *, stage=None, reason=None):
+    """A question without an answer, as the page sees it: in work (stage), or why it has none."""
+    return {"id": asking.id, "thread": asking.thread, "question": asking.question, "task": asking.task,
+            "created_at": asking.created_at, "state": state, "stage": stage, "reason": reason}
 
 
 def _agents(conn, env, state):
@@ -242,8 +281,10 @@ def connections(conn, env, *, login=None, activity=None):
     keeper = agents[0]
     profile = keeper["client"] + ":" + keeper["model"]
     interactive = activity.get((login, "linker", profile)) if activity else None
+    asking = activity.now(login, "linker") if activity else None
     return {
         "activity": _activity(conn, keeper, state, interactive),
+        "asking": _question(asking, "working", stage=asking.stage) if asking else None,
         "enabled": state["enabled"], "paused": state["paused"],
         "independent_review": state["independent_review"],
         "agents": agents,
@@ -300,11 +341,17 @@ def _profile(conn, slot, expected, env):
     return current
 
 
-def _lock(conn, login, slot):
-    # A simultaneous send/clear cannot observe or overwrite a half-completed conversation.
-    if not conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
-                        ("amemo-chat/" + login + "/" + slot,)).fetchone()[0]:
-        raise ChatError(409, "chat_busy", "another message is being answered")
+def _talk(login, slot):
+    """The name of the lock a question holds while the model works: one question of a person at a time in a slot."""
+    return "amemo-chat/" + login + "/" + slot
+
+
+def _busy(conn, login, slot, activity):
+    """The refusal names the chat that works, so that the page can lead there."""
+    asking = activity.now(login, slot) if activity else None
+    row = asking and conn.execute("SELECT title FROM agent_chat_thread WHERE id=%s", (asking.thread,)).fetchone()
+    return ChatError(409, "chat_busy", "another message is being answered",
+                     **({"thread": asking.thread, "thread_title": row[0]} if row else {}))
 
 
 @contextmanager
@@ -360,7 +407,8 @@ def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
     rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s AND "
                         "(%s::bigint IS NULL OR policy_epoch=%s) AND ((policy_crystals IS NOT NULL AND "
                         "(%s::uuid[] IS NULL OR policy_crystals <@ %s::uuid[])) OR (policy_crystals IS NULL AND %s)) "
-                        "ORDER BY id DESC LIMIT %s", (thread, epoch, epoch, granted, granted, legacy, limit)).fetchall()
+                        "AND answer <> '' ORDER BY id DESC LIMIT %s",
+                        (thread, epoch, epoch, granted, granted, legacy, limit)).fetchall()
     return _permitted(conn, list(reversed(rows)), owner, partition)
 
 
@@ -373,7 +421,7 @@ def _turn(row, asks=False):
     return {"id": str(row[0]), "question": row[1], "answer": row[2], "sources": row[3], "created_at": row[4].isoformat(),
             "statistics": row[5], "grouping": group, "task": row[6], "thread": str(row[9]),
             "followups": row[10] or [] if asks else [], "followups_pending": asks and row[10] is None,
-            "duplicates": row[12], "theme": row[13]}
+            "duplicates": row[12], "theme": row[13], "answered_at": row[14].isoformat() if row[14] else None}
 
 
 def _turn_now(conn, row, owner, asks=False):
@@ -444,24 +492,48 @@ def rename_thread(conn, login, slot, thread, title):
     return _thread(row)
 
 
-def delete_thread(conn, login, slot, thread):
+def delete_thread(conn, login, slot, thread, activity=None):
     with conn.transaction():
         _own_thread(conn, login, slot, thread, lock=True)
-        _lock(conn, login, slot)
+        # an answer of any chat of this person must find its question where it was asked
+        if not conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
+                            (_talk(login, slot),)).fetchone()[0]:
+            raise _busy(conn, login, slot, activity)
         conn.execute("DELETE FROM agent_chat_thread WHERE id=%s", (_uuid(thread, "thread"),))
     return threads(conn, login, slot)
 
 
-def history(conn, login, slot, profile, env, thread=None, *, owner):
-    """Обмены одного чата (последние HISTORY_LIMIT); без thread — пустой новый чат."""
+def history(conn, login, slot, profile, env, thread=None, *, owner, activity=None):
+    """Обмены одного чата (последние HISTORY_LIMIT) и его вопросы без ответа; без thread — пустой новый чат."""
     _profile(conn, slot, profile, env)
     if thread is None:
-        return {"thread": None, "turns": []}
+        return {"thread": None, "turns": [], "unanswered": []}
     with catalyst_scope.operation(conn, owner):
         row = _own_thread(conn, login, slot, thread)
+        # the questions first: one that gets its answer in between is among the exchanges then, never in neither list
+        unanswered = _unanswered(conn, login, slot, row[0], activity or Activity())
         turns = _thread_turns(conn, row[0], HISTORY_LIMIT, owner, slot)
         _, asks = preferences(conn, owner)
-        return {"thread": _thread(row), "turns": [_turn_now(conn, r, owner, asks) for r in turns]}
+        answered = {str(r[0]) for r in turns}
+        return {"thread": _thread(row), "turns": [_turn_now(conn, r, owner, asks) for r in turns],
+                "unanswered": [q for q in unanswered if q["id"] not in answered]}
+
+
+def _unanswered(conn, login, slot, thread, activity):
+    """The questions of this chat that have no answer, and why. They hold the person's own words and nothing of the
+    crystals, so a changed access does not hide them."""
+    before = activity.now(login, slot)
+    rows = conn.execute("SELECT client_key, thread, question, task, profile, created_at FROM agent_chat_turn "
+                        f"WHERE thread=%s AND {UNANSWERED} ORDER BY id", (thread,)).fetchall()
+    after = activity.now(login, slot)
+    out = []
+    for key, thread, question, task, profile, created in rows:
+        kept = Asking(str(key), str(thread), question, task, profile, created.isoformat())
+        reason = activity.reason(login, slot, kept.id)
+        working = next((a for a in (after, None if reason else before) if a and a.id == kept.id), None)
+        out.append(_question(kept, "working", stage=working.stage) if working
+                   else _question(kept, "failed", reason=reason) if reason else _question(kept, "interrupted"))
+    return out
 
 
 def _exchange_available(conn, row, partition):
@@ -862,28 +934,24 @@ def _reply_object(reply):
         return None
 
 
-def _remember(conn, choice, writes, store, docs, owner, partition, basis):
-    """The keeper's own note from a chat reply {"remember": …, "answer": …}: saved only while the owner allows it
-    (agents.memory); a refused or invalid note is not saved and the reply stays. Returns its source, or []."""
-    if not writes:
-        return []
+def _remember(conn, text, store, docs, owner, partition, basis):
+    """The keeper's own note from a chat reply {"remember": …, "answer": …}; a refused or invalid note is not saved
+    and the reply stays. Returns its source, or []."""
     try:
         with conn.transaction():
-            note = memory.write(conn, store, docs, private.strip(choice["remember"]), owner=owner, partition=partition,
+            note = memory.write(conn, store, docs, private.strip(text), owner=owner, partition=partition,
                                 purpose="profile", sources=basis)
     except (api.BadRequest, api.Conflict, api.CheckRejected, api.Forbidden):
         return []
     return [{"ref": note["ref"], "revision": note["revision"], "label": note["label"][:220],
-             "snippet": private.strip(choice["remember"]).strip()[:600]}]
+             "snippet": private.strip(text).strip()[:600]}]
 
 
-def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, writes=False,
-            store=None, docs=None, tail=None, partition=None, basis=(), pairs=None, config=None, asks=True):
-    tail = Tail() if tail is None else tail
-    pairs = [] if pairs is None else pairs
-
+def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, tail, config, *,
+            writes, asks):
+    """(answer, sources, statistics, proposed group); the rest of what the model gave is in the tail. writes — a note of
+    its own may be kept, asks — questions stand under the answer."""
     from ..catalyst.team import styles
-    config = config or {}
     language = spoken(config)
     system = instructions(language) + " " + styles.prompt({**config, "language": language})
     ending = f"{THEME} {FOLLOWUPS}" if asks else THEME
@@ -935,7 +1003,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if (isinstance(choice, dict) and isinstance(choice.get("remember"), str) and choice["remember"].strip()
                 and isinstance(choice.get("answer"), str) and choice["answer"].strip()):
             tail_of(choice)
-            return choice["answer"], _remember(conn, choice, writes, store, docs, owner, partition, basis), None, None
+            tail.remember = choice["remember"] if writes else None
+            return choice["answer"], [], None, None
         if isinstance(choice, dict) and isinstance(choice.get("search"), str) and choice["search"].strip():
             query = private.strip(choice["search"]).strip()[:400]
         elif isinstance(choice, dict) and choice.get("action") in ("statistics", "organize", "duplicates"):
@@ -982,9 +1051,9 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
     if task == "duplicates":
         stage("searching")
         found, cut = _duplicate_pairs(conn, owner)
-        pairs[:] = found
+        tail.pairs = found
         payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
-                                       "rule": p["rule"], "clear": p["clear"]} for p in pairs]
+                                       "rule": p["rule"], "clear": p["clear"]} for p in found]
         payload["search_cut"] = cut
         reply = ask("The application shows duplicate_pairs next to your answer as cards: each pair with Merge (one "
                     "record stays, the other becomes superseded; undoable) and Different (the pair is not proposed "
@@ -994,7 +1063,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
                     "only part of the records was checked: say so and never say that there are no duplicates. "
                     "If there are none and search_cut is false, say that no duplicates were found.")
-        if pairs:
+        if found:
             tail.theme = DUPLICATES_THEME["ru" if language == "ru" else "en"]
         if cut:
             # человеку — и без модели: проверена часть записей (D1)
@@ -1035,16 +1104,16 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
 def respond(conn, *, login, owner, slot, profile, key, question, env=None, search_provider=None, complete=completion,
             task="ask", activity=None, store=None, docs=None, thread=None):
     """Один обмен в чате thread; без thread — первый обмен нового чата (заголовок — этот вопрос). Модель видит
-    только этот чат. Повтор того же client_key возвращает сохранённый обмен."""
+    только этот чат. Вопрос остаётся в чате с начала работы, что бы ни случилось с ответом. Повтор того же client_key
+    возвращает сохранённый ответ, а вопрос без ответа задаёт снова, на том же месте в чате."""
     with spending.journal(conn, asked=True, purpose="answer"), catalyst_scope.operation(conn, owner):
         return _respond(conn, login=login, owner=owner, slot=slot, profile=profile, key=key, question=question,
-                        env=env, search_provider=search_provider, complete=complete, task=task, activity=activity,
-                        store=store, docs=docs, thread=thread)
+                        env=env, search_provider=search_provider, complete=complete, task=task,
+                        activity=activity or Activity(), store=store, docs=docs, thread=thread)
 
 
 def _respond(conn, *, login, owner, slot, profile, key, question, env, search_provider, complete, task, activity,
              store, docs, thread):
-    epoch = catalyst_scope.current_step().epoch
     env = accounts.effective(conn, os.environ if env is None else env)
     if task not in TASKS:
         raise ChatError(400, "bad_request", "unknown Catalyst task")
@@ -1058,81 +1127,120 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         raise ChatError(400, "too_long", "send at most 4000 characters")
     if private.marked(question):
         raise ChatError(422, "private_message", "remove private spans before sending a message to an agent")
-    with conn.transaction():
-        agent = _profile(conn, slot, profile, env)
-        config, asks = preferences(conn, owner)
-        _lock(conn, login, slot)
-        previous = conn.execute(f"SELECT {TURN_FIELDS}, policy_crystals, policy_epoch FROM agent_chat_turn "
-                                "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s",
-                                (login, slot, profile, key)).fetchone()
-        if previous:
-            if not _exchange_available(conn, previous, slot):
-                raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
-            if previous[1] != question or previous[6] != task:
-                raise ChatError(409, "key_reused", "this message key already names another question")
-            return _turn_now(conn, previous, owner, asks)
-        if not agent["available"]:
-            raise ChatError(503, agent["reason"] or "executor_missing", "the selected agent is unavailable")
-        if thread is not None:
-            thread = _own_thread(conn, login, slot, thread, lock=True)[0]
-            if conn.execute("SELECT count(*) FROM agent_chat_turn WHERE thread=%s",
-                            (thread,)).fetchone()[0] >= TURN_LIMIT:
-                raise ChatError(409, "thread_full", "this chat is full; start a new chat")
-            history_rows = _thread_turns(conn, thread, 6, owner, slot, for_prompt=True)
-            turns = [_turn_now(conn, row, owner) for row in history_rows]
-        else:
-            history_rows, turns = [], []
-        pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
-        sent = [t for t in turns if not t.get("withheld")
-                and all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])]
-        talk_theme = next((t["theme"] for t in reversed(sent) if t["theme"]), None)
-        payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in sent],
-                   "talk_theme": talk_theme, "question": question,
-                   # the keeper's own notes, by this question and the newest (agents.memory)
-                   "keeper_memory": memory.recall(conn, question, owner=owner, partition=slot,
-                                                  provider=search_provider() if search_provider else None)}
-        # Include every memory head and history dependency sent to the model, even when the answer cites none.
-        basis = {rev for row in history_rows for rev in row[11]}
-        if memory_policy.scope(owner):
-            basis.update(_revision_ids(conn, [s for t in turns for s in t["sources"]]))
-        basis.update(_revision_ids(conn, payload["keeper_memory"]))
-        writes = (memory.allowed(conn) and bool(memory_policy.scope(owner))
-                  and memory_policy.consent(conn, owner)["profile"])
-        tracker = activity.track((login, slot, profile)) if activity else nullcontext(lambda _stage: None)
-        def check_profile():
-            catalyst_scope.recheck(conn)
-            _profile(conn, slot, profile, env)
-            if basis:
-                _, valid = memory_policy.eligible(conn, owner, slot, needed=basis)
-                if not basis.issubset(valid):
-                    raise ChatError(409, "context_changed", "the conversation context changed")
+    agent = _profile(conn, slot, profile, env)
+    config, asks = preferences(conn, owner)
+    asking = None
+    try:
+        # the lock is held while the model works, the transactions around it are short
+        with alone(conn, _talk(login, slot)) as free:
+            if not free:
+                raise _busy(conn, login, slot, activity)
+            with conn.transaction():
+                # the same key is never answered twice, whatever model was chosen meanwhile
+                previous = conn.execute(f"SELECT {TURN_FIELDS}, policy_crystals, policy_epoch FROM agent_chat_turn "
+                                        f"WHERE login=%s AND slot=%s AND client_key=%s ORDER BY ({UNANSWERED}), "
+                                        "id DESC LIMIT 1", (login, slot, key)).fetchone()
+                answered = previous and not (previous[1] and not previous[2])
+                if answered and not _exchange_available(conn, previous, slot):
+                    raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
+                if previous and (previous[1] != question or previous[6] != task):
+                    raise ChatError(409, "key_reused", "this message key already names another question")
+                if answered:
+                    return _turn_now(conn, previous, owner, asks)
+                if not agent["available"]:
+                    raise ChatError(503, agent["reason"] or "executor_missing", "the selected agent is unavailable")
+                row, thread, created = _keep(conn, login, slot, profile, key, question, task,
+                                             previous[9] if previous else thread)
+                asking = Asking(str(key), str(thread), question, task, profile, created.isoformat())
+                # before the row can be read: a reader never takes a question in work for an interrupted one
+                activity.begin(login, slot, asking)
+            turn = _work(conn, row, owner=owner, slot=slot, profile=profile, agent=agent, env=env, question=question,
+                         task=task, thread=thread, config=config, asks=asks, search_provider=search_provider,
+                         complete=complete, store=store, docs=docs, stage=lambda name: activity.stage(asking, name))
+    except BaseException as exc:
+        if asking is not None:
+            activity.end(login, slot, asking, getattr(exc, "code", None) or "client_error")
+        raise
+    # after the lock: whoever hears that the answer is there may ask the next question at once
+    activity.end(login, slot, asking)
+    return turn
 
-        tail, pairs = Tail(), []
-        with tracker as stage:
-            answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider,
-                                                        complete, stage, check_profile, writes, store, docs,
-                                                        tail, slot, basis, pairs, config, asks)
-            answer = private.strip(answer).strip()
-            if not answer or _broken(answer):
-                raise ChatError(503, "client_error", "the agent did not return a visible answer")
-            conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
-            if memory_policy.scope(owner):
-                basis.update(_revision_ids(conn, sources))
-            check_profile()
-            if thread is None:
-                _prune(conn, login, slot, keep=THREAD_LIMIT - 1)
-                thread = conn.execute("INSERT INTO agent_chat_thread (id, login, slot, title) VALUES (%s,%s,%s,%s) "
-                                      "RETURNING id", (ids.uuid7(), login, slot, title_of(question))).fetchone()[0]
-            else:
-                conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
-            row = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,"
-                               "statistics,task,grouping,thread,followups,memory_context,policy_epoch,policy_crystals,"
-                               "duplicates,theme) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                               f"RETURNING {TURN_FIELDS}",
-                               (login, slot, profile, key, question, answer, Jsonb(sources),
-                                Jsonb(statistics) if statistics is not None else None, task,
-                                Jsonb(group) if group else None, thread,
-                                Jsonb(tail.followups) if asks and tail.followups is not None else None, list(basis),
-                                epoch, sorted(visibility.current()), Jsonb(pairs) if pairs else None,
-                                clean_theme(tail.theme, talk_theme))).fetchone()
-            return _turn_now(conn, row, owner, asks)
+
+def _keep(conn, login, slot, profile, key, question, task, thread):
+    """The question stands in its chat before the model starts. The same question from before, without an answer, gives
+    way to this one: it is asked now and stands at the end of its chat."""
+    conn.execute(f"DELETE FROM agent_chat_turn WHERE login=%s AND slot=%s AND client_key=%s AND {UNANSWERED}",
+                 (login, slot, key))
+    if thread is not None:
+        thread = _own_thread(conn, login, slot, thread, lock=True)[0]
+        if conn.execute("SELECT count(*) FROM agent_chat_turn WHERE thread=%s", (thread,)).fetchone()[0] >= TURN_LIMIT:
+            raise ChatError(409, "thread_full", "this chat is full; start a new chat")
+        conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
+    else:
+        _prune(conn, login, slot, keep=THREAD_LIMIT - 1)
+        thread = conn.execute("INSERT INTO agent_chat_thread (id, login, slot, title) VALUES (%s,%s,%s,%s) "
+                              "RETURNING id", (ids.uuid7(), login, slot, title_of(question))).fetchone()[0]
+    row, created = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,"
+                                "task,thread,memory_context,policy_epoch,policy_crystals) "
+                                "VALUES (%s,%s,%s,%s,%s,'','[]',%s,%s,'{}',%s,%s) RETURNING id, created_at",
+                                (login, slot, profile, key, question, task, thread, catalyst_scope.current_step().epoch,
+                                 sorted(visibility.current()))).fetchone()
+    return row, thread, created
+
+
+def _work(conn, row, *, owner, slot, profile, agent, env, question, task, thread, config, asks, search_provider,
+          complete, store, docs, stage):
+    """The answer to the question kept in this row: the model works outside of a transaction, then everything it gave is
+    written at once."""
+    history_rows = _thread_turns(conn, thread, 6, owner, slot, for_prompt=True)
+    turns = [_turn_now(conn, r, owner) for r in history_rows]
+    pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
+    sent = [t for t in turns if not t.get("withheld")
+            and all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])]
+    talk_theme = next((t["theme"] for t in reversed(sent) if t["theme"]), None)
+    payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in sent],
+               "talk_theme": talk_theme, "question": question,
+               # the keeper's own notes, by this question and the newest (agents.memory)
+               "keeper_memory": memory.recall(conn, question, owner=owner, partition=slot,
+                                              provider=search_provider() if search_provider else None)}
+    # Include every memory head and history dependency sent to the model, even when the answer cites none.
+    basis = {rev for r in history_rows for rev in r[11]}
+    if memory_policy.scope(owner):
+        basis.update(_revision_ids(conn, [s for t in turns for s in t["sources"]]))
+    basis.update(_revision_ids(conn, payload["keeper_memory"]))
+    writes = (memory.allowed(conn) and bool(memory_policy.scope(owner))
+              and memory_policy.consent(conn, owner)["profile"])
+
+    def check_profile():
+        catalyst_scope.recheck(conn)
+        _profile(conn, slot, profile, env)
+        if basis:
+            _, valid = memory_policy.eligible(conn, owner, slot, needed=basis)
+            if not basis.issubset(valid):
+                raise ChatError(409, "context_changed", "the conversation context changed")
+
+    tail = Tail()
+    answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider, complete,
+                                                 stage, check_profile, tail, config, writes=writes, asks=asks)
+    answer = private.strip(answer).strip()
+    if not answer or _broken(answer):
+        raise ChatError(503, "client_error", "the agent did not return a visible answer")
+    with conn.transaction():
+        if tail.remember is not None:
+            sources = _remember(conn, tail.remember, store, docs, owner, slot, basis)
+        conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
+        if memory_policy.scope(owner):
+            basis.update(_revision_ids(conn, sources))
+        check_profile()
+        conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
+        written = conn.execute(
+            "UPDATE agent_chat_turn SET answer=%s, sources=%s, statistics=%s, grouping=%s, followups=%s, "
+            "memory_context=%s, duplicates=%s, theme=%s, answered_at=clock_timestamp() "
+            f"WHERE id=%s AND {UNANSWERED} RETURNING {TURN_FIELDS}",
+            (answer, Jsonb(sources), Jsonb(statistics) if statistics is not None else None,
+             Jsonb(group) if group else None,
+             Jsonb(tail.followups) if asks and tail.followups is not None else None, list(basis),
+             Jsonb(tail.pairs) if tail.pairs else None, clean_theme(tail.theme, talk_theme), row)).fetchone()
+        if written is None:
+            raise ChatError(404, "no_thread", "this chat does not exist")
+        return _turn_now(conn, written, owner, asks)

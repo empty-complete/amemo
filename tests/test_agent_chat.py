@@ -95,7 +95,7 @@ def test_real_local_client_search_history_retry_and_clear(client, pg):
     threads = V1 + "/chat/threads/linker"
     assert [t["id"] for t in client.get(threads).json()["threads"]] == [thread]
     assert client.delete(threads + "/" + thread).json() == {"threads": []}
-    assert client.get(SLOT, params={"profile": PROFILE}).json() == {"thread": None, "turns": []}
+    assert client.get(SLOT, params={"profile": PROFILE}).json() == {"thread": None, "turns": [], "unanswered": []}
 
 
 def test_only_owner_and_current_profile_can_invoke_an_agent(client):

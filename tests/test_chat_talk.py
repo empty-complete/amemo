@@ -10,23 +10,27 @@ from amemo import records
 from amemo.agents import chat, chat_followups
 from amemo.catalyst import memory_policy, recovery, scope
 from amemo.records import Item
-from test_agent_chat import PROFILE, V1, client  # noqa: F401 — client: the fixture with the local fake client
+from test_agent_chat import AGENTS, PROFILE, SLOT, V1, client  # noqa: F401 — client: with the local fake client
 from test_catalyst_orchestrator import dialogue_run  # noqa: F401 — dialogue_run: a client with a scripted job
-from test_chat_threads import connected  # noqa: F401 — connected: the same as client with Catalyst chosen
+from test_chat_threads import THREADS, _http_login, connected  # noqa: F401 — connected: with Catalyst chosen
 
 OWNER = "person:ann"
 
 
-def talk(conn, replies, question="Вопрос", *, thread=None, key=None, seen=None, task="ask", **more):
-    """One exchange whose model gives these replies one after another."""
+def talk(conn, replies, question="Вопрос", *, login="ann", profile=PROFILE, key=None, seen=None, **more):
+    """One exchange whose model gives these replies one after another: a text, a failure, or a function that writes
+    the reply while the question is in work."""
     said = iter(replies if isinstance(replies, list) else [replies])
 
     def complete(_client, _model, prompt, _env, **_effort):
         if seen is not None:
             seen.append((prompt.split("\n", 1)[0], json.loads(prompt.split("\n", 1)[1])))
-        return next(said)
-    return chat.respond(conn, login="ann", owner=OWNER, slot="linker", profile=PROFILE, key=key or uuid.uuid4(),
-                        question=question, env=os.environ, complete=complete, thread=thread, task=task, **more)
+        reply = next(said)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply() if callable(reply) else reply
+    return chat.respond(conn, login=login, owner=OWNER, slot="linker", profile=profile, key=key or uuid.uuid4(),
+                        question=question, env=os.environ, complete=complete, **more)
 
 
 def opened(conn, thread, **more):
@@ -183,3 +187,70 @@ def test_a_job_gets_its_questions_too(dialogue_run, pg, monkeypatch):  # noqa: F
     assert more == {"timeout": chat_followups.TIMEOUT, "effort": "low"}
     [item] = http.get(items).json()["items"]
     assert item["followups"] == ["What changed?"] and not item["followups_pending"]
+
+
+# ---------- a question in work ----------
+
+def test_a_question_is_kept_from_its_start(connected, pg):  # noqa: F811
+    first = talk(pg, "Два.")
+    activity, during = chat.Activity(), {}
+
+    def works():
+        during["asking"] = chat.connections(pg, os.environ, login="ann", activity=activity)["asking"]
+        during["chat"] = opened(pg, first["thread"], activity=activity)
+        return "Пять."
+    key = str(uuid.uuid4())
+    turn = talk(pg, works, "Сколько вентилей?", key=key, thread=first["thread"], activity=activity)
+    asking = during["asking"]
+    assert asking == {"id": key, "thread": first["thread"], "question": "Сколько вентилей?", "task": "ask",
+                      "created_at": turn["created_at"], "state": "working", "stage": "working", "reason": None}
+    assert [t["id"] for t in during["chat"]["turns"]] == [first["id"]] and during["chat"]["unanswered"] == [asking]
+    after = opened(pg, first["thread"], activity=activity)
+    assert after["turns"] == [first, turn] and after["unanswered"] == []
+    assert turn["answered_at"] > turn["created_at"] > first["answered_at"]
+    assert chat.connections(pg, os.environ, login="ann", activity=activity)["asking"] is None
+
+
+def test_a_question_without_an_answer_stays_and_is_asked_again(connected, pg):  # noqa: F811
+    activity, key, seen = chat.Activity(), str(uuid.uuid4()), []
+    with pytest.raises(chat.ChatError):
+        talk(pg, chat.ChatError(503, "auth_required", "sign in"), "Где насосы?", key=key, activity=activity)
+    [chat_] = chat.threads(pg, "ann", "linker")["threads"]
+    [kept] = opened(pg, chat_["id"], activity=activity)["unanswered"]
+    assert (kept["id"], kept["question"]) == (key, "Где насосы?")
+    assert (kept["state"], kept["reason"], kept["stage"]) == ("failed", "auth_required", None)
+    # a service that has just started knows nothing of the failure: the question is there, whole and cut off
+    [kept] = opened(pg, chat_["id"], activity=chat.Activity())["unanswered"]
+    assert (kept["question"], kept["state"], kept["reason"]) == ("Где насосы?", "interrupted", None)
+    # it never enters the next prompt, and asks for no questions under an answer
+    assert talk(pg, "Привет!", "Привет", thread=chat_["id"], seen=seen)["thread"] == chat_["id"]
+    assert seen[0][1]["history"] == []
+    with pytest.raises(chat.ChatError) as changed:
+        talk(pg, "Нет.", "Где вентили?", key=key)
+    assert changed.value.code == "key_reused"
+    # asked again it stands at the end of its own chat, also when the page has lost the name of the chat
+    turn = talk(pg, "В цехе.", "Где насосы?", key=key, seen=seen, activity=activity)
+    now = opened(pg, chat_["id"], activity=activity)
+    assert [t["question"] for t in now["turns"]] == ["Привет", "Где насосы?"] and now["unanswered"] == []
+    # and it is never answered twice, whatever model was chosen meanwhile
+    chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
+    assert talk(pg, "Не там.", "Где насосы?", key=key, profile="codex:gpt-5.4", seen=seen) == turn and len(seen) == 2
+
+
+def test_one_question_at_a_time_and_the_refusal_names_the_chat_that_works(connected, pg):  # noqa: F811
+    login, refused = _http_login(connected), []
+    first, key = talk(pg, "Два.", "Сколько насосов?", login=login), str(uuid.uuid4())
+
+    def works():
+        assert connected.get(AGENTS).json()["asking"]["id"] == key
+        body = {"profile": PROFILE, "message": "А вентилей?"}
+        refused.append(connected.post(SLOT, json={**body, "client_key": key, "thread": first["thread"]}))
+        refused.append(connected.post(SLOT, json={**body, "client_key": str(uuid.uuid4())}))
+        refused.append(connected.delete(f"{THREADS}/{first['thread']}"))
+        return "Пять."
+    talk(pg, works, "А вентилей?", key=key, login=login, thread=first["thread"],
+         activity=connected.app.state.keeper_activity)
+    assert [(r.status_code, r.json()["code"], r.json()["thread"], r.json()["thread_title"]) for r in refused] == [
+        (409, "chat_busy", first["thread"], "Сколько насосов?")] * 3
+    shown = connected.get(SLOT, params={"profile": PROFILE, "thread": first["thread"]}).json()
+    assert [t["answer"] for t in shown["turns"]] == ["Два.", "Пять."] and shown["unanswered"] == []

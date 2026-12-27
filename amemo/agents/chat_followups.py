@@ -35,8 +35,8 @@ def ask(conn, registry, *, login, owner, jobs_owner, slot, thread, env=None, com
     with chat.alone(conn, f"amemo-chat-followups/{thread}") as alone:
         if not alone:
             return {"questions": []}
-        turn = conn.execute("SELECT client_key, created_at FROM agent_chat_turn WHERE thread=%s AND question<>'' "
-                            "ORDER BY id DESC LIMIT 1", (thread,)).fetchone()
+        turn = conn.execute("SELECT client_key, created_at, answer FROM agent_chat_turn WHERE thread=%s "
+                            "AND question<>'' ORDER BY id DESC LIMIT 1", (thread,)).fetchone()
         job = conn.execute("SELECT t.job, j.created_at FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
                            "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 1",
                            (thread, jobs_owner)).fetchone()
@@ -45,6 +45,8 @@ def ask(conn, registry, *, login, owner, jobs_owner, slot, thread, env=None, com
         if job and (turn is None or job[1] > turn[1]):
             table, key, last = "catalyst_turn_job", "job", job[0]
             stored, question, text = _job(conn, registry, jobs_owner, last)
+        elif not turn[2]:
+            return {"questions": []}
         else:
             table, key, last = "agent_chat_turn", "client_key", turn[0]
             stored, question, text = _turn(conn, owner, slot, thread, last)

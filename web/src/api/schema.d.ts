@@ -4251,7 +4251,7 @@ export interface paths {
         put?: never;
         /**
          * Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
-         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions and its theme come from the same model turn (a <followups> block and a <theme> line that the service removes from the answer).
+         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The question is kept in its chat from the start and stays there without an answer when the answer fails (ChatHistory.unanswered). The same client_key is never answered twice; an answered question comes back as it is, one without an answer is asked again. One question of a person at a time — 409 chat_busy names the chat that works (thread, thread_title). The reply's follow-up questions and its theme come from the same model turn (a <followups> block and a <theme> line that the service removes from the answer).
          */
         post: operations["askAgent"];
         delete?: never;
@@ -11830,6 +11830,8 @@ export interface components {
                 state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
             };
+            /** @description The question in work, in whichever window it was asked; null when nothing is asked */
+            asking?: components["schemas"]["ChatQuestion"] | null;
             enabled: boolean;
             paused: boolean;
             independent_review: boolean;
@@ -11884,6 +11886,11 @@ export interface components {
             theme?: string | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When the answer was ready; null in older exchanges
+             */
+            answered_at?: string | null;
             question: string;
             answer: string;
             grouping?: {
@@ -11928,6 +11935,34 @@ export interface components {
         ChatHistory: {
             thread: components["schemas"]["ChatThread"] | null;
             turns: components["schemas"]["ChatTurn"][];
+            /** @description The questions of this chat without an answer, oldest first: in work, stopped, cut off by a restart or failed. Sending one again with its id as client_key puts it at the end of its chat */
+            unanswered?: components["schemas"]["ChatQuestion"][];
+        };
+        ChatQuestion: {
+            /**
+             * Format: uuid
+             * @description The client_key it was sent with
+             */
+            id: string;
+            /** Format: uuid */
+            thread: string;
+            question: string;
+            /** @enum {string} */
+            task: "ask" | "statistics" | "organize" | "duplicates";
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description working — being answered; interrupted — the service stopped before the answer; failed — see reason
+             * @enum {string}
+             */
+            state: "working" | "interrupted" | "failed";
+            /**
+             * @description What Catalyst is doing with it; null when it is not in work
+             * @enum {string|null}
+             */
+            stage: "working" | "searching" | "organizing" | "statistics" | "answering" | null;
+            /** @description Code of the failure (failed only) */
+            reason: string | null;
         };
         ChatThread: {
             /** Format: uuid */
