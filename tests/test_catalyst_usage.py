@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import contract
 from amemo import records, review, review_batch, team
-from amemo.catalyst import prices, spending
+from amemo.catalyst import limits, prices, spending
 from amemo.catalyst.spending_report import report
 from amemo.ids import uuid7
 from test_review_batch import PERSON, item, kb, pairs, recommend, run  # noqa: F401 — kb and run are fixtures
@@ -34,6 +34,16 @@ def read(conn, hours, percent, *, left=100, **fields):
     insert(conn, "limit_reading", {
         "id": uuid7(), "provider": "claude", "account": MINE, "kind": "week", "minutes": 10080, "percent": percent,
         "resets_at": now + timedelta(hours=left), "read_at": now - timedelta(hours=hours)} | fields)
+
+
+def poll(conn, hours, **windows):
+    """The status bar read the limit so many hours ago; windows — kind=(percent, hours from now to the reset)."""
+    now = spending.now()
+    minutes = {"session": 300, "week": 10080}
+    limits.store(conn, [{"provider": "claude", "state": "ok", "read_at": (now - timedelta(hours=hours)).isoformat(),
+                         "windows": [{"kind": kind, "scope": None, "minutes": minutes.get(kind), "percent": percent,
+                                      "resets_at": left and (now + timedelta(hours=left)).isoformat()}
+                                     for kind, (percent, left) in windows.items()]}])
 
 
 def test_the_week_adds_up_by_day_and_by_purpose(kb):  # noqa: F811
@@ -102,6 +112,23 @@ def test_a_window_is_told_with_the_runs_of_its_own_account_and_model(kb):  # noq
     assert told == [
         ("week", None, 22, 920, False, {"level": "bound", "points": 3}),
         ("model", "Fable 5", 5, 460, False, {"level": "bound", "points": 1})]
+
+
+def test_a_window_that_stays_level_is_told_by_its_last_reading(kb, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(spending, "account", lambda *_: MINE)
+    add(kb, 100)                                                         # the journal is older than the week
+    add(kb, 1)
+    # nobody uses the session, its reset moves on; the week stands; «other» names no reset
+    for hours in (30, 2, 0):
+        poll(kb, hours, session=(0, 5 - hours), week=(20, 100), other=(44, None))
+    assert kb.execute("SELECT count(*) FROM limit_reading").fetchone() == (6,)       # two for each window
+    limit, = report(kb)["limits"]
+    assert [(w["kind"], w["percent"], w["share"]) for w in limit["windows"]] == [
+        ("session", 0, {"level": "tokens", "points": None}),
+        ("week", 20, {"level": "bound", "points": 1}),                   # the run lies between two readings
+        ("other", 44, {"level": "tokens", "points": None})]
+    assert {w["read_at"] for w in limit["windows"]} == {limit["read_at"]}
+    assert spending.now() - datetime.fromisoformat(limit["read_at"]) < timedelta(hours=1)
 
 
 def test_only_the_person_on_this_computer_reads_and_erases(serve, pg):

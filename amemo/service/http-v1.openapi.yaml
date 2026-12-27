@@ -11645,10 +11645,11 @@ components:
                     minutes: { type: [integer, "null"], description: Window length }
                     resets_at: { type: [string, "null"], format: date-time }
                     read_at: { type: string, format: date-time }
-                    tokens: { type: [integer, "null"], description: Tokens of Catalyst in this window; null — its beginning is not known }
+                    tokens: { type: [integer, "null"], description: Tokens of Catalyst in this window until now; null — its beginning is not known }
                     partial: { type: boolean, description: "tokens is «at least»" }
                     share:
                       type: object
+                      description: The part of percent that went to Catalyst, as of read_at
                       required: [level, points]
                       properties:
                         level: { type: string, enum: [tokens, bound, estimate], description: "tokens — the share is not known yet; bound — not more than points; estimate — about points, never above the bound" }

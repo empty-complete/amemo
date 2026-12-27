@@ -38,8 +38,8 @@ CREATE TABLE model_run (
 );
 CREATE INDEX model_run_started ON model_run (started_at);
 
--- A window of the limit as the provider itself named it. A row only when the percent or the reset changed, and before
--- and after a pass. account NULL: the program does not name the account it is signed in to.
+-- A window of the limit as the provider itself named it. While percent and reset stay the same there are two rows,
+-- the first reading and the last one. account NULL: the program does not name the account it is signed in to.
 CREATE TABLE limit_reading (
     id uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     provider text NOT NULL CHECK (provider ~ '^[a-z]{1,32}$'),

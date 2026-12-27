@@ -11422,10 +11422,11 @@ export interface components {
                     resets_at: string | null;
                     /** Format: date-time */
                     read_at: string;
-                    /** @description Tokens of Catalyst in this window; null — its beginning is not known */
+                    /** @description Tokens of Catalyst in this window until now; null — its beginning is not known */
                     tokens: number | null;
                     /** @description tokens is «at least» */
                     partial: boolean;
+                    /** @description The part of percent that went to Catalyst, as of read_at */
                     share: {
                         /**
                          * @description tokens — the share is not known yet; bound — not more than points; estimate — about points, never above the bound

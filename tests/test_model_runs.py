@@ -219,22 +219,24 @@ def reading(minute, percent, *, slip=0, state="ok"):
              "read_at": (HOUR_AGO + timedelta(minutes=minute)).isoformat()}]
 
 
-def percents(conn):
-    return [row[0] for row in conn.execute("SELECT percent FROM limit_reading ORDER BY read_at, id")]
+def kept(conn):
+    """The percent and the minute of every stored reading."""
+    return [(percent, (at - HOUR_AGO) // timedelta(minutes=1)) for percent, at in conn.execute(
+        "SELECT percent, read_at FROM limit_reading ORDER BY read_at, id")]
 
 
-def test_a_window_is_kept_when_it_changed_and_around_a_pass(kb):  # noqa: F811
-    limits.store(kb, reading(0, 10))
-    limits.store(kb, reading(5, 10, slip=9))                            # the same reset, named a little differently
-    limits.store(kb, reading(10, 11))
-    limits.store(kb, reading(10, 12))                                   # the cached reading of ten minutes, again
-    limits.store(kb, reading(15, 20, state="unavailable"))
-    assert percents(kb) == [10, 11]
-    limits.store(kb, reading(20, 11), always=True)
-    limits.store(kb, reading(25, 11, slip=3 * 86400))                   # a new window
-    assert percents(kb) == [10, 11, 11, 11]
+def test_a_level_window_keeps_its_first_and_its_last_reading(kb):  # noqa: F811
+    for minute in (0, 5, 10):
+        limits.store(kb, reading(minute, 10, slip=minute))              # the same reset, named a little differently
+    assert kept(kb) == [(10, 0), (10, 10)]
+    limits.store(kb, reading(15, 11))
+    limits.store(kb, reading(15, 12))                                   # the cached reading, again
+    limits.store(kb, reading(20, 20, state="unavailable"))
+    for minute in (25, 30, 35):
+        limits.store(kb, reading(minute, 11, slip=3 * 86400))           # a new window
+    assert kept(kb) == [(10, 0), (10, 10), (11, 15), (11, 25), (11, 35)]
     kb.execute("DROP TABLE limit_reading")
-    limits.store(kb, reading(30, 50))                                   # logged, never raised
+    limits.store(kb, reading(40, 50))                                   # logged, never raised
 
 
 def test_a_pass_reads_the_limit_before_its_first_model_and_after_its_last(kb, monkeypatch):  # noqa: F811
@@ -252,7 +254,7 @@ def test_a_pass_reads_the_limit_before_its_first_model_and_after_its_last(kb, mo
     assert seen == []                                                   # the person does not follow the limit
     monkeypatch.setattr(usage, "_asked", time.monotonic())
     go(kb, SAME_CLI, spawn=spawn)
-    assert seen == [0, 2] and percents(kb) == [10, 10]
+    assert seen == [0, 2] and kept(kb) == [(10, 1), (10, 2)]
     out, _, _ = go(kb, SAME_CLI)
     assert out["result"] == "done" and len(seen) == 4                   # a reading that failed stops nothing
     empty = FakeStore()
