@@ -259,7 +259,9 @@ def test_on_save_choice_is_persisted_even_if_legacy_timer_removal_fails(client, 
         assert report.remove
         raise schedule.ScheduleError("test scheduler unavailable")
     monkeypatch.setattr(schedule, "apply", missing_scheduler)
-    start(client)
+    assert start(client)["enabled"]                                   # the first agent turns the work on
+    with client.app.state.pool.connection() as conn:
+        runs.set_flags(conn, enabled=False)
     state = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE, "process_new": True})
     assert state.status_code == 200 and state.json()["enabled"]
     with client.app.state.pool.connection() as conn:
