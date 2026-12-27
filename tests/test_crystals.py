@@ -116,6 +116,9 @@ def test_merge_moves_every_atom_and_retires_the_source(kb):
     work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
     home = uuid.UUID(crystals.create(kb, "Дом", agent=PERSON)["id"])
     crystals.move(kb, work, [a, b], agent=PERSON)
+    records.set_status(kb, "atom", uuid.UUID(b[4:]), "deprecated", agent=PERSON)        # убранная тоже переезжает
+    before = crystals.get(kb, work)
+    assert (before["atoms"], before["atoms_all"]) == (1, 2)
     done = crystals.merge(kb, work, home, agent=PERSON)
     assert done["from"] == str(work) and done["into"]["id"] == str(home) and done["atoms"] == 2
     assert {crystal_of(kb, a), crystal_of(kb, b)} == {home}

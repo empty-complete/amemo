@@ -186,24 +186,26 @@ def as_id(value, what: str = "crystal") -> uuid.UUID:
     raise CrystalError(f"{what} {value!r}: the UUID of a crystal is required", code="invalid")
 
 
-_VIEW = ("SELECT c.id, c.name, c.created_at, c.id = amemo_main_crystal() AS main, "
-         f"(SELECT count(*) FROM atom a WHERE a.crystal = c.id AND {records.in_use_sql('a')}) AS atoms FROM crystal c")
+# atoms — записи в обороте, их показывают списки; atoms_all — все строки: столько перенесёт вливание (merge)
+_VIEW = ("SELECT c.id, c.name, c.created_at, c.id = amemo_main_crystal() AS main, held.atoms, held.atoms_all "
+         f"FROM crystal c CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE {records.in_use_sql('a')}) AS atoms, "
+         "count(*) AS atoms_all FROM atom a WHERE a.crystal = c.id) held")
 
 
 def _view(row) -> dict:
-    crystal_id, name, created_at, main, atoms = row
-    return {"id": str(crystal_id), "name": name, "main": bool(main), "atoms": atoms,
+    crystal_id, name, created_at, main, atoms, atoms_all = row
+    return {"id": str(crystal_id), "name": name, "main": bool(main), "atoms": atoms, "atoms_all": atoms_all,
             "created_at": created_at.isoformat()}
 
 
 def listing(conn: psycopg.Connection) -> list[dict]:
-    """Действующие кристаллы {id, name, main, atoms, created_at}: основной первым, затем по имени."""
+    """Действующие кристаллы {id, name, main, atoms, atoms_all, created_at}: основной первым, затем по имени."""
     rows = conn.execute(_VIEW + " WHERE c.retired_at IS NULL ORDER BY main DESC, lower(c.name), c.id").fetchall()
     return [_view(row) for row in rows]
 
 
 def get(conn: psycopg.Connection, crystal_id) -> dict:
-    """Кристалл (и влитый) {id, name, main, atoms, created_at}; нет — CrystalError с кодом not_found."""
+    """Кристалл (и влитый) {id, name, main, atoms, atoms_all, created_at}; нет — CrystalError с кодом not_found."""
     crystal_id = as_id(crystal_id)
     row = conn.execute(_VIEW + " WHERE c.id = %s", (crystal_id,)).fetchone()
     if row is None:

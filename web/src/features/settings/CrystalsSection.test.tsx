@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { db } from "../../mocks/db";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { CrystalsSection } from "./CrystalsSection";
@@ -77,6 +77,31 @@ test("merge asks once, names the count and the target, and reports the result", 
     "«Работа» влит в «Основной»: перенесено 2 записи.",
   );
   await waitFor(() => expect(rows()).toHaveLength(1));
+});
+
+test("merge counts the records that were put away too: they move with the rest", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
+  const made = { created_at: "2026-12-01T10:00:00Z" };
+  server.use(
+    http.get("/api/v1/crystals", () =>
+      HttpResponse.json({
+        crystals: [
+          { id: MAIN_CRYSTAL, name: "Основной", main: true, atoms: 7, atoms_all: 9, ...made },
+          { id: WORK, name: "Работа", main: false, atoms: 2, atoms_all: 5, ...made },
+        ],
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<CrystalsSection />);
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  const work = rows()[1] as HTMLElement;
+  expect(work).toHaveTextContent("2 записи");
+  await user.click(within(work).getByRole("button", { name: "Влить в другой кристалл" }));
+  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
+  expect(dialog).toHaveTextContent("Все 5 записей со связями перейдут в выбранный");
+  expect(within(dialog).getByRole("button", { name: "Влить 5 записей в «Основной»" })).toBeEnabled();
 });
 
 test("projects: a waiting one is trusted or declined here, a trusted one is withdrawn", async () => {

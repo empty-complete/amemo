@@ -10664,6 +10664,8 @@ export interface components {
             purpose?: "inbox" | "agent_inbox" | "catalyst";
             /** @description Records in use in the crystal: without those put away, refuted or joined with another */
             atoms: number;
+            /** @description Records of every status: so many move with POST /crystals/{id}/merge */
+            atoms_all?: number;
             /** Format: date-time */
             created_at: string;
             /** @description News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown */
