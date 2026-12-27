@@ -91,6 +91,15 @@ export function DeviationText({
   );
 }
 
+/** Слова из description под редактором текста: правка их не держит, но видно, что они у записи есть. */
+export function AsideText({ name, text }: { name: string; text: string }) {
+  return (
+    <Part name={name}>
+      <Body text={text} target={toSearch} />
+    </Part>
+  );
+}
+
 /** Части отклонения, решения и состояние вопроса. Без своих частей у вида — ничего. */
 export function RecordParts({
   view,
