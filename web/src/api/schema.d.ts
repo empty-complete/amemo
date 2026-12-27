@@ -1609,6 +1609,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Catalyst has to say (one thing at a time) and the offers the person agreed to; only the owner of this computer.
+         * @description An offer comes from fixed rules over the statistics of seven days, no model writes it, and at most one comes in a week. The message about the new defaults comes once, after the first pass under them. A team server refuses with 403 scope_unavailable or person_required.
+         */
+        get: operations["getCatalystNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/notices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a notice; only the owner of this computer. Returns what is left to say.
+         * @description seen — it was on the screen. yes — the settings of «to» are set (for the message about the defaults: it is read); after an undo they are set again. no — the rule is silent for 30 days, after the second time for good. later — it comes back in seven days. undo — the settings of «from» are back, for the message at once, and a running pass ends. A setting the person changed since keeps its value. The message takes no «no» and no «later» (400).
+         */
+        post: operations["answerCatalystNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/destinations": {
         parameters: {
             query?: never;
@@ -4676,6 +4716,26 @@ export interface paths {
          * @description 202 with the status; the outcome appears in last_run. 409 maintenance_running while a pass holds the lease. A paused vault answers with last_run.result paused and nothing runs.
          */
         post: operations["runMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the running pass (no body); only a person (person:) with write access
+         * @description The pass ends after the record it is at: last_run.result partial. What is done stays, and the next pass goes on from there. When nothing runs, the answer is the same status.
+         */
+        post: operations["stopMaintenance"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12300,6 +12360,45 @@ export interface components {
                 }[];
             }[];
         };
+        CatalystNotices: {
+            /** @description The one thing to say now */
+            open: components["schemas"]["CatalystNotice"] | null;
+            /** @description «Договорились»: offers with the answer yes that are still in force */
+            agreed: components["schemas"]["CatalystNotice"][];
+        };
+        CatalystNotice: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, nobody reads the advice, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
+             * @enum {string}
+             */
+            kind: "defaults" | "links" | "advice" | "clean" | "cards" | "limit" | "plenty";
+            seen: boolean;
+            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; advice: count; clean: clean, of; empty for the others */
+            data: {
+                [key: string]: number;
+            };
+            from: components["schemas"]["CatalystNoticeSettings"];
+            to: components["schemas"]["CatalystNoticeSettings"];
+            /** Format: date-time */
+            answered_at: string | null;
+        };
+        /** @description The settings a notice changes; only those it is about */
+        CatalystNoticeSettings: {
+            /** @enum {string} */
+            when?: "now" | "day" | "week" | "button";
+            /** @description null — no ceiling */
+            week_share?: number | null;
+            /** @description Links are looked for once a week */
+            links_weekly?: boolean;
+            /** @description No new advice until fewer than ten wait */
+            advice_paused?: boolean;
+            /** @description Records per pass */
+            verify_budget?: number;
+            /** @description client:model that fills the document cards; null — the one of Catalyst */
+            cards_model?: string | null;
+        };
         CatalystUsagePurpose: {
             /**
              * @description route — the choice of what kind of answer is needed; card — a document card
@@ -12586,8 +12685,11 @@ export interface components {
                 started_at: string | null;
                 /** Format: date-time */
                 finished_at: string | null;
-                /** @enum {string} */
-                result: "done" | "failed" | "skipped" | "refused" | "paused" | "lease_held";
+                /**
+                 * @description partial — the person ended it (POST /maintenance/stop)
+                 * @enum {string}
+                 */
+                result: "done" | "partial" | "failed" | "skipped" | "refused" | "paused" | "lease_held";
                 label: string;
                 reasons: string[];
                 reason_labels: string[];
@@ -12634,6 +12736,30 @@ export interface components {
                 last_handled: number;
                 last_runs: number;
             };
+            /**
+             * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never
+             * @default day
+             * @enum {string}
+             */
+            when: "now" | "day" | "week" | "button";
+            /**
+             * @description Percent of the weekly limit the passes nobody asked for may take; null — no ceiling
+             * @default 10
+             * @enum {integer|null}
+             */
+            week_share: 5 | 10 | 20 | 50 | null;
+            /**
+             * @description «Предлагать, как тратить меньше»
+             * @default true
+             */
+            offers: boolean;
+            /** @description The passes nobody asked for wait for the reset of the week: week_share — they took their part, week_full — the week is almost used by all programs together */
+            held?: {
+                /** @enum {string} */
+                reason: "week_share" | "week_full";
+                /** Format: date-time */
+                until: string;
+            } | null;
         };
         UpdateStatus: {
             /** @description Текущая версия amemo */
@@ -16736,6 +16862,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalystUsage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystNotices"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerCatalystNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    answer: "seen" | "yes" | "no" | "later" | "undo";
+                };
+            };
+        };
+        responses: {
+            /** @description The notices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystNotices"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -22415,7 +22592,7 @@ export interface operations {
                     profile: string | null;
                     /** @description One level from the model's efforts, or null (omitted) for the client's default */
                     effort?: string | null;
-                    /** @description Enable processing after save and the vault schedule. Omitting this keeps the existing choice. */
+                    /** @description Turn the background work on or off. Omitting this keeps the existing choice; the first agent turns the work on, unless the person turned it off. */
                     process_new?: boolean;
                 };
             };
@@ -22923,6 +23100,18 @@ export interface operations {
                     verify_budget?: number;
                     /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
+                    /**
+                     * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only.
+                     * @enum {string}
+                     */
+                    when?: "now" | "day" | "week" | "button";
+                    /**
+                     * @description Percent of the weekly limit the passes nobody asked for may take; null — no ceiling. Owner only.
+                     * @enum {integer|null}
+                     */
+                    week_share?: 5 | 10 | 20 | 50 | null;
+                    /** @description «Предлагать, как тратить меньше». Owner only. */
+                    offers?: boolean;
                 };
             };
         };
@@ -22961,6 +23150,28 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

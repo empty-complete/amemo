@@ -1312,6 +1312,42 @@ paths:
       responses:
         "200": { description: The empty report, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystUsage" } } } }
         default: { $ref: "#/components/responses/Problem" }
+  /catalyst/notices:
+    get:
+      operationId: getCatalystNotices
+      summary: What Catalyst has to say (one thing at a time) and the offers the person agreed to; only the owner of this computer.
+      description: >-
+        An offer comes from fixed rules over the statistics of seven days, no model writes it, and at most one comes in a
+        week. The message about the new defaults comes once, after the first pass under them. A team server refuses with
+        403 scope_unavailable or person_required.
+      tags: [maintenance]
+      responses:
+        "200": { description: The notices, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystNotices" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/notices/{id}:
+    post:
+      operationId: answerCatalystNotice
+      summary: Answer a notice; only the owner of this computer. Returns what is left to say.
+      description: >-
+        seen — it was on the screen. yes — the settings of «to» are set (for the message about the defaults: it is read);
+        after an undo they are set again. no — the rule is silent for 30 days, after the second time for good. later — it
+        comes back in seven days. undo — the settings of «from» are back, for the message at once, and a running pass
+        ends. A setting the person changed since keeps its value. The message takes no «no» and no «later» (400).
+      tags: [maintenance]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [answer]
+              properties:
+                answer: { type: string, enum: [seen, "yes", "no", later, undo] }
+      responses:
+        "200": { description: The notices, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystNotices" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /catalyst/destinations:
     get:
       tags:
@@ -4582,7 +4618,7 @@ paths:
                 slot: { $ref: "#/components/schemas/ChatSlot" }
                 profile: { type: [string, "null"], description: "client:model from the provider's list, or null to disconnect" }
                 effort: { type: [string, "null"], description: "One level from the model's efforts, or null (omitted) for the client's default" }
-                process_new: { type: boolean, description: "Enable processing after save and the vault schedule. Omitting this keeps the existing choice." }
+                process_new: { type: boolean, description: "Turn the background work on or off. Omitting this keeps the existing choice; the first agent turns the work on, unless the person turned it off." }
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -4866,6 +4902,9 @@ paths:
                 catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». Off initially: the owner turns it on. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
                 auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
+                when: { type: string, enum: [now, day, week, button], description: "When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only." }
+                week_share: { type: [integer, "null"], enum: [5, 10, 20, 50, null], description: "Percent of the weekly limit the passes nobody asked for may take; null — no ceiling. Owner only." }
+                offers: { type: boolean, description: "«Предлагать, как тратить меньше». Owner only." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -4885,6 +4924,19 @@ paths:
         "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/stop:
+    post:
+      tags: [maintenance]
+      operationId: stopMaintenance
+      summary: "End the running pass (no body); only a person (person:) with write access"
+      description: >-
+        The pass ends after the record it is at: last_run.result partial. What is done stays, and the next pass goes on
+        from there. When nothing runs, the answer is the same status.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /catalyst/consent:
@@ -12277,6 +12329,33 @@ components:
                       properties:
                         level: { type: string, enum: [tokens, bound, estimate], description: "tokens — the share is not known yet; bound — not more than points; estimate — about points, never above the bound" }
                         points: { type: [integer, "null"], description: Percentage points of the limit; null with tokens }
+    CatalystNotices:
+      type: object
+      required: [open, agreed]
+      properties:
+        open: { oneOf: [{ $ref: "#/components/schemas/CatalystNotice" }, { type: "null" }], description: The one thing to say now }
+        agreed: { type: array, items: { $ref: "#/components/schemas/CatalystNotice" }, description: "«Договорились»: offers with the answer yes that are still in force" }
+    CatalystNotice:
+      type: object
+      required: [id, kind, seen, data, from, to, answered_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [defaults, links, advice, clean, cards, limit, plenty], description: "defaults — the message about the new defaults; the others are offers: links are rarely kept, nobody reads the advice, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it" }
+        seen: { type: boolean }
+        data: { type: object, additionalProperties: { type: integer }, description: "The numbers of the sentence. links: percent of the tokens, kept, of; advice: count; clean: clean, of; empty for the others" }
+        from: { $ref: "#/components/schemas/CatalystNoticeSettings" }
+        to: { $ref: "#/components/schemas/CatalystNoticeSettings" }
+        answered_at: { type: [string, "null"], format: date-time }
+    CatalystNoticeSettings:
+      type: object
+      description: The settings a notice changes; only those it is about
+      properties:
+        when: { type: string, enum: [now, day, week, button] }
+        week_share: { type: [integer, "null"], description: "null — no ceiling" }
+        links_weekly: { type: boolean, description: Links are looked for once a week }
+        advice_paused: { type: boolean, description: No new advice until fewer than ten wait }
+        verify_budget: { type: integer, description: Records per pass }
+        cards_model: { type: [string, "null"], description: "client:model that fills the document cards; null — the one of Catalyst" }
     CatalystUsagePurpose:
       type: object
       required: [purpose, tokens, runs, partial]
@@ -12543,7 +12622,7 @@ components:
           properties:
             started_at: { type: [string, "null"], format: date-time }
             finished_at: { type: [string, "null"], format: date-time }
-            result: { type: string, enum: [done, failed, skipped, refused, paused, lease_held] }
+            result: { type: string, enum: [done, partial, failed, skipped, refused, paused, lease_held], description: "partial — the person ended it (POST /maintenance/stop)" }
             label: { type: string }
             reasons: { type: array, items: { type: string } }
             reason_labels: { type: array, items: { type: string } }
@@ -12582,6 +12661,16 @@ components:
             open_other: { type: integer, description: "Open items for a person without Catalyst's recommendation yet" }
             last_handled: { type: integer }
             last_runs: { type: integer }
+        when: { type: string, enum: [now, day, week, button], default: day, description: "When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never" }
+        week_share: { type: [integer, "null"], enum: [5, 10, 20, 50, null], default: 10, description: "Percent of the weekly limit the passes nobody asked for may take; null — no ceiling" }
+        offers: { type: boolean, default: true, description: "«Предлагать, как тратить меньше»" }
+        held:
+          type: [object, "null"]
+          description: "The passes nobody asked for wait for the reset of the week: week_share — they took their part, week_full — the week is almost used by all programs together"
+          required: [reason, until]
+          properties:
+            reason: { type: string, enum: [week_share, week_full] }
+            until: { type: string, format: date-time }
     UpdateStatus:
       type: object
       required: [current, latest, channel, install, auto, state, checked_at, message]
