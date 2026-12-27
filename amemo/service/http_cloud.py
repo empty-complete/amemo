@@ -271,7 +271,7 @@ def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
 TEXT = {
     "ru": {"title": "Вход в amemo", "client": "Приложение", "app": "приложение",
            "steps": ("Откройте amemo на компьютере: «Настройки → Приложения».",
-                     "Выберите «Читать и писать» или «Только читать».",
+                     "Нажмите «Посмотреть», затем «Разрешить».",
                      "Введите здесь код, который покажет amemo."),
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "code_prompt": "Введите код, который показывает amemo на вашем компьютере.",
@@ -283,7 +283,7 @@ TEXT = {
            "repeated": "Параметр запроса повторяется."},
     "en": {"title": "Sign in to amemo", "client": "App", "app": "the app",
            "steps": ("Open amemo on your computer: “Settings → Apps”.",
-                     "Choose “Read and write” or “Read only”.",
+                     "Press “Look”, then “Allow”.",
                      "Type here the code that amemo shows."),
            "keep": "Keep this page open. It updates itself.",
            "code_prompt": "Type the code that amemo shows on your computer.",
