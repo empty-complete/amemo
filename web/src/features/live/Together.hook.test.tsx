@@ -375,6 +375,46 @@ it("a shared text once saved is not kept again as unsaved, and its person stays 
   expect(bodies[1]).toMatchObject({ payload: { body: { ru: "и ещё" } } });
 });
 
+it("the text was in the record already: nothing is left to write, the picked links go alone", async () => {
+  const batches: Body[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      batches.push((await request.json()) as Body);
+      const same = { changeset_id: "", complete: true, records: [], queued: [], report: {}, same: "main" };
+      return batches.length > 1 ? saved() : HttpResponse.json(same);
+    }),
+  );
+  const { result, emit, agree, open } = mount();
+  await agree();
+  open();
+  emit("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6" });
+  expect(result.current.shared?.nothing).toBe(false); // what that revision has is not known here
+  const links = [{ src: "atm:r", dst: "atm:q", rel: "answers" }];
+  await act(async () => {
+    await expect(result.current.save({ body: { ru: "текст" } }, links)).resolves.toBe("same");
+  });
+  expect(batches).toHaveLength(2);
+  expect(batches[1]).toEqual({ proposals: [], links, crystal: "c" });
+  expect(result.current.shared?.nothing).toBe(true);
+});
+
+it("another wrote the text with everything typed here: the copy of this computer goes", async () => {
+  const { result, sent, emit, agree, open } = mount();
+  await agree();
+  open("", { you: 1 });
+  await waitFor(() => expect(kept).toHaveLength(1)); // «текст», typed here before
+  await waitFor(() => expect(result.current.shared?.dirty).toBe(false));
+  const typed = sent.find((b) => b.type === "room.change");
+  emit("room.change", { room: "R", update: typed?.update, version: 2, from: 1 });
+  emit("room.saved", { room: "R", revision: 6, base_id: "rev6", version: 2, written: 1 });
+  await pause(50);
+  expect(deleted).toEqual([]); // frozen before these letters
+  emit("room.saved", { room: "R", revision: 7, base_id: "rev7", version: 2, written: 2 });
+  await waitFor(() => expect(deleted).toEqual(["O"]));
+  expect(window.localStorage.getItem("amemo.live.kept:r")).toBeNull();
+  expect(result.current.showing).toBe(true);
+});
+
 it("«Своя версия» takes the text on the screen with the own fields; its copy goes once it is made (spec-28 live-6)", async () => {
   const rev5 = { kind: "note", label: { ru: "Старое" }, tags: ["ветер"], body: { ru: "строка" } };
   const { result, sent, emit, agree, open } = mount({

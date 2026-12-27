@@ -20,6 +20,7 @@ import { Fold } from "../../ui/Fold";
 import { RegionState } from "../../ui/RegionState";
 import { DiffFields } from "../review/DiffFields";
 import { fromServiceChanges } from "../review/diff";
+import { landOwnSaves } from "../write/afterOwnSaves";
 import { Exposure, needsExposure } from "./Exposure";
 import { codeOf, versionError } from "./words";
 
@@ -183,6 +184,8 @@ export function MergeStep({
         } else aim.onMerged(merged.result.payload, merged.heads.other);
         return;
       }
+      // my save that still waits goes first: the head it makes brings the places again, with the choices that fit
+      await landOwnSaves(aim.recordRef);
       const r =
         aim.kind === "merge"
           ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, written, aim.base)

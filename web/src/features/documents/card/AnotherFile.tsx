@@ -10,6 +10,7 @@ import { errorText, LocalError } from "../../../api/errors";
 import { FileButton } from "../../../ui/FileButton";
 import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
+import { landOwnSaves } from "../../write/afterOwnSaves";
 import { addBytes } from "../addBytes";
 import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
@@ -31,6 +32,7 @@ export function AnotherFile({ card, known }: { card: string; known?: Chosen }) {
       const [file] = added;
       if (!file) throw new LocalError(t("error.code.not_readable"));
       const body = { object: file.id, version: file.version };
+      await landOwnSaves(`atm:${card}`);
       return data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
     },
     onError: () => setGiven(undefined),

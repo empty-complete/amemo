@@ -6,6 +6,7 @@ import {
   type FieldValue,
   fromPayload,
   issuesToFields,
+  saysNothingNew,
   type Template,
   toProposal,
   typedSlots,
@@ -370,4 +371,57 @@ test("an edit keeps the slot shown at opening after an interface switch; the oth
   const out2 = toProposal(e, T("note"), { recordId: "atm:y", base: ruOnly, lang: "en" }).proposal.payload;
   expect(out2.body).toEqual({ ru: "Тело\u0301 правка" });
   expect(out2.label).toEqual({ ru: "Мачта" });
+});
+
+const SOURCES = [
+  { object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1", object_version: 1, quote: "Отвес не больше 2°" },
+  { object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a2", object_version: 3 },
+];
+/** The record a draft was begun from, the draft with its changes, and the record with all of them. */
+const WAS = {
+  kind: "note",
+  label: { ru: "Мачта" },
+  body: { ru: "Отвес #высота" },
+  tags: ["высота"],
+  sources: SOURCES,
+};
+const left = (changed: Partial<Draft> = {}): Draft => ({
+  ...fromPayload(WAS, T("note"), "atom"),
+  revision: 1,
+  label: "Мачта М-2",
+  body: "Отвес 2° #высота #Буря",
+  ...changed,
+});
+const NOW = {
+  ...WAS,
+  label: { ru: "Мачта М-2" },
+  summary_plain: { ru: "Мачта М-2" },
+  body: { ru: "Отвес 2° #высота #Буря" },
+  tags: ["высота", "буря"],
+};
+const nothingNew = (draft: Draft, now: Record<string, unknown> = NOW, there: string[] = []) => {
+  const linked = (ref: string, rel?: string) => there.includes(rel ? `${rel} ${ref}` : ref);
+  return saysNothingNew(draft, T("note") as Template, WAS, now, linked);
+};
+
+test("a draft left behind says nothing new when the record has each of its changes", () => {
+  expect(nothingNew(left())).toBe(true); // with the summary and the #tag a save adds
+  // what another changed since, and the draft did not touch, is no news of the draft
+  expect(nothingNew(left(), { ...NOW, sources: [], about: [E3] })).toBe(true);
+  expect(nothingNew(left({ label: "Мачта", body: "Отвес #высота" }))).toBe(true);
+});
+
+test("a draft left behind stays for one letter, an order, a tag taken out, another kind or a link", () => {
+  expect(nothingNew(left({ label: "Мачта М-3" }))).toBe(false);
+  expect(nothingNew(left(), { ...NOW, body: { ru: "Отвес 2° #высота" } })).toBe(false);
+  expect(nothingNew(left(), { ...NOW, body: { en: NOW.body.ru } })).toBe(false);
+  expect(nothingNew(left({ sources: [...left().sources].reverse() }))).toBe(false);
+  expect(nothingNew(left({ values: { tags: [] } }))).toBe(false);
+  expect(nothingNew(left({ kind: "lesson" }))).toBe(false);
+  const picked = left({ body: "[[Отвес|О нём]]", wiki: { отвес: E3 } });
+  const now = { ...NOW, body: { ru: "[[Отвес|О нём]]" }, tags: ["высота"] };
+  expect(nothingNew(picked, now)).toBe(false);
+  expect(nothingNew(picked, now, [E3])).toBe(true);
+  expect(nothingNew(left({ links: { answers: [E3] } }), NOW, [E3])).toBe(false);
+  expect(nothingNew(left({ links: { answers: [E3] } }), NOW, [`answers ${E3}`])).toBe(true);
 });

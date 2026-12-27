@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import { landOwnSaves } from "../write/afterOwnSaves";
 import { isTitleProposal, kindQuery, proposalsQuery } from "./Kind";
 import "./kind.css";
 
@@ -51,8 +52,9 @@ export function TitleProposal({ recordRef }: { recordRef: string }) {
     }
   };
   const accept = (choice: number) =>
-    act(async () =>
-      data(
+    act(async () => {
+      await landOwnSaves(recordRef);
+      return data(
         await api.POST("/enrichment/proposals/{id}/accept", {
           params: { path: { id: p.id } },
           body: {
@@ -60,8 +62,8 @@ export function TitleProposal({ recordRef }: { recordRef: string }) {
             ...(edit?.proposal === p.id && edit.index === choice ? { title: edit.title } : {}),
           },
         }),
-      ),
-    );
+      );
+    });
   const reject = () =>
     act(async () =>
       data(await api.POST("/enrichment/proposals/{id}/reject", { params: { path: { id: p.id } }, body: {} })),

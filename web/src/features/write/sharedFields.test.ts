@@ -93,7 +93,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
   function form(typed: Partial<Draft> = {}, stored: Body = NOTE, by = T("note"), there = stored) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const sent: Body[] = [];
-    const answer = { ms: 0 }; // how long the answer to a set is on its way
+    const answer = { ms: 0, lost: false }; // how long the answer to a set is on its way; whether it is lost
     const text = new SharedText({
       crystal: "c",
       record: "r",
@@ -105,6 +105,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
       post: async (body) => {
         sent.push(body);
         if (body.type === "room.set" && answer.ms) await new Promise((done) => setTimeout(done, answer.ms));
+        if (body.type === "room.set" && answer.lost) return { ok: false, status: 0, json: null };
         return { ok: true, status: 200, json: null };
       },
     });
@@ -252,6 +253,21 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets().slice(1)).toEqual([["tags", ["ветер", "снег"]]]);
   });
 
+  it("the answer to a set is lost: what was typed since goes in over the own value", async () => {
+    const { text, latest, room, type, wait, sets, answer } = form();
+    Object.assign(answer, { ms: 100, lost: true });
+    type({ label: "Мачта М" });
+    await wait(850);
+    type({ label: "Мачта М-2" });
+    await wait(100);
+    expect(text.state).toBe("offline");
+    answer.lost = false;
+    room("room.open", { version: 2, you: 1, fields: { ...NOTE, label: { ru: "Мачта М" } } });
+    await wait(1000);
+    expect(sets().map(([, value]) => value)).toEqual([{ ru: "Мачта М" }, { ru: "Мачта М-2" }]);
+    expect([latest.current.label, text.aside]).toEqual(["Мачта М-2", {}]);
+  });
+
   it("the same with a property of several values: the typed one stays in the text (read-26)", async () => {
     const field = (key: string) => ({ key, path: `qualifiers[property=${key}]`, type: "text" });
     const by = { ...T("note"), form: ["status", "owner"].map(field) } as unknown as Template;
@@ -294,6 +310,23 @@ describe("useSharedFields (spec-28 live-4)", () => {
     value(load(6));
     await wait(1000);
     expect(sets().slice(1)).toEqual([["content", { values: [load(6), load(4)] }]]);
+  });
+
+  it("one changed the strength, another the thickness: both stand, nothing waits", async () => {
+    const v = (property: string, amount: number, unit: string) => ({ property, amount, unit });
+    const record = (strength: number, thickness: number) => ({
+      kind: "parameter",
+      label: { ru: "Стекло" },
+      content: { values: [v("strength", strength, "MPa"), v("thickness", thickness, "mm")] },
+    });
+    const by = T("parameter");
+    const { values } = fromPayload(record(5, 4), by, "atom");
+    const typed = { values: { ...values, value: v("strength", 6, "MPa") } };
+    const { text, latest, wait, sets } = form(typed, record(5, 4), by, record(5, 3));
+    await wait(1000);
+    expect(sets()).toEqual([["content", record(6, 3).content]]);
+    expect(text.aside).toEqual({});
+    expect(latest.current.values.value).toMatchObject({ amount: 6 });
   });
 
   it("the own value that waits has what the others changed beside it, also a new property (read-25)", async () => {

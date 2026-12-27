@@ -24,6 +24,7 @@ import { arriveOwn } from "../record/arrival";
 import { DiffFields } from "../review/DiffFields";
 import { type FieldChange, fieldDiff, fromServiceChanges } from "../review/diff";
 import { OutgoingFields } from "../team/Outgoing";
+import { afterOwnSaves, landOwnSaves } from "../write/afterOwnSaves";
 import { useSubmit } from "../write/useSubmit";
 import { Exposure, needsExposure } from "./Exposure";
 import { legacyN } from "./legacy";
@@ -164,7 +165,7 @@ export function Pane({
     if (!ref) return;
     setBusy(true);
     setFailure("");
-    void Promise.all([qc.fetchQuery(q.record(ref)), qc.fetchQuery(q.recordAt(ref, node.n))])
+    void Promise.all([afterOwnSaves(qc, ref), qc.fetchQuery(q.recordAt(ref, node.n))])
       .then(([cur, old]) =>
         submit(
           {
@@ -200,17 +201,16 @@ export function Pane({
     if (legacy && n != null) {
       // the old history: «Взять эту» is the restore of a revision, a new revision with the undo window
       setBusy(true);
-      void qc
-        .fetchQuery(q.recordAt(view.ref, n))
-        .then((old) =>
+      void Promise.all([afterOwnSaves(qc, view.ref), qc.fetchQuery(q.recordAt(view.ref, n))])
+        .then(([cur, old]) =>
           submit(
             {
               proposals: [
                 {
-                  target: view.target,
+                  target: cur.target,
                   payload: old.payload as never,
                   record_id: view.ref.replace(/^(atm|ent):/, ""),
-                  base_revision: view.revision,
+                  base_revision: cur.revision,
                   restore_revision: n,
                 },
               ],
@@ -231,7 +231,15 @@ export function Pane({
       return;
     }
     if (!own) return;
-    void act(() => versionsApi.take(ownRef, node.id, own.head), t("versions.done.take"));
+    void act(async () => {
+      let head = own.head;
+      // my save that waited has just made another head: the taken text goes over that one
+      if (await landOwnSaves(ownRef)) {
+        const now = await qc.fetchQuery({ ...versionsQ.graph(ownRef), staleTime: 0 });
+        head = now.versions.find((l) => l.kind === "own")?.head ?? head;
+      }
+      return versionsApi.take(ownRef, node.id, head);
+    }, t("versions.done.take"));
   };
   const fromCloud = line?.kind !== "own";
   // the exposure of the crystal of the chosen dot; the opened record's only as a fallback (an own record)

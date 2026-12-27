@@ -1,9 +1,17 @@
-// Черновики записи в localStorage: только удобство одного браузера; хранилище может быть недоступно.
+// Черновики записи в localStorage: только удобство одного браузера; хранилище может быть недоступно или полно, тогда
+// текст живёт в этом окне до его закрытия.
 import type { Draft } from "./proposal";
 
 const PREFIX = "amemo.draft:";
 
 export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}${mode}:${id ?? "none"}`;
+
+/** A new record with a draft of its own («В запись», a second text for one place): /new?draft=<id> opens it. */
+const OWN = draftKey("new", "quote:");
+export const ownDraftKey = (id: string) => `${OWN}${id}`;
+/** Such an id as routes/new.tsx lets in; crypto.randomUUID is not there on a server page over plain http. */
+export const newDraftId = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(16).padStart(8, "0")).join("");
 
 /** Editors open with unsaved text (spec «Сейчас»: the server page does not go to the sign-in while one is open). */
 const unsaved = new Set<() => boolean>();
@@ -14,9 +22,12 @@ export function holdSignIn(dirty: () => boolean): () => void {
 }
 export const editorUnsaved = () => [...unsaved].some((dirty) => dirty());
 
+/** Drafts the browser did not take, by key: newer than what may still lie in the storage under the same key. */
+const held = new Map<string, string>();
+
 export function loadDraft(key: string): Draft | null {
   try {
-    const v = window.localStorage.getItem(key);
+    const v = draftMark(key);
     return v ? (JSON.parse(v) as Draft) : null;
   } catch {
     return null;
@@ -24,15 +35,41 @@ export function loadDraft(key: string): Draft | null {
 }
 
 export function saveDraft(key: string, d: Draft) {
+  const text = JSON.stringify(d);
   try {
-    window.localStorage.setItem(key, JSON.stringify(d));
+    window.localStorage.setItem(key, text);
+    held.delete(key);
   } catch {
-    // хранилище недоступно — черновик живёт до закрытия окна
+    held.set(key, text);
   }
 }
 
-/** The draft as it lies in the browser: what dropDraft compares. */
+/** Another text lies under the key of its place: this one gets a draft of its own that remembers the place. */
+export function saveBeside(key: string, d: Draft): string {
+  const id = newDraftId();
+  saveDraft(ownDraftKey(id), { ...d, beside: key });
+  return id;
+}
+
+/** The drafts put aside from this key by saveBeside: nothing else in the interface would show them. */
+export function draftsBeside(key: string): { id: string; draft: Draft }[] {
+  let stored: string[] = [];
+  try {
+    stored = Object.keys(window.localStorage);
+  } catch {
+    // хранилище недоступно — только черновики этого окна
+  }
+  const own = [...new Set([...stored, ...held.keys()])].filter((k) => k.startsWith(OWN));
+  return own.sort().flatMap((k) => {
+    const draft = loadDraft(k);
+    return draft?.beside === key ? [{ id: k.slice(OWN.length), draft }] : [];
+  });
+}
+
+/** The draft as it lies in the browser, or in this window: what dropDraft compares. */
 export function draftMark(key: string): string | null {
+  const text = held.get(key);
+  if (text !== undefined) return text;
   try {
     return window.localStorage.getItem(key);
   } catch {
@@ -43,6 +80,7 @@ export function draftMark(key: string): string | null {
 /** mark: only the draft that was sent (draftMark); a newer text typed under the same key meanwhile stays. */
 export function dropDraft(key: string, mark?: string | null) {
   if (mark !== undefined && draftMark(key) !== mark) return;
+  held.delete(key);
   try {
     window.localStorage.removeItem(key);
   } catch {
@@ -70,6 +108,13 @@ function valueText(v: unknown): string {
   const amount = num(o.amount) || range || str(o.value_text);
   return amount ? [amount, str(o.unit)].filter(Boolean).join(" ") : "";
 }
+
+/** Something is typed in a draft of a new record; «О чём» comes from the page it was begun on. */
+export const hasText = (d: Draft | null) =>
+  !!d &&
+  (!!(str(d.label) || str(d.summary) || str(d.body)) ||
+    !!(d.sources?.length || d.extra?.length) ||
+    Object.entries(d.values ?? {}).some(([k, v]) => k !== "about" && !!valueText(v)));
 
 /** The text of a draft: the title as a heading, the summary, the body, then the fields that are not empty
  * («название: значение») and each source (its quote and its file). A value that is not a draft is kept as is. */
@@ -126,10 +171,14 @@ function sharedText(raw: string): { name: string; text: string } {
 
 /** Every draft with text in this browser: unsent captures (amemo.capture:*, newest first, the name is the first
  * line), record drafts (amemo.draft:*) and unsent shared texts. A capture already published is not left behind.
- * Nothing is changed. */
+ * A text the browser did not take is listed while its window is open. Nothing is changed. */
 export function leftDrafts(): LeftDraft[] {
   const captures: (LeftDraft & { updated: string })[] = [];
   const records: LeftDraft[] = [];
+  const record = (key: string, { name, text }: { name: string; text: string }) => {
+    if (text) records.push({ key, name, text });
+  };
+  for (const [key, raw] of held) record(key, draftText(raw));
   try {
     const store = window.localStorage;
     for (let i = 0; i < store.length; i++) {
@@ -145,15 +194,11 @@ export function leftDrafts(): LeftDraft[] {
         if (!text || c.delivery === "published") continue;
         captures.push({ key, name: text.split("\n")[0]?.trim() ?? "", text, updated: str(c.updated) });
       } else if (key?.startsWith(PREFIX)) {
-        const { name, text } = draftText(store.getItem(key) ?? "");
-        if (text) records.push({ key, name, text });
-      } else if (key?.startsWith(SHARED)) {
-        const { name, text } = sharedText(store.getItem(key) ?? "");
-        if (text) records.push({ key, name, text });
-      }
+        if (!held.has(key)) record(key, draftText(store.getItem(key) ?? ""));
+      } else if (key?.startsWith(SHARED)) record(key, sharedText(store.getItem(key) ?? ""));
     }
   } catch {
-    // хранилище недоступно — черновиков нет
+    // хранилище недоступно — только черновики этого окна
   }
   captures.sort((a, b) => b.updated.localeCompare(a.updated));
   records.sort((a, b) => a.key.localeCompare(b.key));

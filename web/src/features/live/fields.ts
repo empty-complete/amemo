@@ -59,23 +59,104 @@ function mergeList(own: unknown[], start: unknown[], room: unknown[]): unknown[]
   return [...kept, ...own.filter((x) => !was.has(canon(x)) && !there.has(canon(x)))];
 }
 
-/** The properties of a record, one by one: the form has one value of each, so two people who changed the same one are
- * in dispute, else both values would stand and the next edit would drop one (versions/merge.py _properties). Several
- * values of a property are a list. room: what stands for everyone; mine: the same with the own value in a dispute. */
-function mergeProperties(own: unknown[], start: unknown[], room: unknown[]) {
-  const name = (q: unknown) => String((q as { property?: unknown } | null)?.property);
-  const of = (l: unknown[], n: string) => l.filter((q) => name(q) === n);
-  const out = { room: [] as unknown[], mine: [] as unknown[], clash: false };
+/** A value changed here and in the room, joined as the server joins two revisions (versions/merge.py). room: what
+ * stands for everyone; mine: the same with the own value wherever both changed one place (clash). */
+interface Joined<T> {
+  room: T;
+  mine: T;
+  clash: boolean;
+}
+
+/** One place: a value taken whole. */
+function place<T>(own: T, start: T, room: T): Joined<T> {
+  if (same(own, start) || same(own, room)) return { room, mine: room, clash: false };
+  if (same(room, start)) return { room: own, mine: own, clash: false };
+  return { room, mine: own, clash: true };
+}
+
+/** A list whose items go by name: the room's order, then what was added here. */
+function byName(
+  own: unknown[],
+  start: unknown[],
+  room: unknown[],
+  name: (x: unknown) => string,
+  one: (own: unknown[], start: unknown[], room: unknown[]) => Joined<unknown[]>,
+): Joined<unknown[]> {
+  const of = (l: unknown[], n: string) => l.filter((x) => name(x) === n);
+  const out: Joined<unknown[]> = { room: [], mine: [], clash: false };
   for (const n of new Set([...room, ...own].map(name))) {
-    const [o, s, r] = [of(own, n), of(start, n), of(room, n)];
-    const one = Math.max(o.length, s.length, r.length) < 2;
-    const clash = one && !same(o, s) && !same(r, s) && !same(o, r);
-    const both = clash ? r : mergeList(o, s, r);
-    out.room.push(...both);
-    out.mine.push(...(clash ? o : both));
-    if (clash) out.clash = true;
+    const part = one(of(own, n), of(start, n), of(room, n));
+    out.room.push(...part.room);
+    out.mine.push(...part.mine);
+    if (part.clash) out.clash = true;
   }
   return out;
+}
+
+type Named = { property?: unknown; qualifiers?: unknown } | null;
+const property = (x: unknown) => String((x as Named)?.property);
+/** A value of the content is its property with its qualifiers, in any order. */
+const measured = (x: unknown) => {
+  const at = list((x as Named)?.qualifiers) ?? [];
+  return canon([property(x), at.map(canon).sort()]);
+};
+
+/** The form has one value of a property, so two people who changed the same one are in dispute, else both values would
+ * stand and the next edit would drop one. Several values of a property are a list. */
+const mergeProperties = (own: unknown[], start: unknown[], room: unknown[]) =>
+  byName(own, start, room, property, (o, s, r) => {
+    if (Math.max(o.length, s.length, r.length) < 2) return place(o, s, r);
+    const both = mergeList(o, s, r);
+    return { room: both, mine: both, clash: false };
+  });
+
+/** Fields with a value per language or per name of a register. */
+const BY_KEY = new Set([
+  "label",
+  "summary_plain",
+  "retrieval_context",
+  "description",
+  "body",
+  "external_ids",
+  "content",
+]);
+const map = (v: unknown): Record<string, unknown> | null =>
+  v == null ? {} : typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+/** One place for every key; the values of the content one by one. */
+function mergeKeys(
+  own: Record<string, unknown>,
+  start: Record<string, unknown>,
+  room: Record<string, unknown>,
+  values = false,
+): Joined<unknown> {
+  const forAll: Record<string, unknown> = {};
+  const mine: Record<string, unknown> = {};
+  let clash = false;
+  for (const key of new Set([...Object.keys(room), ...Object.keys(own)])) {
+    const [o, s, r] = [list(own[key]), list(start[key]), list(room[key])];
+    const part: Joined<unknown> =
+      values && key === "values" && o && s && r
+        ? byName(o, s, r, measured, place)
+        : place(own[key], start[key], room[key]);
+    if (!same(part.room, null)) forAll[key] = part.room;
+    if (!same(part.mine, null)) mine[key] = part.mine;
+    if (part.clash) clash = true;
+  }
+  const whole = (x: Record<string, unknown>) => (Object.keys(x).length ? x : null);
+  return { room: whole(forAll), mine: whole(mine), clash };
+}
+
+/** A field changed here and in the room, place by place; null: it is one place itself. */
+function joined(key: string, own: unknown, start: unknown, room: unknown): Joined<unknown> | null {
+  const [o, s, r] = [list(own), list(start), list(room)];
+  if (o && s && r) {
+    if (key === "qualifiers") return mergeProperties(o, s, r);
+    const both = mergeList(o, s, r);
+    return { room: both, mine: both, clash: false };
+  }
+  const [a, b, c] = [map(own), map(start), map(room)];
+  return BY_KEY.has(key) && a && b && c ? mergeKeys(a, b, c, key === "content") : null;
 }
 
 /** The payload without the live text: what the room holds as its fields. */
@@ -102,8 +183,9 @@ export function anyText(payload: Record<string, unknown> | null | undefined): bo
 /** What a save sends into the room before the freeze (together-send-2): the fields this person changed since the
  * editor opened (start), compared by value. A list changed here and in the room is merged (tags, sources: both
  * stay). clash: a single value changed here and, otherwise, in the room meanwhile; the save stops and says so. mine:
- * what the own value of such a field is. Of the properties only those both changed are in a clash, the rest is set.
- * plain: a field the room never takes, changed here only; such a save goes as a plain edit. */
+ * what the own value of such a field is. Of the properties, the values of the content and the languages only those
+ * both changed are in a clash, the rest is set. plain: a field the room never takes, changed here only; such a save
+ * goes as a plain edit. */
 export function fieldPlan(
   own: Record<string, unknown>,
   start: Record<string, unknown>,
@@ -121,14 +203,10 @@ export function fieldPlan(
       else set[key] = own[key] ?? null;
       continue;
     }
-    const [o, s, r] = [list(own[key]), list(start[key]), list(room[key])];
-    if (!NOT_SET.has(key) && o && s && r) {
-      const parts = key === "qualifiers" ? mergeProperties(o, s, r) : null;
-      const merged = parts ? parts.room : mergeList(o, s, r);
-      if (!same(merged, r)) set[key] = merged;
-      if (!parts?.clash) continue;
-      mine[key] = parts.mine;
-    } else mine[key] = own[key];
+    const parts = NOT_SET.has(key) ? null : joined(key, own[key], start[key], room[key]);
+    if (parts && !same(parts.room, room[key])) set[key] = parts.room;
+    if (parts && !parts.clash) continue;
+    mine[key] = parts ? parts.mine : own[key];
     clash.push(key);
   }
   return { set, clash, mine, plain: plainKeys };

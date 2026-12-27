@@ -1,4 +1,14 @@
-import { draftKey, draftMark, dropDraft, loadDraft, saveDraft } from "./drafts";
+import {
+  draftKey,
+  draftMark,
+  draftsBeside,
+  dropDraft,
+  leftDrafts,
+  loadDraft,
+  ownDraftKey,
+  saveBeside,
+  saveDraft,
+} from "./drafts";
 import type { Draft } from "./proposal";
 
 const text = (label: string): Draft => ({
@@ -21,4 +31,27 @@ test("the draft that was sent goes, a newer text under the same key stays (read-
   expect(loadDraft(key)?.label).toBe("второй");
   dropDraft(key, draftMark(key));
   expect(loadDraft(key)).toBeNull();
+});
+
+test("a text the full storage did not take lives in this window, and goes there once there is room", () => {
+  const key = draftKey("new", null);
+  saveDraft(key, text("старый"));
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  saveDraft(key, text("первый"));
+  const sent = draftMark(key);
+  saveDraft(key, text("второй"));
+  dropDraft(key, sent);
+  const id = saveBeside(key, text("первый"));
+  full.mockRestore();
+  expect(loadDraft(key)?.label).toBe("второй");
+  expect(draftsBeside(key).map((d) => [d.id, d.draft.label])).toEqual([[id, "первый"]]);
+  expect(leftDrafts().map((d) => d.name)).toEqual(["второй", "первый"]);
+  saveDraft(key, text("третий"));
+  expect(window.localStorage.getItem(key)).toBe(draftMark(key));
+  expect(loadDraft(key)?.label).toBe("третий");
+  dropDraft(key);
+  dropDraft(ownDraftKey(id));
+  expect(leftDrafts()).toEqual([]);
 });

@@ -27,3 +27,19 @@ export function takeOver(): string | undefined {
   waiting = undefined;
   return out;
 }
+
+/** Открытые формы отклонения: набранное в них есть только на экране. */
+const open = new Set<() => void>();
+
+/** Форма говорит, как отложить её текст; возвращённый вызов — форма закрылась. */
+export function holdForm(keep: () => void): () => void {
+  open.add(keep);
+  return () => {
+    open.delete(keep);
+  };
+}
+
+/** Отказ проверки сейчас уведёт со страницы: открытая форма откладывает набранное до следующего открытия. */
+export const keepForms = () => {
+  for (const keep of open) keep();
+};
