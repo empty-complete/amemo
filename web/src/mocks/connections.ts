@@ -346,12 +346,19 @@ function wslPlace(id: string) {
   return distro && { program, distro };
 }
 
+/** The pause of the service. False: the sample was reset meanwhile, the late press changes nothing. */
+const wait = async (ms: number) => {
+  const mine = around;
+  await delay(ms);
+  return mine === around;
+};
+
 /** «Подключения»: состояние в памяти мока; «Подключить всё» подключает найденные программы. */
 export const handlersConnections = [
   http.get("/api/v1/connections", () => HttpResponse.json(answer())),
   http.post("/api/v1/connections/connect", async ({ request }) => {
     const { program, replace } = (await request.json()) as { program: string; replace?: boolean };
-    await delay(120);
+    if (!(await wait(120))) return HttpResponse.json({ ...answer(), results: [] });
     const there = wslPlace(program);
     if (there) {
       const command = inWsl(there.program, there.distro);
@@ -386,7 +393,7 @@ export const handlersConnections = [
   // «Отключить»: the row goes back to «не подключена»; the service removes only what amemo wrote
   http.post("/api/v1/connections/disconnect", async ({ request }) => {
     const { program } = (await request.json()) as { program: string };
-    await delay(120);
+    if (!(await wait(120))) return HttpResponse.json({ ...answer(), results: [] });
     const there = wslPlace(program);
     if (there) {
       delete there.distro.seen?.[there.program];
