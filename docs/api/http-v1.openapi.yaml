@@ -4077,7 +4077,7 @@ paths:
     post:
       tags: [review]
       operationId: undoReviewBatch
-      summary: "Undo a group acceptance: statuses go back and the items are queued again where the record did not change since"
+      summary: "Undo a group acceptance or a portion of Catalyst's pass: statuses go back and the items are queued again where the record did not change since"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -9590,7 +9590,7 @@ components:
       properties:
         batch: { type: string, format: uuid }
         undone: { type: array, items: { type: object, required: [item, ref, reopened], properties: { item: { type: string }, ref: { type: string }, reopened: { type: array, items: { type: string } } } } }
-        skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
+        skipped: { type: array, description: "Records changed since the decision: they stay as they are", items: { type: object, required: [item, ref, code], properties: { item: { type: string }, ref: { type: string }, code: { type: string, enum: [changed_since] } } } }
     CatalystConsent:
       type: object
       required: [profile, epoch]
