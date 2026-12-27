@@ -227,6 +227,8 @@ class CheckCode(str, Enum):
     text_place = "text_place"
     text_wall = "text_wall"
     text_form = "text_form"
+    name_bare = "name_bare"
+    name_other = "name_other"
     facts_packed = "facts_packed"
     quote_beside = "quote_beside"
     numbers_unquoted = "numbers_unquoted"

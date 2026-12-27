@@ -8,15 +8,13 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import nullcontext
 
-from . import crystals, identity, lang, names, records, search, sources, team, verbatim, visibility, vocab
+from . import crystals, identity, lang, names, records, search, sources, team, textform, verbatim, visibility, vocab
 from .catalyst import policy
 from .versions import store, view
 
-# В ссылке таблицы перед чертой бывает обратная косая черта (web/src/ui/textMarks.ts).
-WIKI = re.compile(r"\[\[([^\[\]\n|]+?)(?:\\?\|([^\[\]\n]*))?\]\]")
 _CLOSED = re.compile(r"(?m)^[ \t>]*(?:~~~[\s\S]*?(?:~~~|\Z)|```[\s\S]*?(?:```|\Z))"
                      r"|\$\$[\s\S]*?(?:\$\$|\Z)|`+[^`\n]*`+|\$[^$\n]+\$|!?\[[^\[\]\n]*\]\([^)\n]*\)"
                      r"|(?:https?://|www\.)\S+")
@@ -34,7 +32,7 @@ def texts(payload: dict):
 
 def bare(text: str) -> str:
     """Соседей имени читаем и за краем жирного слова. Адрес, код и уже написанную ссылку не трогаем."""
-    return _STYLE.sub("", _HEAD.sub("\n", WIKI.sub(" ", _CLOSED.sub(" ", text))))
+    return _STYLE.sub("", _HEAD.sub("\n", textform.WIKI.sub(" ", _CLOSED.sub(" ", text))))
 
 
 def key(name: str) -> str:
@@ -55,7 +53,7 @@ def matches(text: str, keys: set[str]) -> dict[str, str]:
         return {}
     text = unicodedata.normalize("NFC", text)
     # Пробелы вокруг точки и дефиса не входят в марку, но соседей смотрим до их удаления.
-    variants = [re.escape(k).replace(r"\-", " *- *").replace(r"\.", r" *\. *")
+    variants = [re.escape(k).replace(r"\-", " ?- ?").replace(r"\.", r" ?\. ?").replace(" ? ?", " ?")
                 for k in sorted(keys, key=len, reverse=True) if k]
     if not variants:
         return {}
@@ -200,3 +198,81 @@ def inside(conn, payload: dict, *, crystal, record_id: uuid.UUID | None = None) 
     blocked = _elsewhere(conn, params | {"scope": list(scope)}, {k: forms[k] for k in unique},
                          unique, _STYLE.sub("", context))
     return {form: f"atm:{unique[k]}" for form, k in hits.items() if k in unique and k not in blocked}
+
+
+def _links(payload):
+    for path, text in texts(payload):
+        for match in textform.WIKI.finditer(_CLOSED.sub(" ", text)):
+            ref = match[1].strip().split("#", 1)[0].strip()
+            if ref.startswith(("atm:", "ent:")):
+                yield path, ref, (match[2] or "").replace(r"\|", "|").strip()
+
+
+def _targets(conn, links):
+    valid = set()
+    for _, ref, _ in links:
+        try:
+            records.parse_ref(ref)
+        except records.RecordError:
+            continue
+        valid.add(ref)
+    if not valid:
+        return {}
+    # Не preserving: разрешение оставить старую ссылку в about не даёт права назвать её в новом тексте.
+    ids = records.resolve_many(conn, sorted(valid))
+    payloads = dict(conn.execute(
+        "SELECT a.id, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}", (list(ids.values()),)))
+    return {ref: payloads[rid] for ref, rid in ids.items() if rid in payloads}
+
+
+def check(conn, item, before):
+    """Замечания программы только к добавленным ссылкам и новым именам, не к прежнему тексту."""
+    from .check.writing import Finding, SKILL
+    old = before or {}
+    if dict(texts(item.payload)) == dict(texts(old)):
+        return []
+    kept = Counter((ref, words) for _, ref, words in _links(old))
+    links = []
+    for path, ref, words in _links(item.payload):
+        if kept[ref, words]:
+            kept[ref, words] -= 1
+        else:
+            links.append((path, ref, words))
+    if not links and not item.payload.get("about"):
+        return []
+    cloud = visibility.using([item.crystal]) if store.is_cloud(conn, item.crystal) else nullcontext()
+    with reader(conn, program=True), cloud:
+        if item.record_id and not conn.execute(
+                f"SELECT 1 FROM atom a WHERE a.id = %s AND {visibility.sql('a')}", (item.record_id,)).fetchone():
+            return []
+        targets = _targets(conn, links)
+        found = inside(conn, item.payload, crystal=item.crystal, record_id=item.record_id)
+
+    out = []
+    for path, ref, words in links:
+        target = targets.get(ref)
+        if target is None:
+            out.append(Finding("ref_unknown", "violation", path,
+                               f"No such record {ref}. Use amemo_search or leave plain words.",
+                               {"ref": ref, "skill": SKILL}))
+        elif any(ch.isdigit() for ch in words) and key(words) not in {key(name) for name in labels(target)}:
+            label = lang.pick(target.get("label"), path.split(".")[-1]) or ref
+            out.append(Finding("name_other", "info", path, f"[[{ref}|{words}]] leads to “{label}”."))
+    if not found:
+        return out
+    keys = {key(form) for form in found}
+    said = set(matches("\n".join(bare(t) for _, t in texts(old)), keys).values())
+    left = 3
+    for path, text in texts(item.payload):
+        for line in bare(text).splitlines():
+            for form, k in matches(line, keys).items():
+                if form not in found or k in said:
+                    continue
+                said.add(k)
+                bar = r"\|" if "|" in line else "|"
+                out.append(Finding("name_bare", "info", path, f"Write [[{found[form]}{bar}{form}]]."))
+                left -= 1
+                if not left:
+                    return out
+    return out

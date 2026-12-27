@@ -14,6 +14,8 @@ from collections.abc import Mapping
 from . import lang
 
 FIELDS = ("body", "description")                    # поля текста записи
+# В ссылке таблицы перед чертой бывает обратная косая черта (web/src/ui/textMarks.ts).
+WIKI = re.compile(r"\[\[([^\[\]\n|]+?)(?:\\?\|([^\[\]\n]*))?\]\]")
 LETTER = "A-Za-zА-Яа-яЁё"
 UNITS = ("мкм мм см дм км м кг мг кН кПа МПа ГПа Па кВт МВт Вт кВ мВ мА Ом кГц Гц дБА дБ мин руб "
          "µm mm cm dm km m kg mg kN kPa MPa GPa Pa kW MW kV mV mA kHz Hz dBA dB min °C °С °F ° % ‰ ₽ €").split()
@@ -44,6 +46,11 @@ BOLD = re.compile(rf"^\*\*([{LETTER}][^*\n]{{0,59}})\*\*(:?)$")
 POINT = re.compile(r"(?:^|(?<= ))([0-9]{1,2})\) (?=[^ 0-9])")
 LEAD = re.compile(rf"(?::|[0-9{LETTER}»)]{{3}}\.)$")                    # перед первым пунктом; «п.» и «см.» — ссылка
 NUMBER = r"[0-9]+(?:[.,][0-9]+)?"
+
+
+def link_words(text: str) -> str:
+    """В поиске и при проверке запись читается по словам ссылки, без её адреса."""
+    return WIKI.sub(lambda m: (m[2] or "").replace(r"\|", "|").strip() or m[1].strip(), text)
 
 
 def _near(units: list[str]) -> str:

@@ -2,10 +2,13 @@
 import pytest
 
 import contract
-from amemo import api, crystals, records, text_names, visibility
+from amemo import api, crystals, outgoing, records, search, sync_ids, text_names, visibility
+from amemo.catalyst import scope
+from amemo.check import Proposal, level1
+from amemo.check.report import Report
 from amemo.ids import uuid7
 from merge_support import link
-from test_service_write import V1, problem
+from test_service_write import BOT, PERSON, V1, problem
 from test_team_service import auth
 from versions_support import cloud_crystal, twin, write
 
@@ -146,3 +149,82 @@ def test_a_program_sees_neither_a_private_record_nor_one_outside_its_selection(k
         assert api.record_names(kb, ref(rid)) == {"XR-7": ref(part)}
         with pytest.raises(records.RecordNotFound):
             api.record_names(kb, ref(other))
+    scope.update(kb, PERSON, {"version": 0, "crystal": crystals.main_id(kb), "mode": "deny", "priority": "auto"})
+    with pytest.raises(records.RecordNotFound):
+        api.record_names(kb, ref(rid), program=True, owner=PERSON)
+    assert api.record_names(kb, ref(rid)) == {}
+
+
+def judge(kb, payload, *, agent=BOT, rid=None, outside=True):
+    report = Report()
+    proposal = Proposal("atom", {"summary_plain": {"en": "Service"}, "basis": "assumed", **payload}, rid,
+                        base_revision=1 if rid else None)
+    level1.check(kb, [proposal], [], report, agent=agent, outside=outside)
+    return report
+
+
+def test_a_program_gets_up_to_three_links_to_write_and_a_wrong_name_is_only_advice(kb):
+    root = thing(kb, "North Hall")
+    part = thing(kb, "Rotor", root, codes=["XR-7", "XR-8", "XR-9", "XR-10"])
+    report = judge(kb, note(root, "XR-7 xr-7 XR-8 XR-9 XR-10"))
+    assert not report.has_violations()
+    assert [i.message for i in report.issues if i.code == "name_bare" and i.severity == "info"] == [
+        f"Write [[{ref(part)}|XR-{n}]]." for n in (7, 8, 9)]
+    assert "name_bare" in report.summary()
+    text = rf"[[{ref(part)}\|xr–7]] [[{ref(part)}|XR-4]] [[{ref(part)}|the rotor]]"
+    report = judge(kb, note(root, text))
+    assert not report.has_violations()
+    assert [i.code for i in report.issues if i.code.startswith("name_")] == ["name_other"]
+    assert "Rotor" in report.summary() and "XR-4" in report.summary()
+
+
+def test_no_advice_for_hidden_things_and_the_same_refusal_as_for_a_missing_link(kb):
+    root = thing(kb, "North Hall")
+    part = thing(kb, "Rotor", root, codes=["XR-7"])
+    hidden = thing(kb, "Hidden wheel", root, codes=["XR-7", "XR-8"], scope=PRIVATE)
+    with visibility.using([crystals.main_id(kb)]):
+        visibility.keep([hidden])
+        report = judge(kb, note(root, "XR-7 XR-8"))
+        assert [i.message for i in report.issues if i.code == "name_bare"] == [f"Write [[{ref(part)}|XR-7]]."]
+        for rid in (hidden, uuid7()):
+            text = rf"[[{ref(rid)}\|XR-4]]"
+            body = {**note(root, "Check"), "description": {"ru": text}}
+            issues = [i for i in judge(kb, body).issues if i.code in ("ref_unknown", "name_other")]
+            message = f"No such record {ref(rid)}. Use amemo_search or leave plain words."
+            assert [(i.severity, i.where, i.message) for i in issues] == [
+                ("violation", "items[0]: description.ru", message)]
+
+
+def test_only_new_links_of_a_program_are_checked(kb):
+    root = thing(kb, "North Hall")
+    missing = f"[[atm:{uuid7()}]]"
+    old = note(root, missing)
+    rid = write(kb, old)
+    for report in (judge(kb, old, agent=PERSON), judge(kb, old, outside=False),
+                   judge(kb, note(root, f"`{missing}`\n\n~~~\n{missing}\n~~~")),
+                   judge(kb, note(root, f"{missing} was here."), rid=rid)):
+        assert all(i.code != "ref_unknown" for i in report.issues)
+    added = judge(kb, note(root, f"{missing} and {missing}"), rid=rid)
+    assert [i.code for i in added.violations()] == ["ref_unknown"]
+
+
+def test_search_and_vectors_read_the_words_of_the_link_in_both_languages():
+    addr = ref(uuid7())
+    payload = {"body": {"ru": f"Вал [[{addr}|XR-7]]"}, "description": {"en": rf"Rotor [[{addr}\|XR-7]]"}}
+    text = search.search_text(payload, "atom")
+    assert text.document == "Вал XR-7 Rotor XR-7"
+    assert text.weighted["B"] == ("Вал XR-7",) and text.english["C"] == ("Rotor XR-7",)
+    assert addr not in search.shown_text(payload, "atom", "en")
+
+
+def test_a_table_link_travels_by_id_and_the_preview_knows_escaped_bars(kb):
+    lab = cloud_crystal(kb)
+    mine = thing(kb, "Green Wheel")
+    cloud = twin(kb, mine, lab)
+    ids = sync_ids.Ids(kb, None, lab)
+    local = {"body": {"en": rf"[[{ref(cloud)}\|XR-7]]"}}
+    sent = {"body": {"en": rf"[[{ref(mine)}\|XR-7]]"}}
+    assert ids.body_out(local) == sent and ids.body_in(sent) == local
+    personal = thing(kb, "Blue Wheel")
+    mentioned, count = outgoing._mentions(kb, {"body": {"en": r"[[Blue Wheel\|XR-7]]"}}, crystal=lab, together=set())
+    assert count == 1 and mentioned[0]["ref"] == ref(personal)

@@ -358,7 +358,7 @@ def get_links(request: Request) -> JSONResponse:
 
 def get_names(request: Request) -> JSONResponse:
     with _heavy(request, snapshot=not request.state.run_principal) as conn:
-        program = not request.state.agent.startswith("person:")
+        program = not request.state.cookie_person or request.state.agent != request.app.state.settings.agent
         names = api.record_names(conn, request.path_params["ref"], program=program,
                                  owner=request.app.state.settings.agent)
         return JSONResponse(names, headers={"Cache-Control": "no-store"})

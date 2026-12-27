@@ -239,14 +239,16 @@ What the direct installation writes:
 - **How a text is written.** One thought is one paragraph, things of one sort are a list, numbers that changed are a
   table. A paragraph over 400 characters with six sentences or six values goes back to the agent. amemo tidies the
   layout of an agent's text by itself, the words stay; yours only when you press "Tidy the layout" in "⋯" of the
-  record. For example:
+  record. For a part, the agent searches with its parent in `about`, creates a missing part first (`part_of` the
+  parent, label “Gate G-4, Reed Lock”, code “G-4”) and puts the one matching part in `about`. It writes
+  `[[atm:<id>|G-4]]`. Several matches stay plain. In your own text a unique name becomes a link only on the page.
 
   ```markdown
   The north span is raised by 200 mm, the rest of the bridge stays.
 
   | What | Was | Now |
   |---|---|---|
-  | Top of the span | 3.526 m | 3.726 m |
+  | Top of [[atm:…\|S-3]] | 3.526 m | 3.726 m |
   | Slope | 5 % | 6 % |
 
   The boat hire asked for more room under the deck.

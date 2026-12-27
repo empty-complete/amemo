@@ -457,7 +457,9 @@ class _Level1:
                          "The layout was tidied: lists, spaces, minus signs. Start the next edit from amemo_get.")
         if not self.outside:
             return frozenset()
+        from .. import text_names
         found = writing.judge(item.payload, families=self.families, fields=fields, before=before)
+        found.extend(text_names.check(self.conn, item, before))
         for f in found:
             self.add(f.severity, f.code, f"{item.label}: {f.path}", f.message, **f.details)
         return frozenset((f.code, f.path) for f in found)
