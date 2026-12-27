@@ -1,5 +1,18 @@
 import { writeLog } from "../../mocks/handlers-d";
-import { enqueue, flushAll, resetQueue, UNDO_MS, undo } from "./submitQueue";
+import {
+  enqueue,
+  flushAll,
+  hush,
+  landing,
+  lands,
+  landSaves,
+  packetOf,
+  resetQueue,
+  say,
+  UNDO_MS,
+  undo,
+  wayOf,
+} from "./submitQueue";
 
 const body = (label: string) => ({
   proposals: [
@@ -120,4 +133,83 @@ test("an edit whose text is already the current one («same: main») is done, no
   await vi.waitFor(() => expect(done).toHaveBeenCalled());
   expect(done.mock.calls[0]?.[0].records[0].same).toBe("main");
   expect(issues).not.toHaveBeenCalled();
+});
+
+const NOTE = "0193b7c2-5e1a-7d40-9f2e-00000000001e";
+/** A text of a stored record whose names are asked: go makes its packet. */
+function ending(label = "Мачта") {
+  let go: () => void = () => {};
+  const asked = new Promise<void>((done) => {
+    go = done;
+  });
+  const proposals = [{ ...body(label).proposals[0], target: "atom" as const, record_id: NOTE }];
+  const made = vi.fn();
+  lands(NOTE, async (there) => {
+    await asked;
+    if (!there()) return undefined;
+    made();
+    return enqueue({ ...meta, label, body: { proposals: proposals as never, links: [] } });
+  });
+  return { go, made };
+}
+
+test("a text whose editor is gone is on its way before its packet is made, and then has its time to undo", async () => {
+  const { go } = ending();
+  expect(landing(NOTE)).toBe(true);
+  expect(wayOf(NOTE)).toBe("going");
+  go();
+  await vi.waitFor(() => expect(wayOf(NOTE)).toBe("waits"));
+  expect(packetOf(NOTE)?.payload).toMatchObject({ label: { ru: "Мачта" } });
+  expect(writeLog).toEqual([]);
+});
+
+test("what waits for the saves of a record waits for a text whose packet is not made yet, too", async () => {
+  const { go } = ending();
+  const landed = vi.fn();
+  void landSaves(NOTE).then(landed);
+  await Promise.resolve();
+  expect(landed).not.toHaveBeenCalled();
+  go();
+  // made, and sent at once: nobody waits for its time to undo
+  await vi.waitFor(() => expect(landed).toHaveBeenCalledWith({ kept: false, refused: false }));
+  expect(writeLog).toEqual(["submit"]);
+  expect(landing(NOTE)).toBe(false);
+});
+
+test("a packet made after the page was hidden goes out at once", async () => {
+  const { go } = ending();
+  flushAll();
+  go();
+  await vi.waitFor(() => expect(writeLog).toEqual(["submit"]));
+});
+
+test("an emptied queue makes no packet any more", async () => {
+  const { go, made } = ending();
+  resetQueue();
+  go();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(made).not.toHaveBeenCalled();
+});
+
+test("«Отменить» tells the one who sent, and the line with «Вернуть» goes when the editor opens", async () => {
+  const undone = vi.fn();
+  undo(enqueue({ ...meta, label: "Раз", body: body("Раз"), onUndo: undone }));
+  expect(undone).toHaveBeenCalledTimes(1);
+  const back = vi.fn();
+  const { renderHook } = await import("@testing-library/react");
+  const { usePending } = await import("./submitQueue");
+  const lines = renderHook(() => usePending());
+  say("atm:1", "Отменено", "Вернуть", back);
+  lines.rerender();
+  expect(lines.result.current.map((x) => [x.toast, x.button])).toEqual([["Отменено", "Вернуть"]]);
+  undo(lines.result.current[0]?.id ?? "");
+  await vi.waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+  say("atm:1", "Отменено", "Вернуть", back);
+  hush("atm:2");
+  lines.rerender();
+  expect(lines.result.current).toHaveLength(1);
+  hush("atm:1");
+  lines.rerender();
+  expect(lines.result.current).toEqual([]);
 });

@@ -26,6 +26,12 @@ export const WRITTEN = [
   "tags",
   "replacement-chain",
   "crystal-kinds",
+  "versions",
+  "links",
+  "similar",
+  "wiki-refs",
+  "derived",
+  "drafts",
 ] as const;
 
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. */
@@ -49,8 +55,11 @@ export function useSubmit() {
         family?: Family;
         /** Папка новой записи («» — корень); без неё — «куда класть новые записи» из настроек. */
         folder?: string;
+        /** The words of its toast; without them — «Записано: <what>». */
+        toast?: string;
         onDone?: Pending["onDone"];
         onIssues?: Pending["onIssues"];
+        onUndo?: Pending["onUndo"];
       },
     ) => {
       let id = "";
@@ -61,6 +70,7 @@ export function useSubmit() {
         {
           label: meta.label,
           what: meta.what,
+          toast: meta.toast,
           kind: meta.kind,
           about: meta.about,
           body: {
@@ -82,6 +92,7 @@ export function useSubmit() {
             meta.onDone?.(r);
           },
           onIssues: meta.onIssues,
+          onUndo: meta.onUndo,
         },
         meta.about.length
           ? {

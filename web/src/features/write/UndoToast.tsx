@@ -21,7 +21,7 @@ export function UndoToasts() {
         <div key={p.id} className="undo">
           <span>{p.toast ?? t("write.saved", { what: p.what })}</span>
           <button type="button" onClick={() => undo(p.id)}>
-            {t("write.undo")}
+            {p.button ?? t("write.undo")}
           </button>
         </div>
       ))}
