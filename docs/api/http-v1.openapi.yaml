@@ -11505,7 +11505,7 @@ components:
         observed_model: { type: [string, "null"], description: "The exact model the client reported at completion" }
         model_source: { type: string, enum: [observed, claimed, unknown] }
         evidence_sha256: { type: [string, "null"], description: "sha256 of the client output; the output itself is not kept" }
-        flags: { type: array, items: { type: string } }
+        flags: { type: array, items: { type: string }, description: "empty — there was nothing to read, no model was started" }
         state: { type: string, enum: [running, done, failed, skipped] }
         reason: { type: [string, "null"] }
         label: { type: string, description: "English operation label" }

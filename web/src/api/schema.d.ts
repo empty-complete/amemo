@@ -11257,6 +11257,7 @@ export interface components {
             model_source: "observed" | "claimed" | "unknown";
             /** @description sha256 of the client output; the output itself is not kept */
             evidence_sha256: string | null;
+            /** @description empty — there was nothing to read, no model was started */
             flags?: string[];
             /** @enum {string} */
             state: "running" | "done" | "failed" | "skipped";

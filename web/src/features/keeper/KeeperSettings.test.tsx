@@ -384,6 +384,19 @@ test("без поля catalyst_verifies (служба старее) перекл
   expect(await screen.findByRole("switch", { name: "Каталист проверяет записи" })).not.toBeChecked();
 });
 
+test("проход без новых записей не называет модель: она не запускалась", async () => {
+  const user = userEvent.setup();
+  serve();
+  const idle = structuredClone(synthetic.idle) as unknown as MaintenanceStatus;
+  const run = idle.runs[0];
+  if (run) idle.runs = [{ ...run, flags: ["empty"], observed_model: null, model_source: "unknown" }];
+  server.use(http.get("/api/v1/maintenance", () => HttpResponse.json(idle)));
+  await renderWithApp(<KeeperSettings />);
+  await user.click(await screen.findByRole("button", { name: "Журнал запусков" }));
+  expect(screen.getByText("новых записей нет")).toBeInTheDocument();
+  expect(screen.queryByText(/модель неизвестна/)).toBeNull();
+});
+
 test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
