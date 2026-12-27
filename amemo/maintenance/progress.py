@@ -57,7 +57,8 @@ def _scan(conn, run: dict) -> dict:
     if until is None:
         return {"total": None, "seen": 0, "recent": []}
     args = (list(INACTIVE), until, since, since)
-    window = _WINDOW + f" AND {visibility.sql('a')} AND {runs.delegated_sql('%s::uuid', 'ARRAY[a.id]')}"
+    window = (f"{_WINDOW} AND {visibility.sql('a')} AND {access.writable_sql('a')} "
+              f"AND {runs.delegated_sql('%s::uuid', 'ARRAY[a.id]')}")
     if scope.current_step() is not None:
         args += (run["id"],)
     total = conn.execute(f"SELECT count(*) {window}", args).fetchone()[0]

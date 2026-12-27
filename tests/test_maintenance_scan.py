@@ -4,9 +4,10 @@ from datetime import timedelta
 import pytest
 
 from amemo import api, db, records
-from amemo.maintenance import runs, scan
+from amemo.maintenance import progress, runs, scan
 from amemo.records import Item
 from conftest import app_connect
+from maintenance_support import cloud
 
 OWNER = "person:ann"
 
@@ -91,6 +92,18 @@ def test_full_scan_advances_and_next_window_has_only_new_isolated_note(kb):
     run2, p2 = linker(kb)
     seen, _ = page_all(kb, p2)
     assert seen == [new]
+
+
+def test_a_record_of_a_connected_crystal_is_in_no_window(kb):
+    """Catalyst does not change it, so no model is started to read it; the search still finds it."""
+    theirs = write(kb, "theirs")
+    cloud(kb, theirs)
+    assert not scan.waiting(kb, None, now(kb))
+    own = write(kb, "own")
+    assert scan.waiting(kb, None, now(kb))
+    _run, p = linker(kb)
+    assert page_all(kb, p)[0] == [own]
+    assert progress.progress(kb)["total"] == 1
 
 
 def test_empty_window_is_complete_in_one_call(kb):

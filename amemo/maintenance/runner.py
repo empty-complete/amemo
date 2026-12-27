@@ -432,7 +432,8 @@ def _batch_query(conn, checkpoint) -> str:
     from .scan import NOT_CARD, TEXT_JOIN, TEXT_TIME      # the time of the text: a tag rename is not a change
 
     rows = conn.execute(f"SELECT c.payload->'label' FROM atom_current c JOIN atom a ON a.id=c.atom_id {TEXT_JOIN} "
-                        f"WHERE {visibility.sql('a')} AND {NOT_CARD} AND (%s::timestamptz IS NULL "
+                        f"WHERE {visibility.sql('a')} AND {access.writable_sql('a')} AND {NOT_CARD} "
+                        "AND (%s::timestamptz IS NULL "
                         f"OR {TEXT_TIME} > %s) ORDER BY {TEXT_TIME} DESC LIMIT 5", (checkpoint, checkpoint)).fetchall()
     from .. import lang, private
     return " ".join(private.strip(lang.pick(r[0]) or "") for r in rows if r[0])[:400]
@@ -569,7 +570,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         if scheduled:
             flags.extend(("desktop_session", recovery.holder()))
         from ..agents import lessons
-        from .. import link_review
+        from .. import enrichment, link_review
         with runs.publication(conn):
             store.reconcile(conn)
             out["flagged_notes"] = lessons.flag_existing(conn)
@@ -592,6 +593,9 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 verify.seal(conn, run_id)
             else:
                 _seal(conn, store, run_id)
+        # after the replay: a verdict that is already there is used first, and no model is asked about the rest
+        with runs.publication(conn):
+            out["put_aside"] = link_review.withdraw_unwritable(conn) + enrichment.withdraw_unwritable(conn)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
         read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
         if not read:

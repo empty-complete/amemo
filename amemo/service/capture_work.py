@@ -10,7 +10,7 @@ from threading import Event, Thread
 
 from .. import authorship, portable, visibility
 from ..catalyst import recovery, scope
-from ..maintenance import executors, runner, runs, scan
+from ..maintenance import access, executors, runner, runs, scan
 
 log = logging.getLogger("amemo.service")
 IDLE_SECONDS = 30
@@ -27,6 +27,8 @@ def next_capture(conn):
         "WHERE r.recorded_at > coalesce(%s::timestamptz, '-infinity') AND c.agent LIKE 'person:%%' "
         # a tag rename changes a label: it wakes no model work (spec 2026-12-21-amemo-tag-management-design)
         f"AND NOT {authorship.renamed_sql('c')} "
+        # nor does a colleague's text that the exchange brought: a pass does not read cloud records (maintenance.scan)
+        f"AND {access.writable_record_sql('r.atom_id')} "
         f"AND {visibility.record_sql('r.atom_id')} AND {visibility.revision_sql('r')} "
         "ORDER BY r.recorded_at LIMIT 1", (runs.checkpoint(conn, state[0]),),
     ).fetchone()

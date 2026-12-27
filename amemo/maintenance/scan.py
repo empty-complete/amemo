@@ -2,9 +2,11 @@
 
 The window is (interval_start, interval_end] of a run: interval_start is the checkpoint the pass started from (NULL —
 backfill, every active atom), interval_end is window_end() at the start of the pass. An atom is in the window when its
-current revision was recorded, or reviewed, inside it. Revisions are stamped inside their write transaction, which may
-commit after a reader's snapshot; window_end() therefore lies before the start of every transaction open in this
-database and SAFETY before now, so everything at or before it is committed and visible.
+current revision was recorded, or reviewed, inside it. A record of a connected cloud crystal is in no window
+(access.writable_sql): Catalyst does not change it; the search still finds it, and it may be the other end of a link.
+Revisions are stamped inside their write transaction, which may commit after a reader's snapshot; window_end()
+therefore lies before the start of every transaction open in this database and SAFETY before now, so everything at or
+before it is committed and visible.
 
 changed() returns one page in a stable keyset order and moves the run's server-side cursor. A client cursor must be
 the one the server gave last (else cursor_stale): pages cannot be skipped. The scan is complete only after the server
@@ -17,6 +19,7 @@ import json
 from datetime import datetime, timedelta
 
 from .. import api, authorship, visibility
+from . import access
 
 SAFETY = timedelta(minutes=2)
 LIMIT_MAX = 200
@@ -55,7 +58,7 @@ NOT_CARD = "NOT (a.kind = 'document' AND c.payload ? 'bib')"
 def _window() -> str:
     """FROM and WHERE of a pass window. Parameters: inactive statuses, until, since, since."""
     return (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
-            f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
+            f"WHERE {visibility.sql('a')} AND {access.writable_sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
             f"  AND {TEXT_TIME} <= %s "
             f"  AND (%s::timestamptz IS NULL OR {TEXT_TIME} > %s) ")
 
