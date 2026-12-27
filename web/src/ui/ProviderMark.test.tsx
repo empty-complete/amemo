@@ -24,6 +24,7 @@ test("the provider of a model author comes from the agent name; otherwise no mar
   expect(providerOfAgent("model:codex")).toBe("openai");
   expect(providerOfAgent("model:codex-api")).toBe("openai");
   expect(providerOfAgent("model:opencode")).toBe("opencode");
+  expect(providerOfAgent("model:claude-code.anna")).toBe("claude");
   expect(providerOfAgent("model:keeper")).toBeNull();
   expect(providerOfAgent("model:local")).toBeNull();
   expect(providerOfAgent("person:ann")).toBeNull();
