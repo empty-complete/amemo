@@ -428,8 +428,7 @@ a.chat-ref:focus-visible {
 .chat-waiting {
   font-size: var(--t-label);
 }
-.chat-textbtn,
-.chat-link {
+.chat-textbtn {
   padding: 0;
   border: 0;
   background: none;
@@ -776,10 +775,7 @@ fieldset.chat-thread__confirm {
   gap: var(--s-3xs);
 }
 
-/* the deep revision report: the date beside the title, findings as cards separated by a line */
-.cat-report h4 time {
-  font-weight: 400;
-}
+/* the deep revision report: findings separated by a line */
 .cat-report > .cat-finding {
   padding-top: var(--s-xs);
   border-top: 1px solid var(--separator);
