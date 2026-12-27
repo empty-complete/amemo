@@ -1,0 +1,405 @@
+{
+  "_comment": "Texts and what the formatter makes of them; where both are equal it must leave the text alone. One list for amemo/textform.py tidy() and web/src/features/text/textForm.ts tidy(). Tested by tests/test_textform.py and textForm.test.ts.",
+  "samples": [
+    {
+      "name": "literal breaks",
+      "in": "Трос менять весной.\\n\\nПричина: износ.",
+      "out": "Трос менять весной.\n\nПричина: износ."
+    },
+    {
+      "name": "literal breaks before a list",
+      "in": "Нужно:\\n\\n- трос\\n- смазка",
+      "out": "Нужно:\n\n- трос\n- смазка"
+    },
+    {
+      "name": "one literal break is a path",
+      "in": "Файл D:\\new\\nagruzka.xlsx",
+      "out": "Файл D:\\new\\nagruzka.xlsx"
+    },
+    {
+      "name": "line ends",
+      "in": "Первое.\r\nВторое.",
+      "out": "Первое.\nВторое."
+    },
+    {
+      "name": "three empty lines",
+      "in": "Первое.\n\n\n\nВторое.\n\n",
+      "out": "Первое.\n\nВторое."
+    },
+    {
+      "name": "spaces at the end",
+      "in": "Первое.   \n\nВторое. ",
+      "out": "Первое.\n\nВторое."
+    },
+    {
+      "name": "hard break stays",
+      "in": "Первая строка    \nвторая строка",
+      "out": "Первая строка  \nвторая строка"
+    },
+    {
+      "name": "double spaces",
+      "in": "Длина  42 м,   ширина 3,2 м.",
+      "out": "Длина 42 м, ширина 3,2 м."
+    },
+    {
+      "name": "hidden signs",
+      "in": "Ка\u00adнат\ufeff и опо\u200bра",
+      "out": "Канат и опора"
+    },
+    {
+      "name": "no-break spaces",
+      "in": "Длина 1\u00a0860\u00a0м",
+      "out": "Длина 1 860 м"
+    },
+    {
+      "name": "emoji joiner stays",
+      "in": "Готово 👨\u200d👩\u200d👧",
+      "out": "Готово 👨\u200d👩\u200d👧"
+    },
+    {
+      "name": "heading",
+      "in": "Начало\n## Почему\nИзнос.",
+      "out": "Начало\n\n## Почему\n\nИзнос."
+    },
+    {
+      "name": "tag is no heading",
+      "in": "#канат менять весной",
+      "out": "#канат менять весной"
+    },
+    {
+      "name": "list after a line",
+      "in": "Нужно:\n- трос\n- смазка",
+      "out": "Нужно:\n\n- трос\n- смазка"
+    },
+    {
+      "name": "numbered from five",
+      "in": "Пункт\n5. не список",
+      "out": "Пункт\n5. не список"
+    },
+    {
+      "name": "round bullets",
+      "in": "Нужно:\n• трос\n•смазка",
+      "out": "Нужно:\n\n- трос\n- смазка"
+    },
+    {
+      "name": "dashes as bullets",
+      "in": "Нужно:\n– трос;\n– смазка.",
+      "out": "Нужно:\n\n- трос;\n- смазка."
+    },
+    {
+      "name": "a talk is no list",
+      "in": "— Когда менять?\n— Весной.",
+      "out": "— Когда менять?\n— Весной."
+    },
+    {
+      "name": "a value is no bullet",
+      "in": "– 5 °C ночью\n– 7 °C утром",
+      "out": "– 5 °C ночью\n– 7 °C утром"
+    },
+    {
+      "name": "points in a line",
+      "in": "Порядок: 1) осмотреть трос; 2) снять нагрузку; 3) записать.",
+      "out": "Порядок:\n\n1) осмотреть трос;\n2) снять нагрузку;\n3) записать."
+    },
+    {
+      "name": "points of a law",
+      "in": "По п. 1) и 2) статьи 5 решения нет.",
+      "out": "По п. 1) и 2) статьи 5 решения нет."
+    },
+    {
+      "name": "points after a short word",
+      "in": "См. п. 1) осмотр; 2) вывод; 3) отчёт.",
+      "out": "См. п. 1) осмотр; 2) вывод; 3) отчёт."
+    },
+    {
+      "name": "points inside a list",
+      "in": "- привод\n\n    Порядок: 1) осмотр; 2) вывод; 3) отчёт.",
+      "out": "- привод\n\n    Порядок: 1) осмотр; 2) вывод; 3) отчёт."
+    },
+    {
+      "name": "points in brackets",
+      "in": "Причины (1) трос; 2) опора; 3) ветер) ясны.",
+      "out": "Причины (1) трос; 2) опора; 3) ветер) ясны."
+    },
+    {
+      "name": "two points only",
+      "in": "Нужно: 1) трос; 2) смазка.",
+      "out": "Нужно: 1) трос; 2) смазка."
+    },
+    {
+      "name": "bold line is a heading",
+      "in": "**Почему**\nТрос изношен.\n\n**Что открыто**\n\nКто меняет.",
+      "out": "## Почему\n\nТрос изношен.\n\n## Что открыто\n\nКто меняет."
+    },
+    {
+      "name": "bold line beside headings",
+      "in": "## Решение\n\n**Почему**\n\nТрос изношен.",
+      "out": "## Решение\n\n**Почему**\n\nТрос изношен."
+    },
+    {
+      "name": "bold sentence stays",
+      "in": "**Трос менять весной.**\n\nПричина: износ.",
+      "out": "**Трос менять весной.**\n\nПричина: износ."
+    },
+    {
+      "name": "table without its second line",
+      "in": "| Было | Стало |\n| 42 м | 44 м |",
+      "out": "| Было | Стало |\n|---|---|\n| 42 м | 44 м |"
+    },
+    {
+      "name": "text around a table",
+      "in": "Размеры\n| Было | Стало |\n|---|---|\n| 42 м | 44 м |\nПроверено.",
+      "out": "Размеры\n\n| Было | Стало |\n|---|---|\n| 42 м | 44 м |\n\nПроверено."
+    },
+    {
+      "name": "bar inside a link",
+      "in": "| Что | Где |\n| [[КД-7|дорога]] | юг |",
+      "out": "| Что | Где |\n|---|---|\n| [[КД-7|дорога]] | юг |"
+    },
+    {
+      "name": "space before a sign",
+      "in": "Трос , опора ; всё : готово !",
+      "out": "Трос, опора; всё : готово!"
+    },
+    {
+      "name": "smile stays",
+      "in": "Трос готов ;)",
+      "out": "Трос готов ;)"
+    },
+    {
+      "name": "minus with a unit",
+      "in": "Ночью -5 °C, днём (-2,5 мм).",
+      "out": "Ночью −5 °C, днём (−2,5 мм)."
+    },
+    {
+      "name": "minus in a pair",
+      "in": "от -5 до -10 °C",
+      "out": "от −5 до −10 °C"
+    },
+    {
+      "name": "level after a word",
+      "in": "Низ на отметке -3,526.",
+      "out": "Низ на отметке -3,526."
+    },
+    {
+      "name": "minus at the start of a line and of a cell",
+      "in": "-5 мм\n\n- -0,5 мм\n\n| Верх | Низ |\n|---|---|\n|   -3,526 | -8 мм |",
+      "out": "−5 мм\n\n- −0,5 мм\n\n| Верх | Низ |\n|---|---|\n|   −3,526 | −8 мм |"
+    },
+    {
+      "name": "minus after a sign or a word of a limit",
+      "in": "x = -5 мм, y <-7 мм, z ±-1 мм, от -5 до -10 мм, минус -3 мм",
+      "out": "x = −5 мм, y <−7 мм, z ±−1 мм, от −5 до −10 мм, минус −3 мм"
+    },
+    {
+      "name": "a hyphen after a word stays",
+      "in": "Лист -8 мм, труба -5 м, вот -5 мм",
+      "out": "Лист -8 мм, труба -5 м, вот -5 мм"
+    },
+    {
+      "name": "a temperature after a word",
+      "in": "Утром -5 К, from -5 to -10 °C, узел -5 Катя",
+      "out": "Утром −5 К, from −5 to −10 °C, узел -5 Катя"
+    },
+    {
+      "name": "a hyphen before a bare number stays",
+      "in": "-5 узлов, (-5), = -5",
+      "out": "-5 узлов, (-5), = -5"
+    },
+    {
+      "name": "marks are not numbers",
+      "in": "Опоры ОП-1, М-5 и КД-7-2, тел. 8-800-555",
+      "out": "Опоры ОП-1, М-5 и КД-7-2, тел. 8-800-555"
+    },
+    {
+      "name": "range stays",
+      "in": "Зазор 5-10 мм, оси 9-11, узел 9-11, серия 3-2.",
+      "out": "Зазор 5-10 мм, оси 9-11, узел 9-11, серия 3-2."
+    },
+    {
+      "name": "flag stays",
+      "in": "Ключ `tar -5` и git log -5",
+      "out": "Ключ `tar -5` и git log -5"
+    },
+    {
+      "name": "minus after a number",
+      "in": "10 -5 мм, 10 -5 °C",
+      "out": "10 -5 мм, 10 -5 °C"
+    },
+    {
+      "name": "dash between words",
+      "in": "КД-7 - канатная дорога -- южная",
+      "out": "КД-7 – канатная дорога – южная"
+    },
+    {
+      "name": "difference stays",
+      "in": "10 - 2 = 8",
+      "out": "10 - 2 = 8"
+    },
+    {
+      "name": "long dash stays",
+      "in": "Трос — опора",
+      "out": "Трос — опора"
+    },
+    {
+      "name": "quotes stay",
+      "in": "Папка \"Версия 3\", труба 3/4\", the \"rope\"",
+      "out": "Папка \"Версия 3\", труба 3/4\", the \"rope\""
+    },
+    {
+      "name": "sizes stay",
+      "in": "Плита 1200х600х8, болт М10х60, 20.13330.2016, 05-06-2026, 1/2",
+      "out": "Плита 1200х600х8, болт М10х60, 20.13330.2016, 05-06-2026, 1/2"
+    },
+    {
+      "name": "code is closed",
+      "in": "Команда `a  -  \"б\"` и\n\n```\nx  -  \"слово\" ,\n\n\n\n-5 °C\n```",
+      "out": "Команда `a  -  \"б\"` и\n\n```\nx  -  \"слово\" ,\n\n\n\n-5 °C\n```"
+    },
+    {
+      "name": "html run is closed",
+      "in": "Счёт\n```html run\n<b>  -5 °C  </b>\n```",
+      "out": "Счёт\n\n```html run\n<b>  -5 °C  </b>\n```"
+    },
+    {
+      "name": "formula is closed",
+      "in": "Прогиб $f  =  -5 мм$ и\n\n$$\na  -  b\n$$",
+      "out": "Прогиб $f  =  -5 мм$ и\n\n$$\na  -  b\n$$"
+    },
+    {
+      "name": "links are closed",
+      "in": "[[Опора  -  \"север\"]] и [вид  -  сбоку](https://a.example/x--y  )",
+      "out": "[[Опора  -  \"север\"]] и [вид  -  сбоку](https://a.example/x--y  )"
+    },
+    {
+      "name": "paths and addresses are closed",
+      "in": "https://a.example/a--b?q=-5 и C:\\Трос  -  и /srv/a--b/c",
+      "out": "https://a.example/a--b?q=-5 и C:\\Трос – и /srv/a--b/c"
+    },
+    {
+      "name": "callout",
+      "in": "Начало\n> [!warning]- Ветер  выше 15 м/с\n> Дорога  стоит.",
+      "out": "Начало\n\n> [!warning]- Ветер  выше 15 м/с\n> Дорога  стоит."
+    },
+    {
+      "name": "break in a quote stays",
+      "in": "> Первая строка  \n> вторая  -  строка",
+      "out": "> Первая строка  \n> вторая  -  строка"
+    },
+    {
+      "name": "title underlined stays",
+      "in": "Заголовок\n---\nТекст",
+      "out": "Заголовок\n---\nТекст"
+    },
+    {
+      "name": "line",
+      "in": "Первое.\n\n---\nВторое.",
+      "out": "Первое.\n\n---\n\nВторое."
+    },
+    {
+      "name": "tasks",
+      "in": "Сделать:\n- [ ] трос  новый\n- [x] смазка",
+      "out": "Сделать:\n\n- [ ] трос новый\n- [x] смазка"
+    },
+    {
+      "name": "inner list",
+      "in": "- опоры\n  - север\n  - юг\n- привод",
+      "out": "- опоры\n  - север\n  - юг\n- привод"
+    },
+    {
+      "name": "html line stays",
+      "in": "Длина <L> мм , ширина <B> мм",
+      "out": "Длина <L> мм, ширина <B> мм"
+    },
+    {
+      "name": "private is closed",
+      "in": "<private>\nа  -  б\n</private>",
+      "out": "<private>\nа  -  б\n</private>"
+    },
+    {
+      "name": "comment is closed",
+      "in": "%% а  -  б %% и слово  - слово",
+      "out": "%% а  -  б %% и слово – слово"
+    },
+    {
+      "name": "a wall stays a wall",
+      "in": "Верх поднят на 200 мм. Решила Анна 26.12.2026. Пётр не подтвердил. Файлы в папке «Версия 3».",
+      "out": "Верх поднят на 200 мм. Решила Анна 26.12.2026. Пётр не подтвердил. Файлы в папке «Версия 3»."
+    },
+    {
+      "name": "no-break space in code",
+      "in": "`a\u00a0b` и\n\n```\na\u00a0b\n```",
+      "out": "`a\u00a0b` и\n\n```\na\u00a0b\n```"
+    },
+    {
+      "name": "line of no-break spaces",
+      "in": "Первое.\n\u00a0\nВторое.",
+      "out": "Первое.\n\nВторое."
+    },
+    {
+      "name": "a year in brackets",
+      "in": "Нормы (2016) , раздел 3) трос",
+      "out": "Нормы (2016), раздел 3) трос"
+    },
+    {
+      "name": "tabs in a list",
+      "in": "- опоры\n\t- север\n\t\t- трос",
+      "out": "- опоры\n    - север\n        - трос"
+    },
+    {
+      "name": "code inside a list",
+      "in": "- команда:\n    ```\n    a  -  б\n    ```",
+      "out": "- команда:\n\n    ```\n    a  -  б\n    ```"
+    },
+    {
+      "name": "literal break in code",
+      "in": "Перенос в JSON пишется `\\n\\n`, и всё.",
+      "out": "Перенос в JSON пишется `\\n\\n`, и всё."
+    },
+    {
+      "name": "literal break in a path",
+      "in": "Файл D:\\n\\nagruzka.xlsx",
+      "out": "Файл D:\\n\\nagruzka.xlsx"
+    },
+    {
+      "name": "literal breaks after a Latin word",
+      "in": "Needed:\\n\\n- rope\\n- oil",
+      "out": "Needed:\n\n- rope\n- oil"
+    },
+    {
+      "name": "words of a document stay",
+      "in": "В письме: «узел  - не менять , ждать» и \"а  - б\"",
+      "out": "В письме: «узел  - не менять , ждать» и \"а  - б\""
+    },
+    {
+      "name": "ratio stays",
+      "in": "Цемент : песок = 1 : 3",
+      "out": "Цемент : песок = 1 : 3"
+    },
+    {
+      "name": "command and difference stay",
+      "in": "Запуск: npm test -- web, запас Lmax - Lmin",
+      "out": "Запуск: npm test -- web, запас Lmax - Lmin"
+    },
+    {
+      "name": "equation stays",
+      "in": "Запас - разность: Lmax - Lmin = 5 мм",
+      "out": "Запас - разность: Lmax - Lmin = 5 мм"
+    },
+    {
+      "name": "bold over points stays",
+      "in": "**Порядок: 1) трос; 2) опора; 3) ветер**",
+      "out": "**Порядок: 1) трос; 2) опора; 3) ветер**"
+    },
+    {
+      "name": "bold value is no heading",
+      "in": "**42 мм**\n\nЭто много.",
+      "out": "**42 мм**\n\nЭто много."
+    },
+    {
+      "name": "empty",
+      "in": "",
+      "out": ""
+    }
+  ]
+}
