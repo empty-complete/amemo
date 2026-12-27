@@ -8,15 +8,7 @@ import type { components } from "../../api/schema";
 import { type LangString, pickText } from "../../ui/lang";
 import { useRecordTeam } from "../team/RecordSync";
 import { readRecord } from "../write/afterOwnSaves";
-import {
-  authorOf,
-  draftMark,
-  dropDraft,
-  editKeyOf,
-  loadDraft,
-  useDraft,
-  useInWindow,
-} from "../write/drafts";
+import { authorOf, draftMark, dropDraft, editKeyOf, loadDraft, useDraft, useInWindow } from "../write/drafts";
 import { HAND, livingHands } from "../write/hands";
 import { CATCH_UP_MS } from "../write/land";
 import { type Draft, type DraftSource, saysNothingNew, type Template } from "../write/proposal";
