@@ -3,7 +3,7 @@
 //! service delivers them to the base at its next start (`amemo/drafts.py`, the same files and format):
 //!
 //! `<AMEMO_STATE>/drafts/<id>.json` = `{"v": 1, "id": "<32 hex>", "text": "<verbatim>", "slot": "ru"|"en",
-//! "about": null|"<ref>", "updated": "<ISO-8601 UTC>"[, "typing": true]}`
+//! "about": null|"<ref>", "updated": "<ISO-8601 UTC>"[, "typing": true][, "crystal", "also", "links"]}`
 //!
 //! - The text is kept as typed. `slot` is the language of the captured text.
 //! - `save` writes a temporary file, `sync_all`, renames it over the draft and (outside Windows) syncs the folder:
@@ -11,6 +11,8 @@
 //! - A draft with a `<private>` tag may stay here; the service does not deliver it (held).
 //! - `typing`: the person is still typing, the service keeps the file and does not deliver it. "Save on device" is a
 //!   decision and writes the draft without the mark.
+//! - `crystal`, `also`, `links` come from the editor of the app: the crystal it chose and the records the thought
+//!   names. Saving here keeps the crystal, and the records while the text is the same.
 //! - Only std and serde_json: the module builds and is tested without the Tauri toolchain.
 
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,14 @@ pub struct Draft {
     /// Some(true) — still being typed, never delivered by itself; files of 0.1.0a19 have no such field
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing: Option<bool>,
+    /// the crystal chosen in the app: the service writes the note there
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crystal: Option<String>,
+    /// the records a thought saved in the app names: what else it is about, and its [[links]]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub also: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<String>>,
     /// held/ only: why delivery kept it ({"reason": "conflict" | "rejected" | …})
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<serde_json::Value>,
@@ -137,11 +147,15 @@ fn read(path: &Path) -> Option<Draft> {
 }
 
 /// Write the draft durably and return what was stored. A new draft belongs to the bound vault; an edited one keeps
-/// its own vault, so editing here never moves a thought into another vault.
+/// its own vault and the crystal chosen in the app, so editing here never moves a thought to another place.
 pub fn save(state: &Path, input: &DraftIn) -> Result<Draft, String> {
     check(input)?;
     let current = folder(state).join(format!("{}.json", input.id));
-    let vault = if current.exists() { read(&current).and_then(|d| d.vault) } else { binding(state) };
+    let edited = current.exists();
+    let before = if edited { read(&current) } else { None };
+    let vault = if edited { before.as_ref().and_then(|d| d.vault.clone()) } else { binding(state) };
+    let crystal = before.as_ref().and_then(|d| d.crystal.clone());
+    let same = before.filter(|d| d.text == input.text);
     let draft = Draft {
         v: VERSION,
         id: input.id.clone(),
@@ -151,6 +165,9 @@ pub fn save(state: &Path, input: &DraftIn) -> Result<Draft, String> {
         vault,
         updated: Some(now_iso()),
         typing: input.typing.filter(|typing| *typing),
+        crystal,
+        also: same.as_ref().and_then(|d| d.also.clone()),
+        links: same.and_then(|d| d.links),
         held: None,
     };
     let dir = folder(state);
@@ -424,6 +441,22 @@ mod tests {
         assert_eq!(states(&state), ["pending"]);
         save(&state, &DraftIn { typing: Some(false), ..input(&id, "вся мысль") }).unwrap();
         assert!(raw(&path).get("typing").is_none());
+    }
+
+    #[test]
+    fn a_thought_of_the_app_keeps_its_crystal_and_the_records_of_the_same_text() {
+        let state = tmp("named");
+        bind(&state, "base-a");
+        let id = "b".repeat(32);
+        let body = serde_json::json!({"v": 1, "id": id, "text": "Про [[Мачта]]", "slot": "ru", "about": "atm:1",
+            "vault": "base-a", "updated": "2026-12-27T00:00:00.000Z", "crystal": "c-1", "also": ["atm:2"],
+            "links": ["atm:3"]});
+        fs::write(folder(&state).join(format!("{id}.json")), body.to_string()).unwrap();
+        let same = save(&state, &input(&id, "Про [[Мачта]]")).unwrap();
+        assert_eq!(same.crystal.as_deref(), Some("c-1"));
+        assert_eq!((same.also, same.links), (Some(vec!["atm:2".to_string()]), Some(vec!["atm:3".to_string()])));
+        let edited = save(&state, &input(&id, "Про крышу")).unwrap();
+        assert_eq!((edited.crystal.as_deref(), edited.also, edited.links), (Some("c-1"), None, None));
     }
 
     #[test]
