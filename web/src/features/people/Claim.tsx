@@ -25,7 +25,6 @@ export function Claim({
   const [open, setOpen] = useState(false);
   const claim = page.claim;
   if (!claim) return null;
-  const newId = page.ids.find((i) => !i.until)?.id ?? page.who;
   const old = claim.who;
   return (
     <div className="people__claim">
@@ -59,7 +58,7 @@ export function Claim({
       {open && old && (
         <CheckWindow
           claim={claim}
-          newId={newId}
+          newId={claim.id}
           onClose={() => setOpen(false)}
           onSame={() => {
             setOpen(false);

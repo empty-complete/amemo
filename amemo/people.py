@@ -251,12 +251,13 @@ def _like(p: dict, everyone: list[dict], met: dict, me: str | None = None) -> di
 def _ids(conn, uid: str) -> list[dict]:
     """id человека, которые назвал кристалл (bound — нынешний, replaced — «раньше»), и мои решения: пусто до net-6."""
     rows = conn.execute(
-        "SELECT k.id, k.state, k.since, c.name FROM person_key k LEFT JOIN crystal c ON c.id = k.crystal "
+        "SELECT k.id, k.state, k.since, c.name, k.crystal::text FROM person_key k "
+        "LEFT JOIN crystal c ON c.id = k.crystal "
         "WHERE k.person = %s AND k.state IN ('own', 'bound', 'accepted', 'replaced') ORDER BY k.since",
         (uid,)).fetchall() if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else []
     out = []
-    for kid, state, since, crystal in rows:
-        item = {"id": kid, "now": state != "replaced", "by": crystal}
+    for kid, state, since, crystal, crystal_id in rows:
+        item = {"id": kid, "now": state != "replaced", "by": crystal, "crystal_id": crystal_id}
         if state == "replaced":
             item["until"] = since.date().isoformat()
         out.append(item)
@@ -401,7 +402,8 @@ def _owner_of(conn, kid: str, everyone: list[dict]) -> dict | None:
 def _claim(conn, p: dict, everyone: list[dict], met: dict, own_ids: list[str]) -> dict | None:
     """Заявление «раньше я был…» на странице заявившего: только из подписанного `was` его визитки. «Проверить» —
     только если прежний id знаком или назван мной и его прежняя визитка здесь есть: место берётся только из неё."""
-    row = conn.execute("SELECT was, at FROM people_card WHERE id = ANY(%s::text[]) AND signed IS NOT NULL AND NOT gone "
+    row = conn.execute("SELECT was, at, id FROM people_card "
+                       "WHERE id = ANY(%s::text[]) AND signed IS NOT NULL AND NOT gone "
                        "AND was IS NOT NULL ORDER BY at DESC LIMIT 1", (own_ids,)).fetchone()
     if row is None:
         return None
@@ -413,7 +415,7 @@ def _claim(conn, p: dict, everyone: list[dict], met: dict, own_ids: list[str]) -
         before = conn.execute("SELECT name, about, at, denies FROM people_card WHERE id = %s AND signed IS NOT NULL "
                               "AND NOT gone", (was,)).fetchone()
         known = old is not None and not ID.match(old["who"]) or bool(old and (old["label"] or old["one"]))
-        return {"was": was, "who": old["who"] if old else None, "name": (old or {}).get("name"),
+        return {"was": was, "id": row[2], "who": old["who"] if old else None, "name": (old or {}).get("name"),
                 "met": met.get(old["who"], []) if old else [], "check": bool(known and before),
                 "old": before is not None,
                 "before": {"name": before[0], "about": before[1], "at": before[2].isoformat()} if before else None,

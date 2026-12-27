@@ -9357,6 +9357,11 @@ export interface components {
                 id: string;
                 now: boolean;
                 by: string | null;
+                /**
+                 * Format: uuid
+                 * @description The crystal that named this id
+                 */
+                crystal_id?: string | null;
                 /** Format: date */
                 until?: string;
             }[];
@@ -9409,6 +9414,8 @@ export interface components {
             /** @description «Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here */
             claim: null | {
                 was: string;
+                /** @description The id of the card that says it: a person can have several ids now */
+                id: string;
                 who: string | null;
                 name: string | null;
                 met: components["schemas"]["PersonMet"][];

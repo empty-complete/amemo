@@ -212,12 +212,14 @@ function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   const crystals = useQuery(q.crystals());
   const list = crystals.data && "crystals" in crystals.data ? crystals.data.crystals : [];
   const admin = list.filter((c) => c.remote?.role === "admin");
-  const id = page.ids.find((i) => !i.until)?.id;
-  if (!admin.length || !id) return null;
+  const now = page.ids.filter((i) => !i.until);
+  // crystals can name different ids of one person: each server is asked about the id it named itself
+  const idOn = (crystal: string) => (now.find((i) => i.crystal_id === crystal) ?? now[0])?.id;
+  if (!now.length) return null;
   return (
     <>
       {admin.map((c) => (
-        <OnServer key={c.id} crystal={c} id={id} named={admin.length > 1} onDone={onDone} />
+        <OnServer key={c.id} crystal={c} id={idOn(c.id) ?? ""} named={admin.length > 1} onDone={onDone} />
       ))}
     </>
   );

@@ -187,8 +187,15 @@ test("«Убрать с сервера» turns into «Вернуть на сер
   connectTeam({ role: "admin" });
   let closed: string[] = [];
   const asked: string[] = [];
+  const OTHER = "9TRAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";
   server.use(
-    member(),
+    // another crystal names another id of this person: the server is asked about the one it named itself
+    member({
+      ids: [
+        { id: OTHER, now: true, by: "Дом", crystal_id: "0193b7c2-0000-7000-8000-00000000dada" },
+        { id: HIS, now: true, by: "Метеостанция", crystal_id: TEAM },
+      ],
+    }),
     http.get("*/api/v1/crystals/:id/team/people", () =>
       HttpResponse.json({ brought: true, count: 0, closed }),
     ),

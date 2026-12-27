@@ -20,13 +20,18 @@ function page(claim: Partial<NonNullable<PersonPage["claim"]>>): PersonPage {
     removed: false,
     also: [],
     me: false,
-    ids: [{ id: NEW, now: true, by: null }],
+    // the first id is another one of this person: the window shows the id of the card that says it
+    ids: [
+      { id: "4HMSxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA", now: true, by: "Дом" },
+      { id: NEW, now: true, by: null },
+    ],
     like: null,
     same_id: null,
     card: null,
     claims: 0,
     claim: {
       was: OLD,
+      id: NEW,
       who: OLD,
       name: "Анна",
       met: [{ crystal: "Лаборатория", host: null }],

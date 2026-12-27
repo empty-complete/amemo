@@ -9759,6 +9759,7 @@ components:
                   id: { type: string }
                   now: { type: boolean }
                   by: { type: [string, "null"] }
+                  crystal_id: { type: [string, "null"], format: uuid, description: "The crystal that named this id" }
                   until: { type: string, format: date }
             like:
               oneOf:
@@ -9818,9 +9819,10 @@ components:
               oneOf:
                 - type: "null"
                 - type: object
-                  required: [was, who, name, met, check, old, before, denied, writes]
+                  required: [was, id, who, name, met, check, old, before, denied, writes]
                   properties:
                     was: { type: string }
+                    id: { type: string, description: "The id of the card that says it: a person can have several ids now" }
                     who: { type: [string, "null"] }
                     name: { type: [string, "null"] }
                     met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }

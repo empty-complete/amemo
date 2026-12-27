@@ -34,6 +34,6 @@ def test_a_named_old_id_gives_check_with_the_old_text_and_same_person_joins(kb):
     new = _keep(kb, 104, about="новый текст", was=[old])
     people.set_label(kb, old, "Анна из лаборатории")
     claim = people.person(kb, new, None)["claim"]
-    assert claim["check"] is True and claim["before"]["about"] == "старый текст"
+    assert claim["check"] is True and claim["before"]["about"] == "старый текст" and claim["id"] == new
     people.one(kb, new, old)
     assert people.person(kb, new, None)["claim"] is None
