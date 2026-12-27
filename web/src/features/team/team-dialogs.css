@@ -15,9 +15,6 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.teamdlg__inset {
-  padding: 0 var(--s-xs) var(--s-2xs) calc(var(--s-xs) + 2px);
-}
 .teamdlg__record {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -56,6 +53,10 @@
   font-weight: 600;
   line-height: 20px;
 }
+/* rows of a window: its own gap stands over them */
+.modal__in > .setgroup {
+  margin-top: 0;
+}
 .teamdlg__page {
   display: grid;
   gap: var(--s-sm);
@@ -65,29 +66,6 @@
   align-items: center;
   gap: var(--s-xs);
   color: var(--foreground) !important;
-}
-.teamdlg__unsent {
-  display: grid;
-  gap: var(--s-2xs);
-}
-.teamdlg__unsent ul {
-  display: grid;
-  gap: 2px;
-  max-height: min(180px, 30dvh);
-  margin: 0;
-  padding: var(--s-xs) var(--s-sm);
-  overflow-y: auto;
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-  list-style: none;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  line-height: 20px;
-}
-.teamdlg__unsent li {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .teamdlg__confirm {
   display: grid;

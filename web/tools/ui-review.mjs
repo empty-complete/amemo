@@ -1013,6 +1013,8 @@ async function fakeTeam(
         ],
         unsent_links: 0,
         home: 5,
+        removed: action === "disable" ? 4 : 0,
+        homes: action === "disable" ? [{ crystal: teamId(30), name: "Основной", count: 5 }] : [],
         move_required: action === "disable",
         copy_kept: action === "disconnect",
         blocked: null,
@@ -3768,32 +3770,31 @@ const scenes = {
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
+    await page.route(
+      (u) => /\/api\/v1\/crystals\/[^/]+\/sync$/.test(u.pathname),
+      (route) => json(route, { name: "team", state: "pending" }),
+    );
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
-    // net-9: the lines of what stays sit behind the «i» of the one line; the scene opens it as a person does
-    const tip = page.getByRole("dialog").locator(".infotip");
-    await tip.locator(".infotip__btn").click();
-    await page.getByRole("dialog").locator(".infotip[data-open]").waitFor();
-    await page.getByRole("dialog").getByText(t("team.off_anchors")).waitFor();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-off-confirm");
-    await page.getByRole("button", { name: t("teamwork.kinds.cancel") }).click();
+    // the server took none of them
+    await dialog.getByRole("button", { name: t("team.off_send") }).click();
+    await dialog.getByRole("alert").waitFor();
+    await shot(page, "42-team-off-not-sent");
+    await dialog.getByRole("button", { name: t("team.cancel") }).click();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
-    await page.getByRole("menuitem", { name: t("team.disconnect") }).click();
-    await page.getByRole("dialog").locator(".teamdlg__muted").waitFor();
-    await shot(page, "42-team-disconnect-confirm");
-    // own records go home first, by the same step
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: t("team.home_do") })
-      .click();
-    await page
-      .getByRole("dialog")
-      .getByText(t("team.off_home_many", { count: 5 }))
-      .waitFor();
+    // own records go home first: a question of its own, then the one of disconnecting
+    await page.getByRole("menuitem", { name: t("team.disconnect"), exact: true }).click();
+    await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-home-first");
+    await dialog.getByRole("button", { name: t("team.home_stay") }).click();
+    await dialog.getByText(t("team.disconnect_own")).waitFor();
+    await shot(page, "42-team-disconnect-confirm");
   },
   async "43-team-records"(page) {
     const ref = await find("Проверить крепление мачты");

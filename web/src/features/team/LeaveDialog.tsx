@@ -1,24 +1,24 @@
-// «Хранить кратко» (net-9; formerly turning synchronisation off) or disconnecting a cloud crystal: the confirmation says what happens to the local copy
-// and to the records not sent — from the service's own plan (GET /crystals/{id}/sync/plan), not computed here — lists
-// those records, and asks for a personal crystal when they must move. Nothing is removed without this step.
-// Disconnecting leaves the person's own records in the read-only copy: the dialog offers to bring them home first, by
-// the same step of «Хранить кратко», and then comes back to the question of disconnecting.
+// «Хранить кратко» (net-9): the copy of a cloud crystal leaves this computer; or disconnecting the crystal. What
+// happens to the records stands in rows with their numbers, from the service's own plan (GET /crystals/{id}/sync/plan),
+// not computed here: how many go, how many return to each personal crystal, how many are not sent and where they move.
+// Nothing is removed without this step. Disconnecting leaves the person's own records in the read-only copy: whether to
+// bring them home is asked first, as a question of its own, by the same removal; the question of disconnecting follows.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
-import { InfoTip } from "../../ui/InfoTip";
-import { Icon } from "../../ui/icons";
+import { refreshTeam, remoteApi, type SyncPlan, teamQ } from "../../api/queries/team";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
+import { Group, Row } from "../settings/Row";
 import type { Crystal } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
 
-const SHOWN = 8;
+/** How many records not sent are named; the number says the rest. */
+const NAMED = 3;
 
 export function LeaveDialog({
   crystal,
@@ -37,73 +37,74 @@ export function LeaveDialog({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
-  const [step, setStep] = useState(action);
-  // the records go home on the way to disconnecting
-  const homeward = action === "disconnect" && step === "disable";
-  const plan = useQuery(teamQ.plan(crystal.id, step));
+  const leaving = useQuery({ ...teamQ.plan(crystal.id, "disconnect"), enabled: action === "disconnect" });
+  // «Оставить в копии»: the own records are not brought home
+  const [stay, setStay] = useState(false);
+  const homeward = action === "disconnect" && !stay && !!leaving.data?.home;
+  const removes = action === "disable" || homeward;
+  const removal = useQuery({ ...teamQ.plan(crystal.id, "disable"), enabled: removes });
+  const plan = removes ? removal : leaving;
+  const p = plan.data;
   const personal = crystals.filter((c) => !c.remote);
   const [into, setInto] = useState(personal.find((c) => c.main)?.id ?? personal[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
-  const p = plan.data;
 
-  const go = async () => {
+  const run = async (deed: () => Promise<void>) => {
     setBusy(true);
     setFailure("");
     try {
-      if (step === "disable") {
-        await remoteApi.sync(crystal.id, {
-          action: "disable",
-          confirm: true,
-          move_to: p?.move_required ? into : null,
-        });
-        if (homeward) {
-          setStep("disconnect");
-          setBusy(false);
-        } else {
-          onDone(t("team.sync_off_done", { name: crystal.name }));
-        }
-      } else {
-        await remoteApi.disconnect(crystal.id);
-        onDone(t("team.disconnected", { name: crystal.name }));
-      }
-      refreshTeam(qc);
-    } catch (e) {
-      setFailure(errorText(e, t("region.offline")));
-      setBusy(false);
-    }
-  };
-
-  const bringHome = () => {
-    setFailure("");
-    setStep("disable");
-  };
-
-  const title = homeward
-    ? t("team.home_title")
-    : t(step === "disable" ? "team.off_title" : "team.disconnect_title", { name: crystal.name });
-  const blocked = p?.blocked
-    ? t(p.blocked === "in_flight" ? "team.off_blocked_in_flight" : "team.off_blocked_links")
-    : "";
-  const brief = crystal.remote?.sync === false;
-  const now = async () => {
-    setBusy(true);
-    setFailure("");
-    try {
-      await remoteApi.sync(crystal.id, { action: "now" });
-      await plan.refetch();
+      await deed();
     } catch (e) {
       setFailure(errorText(e, t("region.offline")));
     } finally {
       setBusy(false);
     }
   };
-  const unsentLine = p?.unsent_count
-    ? t(step === "disable" ? "team.off_unsent" : "team.disconnect_unsent", { count: p.unsent_count })
-    : "";
+  const remove = () =>
+    run(async () => {
+      await remoteApi.sync(crystal.id, {
+        action: "disable",
+        confirm: true,
+        move_to: p?.move_required ? into : null,
+      });
+      refreshTeam(qc);
+      if (homeward) await leaving.refetch();
+      else onDone(t("team.sync_off_done", { name: crystal.name }));
+    });
+  const disconnect = () =>
+    run(async () => {
+      await remoteApi.disconnect(crystal.id);
+      refreshTeam(qc);
+      onDone(t("team.disconnected", { name: crystal.name }));
+    });
+  const leave = () => {
+    setFailure("");
+    setStay(true);
+  };
+  // «Отправить»: the exchange, then the numbers again; what the server did not take is said, not left as it was
+  const send = () =>
+    run(async () => {
+      await remoteApi.sync(crystal.id, { action: "now" });
+      refreshTeam(qc);
+      const left = (await plan.refetch()).data?.unsent_count;
+      if (left) setFailure(t("team.off_not_sent", { count: left }));
+    });
+
+  const title = homeward
+    ? t("team.home_title")
+    : removes
+      ? t("team.off_title")
+      : t("team.disconnect_title", { name: crystal.name });
 
   return (
-    <Window title={title} describedBy={`${ids}-text`} busy={busy} onOpenChange={(open) => !open && onClose()}>
+    <Window
+      title={title}
+      label={removes ? `${title} ${crystal.name}` : undefined}
+      describedBy={`${ids}-text`}
+      busy={busy}
+      onOpenChange={(open) => !open && onClose()}
+    >
       {plan.isPending ? (
         <RegionState state="loading" />
       ) : plan.isError || !p ? (
@@ -114,91 +115,89 @@ export function LeaveDialog({
         />
       ) : (
         <>
-          <p id={`${ids}-text`} className="teamdlg__muted">
-            {step === "disable"
-              ? blocked
-                ? t("team.off_blocked")
-                : t("team.off_text", { count: p.records })
-              : brief
-                ? t("team.disconnect_brief")
-                : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
-            {step === "disable" && (
-              // «Хранить кратко» (net-9): one line; the rest behind «i», each a short line
-              <InfoTip label={title}>
-                <span className="teamdlg__lines">
-                  <span>{t("team.off_stay")}</span>
-                  <span>{t("team.off_seen")}</span>
-                  {!homeward && !!p.home && <span>{t("team.off_home", { count: p.home })}</span>}
-                  <span>{t("team.off_anchors")}</span>
-                </span>
-              </InfoTip>
+          <div id={`${ids}-text`}>
+            {removes ? (
+              <div className="teamdlg__found">
+                <strong>{crystal.name}</strong>
+              </div>
+            ) : (
+              <p>
+                {crystal.remote?.sync === false
+                  ? t("team.disconnect_brief")
+                  : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
+              </p>
             )}
-          </p>
-          {homeward && !!p.home && <p>{t("team.off_home", { count: p.home })}</p>}
-          {step === "disconnect" && !!p.home && (
-            <div className="crymerge__target">
-              <span>{t("team.disconnect_own", { count: p.home })}</span>
-              <Button size="sm" variant="secondary" isDisabled={busy} onPress={bringHome}>
-                {t("team.home_do")}
-              </Button>
-            </div>
-          )}
-          {/* the names of the records stay in sight, never in the bubble: a long bubble lay over «Отмена» */}
-          {unsentLine && (
-            <div className="teamdlg__unsent">
-              <p className={step === "disable" ? "teamdlg__note" : undefined}>{unsentLine}</p>
-              <ul aria-label={unsentLine}>
-                {p.unsent.slice(0, SHOWN).map((u) => (
-                  <li key={u.ref}>{u.label || u.ref}</li>
-                ))}
-                {p.unsent_count > SHOWN && (
-                  <li className="teamdlg__note">{t("team.off_more", { count: p.unsent_count - SHOWN })}</li>
+          </div>
+          <Group>
+            {removes && !!p.removed && (
+              <Row label={t("team.off_removed")} hint={t("team.off_anchors")}>
+                {p.removed}
+              </Row>
+            )}
+            {p.homes?.map((h) => (
+              <Row key={h.crystal} label={t("team.off_home", { crystal: h.name })}>
+                {h.count}
+              </Row>
+            ))}
+            {!removes && !!p.home && <Row label={t("team.disconnect_own")}>{p.home}</Row>}
+            {!!p.unsent_count && (
+              <Row label={t(removes ? "team.off_unsent" : "team.disconnect_unsent")} hint={names(t, p)}>
+                {p.unsent_count}
+                {!p.blocked && (
+                  <Button size="sm" variant="secondary" isPending={busy} onPress={() => void send()}>
+                    {t("team.off_send")}
+                  </Button>
                 )}
-              </ul>
-            </div>
-          )}
-          {p.move_required && (
-            <div className="crymerge__target">
-              <span>{t("team.move_to")}</span>
-              <Select look="pill" label={t("team.move_to")} value={into} onChange={setInto}>
-                {personal.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          )}
-          {blocked && (
-            <p className="crymerge__warn" role="alert">
-              <Icon name="warn" />
-              <span>{blocked}</span>
-              <Button size="sm" variant="ghost" isPending={busy} onPress={() => void now()}>
-                {t("team.now")}
-              </Button>
-            </p>
-          )}
+              </Row>
+            )}
+            {p.move_required && (
+              <Row label={t("team.move_to")}>
+                <Select label={t("team.move_to")} value={into} onChange={setInto}>
+                  {personal.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Row>
+            )}
+            {p.blocked && (
+              <Row label={t("team.off_blocked")}>
+                <Button size="sm" variant="secondary" isPending={busy} onPress={() => void send()}>
+                  {t("team.now")}
+                </Button>
+              </Row>
+            )}
+          </Group>
+          {action === "disable" && <p>{t("team.off_seen")}</p>}
           {failure && (
             <p className="crymerge__error" role="alert">
               {failure}
             </p>
           )}
           <WindowFoot>
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
-              {t("team.cancel")}
+            <Button size="sm" variant="ghost" onPress={homeward ? leave : onClose} isDisabled={busy}>
+              {t(homeward ? "team.home_stay" : "team.cancel")}
             </Button>
             <Button
               size="sm"
               variant={homeward ? "primary" : "danger"}
               isPending={busy}
-              isDisabled={!!blocked || (p.move_required && !into)}
-              onPress={() => void go()}
+              isDisabled={!!p.blocked || (p.move_required && !into)}
+              onPress={() => void (removes ? remove() : disconnect())}
             >
-              {t(homeward ? "team.home_do" : step === "disable" ? "team.off_do" : "team.disconnect_do")}
+              {t(homeward ? "team.home_do" : removes ? "team.off_do" : "team.disconnect_do")}
             </Button>
           </WindowFoot>
         </>
       )}
     </Window>
   );
+}
+
+/** The records not sent, by name: the first few and the number of the rest. */
+function names(t: (key: string, o?: Record<string, unknown>) => string, p: SyncPlan): string {
+  const first = p.unsent.slice(0, NAMED).map((u) => u.label || u.ref);
+  const rest = p.unsent_count - first.length;
+  return [first.join(", "), rest > 0 && t("team.off_more", { count: rest })].filter(Boolean).join(" ");
 }
