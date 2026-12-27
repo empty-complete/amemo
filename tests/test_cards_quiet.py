@@ -167,7 +167,8 @@ def test_an_old_review_item_of_a_card_never_reaches_the_keeper(kb, store, docs):
     body["sources"] = kb.execute("SELECT payload->'sources' FROM atom_current WHERE id = %s",
                                  (note["revision_id"],)).fetchone()[0]
     got = records.commit(kb, [Item("atom", body)], agent=BOT).revisions[0]
-    kb.execute("UPDATE source SET verdict = 'ok' WHERE atom_revision_id = %s", (got.revision_id,))
+    kb.execute("UPDATE source SET verdict = 'ok', checked_at = now() WHERE atom_revision_id = %s",
+               (got.revision_id,))
     with kb.transaction():
         review.insert_item(kb, "atom", got.record_id, got.revision_id, "semantic", changeset_id=None, details={},
                            agent=BOT, at=datetime.now(timezone.utc))
