@@ -288,16 +288,9 @@ def _credits(conn, revisions) -> dict[str, dict]:
     return credits.revisions(conn, wanted) if wanted else {}
 
 
-# the changeset of the one who wrote revision r: a proposal that waits again is written anew by the person who took the
-# decision back, and its question keeps the changeset of its author (review.reopen)
-_WRITTEN_IN = ("JOIN changeset cs ON cs.id = coalesce((SELECT ri.changeset_id FROM review_item ri "
-               "WHERE ri.record_id = r.atom_id AND ri.atom_revision_id = r.id AND ri.reason = 'divergence' "
-               "AND ri.details->>'reopened_from' IS NOT NULL ORDER BY ri.created_at, ri.id LIMIT 1), r.changeset_id)")
-
-
 def _author(conn, revision) -> tuple[str | None, Any, dict | None]:
     """(changeset agent, changeset person, credit) of a revision (local id)."""
-    row = conn.execute(f"SELECT cs.agent, cs.person FROM atom_revision r {_WRITTEN_IN} WHERE r.id = %s",
+    row = conn.execute(f"SELECT cs.agent, cs.person FROM atom_revision r {store.WRITTEN_IN} WHERE r.id = %s",
                        (revision,)).fetchone() if revision is not None else None
     if row is None:
         return None, None, None
@@ -1058,7 +1051,7 @@ def point(conn, revision: uuid.UUID | None) -> dict | None:
     if revision is None:
         return None
     row = conn.execute("SELECT r.id, r.atom_id, r.n, r.recorded_at, cs.agent, a.crystal, cs.person FROM atom_revision r "
-                       f"JOIN atom a ON a.id = r.atom_id {_WRITTEN_IN} "
+                       f"JOIN atom a ON a.id = r.atom_id {store.WRITTEN_IN} "
                        "WHERE r.id = %(r)s OR r.origin = %(r)s ORDER BY (r.id = %(r)s) DESC LIMIT 1",
                        {"r": revision}).fetchone()
     if row is None:

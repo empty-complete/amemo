@@ -95,6 +95,29 @@ def test_the_author_sees_the_sent_text_and_may_withdraw_it(uploaded):
     assert any(n["sent"] for n in shown["nodes"] if n["line"] == "mine")
 
 
+def test_a_version_that_waits_again_is_its_authors_and_not_of_who_took_the_answer_back(uploaded):
+    a, b, p = uploaded["a"], uploaded["b"], uploaded["ps"][0]
+    a.exchange()
+    t = cloud_row(a, p)
+    mine = uuid.UUID(actions.own(a.conn, f"atm:{t}", {}, agent=a.agent)["ref"][4:])
+
+    def say(*answers) -> None:                                  # Alex, about the version that waits
+        [node] = [n for n in view.graph(a.conn, f"atm:{t}", agent=a.agent)["nodes"] if n["proposal"]]
+        for answer in answers:
+            actions.proposal_answer(a.conn, f"atm:{t}", node["proposal"], {"answer": answer}, agent=a.agent)
+
+    send(a, mine, "Версия Алекса")
+    say("withdraw")                                             # Alex has sent one of his own before
+    b.exchange()
+    send(b, p, "Версия Беллы")
+    a.exchange()
+    say("branch", "reopen")
+    b.exchange()
+    strip = view.record_versions(b.conn, p, agent=b.agent)
+    assert strip["other"]["state"] == "suggested_mine" and strip["can"]["send"] is False
+    assert view.record_versions(a.conn, mine, agent=a.agent)["other"]["state"] == "suggested_other"
+
+
 def test_after_sync_is_off_the_record_keeps_a_disconnected_line_and_an_agent_still_gets_it(uploaded):
     b, p = uploaded["b"], uploaded["ps"][0]
     sync.disable(b.conn, "team", confirm=True, agent=b.agent)

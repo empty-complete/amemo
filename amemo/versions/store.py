@@ -1123,22 +1123,43 @@ def _state(conn, f: PairFacts, keys: Keys, ids: Mapping[str, str] | None = None)
             _without_sets(keys, f.cloud.payload, f.cloud.revision)
 
 
+# the changeset of the one who wrote revision r: a proposal that waits again is written anew by the person who took the
+# decision back, and its question keeps the changeset of its author (review.reopen)
+WRITTEN_IN = ("JOIN changeset cs ON cs.id = coalesce((SELECT ri.changeset_id FROM review_item ri "
+              "WHERE ri.record_id = r.atom_id AND ri.atom_revision_id = r.id AND ri.reason = 'divergence' "
+              "AND ri.details->>'reopened_from' IS NOT NULL ORDER BY ri.created_at, ri.id LIMIT 1), r.changeset_id)")
+
+
+def _brought_back(conn, atoms: Sequence[uuid.UUID]) -> dict[str, str]:
+    """The versions of these rows that wait again after a decision was taken back: the shared id of each → the one of
+    the version whose text it repeats (review.reopen)."""
+    return dict(conn.execute(
+        "SELECT coalesce(r.origin, r.id)::text, ri.details->>'reopened_from' FROM review_item ri "
+        "JOIN atom_revision r ON r.id = ri.atom_revision_id WHERE ri.record_id = ANY(%s::uuid[]) "
+        "AND ri.reason = 'divergence' AND ri.details->>'reopened_from' IS NOT NULL", (list(atoms),)).fetchall())
+
+
 def _proposals(conn, out: Sequence[PairFacts]) -> None:
     """An open proposal of the cloud record waiting on the server: a pending revision that names its parents (the
     parents column of part 2, not the details of the review item) and has an open review item. mine — it is the
-    version I sent (the answer «send» names it) or one sent under my name from another device."""
+    version I sent (the answer «send» names it, or the one it repeats after a decision was taken back) or one sent
+    under my name from another device."""
     clouds = {f.cloud.atom: f for f in out if f.cloud is not None}
     if not clouds:
         return
-    for atom, item, agent, at, wire, local in conn.execute(
-            "SELECT r.atom_id, coalesce(i.origin, i.id), cs.agent, r.recorded_at, coalesce(r.origin, r.id), r.id "
-            "FROM atom_revision r JOIN review_item i ON i.atom_revision_id = r.id AND i.state IN ('queued', 'claimed') "
-            "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = ANY(%s::uuid[]) "
-            "AND r.review_state = 'pending' AND r.parents IS NOT NULL ORDER BY r.recorded_at",
-            (list(clouds),)):
+    rows = conn.execute(
+        "SELECT r.atom_id, coalesce(i.origin, i.id), cs.agent, r.recorded_at, coalesce(r.origin, r.id), r.id "
+        "FROM atom_revision r JOIN review_item i ON i.atom_revision_id = r.id AND i.state IN ('queued', 'claimed') "
+        f"{WRITTEN_IN} WHERE r.atom_id = ANY(%s::uuid[]) AND r.review_state = 'pending' AND r.parents IS NOT NULL "
+        "ORDER BY r.recorded_at", (list(clouds),)).fetchall()
+    before = _brought_back(conn, [r[0] for r in rows]) if rows else {}
+    for atom, item, agent, at, wire, local in rows:
         f = clouds[atom]
         sent = [a for a in f.answers if a.answer == "send" and a.undone_at is None]
-        mine = any(a.proposal == wire for a in sent) or any(a.agent == agent for a in sent)
+        names = [str(wire)]
+        while (older := before.get(names[-1])) is not None and older not in names:
+            names.append(older)
+        mine = any(str(a.proposal) in names or a.agent == agent for a in sent)
         if f.proposal is None or mine:
             f.proposal = {"item": item, "agent": agent, "at": at, "mine": mine, "revision": wire, "local": local}
 
