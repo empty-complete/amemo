@@ -35,6 +35,8 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
   const act = useUpdateActions();
   // the Windows app updates itself: «Обновить» asks it to check and install now, whatever its tray switch says
   const app = !!desktop();
+  // its service opened in a browser: the app still updates it, so the advice is its tray menu alone
+  const tray = s.auto_locked && (app || s.install === "source");
   const qc = useQueryClient();
   const appUpdate = useMutation({
     mutationFn: updateNow,
@@ -76,7 +78,7 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
         ) : (
           name
         )}
-        {!app && !canInstall(s) && ` · ${t(`updates.manual_${s.install}`)}`}
+        {!app && !tray && !canInstall(s) && ` · ${t(`updates.manual_${s.install}`)}`}
         {said && ` · ${said}`}
       </>
     );
@@ -108,7 +110,14 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
   // what the service says in its own words is for the one who repairs it. A rolled back version is told in the line,
   // and the English advice about the way of installing is not for a person of the Windows app
   const details = raw && s.rolled_back?.by !== "service" && !s.auto_locked ? raw : "";
-  const about = rolled?.by === "app" ? t("updates.retry_app") : s.auto_locked ? t("updates.locked") : "";
+  const about =
+    rolled?.by === "app"
+      ? t("updates.retry_app")
+      : tray
+        ? t("updates.locked")
+        : s.auto_locked
+          ? t("error.code.auto_update_off")
+          : "";
   return (
     <>
       <Row
@@ -129,7 +138,7 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
         <span className="setvalue">{s.current}</span>
         {button()}
       </Row>
-      {/* службу обновляет тот, кто её ставил (приложение для Windows): переключатель здесь не действует */}
+      {/* обновлениями ведает приложение для Windows или настройка службы: переключатель не действует */}
       {!s.auto_locked && (
         <Row label={t("updates.auto")}>
           <Switch
