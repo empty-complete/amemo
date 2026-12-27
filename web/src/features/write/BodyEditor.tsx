@@ -4,9 +4,9 @@ import { autocompletion, type Completion, type CompletionContext } from "@codemi
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { livePreview } from "./livePreview";
 
 export interface BodyEditorApi {
@@ -163,6 +163,7 @@ const BodyEditor = forwardRef<
 >(function BodyEditor(p, ref) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const [hint] = useState(() => new Compartment());
   const live = useRef(p);
   live.current = p;
 
@@ -215,7 +216,7 @@ const BodyEditor = forwardRef<
           markdown(),
           syntaxHighlighting(defaultHighlightStyle),
           p.live ? livePreview : [],
-          ph(p.placeholder),
+          hint.of(ph(p.placeholder)),
           autocompletion({ override: [source], icons: false }),
           keymap.of([
             { key: "Mod-b", run: (v) => wrap(v, "**") },
@@ -265,6 +266,11 @@ const BodyEditor = forwardRef<
     if (v && !live.current.shared && v.state.doc.toString() !== p.value)
       v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.value } });
   }, [p.value]);
+
+  // the hint names the kind of @, and the names of kinds may come after the editor is on the screen
+  useEffect(() => {
+    view.current?.dispatch({ effects: hint.reconfigure(ph(p.placeholder)) });
+  }, [hint, p.placeholder]);
 
   useImperativeHandle(ref, () => ({
     wrap: (b, a) => view.current && wrap(view.current, b, a),

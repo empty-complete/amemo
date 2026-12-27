@@ -5086,14 +5086,16 @@ const scenes = {
   async "48-editor-mention"(page) {
     await open(page, "/ui/new");
     await page.getByRole("textbox", { name: t("edit.title") }).waitFor();
-    const placeholder = await page
-      .locator(".cm-placeholder")
-      .first()
-      .textContent()
-      .catch(() => null);
+    // the names of kinds come with the vocabulary, a moment after the editor
+    const hint = page.locator(".cm-placeholder").first();
+    const named = await hint
+      .filter({ hasText: /@ — человек|@ person/ })
+      .waitFor({ timeout: 15_000 })
+      .then(() => true)
+      .catch(() => false);
+    const placeholder = await hint.textContent().catch(() => null);
     await shot(page, "48-editor-mention", { placeholder });
-    if (placeholder && !placeholder.includes("@ — человек") && !placeholder.includes("@ person"))
-      throw new Error(`the editor placeholder does not name the @ kind: ${placeholder}`);
+    if (!named) throw new Error(`the editor placeholder does not name the @ kind: ${placeholder}`);
   },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
