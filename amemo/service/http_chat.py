@@ -152,6 +152,7 @@ async def conversation(request: Request) -> JSONResponse:
             session.person_only(request, "chat attachments")
         if (not required <= body.keys() or body.keys() - required - {"task", "thread", "files"}
                 or not isinstance(body.get("files", []), list)):
+            await run_in_threadpool(chat_files.forget_pictures, root, login, body.get("files"))
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
         activity = _activity(request)
         return await _scoped(request, lambda c: chat.respond(

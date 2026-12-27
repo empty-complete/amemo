@@ -10,7 +10,7 @@
 - запись (POST, PUT, PATCH, DELETE) с телом — только application/json, иначе 415. Запись без тела (DELETE папки)
   проверять нечего: межсайтовый запрос без тела всё равно несёт Origin и упирается в проверку выше. /mcp защищён так
   же (и Sec-Fetch-Site — у любого метода, как /api/v1).
-  Исключение — загрузки (UPLOADS: POST /bundles/inspect и /objects): multipart/form-data, и Origin обязателен.
+  Исключение — загрузки (UPLOADS: POST /bundles/inspect, /objects, /chat/files): multipart/form-data, Origin обязателен.
 
 Кто пишет — request.state.agent и request.state.can_write:
 - локальная служба: запрос с cookie amemo_session этого запуска — человек (AMEMO_AGENT), без неё — модель

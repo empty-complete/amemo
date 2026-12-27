@@ -151,6 +151,9 @@ def test_picture_is_consumed_even_on_failure_or_refusal(connected, monkeypatch, 
     monkeypatch.setattr(providers, "pictures", lambda *_: outcome != "refused")
     assert connected.get("/api/v1/chat/agents").json()["agents"][0]["pictures"] == (outcome != "refused")
     calls = []
+    invalid = upload(connected, PNG).json()["id"]
+    assert connected.post(SLOT, json={"files": [invalid]}).status_code == 400
+    assert connected.get(FILES + "/" + invalid).status_code == 404
 
     def answer(_client, _model, prompt, _env, *, pictures, **_):
         assert pictures == [("image/png", PNG)] and "secret.png" not in prompt
@@ -183,6 +186,8 @@ def test_selected_records_accept_only_text_and_jobs_keep_no_copy(dialogue_run, p
     assert http.get(FILES + "/" + picture).status_code == 404 and not calls
     key = upload(http, b"visible<private>secret").json()["id"]
     body["context"]["files"] = [key]
+    raw_job = {**body, "thread": str(uuid.uuid4()), "limits": {}}
+    assert http.post("/api/v1/catalyst/jobs", json=raw_job).json()["code"] == "invalid_context"
     registry = state.catalyst_registry
     complete = registry.complete
 

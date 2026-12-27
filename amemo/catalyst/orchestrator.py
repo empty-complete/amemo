@@ -379,10 +379,10 @@ def register(registry, *, connections=tariffs.candidates):
         # a file read in part, cut inside a page or without text says so in one line of the answer
         if any(r["pages"] < r["total"] or r["total"] == 0 or r.get("cut") for r in envelope.inputs.get("read") or []):
             value["read"] = envelope.inputs["read"]
-        for doc in envelope.inputs.get("attached_files", ()):
-            if doc["read"] < doc["total"]:
-                value.setdefault("read", []).append({"name": doc["name"], "pages": doc["read"],
-                                                     "total": doc["total"], "cut": False})
+        attached = envelope.inputs.get("attached_files", ())
+        read, total = sum(d["read"] for d in attached), sum(d["total"] for d in attached)
+        if read < total:
+            value.setdefault("read", []).append({"name": "", "pages": read, "total": total, "cut": False})
         # so does a record sent only in part (fit)
         if envelope.inputs.get("cut"):
             value["cut"] = envelope.inputs["cut"]

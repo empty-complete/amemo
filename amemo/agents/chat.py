@@ -1113,7 +1113,10 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
 
     # A reply about a file is only text, even when it looks like a routing or writing instruction.
     if attached:
-        return ask("Answer the question using the attached data. Return prose only."), [], None, None
+        try:
+            return ask("Answer the question using the attached data. Return prose only."), [], None, None
+        except OSError:
+            raise ChatError(503, "client_error", "the agent could not complete its reply") from None
     query = None
     news = None
     topic = news_topic(payload.get("question", "")) if task == "ask" else None

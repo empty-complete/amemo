@@ -52,7 +52,8 @@ def start(conn, registry, owner, login, body, *, limits=None):
                 conn.execute("INSERT INTO agent_chat_thread(id,login,slot,title) VALUES (%s,%s,'linker','Catalyst')",
                              (thread, login))
         chat._own_thread(conn, login, "linker", thread, lock=True)
-        result = jobs.create(conn, registry, owner, {**body, "limits": limits or {}, "thread": thread})
+        request = {**body, "limits": limits or {}, "thread": thread}
+        result = jobs.create(conn, registry, owner, request, dialogue_files=files is not None)
         added = conn.execute("INSERT INTO catalyst_turn_job(thread,job,ordinal,files) "
                              "SELECT %s,%s,coalesce(max(ordinal),0)+1,%s FROM catalyst_turn_job WHERE thread=%s "
                              "ON CONFLICT(job) DO NOTHING RETURNING 1",

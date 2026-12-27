@@ -326,11 +326,13 @@ def normalized(context):
     return {**context, "scope": result}
 
 
-def create(conn, registry, owner, body):
+def create(conn, registry, owner, body, *, dialogue_files=False):
     if set(body) != {"client_key", "thread", "intent", "context", "limits"}:
         raise Refused("invalid_job")
     client, thread, intent = (key(body[k]) for k in ("client_key", "thread", "intent"))
     context, budget = normalized(body["context"]), resources.limits(body["limits"])
+    if "files" in context and not dialogue_files:
+        raise Refused("invalid_context")
     fp = digest({**body, "context": context})
     with conn.transaction():
         policy = resources.settings(conn, owner, lock=True)
@@ -1039,7 +1041,8 @@ def execute(connect, registry, ticket, live):
             rest = {**snapshot["inputs"], "attached_files": []}
             room = ticket["context_limit"] - orchestrator.sent(rest)
             if candidate.client in adapters.PROVIDERS and candidate.tokens:
-                room = min(room, adapters.room(candidate, prompt, rest, ticket["parents"]) - 16)
+                remaining = adapters.room(candidate, prompt, rest, ticket["parents"])
+                room = min(room, remaining - orchestrator.ANSWER_BYTES)
             files = _attachments(connect, registry, row, room)
             snapshot = {**snapshot, "inputs": {**rest, "attached_files": files}}
         if row["intent"] in READS_FILES and snapshot["inputs"].get("documents"):
