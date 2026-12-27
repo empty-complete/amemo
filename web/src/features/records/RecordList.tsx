@@ -503,7 +503,7 @@ export function RecordList({
             <Button
               isDisabled={!tags.length}
               isPending={busy}
-              onPress={() => void run(() => addTags(refs, tags, action))}
+              onPress={() => void run(() => addTags(targets, tags, action))}
             >
               {t("recordList.add")}
             </Button>

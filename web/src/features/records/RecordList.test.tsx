@@ -390,7 +390,7 @@ test("Tag keeps the body, existing tags and base revision, then Undo restores th
     http.get("/api/v1/records/:ref", () => HttpResponse.json({ revision: 3, payload })),
     http.post("/api/v1/submit", async ({ request }) => {
       submit(await request.json());
-      return HttpResponse.json({ changeset_id: "batch" });
+      return HttpResponse.json({ changeset_id: "batch", records: [{ ref: first.ref }] });
     }),
     http.post("/api/v1/changesets/:id/revert", ({ params }) => {
       undo(params.id);
@@ -418,6 +418,46 @@ test("Tag keeps the body, existing tags and base revision, then Undo restores th
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByText("Выбрано 1")).toBeInTheDocument();
   expect(undo).toHaveBeenCalledWith("batch");
+});
+
+test("Tag submits one packet per crystal, counts a refusal and undoes both successful packets", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  const [a, b, c, d] = db.records;
+  if (!a || !b || !c || !d) throw new Error("нет образцов");
+  const other = "0193b7c2-0000-7000-8000-0000000000d2";
+  db.crystals.push({ id: other, name: "Папирус", main: false, created_at: "2026-12-01T10:00:00Z" });
+  db.placement[b.ref] = other;
+  db.placement[c.ref] = TEAM;
+  const packets: string[][] = [];
+  const undone: string[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ revision: 1, payload: { kind: "note" } })),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: { record_id: string }[] };
+      const refs = proposals.map((p) => `atm:${p.record_id}`);
+      packets.push(refs);
+      if (refs.includes(b.ref)) return HttpResponse.json({}, { status: 409 });
+      return HttpResponse.json({ changeset_id: refs.includes(c.ref) ? "cloud" : "own", records: proposals });
+    }),
+    http.post("/api/v1/changesets/:id/revert", ({ params }) => {
+      undone.push(String(params.id));
+      return HttpResponse.json({ skipped: [] });
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  for (const r of [a, b, c, d])
+    await user.click(await screen.findByRole("checkbox", { name: `Выбрать «${r.label}»` }));
+  await user.click(screen.getByRole("button", { name: "Тег" }));
+  await user.type(await tagField(), "папка{Enter}");
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText("#папка");
+  await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+  expect(await screen.findByText("Тег добавлен: 3 · Пропущено: 1")).toBeVisible();
+  expect(packets).toEqual([[a.ref, d.ref], [b.ref], [c.ref]]);
+  await user.click(screen.getByRole("button", { name: "Отменить" }));
+  expect(await screen.findByText("Выбрано 4")).toBeVisible();
+  expect(undone).toEqual(["own", "cloud"]);
 });
 
 test("put away reports the skipped part, rolls back only done and restores the ticks", async () => {
