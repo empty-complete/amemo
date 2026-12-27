@@ -96,15 +96,16 @@ THEME = ("After the reply, on a line of its own before any <followups>, say whic
          "<theme>same</theme>. If the talk turns to another subject, or talk_theme is null, write its name between the "
          "same tags: two to four words, at most 32 characters, in the owner's language, a plain noun phrase like the "
          "heading of a section, no question, no quotation marks, no full stop. Several questions about one subject are "
-         "one theme. Never add the line to a routing JSON object; in a JSON object with \"answer\" put the same value "
-         "into \"theme\".")
+         "one theme. Never add the line to a routing JSON object; in a JSON object with \"answer\" put the bare name, "
+         "or same, into \"theme\" instead, without the tags.")
 # the theme of an answer with pairs of duplicates: the model could name in it a record that is hidden later
 DUPLICATES_THEME = {"ru": "Дубликаты", "en": "Duplicates"}
 LANGUAGE = {"ru": "Тебя зовут «Каталист» (по-английски Catalyst). Отвечай по-русски, если владелец не пишет на другом "
                   "языке. В русском тексте называй себя только «Каталист», никогда не Catalyst.",
             "en": "Your name is Catalyst. Answer in English unless the owner writes in another language."}
 _FOLLOWUP_BLOCK = re.compile(r"<followups>(.*?)(?:</followups>|\Z)", re.DOTALL | re.IGNORECASE)
-_THEME_LINE = re.compile(r"<theme>(?:([^<]*)</theme>|([^<\n]*))", re.IGNORECASE)        # the second: never closed
+# the second form was never closed: it ends with its line, or with the string of a JSON object it stands in
+_THEME_LINE = re.compile(r'<theme>(?:([^<]*)</theme>|([^<\n]*?)(?="\s*[,}]|[<\n]|\Z))', re.IGNORECASE)
 _SAME = {"same", "the same", "та же", "та же тема"}
 
 
@@ -1039,7 +1040,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
 
     def tail_of(value):
         """A reply that is one JSON object carries its tail in its own fields."""
-        if isinstance(value.get("theme"), str):
+        if isinstance(value.get("theme"), str) and value["theme"].strip():      # blank: ask() cut the tags out of it
             tail.theme = value["theme"]
         if isinstance(value.get("followups"), list):
             tail.followups = clean_followups(value["followups"])

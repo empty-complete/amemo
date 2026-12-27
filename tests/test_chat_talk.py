@@ -55,6 +55,11 @@ def test_the_theme_line_leaves_the_reply_before_the_questions():
     assert chat.split_theme("Да.\n<theme>\nНасосы\n</theme>") == ("Да.", "\nНасосы\n")
     assert chat.split_theme("Да.\n<theme>Насосы<followups>\nА ещё?") == ("Да.\n<followups>\nА ещё?", "Насосы")
     assert chat.split_theme("Без строки.") == ("Без строки.", None)
+    # a JSON object stays whole when the model put the tag into its field and never closed it
+    for rest in ('"}', '","grouping":null}', '"\n}'):
+        assert chat.split_theme('{"answer":"Да.","theme":"<theme>Насосы' + rest) == (
+            '{"answer":"Да.","theme":"' + rest, "Насосы")
+    assert chat.split_theme('Да.\n<theme>Насосы "Гном"') == ("Да.", 'Насосы "Гном"')
 
 
 @pytest.mark.parametrize("raw,current,name", [
@@ -90,6 +95,9 @@ def test_a_reply_that_is_a_json_object_names_its_theme_inside(connected, pg):  #
     again = talk(pg, ['{"action":"organize"}\n<theme>Wrong</theme>',
                       json.dumps({"answer": "No group.", "grouping": None, "theme": "same"})], thread=first["thread"])
     assert (again["answer"], again["theme"]) == ("No group.", "Weekly review")
+    for named in ("<theme>Valves</theme>", "<theme>Valves"):                 # the tags inside the field
+        tagged = talk(pg, json.dumps({"answer": "No group.", "grouping": None, "theme": named}), task="organize")
+        assert (tagged["answer"], tagged["theme"]) == ("No group.", "Valves")
     # the application's own words belong to no theme
     news = talk(pg, '{"action":"news","topic":""}\n<theme>Wrong</theme>', thread=first["thread"])
     assert (news["answer"], news["theme"]) == ("Nothing new.", None)
