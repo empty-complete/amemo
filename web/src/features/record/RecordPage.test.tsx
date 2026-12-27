@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
+import objects from "../../mocks/fixtures/objects-b.json";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
@@ -199,6 +200,10 @@ test("нет записи — 404 словами", async () => {
 });
 
 test("источник — диапазон листа: панель показывает таблицу с процитированными ячейками", async () => {
+  // the cited version is here: the sample's own is replaced by a newer one, and then the panel says so instead
+  const book = objects["0193b7c2-5e1a-7d40-9f2e-0000000000a2"];
+  const versions = book.versions.map((v) => ({ ...v, state: "copy" }));
+  server.use(http.get(`/api/v1/objects/${book.id}`, () => HttpResponse.json({ ...book, versions })));
   await renderWithApp(<RecordPage recordRef={A16} view="human" />, `/atom/${A16}`);
   const panel = await screen.findByRole("complementary", { name: "Источник" });
   await userEvent.click(
@@ -761,6 +766,8 @@ test("a refused text left while «Записать» waits again is not sent (re
   await write();
   await waitFor(() => expect(asked).toBeGreaterThan(0));
   await user.keyboard("{Escape}");
+  // the refused text is in no record: leaving asks about it, also when nothing is typed after the refusal
+  await user.click(await screen.findByRole("button", { name: "Выйти без записи" }));
   await waitFor(noEditor);
   await act(async () => answer());
   await act(async () => new Promise((done) => setTimeout(done, 50)));

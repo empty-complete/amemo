@@ -122,13 +122,16 @@ export function CloudAsks() {
   );
 }
 
-const TYPING = 'textarea, select, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"])';
+/** A field that takes text: a mark box and a round one take none. */
+const typesIn = (el: Element) =>
+  el.matches('textarea, select, [contenteditable="true"]') ||
+  (el instanceof HTMLInputElement && el.type !== "checkbox" && el.type !== "radio");
 
 /** Можно ли перевести фокус сюда: человек не пишет в поле и не открыл окно или меню поверх раздела. */
 function mayTakeFocus(el: HTMLElement): boolean {
   const now = document.activeElement;
   if (!now || now === document.body) return true;
-  if (now.matches(TYPING)) return false;
+  if (typesIn(now)) return false;
   const above = now.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
   return !above || above.contains(el);
 }

@@ -528,7 +528,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         (!rel && !!now.about?.some((a) => a.ref === ref));
       return saysNothingNew(left, form, was.payload as never, now.payload as never, linked);
     };
-    if (await within(compare().catch(() => false), CATCH_UP_MS, false)) dropDraft(editKey, mark);
+    if (
+      await within(
+        compare().catch(() => false),
+        CATCH_UP_MS,
+        false,
+      )
+    )
+      dropDraft(editKey, mark);
   };
   const openEditor = async () => {
     pressed.current += 1;

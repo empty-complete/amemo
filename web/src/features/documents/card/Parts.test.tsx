@@ -98,10 +98,29 @@ test("«Ещё файл» of a card says how many quotes of its lost files stand
   server.use(
     http.get("/api/v1/documents", () =>
       HttpResponse.json({
-        items: [{ id: CARD, object: OTHER, kind: "file", name: "скан.pdf", label: "Скан" }],
+        items: [
+          {
+            id: OTHER,
+            card: null,
+            object: OTHER,
+            version: 1,
+            label: "Скан",
+            name: "скан.pdf",
+            type: null,
+            author: null,
+            year: null,
+            status: null,
+            state: "in_place",
+            kind: "file",
+            size: 1200,
+            pages: 1,
+            records: 0,
+            proposals: 0,
+          },
+        ],
         cursor: null,
         no_card: null,
-      }),
+      } satisfies components["schemas"]["DocumentRows"]),
     ),
     http.post(`/api/v1/documents/${CARD}/files`, () =>
       HttpResponse.json({ added: true, quotes: { found: 1, total: 2 } }),

@@ -597,7 +597,9 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   await within(dialog).findByText(ru.team.publish.none);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
   const out = within(dialog).getByRole("list", { name: ru.team.publish.out.title });
-  expect(within(out).getByText("Останутся у вас: откуда запись пришла при переносе, папка")).toBeInTheDocument();
+  expect(
+    within(out).getByText("Останутся у вас: откуда запись пришла при переносе, папка"),
+  ).toBeInTheDocument();
   expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
   expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
   expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
@@ -810,7 +812,7 @@ test("«Перейти»: a refusal of the new server opens the connect window, 
     [{ status: 400, code: "proof_invalid" }, null],
     [{ status: 400, code: "proof_invalid", reason: "clock" }, "Проверьте часы компьютера."],
     [{ status: 409, code: "restored" }, "Сервер восстановлен, ждёт администратора."],
-    [{ status: 503, code: "unreachable" }, "Служба недоступна"],
+    [{ status: 503, code: "unreachable" }, "Нет связи с сервером."],
   ] as const) {
     refuseKey(refused);
     const { unmount } = await renderWithApp(<CrystalsSection />);
