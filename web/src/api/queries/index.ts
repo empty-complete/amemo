@@ -17,8 +17,8 @@ export interface RecordFilter {
   author?: TreeAuthor;
   /** Records with another version in a cloud crystal, by its state (the filter «Версии»). */
   versions?: VersionsRow;
-  /** Choices applied to the summaries after the service's filters. */
   writers?: string[];
+  /** Choices applied to the summaries after the service's filters. */
   subjects?: string[];
   crystals?: string[];
   period?: string;
@@ -39,6 +39,11 @@ export const AWAY: components["schemas"]["Status"][] = ["deprecated", "supersede
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {
+  const author = f.writers?.length
+    ? f.author === "library"
+      ? ["library", ...f.writers]
+      : f.writers
+    : f.author;
   return {
     ...(folder ? { folder } : {}),
     ...(f.target ? { target: f.target } : {}),
@@ -47,7 +52,7 @@ export function recordQuery(folder: string | null, f: RecordFilter) {
     status: f.status?.length ? f.status : f.away ? AWAY : LIVE,
     ...(f.about ? { about: f.about } : {}),
     ...(f.crystal ? { crystal: f.crystal } : {}),
-    ...(f.author && f.author !== "all" ? { author: f.author } : {}),
+    ...(author && author !== "all" ? { author } : {}),
     ...(f.versions ? { versions: f.versions } : {}),
   };
 }
@@ -122,21 +127,31 @@ export const q = {
       queryKey: ["records", folder],
       queryFn: async () => data(await api.GET("/records", { params: { query: recordQuery(folder, {}) } })),
     }),
+  writerRow: (author: string) =>
+    queryOptions({
+      queryKey: ["writer-row", author],
+      queryFn: async () => {
+        const query = { author, limit: 1, status: [...LIVE, ...AWAY] };
+        return data(await api.GET("/records", { params: { query } })).items[0] ?? null;
+      },
+      staleTime: 30_000,
+    }),
   /** Список записей страницами по cursor (предел контракта — 200): «Все записи» и папка доходят до конца.
    * Фильтры складываются (И): теги — все сразу, виды и статусы — любой из. */
-  recordPages: (folder: string | null, f: RecordFilter = {}, nested = true) =>
+  recordPages: (folder: string | null, f: RecordFilter = {}, nested = true, group = "pages") =>
     infiniteQueryOptions({
-      queryKey: ["records", folder, "pages", f, nested],
+      queryKey: ["records", folder, group, f, nested],
       ...(f.target ? { staleTime: 0 } : {}),
       initialPageParam: null as string | null,
-      queryFn: async ({ pageParam }) =>
+      queryFn: async ({ pageParam, signal }) =>
         data(
           await api.GET("/records", {
+            signal,
             params: {
               query: {
                 ...recordQuery(folder, f),
                 ...(nested ? {} : { nested: false }),
-                limit: 200,
+                limit: group === "total" ? 1 : 200,
                 ...(pageParam ? { cursor: pageParam } : {}),
               },
             },

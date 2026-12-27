@@ -47,21 +47,32 @@ export function matches(f: RecordFilter) {
     (!words || r.label.toLocaleLowerCase().includes(words));
 }
 
-/** Read the later pages only for counts across the list, a local filter, or the rows requested. */
-export function useListRows(folder: string | null, f: RecordFilter, take: number, enabled = true) {
-  const { writers, crystals, subjects, period, words, ...server } = f;
-  const local = !!(writers?.length || crystals?.length || subjects?.length || period || words);
-  const list = useInfiniteQuery({ ...q.recordPages(folder, server), enabled });
+export const writerId = (id: string) => /^(person|model):[a-z0-9_.-]+$/.test(id);
+
+/** The menu owns its pages. Closing it detaches the observer and cancels any outstanding page. */
+export function useListRows(folder: string | null, f: RecordFilter, take: number | "counts", enabled = true) {
+  const { writers, crystals, subjects, period, words, ...rest } = f;
+  // The service adds writer ids together. A narrower library scope needs their intersection instead.
+  const direct = (!f.author || f.author === "all" || f.author === "library") && writers?.every(writerId);
+  const server = direct && writers?.length ? { ...rest, writers } : rest;
+  const local = !!((!direct && writers?.length) || crystals?.length || subjects?.length || period || words);
+  const group = take === "counts" ? (enabled ? "values" : "closed") : take === 0 ? "total" : "pages";
+  const list = useInfiniteQuery({
+    ...q.recordPages(folder, server, true, group),
+    enabled,
+    ...(take === "counts" ? { gcTime: 0, retry: false } : {}),
+  });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   const { hasNextPage, fetchNextPage, isFetching, isError } = list;
   const count = list.data?.pages[0]?.total;
-  const more = enabled && hasNextPage && (local || count === undefined || take > rows.length);
+  const partial = hasNextPage && (local || count === undefined);
+  const more = enabled && take !== 0 && hasNextPage && (partial || take === "counts" || take > rows.length);
   useEffect(() => {
     if (more && !isFetching && !isError) void fetchNextPage();
   }, [more, isFetching, isError, fetchNextPage]);
   const items = local ? rows.filter(matches(f)) : rows;
   const total = local ? items.length : (count ?? items.length);
-  return { ...list, items, total, waiting: list.isPending || (more && !isError) };
+  return { ...list, items, total, partial, waiting: list.isPending || (more && !isError) };
 }
 
 /** A general review status says neither of these things. Use the actual open question. */

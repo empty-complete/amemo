@@ -1,4 +1,4 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -14,8 +14,8 @@ import { say } from "../write/submitQueue";
 import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { FilterValues } from "./FilterField";
 import { kindGroupOf, kindGroups } from "./kindGroups";
-import { matches, places, subjects, useListRows, writer } from "./listRows";
-import { listStart, PERIODS } from "./useFilterOptions";
+import { matches, places, type Summary, subjects, useListRows, writer, writerId } from "./listRows";
+import { listStart, PERIODS, tagsOf } from "./useFilterOptions";
 import "../palette/palette.css";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
@@ -144,13 +144,65 @@ const names = ["crystal", "kind", "writers", "tag", "about", "period", "versions
 type Field = (typeof names)[number];
 type Option = { id: string; text: string; count?: number; selected: boolean };
 
+/** Replace this tally with service counts when available. Partial pages supply names only. */
+function filterValues(
+  field: Field,
+  value: RecordFilter,
+  picked: Record<Field, string[]>,
+  rows: Summary[],
+  known: { id: string; text: string }[],
+  complete: boolean,
+  kind: (code: string) => { id: string; text: string },
+  author: (row: Summary) => string,
+  dates: { id: string; text: string; start: Date | null }[],
+  lang: string,
+) {
+  const options = new Map<string, Option>();
+  const add = (id: string, text: string) => {
+    if (!text) return;
+    const count = complete ? (options.get(id)?.count ?? 0) + 1 : undefined;
+    options.set(id, { id, text, count, selected: picked[field].includes(id) });
+  };
+  if (!complete) for (const option of known) add(option.id, option.text);
+  // Each number keeps the other filters. A second tag narrows the first one.
+  const test = matches({
+    ...value,
+    writers: field === "writers" ? [] : picked.writers,
+    subjects: field === "about" ? [] : picked.about,
+    crystals: field === "crystal" ? [] : picked.crystal,
+    period: field === "period" ? undefined : value.period,
+  });
+  for (const r of rows) {
+    if (!test(r) || !picked.tag.every((tag) => r.tags?.includes(tag))) continue;
+    const k = kind(r.kind_or_class);
+    if (field !== "kind" && picked.kind.length && !picked.kind.includes(k.id)) continue;
+    if (field === "crystal" && r.crystal) add(r.crystal.id, r.crystal.name);
+    if (field === "kind") add(k.id, k.text);
+    if (field === "writers") add(writer(r), author(r));
+    if (field === "tag") for (const tag of r.tags ?? []) add(tag, tag);
+    if (field === "about") for (const a of r.about ?? []) add(a.ref, a.label);
+    if (field === "period") {
+      for (const { id, text, start } of dates) if (start && new Date(r.recorded_at) >= start) add(id, text);
+    }
+  }
+  const values = [...options.values()];
+  const order = (v: Option) => dates.findIndex((x) => x.id === v.id);
+  if (field === "period") values.sort((a, b) => order(a) - order(b));
+  else values.sort((a, b) => a.text.localeCompare(b.text, lang));
+  return values;
+}
+
 export function RecordFilters({
   value,
   folder = null,
+  rows = [],
+  loading = false,
   onChange,
 }: {
   value: RecordFilter;
   folder?: string | null;
+  rows?: Summary[];
+  loading?: boolean;
   onChange: (f: RecordFilter) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -186,49 +238,52 @@ export function RecordFilters({
     versions,
     crystal: versions ? value.crystal : undefined,
   };
-  const all = useListRows(folder, scope, Infinity, open || !!value.writers?.length);
-  const gone = useListRows(folder, { ...value, away: true, status: undefined }, 0, open && !versions);
+  const reading = open && !!field && field !== "versions";
+  const all = useListRows(folder, scope, "counts", reading);
+  const hidden = { ...value, away: true, status: undefined };
+  const gone = useListRows(folder, hidden, 0, open && !field && !versions);
+  const tags = useQuery({ ...tagsOf(value.crystal ?? null), enabled: open && field === "tag" });
   const about = useQueries({ queries: picked.about.map((ref) => q.record(ref)) });
   const title = (name: Field) => t(name === "versions" ? "version.filter" : `recordList.${name}`);
-  const options = new Map<string, Option>();
-  const authors = new Map<string, string>();
-  const objects = new Map<string, string>();
-  const add = (name: Field, id: string, text: string) => {
-    if (field !== name || !text) return;
-    const prev = options.get(id);
-    options.set(id, { id, text, count: (prev?.count ?? 0) + 1, selected: picked[name].includes(id) });
-  };
-  // Each number keeps the other filters. A second tag narrows the first one.
-  const test = matches({
-    ...value,
-    writers: field === "writers" ? [] : picked.writers,
-    subjects: field === "about" ? [] : picked.about,
-    crystals: field === "crystal" ? [] : picked.crystal,
-    period: field === "period" ? undefined : value.period,
+  const who = (r: Summary) =>
+    r.credit ? creditName(r.credit, t) : agentName(r.agent, i18n.language, r.person);
+  const authors = new Map(rows.map((r) => [writer(r), who(r)] as const));
+  const others = useQueries({
+    queries: picked.writers.map((id) => ({
+      ...q.writerRow(id),
+      enabled: !loading && !authors.has(id) && writerId(id),
+    })),
   });
-  const starts = PERIODS.map((p) => ({ p, start: listStart(p) }));
-  for (const r of open || value.writers?.length ? all.items : []) {
-    const who = r.credit ? creditName(r.credit, t) : agentName(r.agent, i18n.language, r.person);
-    authors.set(writer(r), who);
-    for (const a of r.about ?? []) objects.set(a.ref, a.label);
-    if (!field || !test(r)) continue;
-    if (field !== "kind" && picked.kind.length && !picked.kind.includes(group(r.kind_or_class))) continue;
-    if (!picked.tag.every((tag) => r.tags?.includes(tag))) continue;
-    if (r.crystal) add("crystal", r.crystal.id, r.crystal.name);
-    add("kind", group(r.kind_or_class), kind(r.kind_or_class)?.label ?? r.kind_or_class);
-    add("writers", writer(r), who);
-    for (const tag of r.tags ?? []) add("tag", tag, tag);
-    for (const a of r.about ?? []) add("about", a.ref, a.label);
-    for (const { p, start } of starts)
-      if (start && new Date(r.recorded_at) >= start) add("period", p, t(`recordList.${p}`));
-  }
-  const values =
-    field === "versions"
-      ? VERSIONS_ROWS.map((id) => ({ id, text: t(`version.row.${id}`), selected: versions === id }))
-      : [...options.values()];
-  const order = (v: Option) => starts.findIndex((x) => x.p === v.id);
-  if (field === "period") values.sort((a, b) => order(a) - order(b));
-  else if (field !== "versions") values.sort((a, b) => a.text.localeCompare(b.text, i18n.language));
+  const objects = new Map(rows.flatMap((r) => (r.about ?? []).map((a) => [a.ref, a.label] as const)));
+  const dates = PERIODS.map((id) => ({ id, text: t(`recordList.${id}`), start: listStart(id) }));
+  const shownKind = (code: string) => ({ id: group(code), text: kind(code)?.label ?? code });
+  const valuesFor = (name: Field): Option[] => {
+    if (name === "versions") {
+      return VERSIONS_ROWS.map((id) => ({ id, text: t(`version.row.${id}`), selected: versions === id }));
+    }
+    const known =
+      name === "crystal"
+        ? crystals.map((c) => ({ id: c.id, text: c.name }))
+        : name === "kind"
+          ? kinds.map((k) => shownKind(k.codes[0] ?? ""))
+          : name === "tag"
+            ? (tags.data ?? []).map(({ tag }) => ({ id: tag, text: tag }))
+            : [];
+    const complete = all.isSuccess && !all.hasNextPage && !all.isFetching;
+    return filterValues(
+      name,
+      value,
+      picked,
+      complete ? all.items : [...rows, ...all.items],
+      known,
+      complete,
+      shownKind,
+      who,
+      dates,
+      i18n.language,
+    );
+  };
+  const retry = () => (all.isFetchNextPageError ? all.fetchNextPage() : all.refetch());
   const live = useRef({ value, onChange });
   live.current = { value, onChange };
   useEffect(
@@ -268,8 +323,10 @@ export function RecordFilters({
         return crystals.find((c) => c.id === key)?.name ?? "…";
       case "about":
         return objects.get(key) ?? (pickText(about[index]?.data?.payload.label, i18n.language) || "…");
-      case "writers":
-        return authors.get(key) ?? "…";
+      case "writers": {
+        const row = others[index]?.data;
+        return authors.get(key) ?? (row ? who(row) : agentName(key, i18n.language));
+      }
       case "period":
         return t(`recordList.${key}`);
       case "versions":
@@ -306,21 +363,17 @@ export function RecordFilters({
                   <Icon name="back" />
                   {title(field)}
                 </Button>
-                {all.isError ? (
-                  <Button onPress={() => void all.refetch()}>{t("region.retry")}</Button>
-                ) : all.waiting ? (
-                  <span className="muted">{t("records.loading_more")}</span>
-                ) : (
-                  <FilterValues
-                    key={field}
-                    label={title(field)}
-                    options={values}
-                    onPick={(key) => {
-                      const list = picked[field];
-                      update(field, list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
-                    }}
-                  />
-                )}
+                <FilterValues
+                  key={field}
+                  label={title(field)}
+                  options={valuesFor(field)}
+                  loading={reading && all.waiting}
+                  onPick={(key) => {
+                    const list = picked[field];
+                    update(field, list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+                  }}
+                />
+                {reading && all.isError && <Button onPress={() => void retry()}>{t("region.retry")}</Button>}
               </>
             ) : (
               <ListBox
@@ -340,14 +393,14 @@ export function RecordFilters({
                     <Icon name="chev" />
                   </ListBoxItem>
                 ))}
-                {!versions && (!!gone.total || value.away) ? (
+                {!versions && (!!gone.total || gone.partial || value.away) ? (
                   <ListBoxItem
                     className="palette__opt record-filter__away"
                     id="away"
                     textValue={t("recordList.away")}
                   >
                     <span className="palette__label">{t("recordList.away")}</span>
-                    <span>{gone.total}</span>
+                    {!gone.partial && gone.isSuccess && <span>{gone.total}</span>}
                     {value.away && <Icon name="tick" />}
                   </ListBoxItem>
                 ) : null}

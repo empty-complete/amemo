@@ -67,7 +67,7 @@ export function listStart(period: string, now = new Date()) {
 }
 
 /** Every tag with its number of records; without a crystal the same answer as q.tagsAll(). */
-const tagsOf = (crystal: string | null) => {
+export const tagsOf = (crystal: string | null) => {
   const query = { all: true, ...(crystal ? { crystal } : {}) };
   return queryOptions({
     queryKey: ["tags", query],

@@ -141,10 +141,12 @@ export function FilterField({
 export function FilterValues({
   label,
   options,
+  loading,
   onPick,
 }: {
   label: string;
   options: { id: string; text: string; count?: number; selected: boolean }[];
+  loading: boolean;
   onPick: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -178,7 +180,9 @@ export function FilterValues({
         ref={list}
         onAction={(key) => onPick(String(key))}
         items={found}
-        renderEmptyState={() => <span className="muted">{t("recordList.nothing")}</span>}
+        renderEmptyState={() => (
+          <span className="muted">{t(loading ? "records.loading_more" : "recordList.nothing")}</span>
+        )}
       >
         {(o) => (
           <ListBoxItem

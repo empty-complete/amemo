@@ -274,9 +274,8 @@ test("filters count matches, stay open, keep only visible choices and undo a chi
   await user.click(screen.getByRole("button", { name: "Фильтры" }));
   expect(screen.queryByText("Статус")).toBeNull();
   await user.click(await screen.findByRole("option", { name: "Тег" }));
-  const tag = await screen.findByRole("option", { name: "шум" });
-  expect(tag).toHaveTextContent("2");
-  await user.click(tag);
+  await waitFor(() => expect(screen.getByRole("option", { name: "шум" })).toHaveTextContent("2"));
+  await user.click(screen.getByRole("option", { name: "шум" }));
   await user.click(await screen.findByRole("option", { name: "эхо" }));
   await user.keyboard("{Escape}");
   expect(await screen.findByText("Выбрано 1")).toBeInTheDocument();

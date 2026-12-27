@@ -371,6 +371,8 @@ export function RecordList({
             <RecordFilters
               folder={folder}
               value={filter}
+              rows={rows}
+              loading={list.isPending}
               onChange={(f) => {
                 show(FIRST);
                 onFilter?.(f);
