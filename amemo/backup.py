@@ -91,7 +91,9 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  # one record in several crystals (net-2): which cloud rows are one record (far_page is not copied)
                  "0063_same.sql": ("atom_family",),
                  # the signed changes of the owner (a20): without them a restored server could not lead the members on
-                 "0087_owner_step.sql": ("crystal_owner_step",)}
+                 "0087_owner_step.sql": ("crystal_owner_step",),
+                 # «Новое»: what the person put off must not ask again after a restore, and an answer can still go back
+                 "0094_needs.sql": ("need_mark", "need_answer")}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
