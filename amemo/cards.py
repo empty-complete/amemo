@@ -29,6 +29,19 @@ MINE = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_ato
         "ORDER BY l.created_at DESC LIMIT 1), vp.mine)")
 
 
+def current_sql(atom: str) -> str:
+    """SQL: the id of the current revision of the record {atom}, by the index (atom_id, n): the choice of the view
+    atom_current, which a join reads whole."""
+    return (f"(SELECT cu.id FROM atom_revision cu WHERE cu.atom_id = {atom} AND cu.review_state <> 'declined' "
+            "ORDER BY (cu.review_state = 'pending'), cu.n DESC LIMIT 1)")
+
+
+# SQL: a current record of the kind document or edition holds the file o as its own source, without a quote
+HOLDER = ("SELECT 1 FROM source hs JOIN atom_revision hr ON hr.id = hs.atom_revision_id JOIN atom ha "
+          "ON ha.id = hr.atom_id WHERE hs.object_id = o.id AND hs.quote IS NULL AND ha.kind IN ('document', 'edition') "
+          f"AND ha.status <> ALL(%(retired)s) AND hr.id = {current_sql('ha.id')}")
+
+
 def or_joined(column: str, card: str) -> str:
     """SQL: column names the card or a card joined into it. A merge leaves the rows of Zotero with the card they came
     to, so that an undone merge finds them again; one step is enough, a merge leads the earlier links on. An array and

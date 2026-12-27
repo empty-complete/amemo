@@ -474,8 +474,8 @@ paths:
       summary: List visible documents
       operationId: documentList
       tags: [maintenance]
-      description: "With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation)."
-      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}, {"name": "filter", "in": "query", "schema": {"type": "string", "enum": ["all", "drafts", "not_found", "copy", "proposals", "no_place"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 200}}]
+      description: "With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place), removed (taken off the list by «Убрать из списка», state and status null: documentRestore brings them back). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation)."
+      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}, {"name": "filter", "in": "query", "schema": {"type": "string", "enum": ["all", "drafts", "not_found", "copy", "proposals", "no_place", "removed"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 200}}]
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/DocumentRows"}, {"$ref": "#/components/schemas/DocumentList"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
@@ -590,14 +590,23 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/remove:
     post:
-      summary: "«Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed"
+      summary: "«Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay: kept says how many of each. documentRestore brings the rows back. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed"
       operationId: documentRemove
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}}}}}
       responses:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["removed"], "properties": {"removed": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["removed", "kept"], "properties": {"removed": {"type": "integer"}, "kept": {"type": "object", "additionalProperties": false, "required": ["files", "copies", "waiting"], "properties": {"files": {"type": "integer", "description": "Files on the disk that were in their place"}, "copies": {"type": "integer", "description": "Copies in the store"}, "waiting": {"type": "integer", "description": "Held bytes that wait for a place"}}, "description": "What stayed"}}}}}}
+  /documents/restore:
+    post:
+      summary: "«Вернуть»: rows of the filter removed (card ids or file ids) come back: a card with the status it had, the files with their places; their text may be read again. 404 not_found when one of them is not removed; then nothing is brought back"
+      operationId: documentRestore
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["restored"], "properties": {"restored": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/find:
     post:
       summary: "«Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found, or have every quote the records took from it; the person accepts them by documentFindApply."

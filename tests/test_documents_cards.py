@@ -2,6 +2,7 @@
 import pymupdf
 import pytest
 
+import contract
 from amemo import cards_fill, check, document_list, objects, page_text, places, visibility
 from amemo.check import Proposal
 from test_service_write import PERSON, V1
@@ -116,7 +117,7 @@ def test_an_edition_without_edition_of_is_a_row_of_its_own_and_can_be_removed(kb
     [row] = rows(kb, store, q="СП 20")["items"]
     assert (row["id"], row["status"], row["object"]) == (edition_id, None, str(v.object_id))
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
-        assert document_list.remove(kb, [edition_id], agent=PERSON) == {"removed": 1}
+        assert document_list.remove(kb, [edition_id], agent=PERSON)["removed"] == 1
     assert rows(kb, store, q="СП 20")["items"] == []
 
 
@@ -184,7 +185,8 @@ def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and
     # придержанные байты того же файла
     kb.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, 'free.pdf', 1, 'drop', "
                "now())", (b.digest,))
-    assert document_list.remove(kb, [str(card_b), str(card_c)], agent=PERSON) == {"removed": 2}
+    assert document_list.remove(kb, [str(card_b), str(card_c)], agent=PERSON) == {
+        "removed": 2, "kept": {"files": 1, "copies": 1, "waiting": 1}}
     page = rows(kb, store)
     listed = {r["card"] for r in page["items"]}
     assert str(card_b) not in listed and str(card_c) not in listed and str(card_a) in listed
@@ -199,13 +201,41 @@ def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and
     assert kb.execute("SELECT count(*) FROM object_held WHERE digest = %s", (b.digest,)).fetchone()[0] == 1
 
 
+def test_removed_ones_have_a_filter_of_their_own_and_come_back_as_they_were(start, kb, store, tmp_path):
+    """«Убрать из списка» had no way back: the card, its place and its text could not be returned."""
+    path = pdf(tmp_path / "back.pdf", text="Каталог анкеров для навесных фасадов.")
+    v = objects.add_file(kb, store, path, agent=PERSON).version
+    card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=path)
+    w = objects.add_file(kb, store, pdf(tmp_path / "bare.pdf", text="Отчёт без карточки."), agent=PERSON).version
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        cards_fill.mark_checked(kb, store, [str(card)], agent=PERSON)
+    page_text.forget(kb, w.object_id)                       # «Забыть текст» of the person, before «Убрать»
+    client, ids = start(person=True), [str(card), str(w.object_id)]
+
+    def listed(filter_: str = "all") -> list[dict]:
+        return contract.check(client.get(f"{V1}/documents", params={"filter": filter_}), "/documents")["items"]
+
+    before = listed()
+    assert {r["id"]: r["status"] for r in before} == {ids[0]: "checked", ids[1]: None}
+    removed = client.post(f"{V1}/documents/remove", json={"ids": ids})
+    assert contract.check(removed, "/documents/remove", "post")["removed"] == 2
+    assert listed() == [] and {r["id"]: r["state"] for r in listed("removed")} == dict.fromkeys(ids)
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        assert document_list.counts(kb) == {"drafts": 0, "proposals": 0, "copy": 0, "removed": 2}
+    back = client.post(f"{V1}/documents/restore", json={"ids": ids})
+    assert contract.check(back, "/documents/restore", "post") == {"restored": 2}
+    assert listed() == before and listed("removed") == []
+    assert not page_text.forgotten(kb, v.digest) and page_text.forgotten(kb, w.digest)
+    assert client.post(f"{V1}/documents/restore", json={"ids": ids}).status_code == 404
+
+
 def test_removed_document_is_marked_forgotten_and_a_later_read_does_not_store_its_text_again(kb, store, tmp_path):
     # text-lookup-3: «Убрать» deleted the text without the mark, so the next read of the kept copy stored it again
     path = pdf(tmp_path / "gone.pdf", text="Расчёт стеклопакета на снеговую нагрузку.")
     v = objects.add_file(kb, store, path, agent=PERSON).version
     card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=path)
     objects.extraction(kb, store, v.object_id, v.n)
-    assert document_list.remove(kb, [str(card)], agent=PERSON) == {"removed": 1}
+    assert document_list.remove(kb, [str(card)], agent=PERSON)["removed"] == 1
     assert page_text.forgotten(kb, v.digest)
     objects.extraction(kb, store, v.object_id, v.n)
     assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (v.digest,)).fetchone()[0] == 0
