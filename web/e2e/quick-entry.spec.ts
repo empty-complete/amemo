@@ -57,7 +57,7 @@ test("Write opens one focused field over the graph and restores the button on Es
   await expect(write).toBeFocused();
 });
 
-test("Ctrl+N opens over the graph, Shift+Enter adds a line and Enter saves", async ({ page }) => {
+test("Ctrl+N opens over the graph and the return key follows the keyboard", async ({ page, isMobile }) => {
   await page.goto("./?view=map");
   const graph = page.getByRole("application").first();
   await graph.focus();
@@ -65,11 +65,13 @@ test("Ctrl+N opens over the graph, Shift+Enter adds a line and Enter saves", asy
   const field = page.getByRole("dialog").getByRole("textbox");
   await expect(field).toBeFocused();
   await page.keyboard.insertText("Первая мысль");
-  await page.keyboard.press("Shift+Enter");
+  await expect(field).toHaveAttribute("enterkeyhint", isMobile ? "enter" : "send");
+  await page.keyboard.press(isMobile ? "Enter" : "Shift+Enter");
   await page.keyboard.insertText("Вторая строка");
   await expect(field).toHaveValue("Первая мысль\nВторая строка");
   const sent = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/api/v1/submit"));
-  await page.keyboard.press("Enter");
+  if (isMobile) await page.getByRole("dialog").getByRole("button", { name: "Запомнить" }).click();
+  else await page.keyboard.press("Enter");
   expect((await sent).postDataJSON().proposals[0].payload.body.ru).toBe("Первая мысль\nВторая строка");
   await expect(field).toHaveCount(0);
   await expect(graph).toBeFocused();

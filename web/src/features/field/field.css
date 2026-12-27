@@ -68,6 +68,18 @@
   gap: var(--s-xs);
   padding-block-end: var(--s-xs);
 }
+/* Without the scene, the meter and Cancel fit between the controls on a personal note. */
+.field-row:not(:has(.crystal-target)) .dictation[data-busy] .dictation__status {
+  grid-area: 2 / 2;
+  min-width: 0;
+  flex-wrap: nowrap;
+  padding: 0;
+  white-space: nowrap;
+}
+.field-row .dictation[data-busy] [role="status"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .field-row .field-row__send {
   grid-area: 2 / 4;
   border-radius: 50%;
