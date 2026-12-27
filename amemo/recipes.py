@@ -571,7 +571,8 @@ def _graph_edges(conn: psycopg.Connection, frontier, rels: frozenset[str] | None
             rows = cur.execute(
                 "SELECT l.id, l.rel, l.src_atom AS src, l.dst_atom AS dst, "
                 "l.qualifiers, l.confidence, l.changeset_id, l.agent, l.created_at FROM link l "
-                f"WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND l.retired_at IS NULL AND (l.src_atom = ANY(%(ids)s::uuid[]) "
+                f"WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND l.retired_at IS NULL "
+                f"AND {link_review.shown_sql()} AND (l.src_atom = ANY(%(ids)s::uuid[]) "
                 f"{join} l.dst_atom = ANY(%(ids)s::uuid[])) {condition} ORDER BY l.id",
                 params).fetchall()
             for row in rows:
@@ -724,7 +725,7 @@ def _graph_adjacent_sql(rels: frozenset[str] | None, *, ids: str = "%(ids)s::uui
         condition = " AND l.rel = ANY(%(rels)s)" if link_rels is not None else ""
         for near, far in (("src", "dst"), ("dst", "src")):
             parts.append(f"SELECT l.{near}_atom AS near, l.{far}_atom AS far FROM link l WHERE l.retired_at IS NULL "
-                         f"AND l.{near}_atom = ANY({ids}){condition}")
+                         f"AND {link_review.shown_sql()} AND l.{near}_atom = ANY({ids}){condition}")
     for field in sorted(_GRAPH_STRUCTURAL if rels is None else _GRAPH_STRUCTURAL & rels):
         table, other = _GRAPH_FIELD_TABLES[field]
         joined = f"FROM atom_current r JOIN {table} f ON f.revision_id = r.id"
@@ -962,8 +963,8 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
 _OVERVIEW_DEGREE = (
     "cur AS MATERIALIZED (SELECT id, atom_id FROM atom_current), "
     "degree AS (SELECT id, count(*) AS n FROM ("
-    "SELECT src_atom AS id FROM link WHERE retired_at IS NULL "
-    "UNION ALL SELECT dst_atom FROM link WHERE retired_at IS NULL "
+    f"SELECT l.src_atom AS id FROM link l WHERE l.retired_at IS NULL AND {link_review.shown_sql()} "
+    f"UNION ALL SELECT l.dst_atom FROM link l WHERE l.retired_at IS NULL AND {link_review.shown_sql()} "
     "UNION ALL SELECT c.atom_id FROM cur c JOIN atom_about f ON f.revision_id = c.id "
     "UNION ALL SELECT f.about_id FROM cur c JOIN atom_about f ON f.revision_id = c.id "
     "UNION ALL SELECT c.atom_id FROM cur c JOIN atom_derived f ON f.revision_id = c.id "
@@ -1182,8 +1183,9 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
     into = versions_view.versions_of(conn, ids)
     ends = [*ids, *into]
     rows = conn.execute(
-        "SELECT id, src_atom, dst_atom, rel FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
-        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) ORDER BY id",
+        "SELECT l.id, l.src_atom, l.dst_atom, l.rel FROM link l WHERE l.retired_at IS NULL AND l.rel = ANY(%(rels)s) "
+        f"AND {link_review.shown_sql()} "
+        "AND l.src_atom = ANY(%(ids)s::uuid[]) AND l.dst_atom = ANY(%(ids)s::uuid[]) ORDER BY l.id",
         {"rels": list(roles_.SEMANTIC_RELS), "ids": ends}).fetchall() if ids else []
     classes = {str(key): value for key, value in
                link_review.review_classes(conn, [row[0] for row in rows]).items()} if rows else {}

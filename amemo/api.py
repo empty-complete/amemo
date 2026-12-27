@@ -1790,7 +1790,7 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
         counts = cur.execute(
             f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {mine.format('a')}) AS atoms, "
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
-            "(SELECT count(*) FROM link l WHERE retired_at IS NULL "
+            f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {link_review.shown_sql()} "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
             f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links, "
             f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} "

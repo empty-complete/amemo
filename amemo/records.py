@@ -794,8 +794,9 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
 
 def _hide_outdated_links(conn, target: Target, record_id: uuid.UUID) -> None:
     """In the writer's own transaction, after an atom's current revision or status may have changed: a published
-    machine link pinned to an older revision (or to an inactive atom) is retired at once and its decision becomes
-    stale (link_review.reconcile), so no read path shows it until a new review. Manual links are never touched."""
+    machine link pinned to an older revision (or to a replaced atom) is retired at once and its decision becomes
+    stale (link_review.reconcile), so no read path shows it until a new review. Those of an atom put away or refuted
+    only rest (link_review.shown_sql). Manual links are never touched."""
     from . import link_review
     link_review.reconcile(conn, atoms=[record_id])
 
@@ -1083,7 +1084,7 @@ def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *
         require_completion_links(conn, record_id)
     conn.execute(f"UPDATE {target} SET status = %s, status_changed_at = %s WHERE id = %s", (status, at, record_id))
     _log_status(conn, target, record_id, status, agent, reason, at)
-    _hide_outdated_links(conn, target, record_id)  # an inactive atom keeps no machine link on the map
+    _hide_outdated_links(conn, target, record_id)  # a replaced atom keeps no machine link on the map
     if current[0] == "superseded":
         _end_redirect(conn, record_id, agent=agent, at=at)
 

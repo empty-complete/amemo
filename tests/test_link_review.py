@@ -626,11 +626,42 @@ def test_editing_an_atom_makes_its_pending_proposals_stale_at_once(kb, pair):
     assert link_review.reconcile(kb) == {"stale": 0, "hidden": 0}
 
 
+@pytest.mark.parametrize("away", ["deprecated", "rejected"])
+def test_links_and_proposals_of_a_record_out_of_use_rest_and_are_back_with_it(kb, pair, published, away):
+    """Nothing is retired by it: a retired row never comes back, and a closed proposal is never made again."""
+    from amemo import api, lookup
+    from amemo.maintenance import status
+
+    pid, link_id = published
+    q, a = pair
+    again = link_review.propose(kb, principal=linker(kb), rel="refines", src=end(kb, a, "закладке"),
+                                dst=end(kb, q, "в книге"), reason="it narrows it", rules_version="linking/1")
+    records.commit(kb, [], [{"rel": "example_of", "src": a, "dst": q}], agent=OWNER)      # a link of the person
+
+    def seen():
+        return (sorted(x["rel"] for x in lookup.links(kb, q[4:])), set(link_review.review_classes(kb).values()),
+                api.base(kb)["counts"]["links"], claims.waiting(kb), sum(status._pending(kb).values()))
+
+    whole = seen()
+    assert whole == (["answers", "example_of"], {"manual", "accepted"}, 2, True, 1)
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), away, agent=OWNER)
+    assert seen() == (["example_of"], {"manual"}, 1, False, 0)
+    assert link_review.reconcile(kb) == {"stale": 0, "hidden": 0}                         # nor by the sweep
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), "needs_review", agent=OWNER)
+    assert seen() == whole and proposal_state(kb, pid)[:3] == ("published", None, link_id)
+    assert proposal_state(kb, again["proposal_id"])[0] == "pending"
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), away, agent=OWNER)
+    edit(kb, q, QUESTION + " И утром тоже.")                         # its other end says something else meanwhile
+    records.set_status(kb, "atom", uuid.UUID(a[4:]), "needs_review", agent=OWNER)
+    assert seen() == (["example_of"], {"manual"}, 1, False, 0)
+    assert proposal_state(kb, pid)[:2] == ("stale", "stale_revision")
+
+
 def test_background_sweep_catches_a_change_that_skipped_the_writer(kb, pair, published):
     """A status set outside records (an old client, a restore) is caught by the full sweep, not by a scoped one."""
     pid, link_id = published
     other = note(kb, "other", "Несвязанная заметка.")
-    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (pair[1][4:],))
+    kb.execute("UPDATE atom SET status = 'superseded' WHERE id = %s", (pair[1][4:],))
     assert link_review.reconcile(kb, atoms=[uuid.UUID(other[4:])]) == {"stale": 0, "hidden": 0}
     assert len(active_links(kb)) == 1
     assert link_review.reconcile(kb) == {"stale": 1, "hidden": 1}

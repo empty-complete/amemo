@@ -569,15 +569,17 @@ def editions_in_force(conn: psycopg.Connection, edition_of: uuid.UUID | str, on:
 
 
 def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | None = None) -> list[dict]:
-    """Связи, у которых запись — один из концов. at — действовавшие в тот момент; иначе — действующие сейчас.
+    """Связи, у которых запись — один из концов. at — действовавшие в тот момент; иначе — действующие сейчас, без
+    проверенных связей Каталиста с записью, убранной из оборота (link_review.shown_sql).
 
     У связи — её происхождение: пакет, автор и время записи."""
+    from . import link_review
+    from .versions import view as versions_view
     at = _moment(at)
     when = ("l.created_at <= %(at)s AND (l.retired_at IS NULL OR l.retired_at > %(at)s)" if at
-            else "l.retired_at IS NULL")
+            else f"l.retired_at IS NULL AND {link_review.shown_sql()}")
     # the links of its versions in cloud crystals are its links too (amemo/versions): drawn from this record, as on
     # the map; a link that both versions have is listed once, the own one first
-    from .versions import view as versions_view
     record_id = as_uuid(node)
     family = {record_id} | {r[0] for r in conn.execute(versions_view.same_record_sql("%(id)s::uuid")[1:-1],
                                                      {"id": record_id})}

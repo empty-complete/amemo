@@ -56,7 +56,7 @@ symmetric relation is turned round for that, a directed one that would start the
 | `published` | Accepted by a review in a separate run on current revisions; `link_id` is the active link |
 | `rejected` | The review in a separate run rejected it |
 | `countered` | The reviewer replaced it with a counter-proposal (`origin = counter`, `parent_id` points back) |
-| `stale` | An end got a new current revision, or the published link was reverted or retired (`pending_reason`: `stale_revision`, `replaced`, …) |
+| `stale` | An end got a new current revision or was replaced by another record, or the published link was reverted or retired (`pending_reason`: `stale_revision`, `replaced`, …) |
 | `withdrawn` | The owner withdrew the relation (`owner_withdrawn`), or the link was not made and is not tried again: it would start in a cloud record (`cloud_record`), the database did not take it (`not_written`), its reason said nothing (`placeholder_reason`) |
 
 `pending_reason` while waiting: `run_incomplete` (a run has no finished runner record), `same_run` (the proposal and
@@ -65,6 +65,11 @@ by the run), `external_link` (the link of another program stands there: no model
 with `independent_review` on: `model_unattested` (a model could not be observed for one run) and `same_model` (both
 runs used the same exact model or model family). Verdicts are `accept`, `reject` and `counter`; a verdict is immutable
 and takes effect only at the gate. Waiting never creates an owner task.
+
+**An end out of use.** While a record is put away (`deprecated`) or refuted (`rejected`), its published links and
+waiting proposals rest: no reader shows or counts them and no reviewer gets them (`link_review.shown_sql`,
+`in_use_sql`). Nothing is retired by it, so they are there again with the record, unless the text of an end changed
+meanwhile. A record that another one replaced (`superseded`) does not keep them.
 
 **Routes.** `GET/POST /link-proposals`, `GET /link-proposals/{id}`, `POST /link-proposals/{id}/resolve`,
 `POST /link-proposals/{id}/release`, `POST /link-reviews/claim`, `GET /link-changes` are for the one-run

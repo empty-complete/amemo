@@ -19,7 +19,7 @@ from threading import Event, Lock
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import api, duplicates, ids, lang, private, search, visibility
+from .. import api, duplicates, ids, lang, link_review, private, search, visibility
 from ..catalyst import memory_policy, spending
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import access, attest, executors, runner, runs
@@ -775,7 +775,8 @@ def _statistics(conn):
     старой), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
     base = api.base(conn)
     proposals = conn.execute(f"SELECT (SELECT count(*) FROM link_proposal p WHERE state='pending' AND "
-                             f"{visibility.edge_sql('p.src_atom', 'p.dst_atom')}) + (SELECT count(*) FROM "
+                             f"{link_review.in_use_sql('p')} AND {visibility.edge_sql('p.src_atom', 'p.dst_atom')}) "
+                             "+ (SELECT count(*) FROM "
                              f"enrich_proposal p WHERE state='pending' AND {visibility.all_sql('p.atoms')})").fetchone()[0]
     rows = conn.execute("SELECT reason, count(*), min(created_at) FROM review_item WHERE state = ANY(%s) "
                         f"AND {visibility.record_sql('review_item.record_id')} GROUP BY reason ORDER BY count(*) DESC, reason", (list(api.REVIEW_OPEN),)).fetchall()
@@ -976,7 +977,7 @@ def _news(conn, owner, topic, language):
 def _unlinked(conn):
     return conn.execute("SELECT count(*) FROM atom a WHERE a.status IN ('draft','needs_review','auto_verified',"
                         f"'verified') AND {visibility.sql('a')} AND NOT EXISTS (SELECT 1 FROM link l WHERE l.retired_at IS NULL "
-                        f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
+                        f"AND {link_review.shown_sql()} AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
                         "AND (l.src_atom = a.id OR l.dst_atom = a.id))").fetchone()[0]
 
 
