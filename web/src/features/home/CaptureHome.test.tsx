@@ -1,10 +1,14 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { rememberCrystal } from "../crystals/choice";
 import { QuickWrite } from "../write/QuickWrite";
+import { captureScope, readQuickDrafts } from "../write/quickDrafts";
+
+const scope = captureScope(session);
 
 function composer(scope: string, onSaved = vi.fn(), focusSearch = vi.fn()) {
   return <QuickWrite about={null} focusSearch={focusSearch} home={{ scope, onSaved }} />;
@@ -18,7 +22,7 @@ afterEach(() => {
 test("the empty arrow stays in place and the search shortcut leaves the draft alone", async () => {
   const saved = vi.fn();
   const search = vi.fn();
-  await renderWithApp(composer("one", saved, search));
+  await renderWithApp(composer(scope, saved, search));
   const field = screen.getByRole("textbox");
   const save = screen.getByRole("button", { name: "Запомнить" });
   expect(save).toHaveAttribute("aria-disabled", "true");
@@ -38,7 +42,7 @@ test("the empty arrow stays in place and the search shortcut leaves the draft al
 test("only the current vault and login see the queue after a reload", async () => {
   const saved = vi.fn();
   server.use(http.post("*/api/v1/submit", () => HttpResponse.error()));
-  const first = await renderWithApp(composer("vault-a/owner", saved));
+  const first = await renderWithApp(composer(scope, saved));
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "личная мысль" } });
   fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
   await screen.findByText("Ждёт связи: 1");
@@ -48,9 +52,27 @@ test("only the current vault and login see the queue after a reload", async () =
   expect(screen.getByRole("textbox")).toHaveValue("");
   expect(screen.queryByText("Ждёт связи: 1")).toBeNull();
   other.unmount();
-  await renderWithApp(composer("vault-a/owner"));
+  await renderWithApp(composer(scope));
   expect(screen.getByRole("textbox")).toHaveValue("");
   await screen.findByText("Ждёт связи: 1");
+});
+
+test("a changed login stops a text-only send before the device or the base receives it", async () => {
+  const put = vi.fn();
+  server.use(
+    http.put("/api/v1/drafts/:id", () => {
+      put();
+      return HttpResponse.error();
+    }),
+  );
+  await renderWithApp(composer("previous login"));
+  const field = screen.getByRole("textbox");
+  fireEvent.change(field, { target: { value: "Личный текст" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await screen.findByText(/Черновик из другого кристалла или входа/);
+  expect(put).not.toHaveBeenCalled();
+  expect(db.submits).toBe(0);
+  expect(readQuickDrafts()[0]?.text).toBe("Личный текст");
 });
 
 describe("the crystal of a new note", () => {
@@ -91,7 +113,7 @@ describe("the crystal of a new note", () => {
       }),
     );
     const saved = vi.fn();
-    await renderWithApp(composer("one", saved));
+    await renderWithApp(composer(scope, saved));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "мысль для работы" } });
     expect(await screen.findByTitle("Запись пойдёт в кристалл Работа")).toHaveTextContent("Работа");
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
@@ -114,7 +136,7 @@ describe("the crystal of a new note", () => {
       }),
     );
     const saved = vi.fn();
-    await renderWithApp(composer("one", saved));
+    await renderWithApp(composer(scope, saved));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "мысль без кристалла" } });
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));

@@ -493,10 +493,7 @@ export function QuickWrite({
     }
     const checkSession = () => {
       const known = qc.getQueryData(q.session().queryKey);
-      if (
-        epoch !== auth.generation() ||
-        (files.length && known && (!known.can_write || current.homeScope !== captureScope(known)))
-      )
+      if (epoch !== auth.generation() || !known?.can_write || captureScope(known) !== owner)
         throw new ApiError(403, t("captureFiles.scopeChanged"));
     };
     if (!persist(draft)) return;
@@ -509,18 +506,9 @@ export function QuickWrite({
     const release = holdOpen(current.id);
     sending.current.add(current.id);
     setDraft({ ...draft });
-    // resolved before the copy on the device is written: a delivery from there loses no record the text names
     unschedule(current.id);
-    const found = await captureNames(current, markKind, qc);
-    // Phase durations (ms) go to the service with the submit: its slow-request log names the slow step.
-    const deviceStart = performance.now();
-    if (files.length) {
-      forgetDevice(draft.id);
-      await deviceChain.current;
-    } else if (!privateDraft) await writeDevice(draft, found, crystal);
-    const device = performance.now() - deviceStart;
     setServiceError(null);
-    const { payload, links } = noteBatch(current, found);
+    let found: Awaited<ReturnType<typeof captureNames>> | undefined;
     let confirmed = false;
     let submitted = false;
     let fileError = "";
@@ -536,6 +524,17 @@ export function QuickWrite({
       owner ??= captureScope(login);
       const session = performance.now() - sessionStart;
       checkSession();
+      // The copy on the device names the same records as the submission.
+      found = await captureNames(current, markKind, qc);
+      checkSession();
+      const deviceStart = performance.now();
+      if (files.length) {
+        forgetDevice(draft.id);
+        await deviceChain.current;
+      } else if (!privateDraft) await writeDevice(draft, found, crystal);
+      const device = performance.now() - deviceStart;
+      checkSession();
+      const { payload, links } = noteBatch(current, found);
       if (!privateDraft) {
         for (const [index, entry] of files.entries()) {
           if (entry.uploaded) continue;
@@ -772,7 +771,7 @@ export function QuickWrite({
         <p role="alert">
           {t("quick.device_failed")}{" "}
           <button type="button" onClick={() => void retryDevice(draft)}>
-            {t("quick.retry_device")}
+            {t("quick.retry")}
           </button>
         </p>
       ) : !busy && (failure || draft.delivery === "unconfirmed") ? (

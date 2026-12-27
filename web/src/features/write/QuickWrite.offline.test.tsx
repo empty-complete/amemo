@@ -109,11 +109,8 @@ test("a failed device write keeps the text and offers Retry", async () => {
   const alert = await within(sheet).findByText(/Не сохранено на устройстве/);
   expect(field).toHaveValue("Не потерять");
   fail = false;
-  await userEvent.click(
-    within(alert.closest("p") as HTMLElement).getByRole("button", {
-      name: "Повторить сохранение на устройстве",
-    }),
-  );
+  const line = within(alert.closest("p") as HTMLElement);
+  await userEvent.click(line.getByRole("button", { name: "Повторить" }));
   await waitFor(() => expect(puts).toHaveLength(2));
   expect(within(sheet).queryByRole("alert")).toBeNull();
 });

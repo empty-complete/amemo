@@ -986,8 +986,7 @@
     "queued": "Waiting for connection: {{count}}",
     "refused": "Not accepted: {{count}}",
     "open": "Open",
-    "device_failed": "Not saved on this device. The text stays in the editor.",
-    "retry_device": "Retry saving on this device"
+    "device_failed": "Not saved on this device."
   },
   "pick": {
     "title": "Source",
