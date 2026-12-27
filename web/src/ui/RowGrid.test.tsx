@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { recordPath } from "../features/record/ref";
@@ -55,6 +55,7 @@ test("one Tab stop, Space chooses, Shift extends and Ctrl leaves the choice", as
 
 test("title first, need and value, a menu outside the Tab order", async () => {
   const menu = vi.fn();
+  const save = vi.fn();
   const full: GridRow = {
     id: "atm:9",
     title: "Кампус",
@@ -70,9 +71,14 @@ test("title first, need and value, a menu outside the Tab order", async () => {
       rows={[full, { ...full, id: "atm:8", title: "Длина", value: "25 м" }]}
       open={(_, props) => <button type="button" {...props} />}
       menu={(r) => (
-        <button type="button" onClick={() => menu(r.id)}>
-          ещё {r.title}
-        </button>
+        <>
+          <button type="button" onClick={save}>
+            сохранить {r.title}
+          </button>
+          <button type="button" aria-haspopup="menu" onClick={() => menu(r.id)}>
+            ещё {r.title}
+          </button>
+        </>
       )}
       drag={(r) => [{ "text/plain": r.title }]}
       wait={2}
@@ -86,11 +92,19 @@ test("title first, need and value, a menu outside the Tab order", async () => {
   expect(first).toHaveAttribute("draggable", "true");
   expect(second).toHaveTextContent("25 м");
   expect(second).not.toHaveTextContent("Проект");
-  expect(list.querySelectorAll("button:not([tabindex='-1'])")).toHaveLength(1);
+  const opener = screen.getByRole("button", { name: /^Кампус/ });
+  expect(screen.getByRole("button", { name: "сохранить Кампус" }).tabIndex).toBe(0);
+  expect(screen.getByRole("button", { name: "ещё Кампус" }).tabIndex).toBe(-1);
   const user = userEvent.setup();
   await user.tab();
   await user.keyboard("{Shift>}{F10}{/Shift}");
   expect(menu).toHaveBeenCalledWith("atm:9");
   await user.pointer({ target: screen.getByText("Длина"), keys: "[MouseRight]" });
   expect(menu).toHaveBeenCalledWith("atm:8");
+  fireEvent.keyDown(opener, { key: "ContextMenu" });
+  expect(menu).toHaveBeenCalledTimes(3);
+  await user.pointer({ target: opener, keys: "[TouchA>]" });
+  await waitFor(() => expect(menu).toHaveBeenCalledTimes(4));
+  await user.pointer("[/TouchA]");
+  expect(save).not.toHaveBeenCalled();
 });

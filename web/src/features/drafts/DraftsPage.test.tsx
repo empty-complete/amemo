@@ -292,6 +292,30 @@ test("several drafts are selected and deleted at once", async () => {
   expect(screen.queryByRole("toolbar")).toBeNull();
 });
 
+test("right click and Shift+F10 open the draft menu without submitting it", async () => {
+  const user = userEvent.setup();
+  const submit = vi.fn();
+  server.use(
+    http.post("*/api/v1/submit", () => {
+      submit();
+      return HttpResponse.json(accepted);
+    }),
+  );
+  draft("Проверить крепление");
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  const row = await draftRow("Проверить крепление");
+  const opener = within(row).getByRole("button", { name: /^Проверить крепление/ });
+  await user.pointer({ target: opener, keys: "[MouseRight]" });
+  expect(await screen.findByRole("menuitem", { name: "Удалить" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  opener.focus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  expect(await screen.findByRole("menuitem", { name: "Удалить" })).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+  expect(readQuickDrafts()).toHaveLength(1);
+});
+
 test("every action is reachable from the keyboard and named", async () => {
   draft("Клавиатура");
   await renderWithApp(<DraftsOrHome />, "/drafts");

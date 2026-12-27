@@ -193,7 +193,10 @@ function Row<R extends GridRow>({
     isDisabled: !drag,
   });
   const item = useRef<HTMLLIElement>(null);
-  const trigger = () => item.current?.querySelector<HTMLButtonElement>(":scope > .rowgrid__menu button");
+  const trigger = () =>
+    item.current?.querySelector<HTMLButtonElement>(
+      ":scope > .rowgrid__menu button:is([aria-haspopup=menu], [aria-haspopup=true])",
+    );
   useLayoutEffect(() => {
     const button = trigger();
     if (button) button.tabIndex = -1;
