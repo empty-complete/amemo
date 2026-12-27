@@ -9,7 +9,7 @@ import { pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
-import { ownDescription, wholePieces } from "../../ui/textOf";
+import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
 import { Window, WindowFoot } from "../../ui/Window";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
@@ -944,6 +944,7 @@ export function RecordEditor(p: RecordEditorProps) {
                     ref={editor}
                     value={d.body}
                     textStyle={tpl?.style}
+                    record={p.session && p.recordId ? { id: p.recordId, text: wholeText(p.base) } : undefined}
                     onSelection={p.onBodySelection}
                     onReady={ready}
                     onChange={(v) =>

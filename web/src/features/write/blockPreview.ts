@@ -1,0 +1,161 @@
+// Блоки, у которых вид зависит от высоты: их даёт состояние, до расчёта видимых строк CodeMirror.
+// Курсор внутри блока возвращает исходные строки с обычной разметкой livePreview.
+import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
+import { type MarkdownBlock, markdownBlocks } from "../record/markdownRenderer";
+
+const focus = StateEffect.define<boolean>();
+
+/** Соседние отступы при чтении схлопываются в больший из двух (record.css). */
+function margins(tag: string) {
+  switch (tag) {
+    case "h2":
+      return ["var(--text-section)", "var(--text-after-head)"] as const;
+    case "h3":
+      return ["var(--text-part)", "var(--text-after-sub)"] as const;
+    case "hr":
+      return ["var(--text-section)", "var(--text-section)"] as const;
+    case "code":
+    case "table":
+    case "picture":
+    case "math_block":
+      return ["var(--text-after-head)", "var(--text-part)"] as const;
+    default:
+      return ["0px", "var(--text-gap)"] as const;
+  }
+}
+
+/** Щелчок по слову, в том числе в ячейке таблицы. Одинаковые слова находим в порядке чтения. */
+function atClick(box: HTMLElement, src: string, event: MouseEvent) {
+  const at = document.caretPositionFromPoint?.(event.clientX, event.clientY);
+  if (!at || !box.contains(at.offsetNode)) return 0;
+  const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  let start = 0;
+  while (texts.nextNode()) {
+    const node = texts.currentNode as Text;
+    if (!node.data.trim() || node.parentElement?.closest("[data-drawn]")) continue;
+    const pos = src.indexOf(node.data, start);
+    if (pos < 0) continue;
+    if (node === at.offsetNode) return pos + at.offset;
+    start = pos + node.length;
+  }
+  return 0;
+}
+
+class Block extends WidgetType {
+  constructor(
+    readonly block: MarkdownBlock,
+    readonly index: number,
+    readonly text: string,
+    readonly gap: string,
+  ) {
+    super();
+  }
+  eq(other: Block) {
+    return this.index === other.index && this.text === other.text && this.gap === other.gap;
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement("div");
+    box.className = "prose cm-block";
+    box.dataset.block = String(this.index);
+    box.style.paddingTop = this.gap;
+    const drawn = this.block.draw();
+    if (drawn instanceof Promise) {
+      box.textContent = this.text;
+      void drawn.then((fragment) => {
+        if (!view.dom.contains(box)) return;
+        box.replaceChildren(fragment);
+        view.requestMeasure();
+      });
+    } else box.append(drawn);
+    // В поле щелчок ставит курсор, даже если на этом месте ссылка. Кнопка картинки работает сама.
+    box.addEventListener("mousedown", (e) => {
+      if (!(e.target as Element).closest("button") && !e.button) e.preventDefault();
+    });
+    box.addEventListener("click", (e) => {
+      if ((e.target as Element).closest("button")) return;
+      e.preventDefault();
+      const anchor = view.posAtDOM(box) + atClick(box, this.text, e);
+      view.dispatch({ selection: { anchor }, effects: focus.of(true) });
+      view.focus();
+    });
+    return box;
+  }
+}
+
+type Drawn = { blocks: MarkdownBlock[]; focused: boolean; decorations: DecorationSet };
+
+function draw(state: EditorState, blocks: MarkdownBlock[], focused: boolean): Drawn {
+  const out: Range<Decoration>[] = [];
+  const selected = (from: number, to: number) =>
+    focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  const { doc } = state;
+  let previous = 0;
+  let after = "0px";
+  const blanks = (end: number, gap: string) => {
+    const height = `calc(${gap} / ${end - previous - 1})`;
+    for (let n = previous + 1; n < end; n++) {
+      const { from, to } = doc.line(n);
+      if (selected(from, to)) continue;
+      const attributes = { style: `--line-gap: ${height}` };
+      out.push(Decoration.line({ class: "cm-lp-gap", attributes }).range(from));
+    }
+  };
+  blocks.forEach((block, index) => {
+    const { first, last, tag } = block;
+    const from = doc.line(first).from;
+    const to = doc.line(last).to;
+    const [above, below] = margins(tag);
+    const space = previous ? `max(${after}, ${above})` : "0px";
+    const gap = first === previous + 1 ? space : "0px";
+    blanks(first, space);
+    if (block.plain || selected(from, to)) {
+      const attributes = { "data-block": String(index), style: `--block-gap: ${gap}` };
+      out.push(Decoration.line({ attributes }).range(from));
+    } else {
+      const widget = new Block(block, index, state.sliceDoc(from, to), gap);
+      out.push(Decoration.replace({ block: true, widget }).range(from, to));
+    }
+    previous = last;
+    after = below;
+  });
+  if (blocks.length) blanks(doc.lines + 1, "0px");
+  return { blocks, focused, decorations: Decoration.set(out, true) };
+}
+
+const field = StateField.define<Drawn>({
+  create: (state) => draw(state, markdownBlocks(state.doc.toString()), false),
+  update(value, tr) {
+    let { focused, blocks } = value;
+    for (const effect of tr.effects) if (effect.is(focus)) focused = effect.value;
+    if (tr.docChanged) blocks = markdownBlocks(tr.newDoc.toString());
+    else if (focused === value.focused && !tr.selection) return value;
+    return draw(tr.state, blocks, focused);
+  },
+  provide: (f) => EditorView.decorations.from(f, (value) => value.decorations),
+});
+
+/** Вверх и вниз CodeMirror обычно обходит блоки без остановки. Здесь в них тоже можно писать. */
+function enterBlock(view: EditorView, down: boolean) {
+  const { state } = view;
+  const cursor = state.selection.main;
+  if (!cursor.empty) return false;
+  const line = state.doc.lineAt(cursor.head);
+  const number = line.number + (down ? 1 : -1);
+  const next = state.field(field).blocks.find((block) => (down ? block.first : block.last) === number);
+  if (!next || next.plain) return false;
+  if (view.moveToLineBoundary(cursor, down).head !== (down ? line.to : line.from)) return false;
+  const target = state.doc.line(number);
+  const anchor = Math.min(target.to, target.from + cursor.head - line.from);
+  view.dispatch({ selection: { anchor }, scrollIntoView: true });
+  return true;
+}
+
+export const blockPreview = [
+  field,
+  EditorView.focusChangeEffect.of((_, focused) => focus.of(focused)),
+  keymap.of([
+    { key: "ArrowUp", run: (view) => enterBlock(view, false) },
+    { key: "ArrowDown", run: (view) => enterBlock(view, true) },
+  ]),
+];

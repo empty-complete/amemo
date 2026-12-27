@@ -517,7 +517,7 @@ async function saveBesideAnother({
 }
 const CONFLICT = { name: "Сверьте черновик с записью" };
 
-test("«Готово» beside another's save joins what does not clash in the same press (spec-27 live-5)", async () => {
+test("«Готово» joins changes that do not clash in the same press (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.previews).toEqual([

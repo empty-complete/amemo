@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import BodyEditor from "./BodyEditor";
 
 const none = { records: async () => [], objects: async () => [], tags: async () => [] };
@@ -12,4 +13,35 @@ test("the hint of an empty editor follows its words: the name of the @ kind may 
   expect(hint()).toBe("Текст. @ — person");
   rerender(editor("Текст. @ — человек"));
   expect(hint()).toBe("Текст. @ — человек");
+});
+
+test("stored blocks show Markdown and a blank line grows at the caret", async () => {
+  const value = "Текст\n\n- [x] план\n\n> [!note]- День\n> Утро\n\n| Путь |\n|---|\n| Низ |";
+  const change = vi.fn();
+  const { container } = render(
+    <BodyEditor
+      value={value}
+      record={{ id: "atm:one", text: value }}
+      live
+      onChange={change}
+      label="Текст"
+      placeholder=""
+      suggest={none}
+    />,
+  );
+  const view = EditorView.findFromDOM(container.querySelector(".cm-content") as HTMLElement);
+  if (!view) throw new Error("Missing editor");
+  expect(container.querySelector(".task__box")).toHaveAttribute("data-done");
+  expect(container.querySelector("details")).not.toHaveAttribute("open");
+  expect(container.querySelectorAll(".cm-lp-gap")).toHaveLength(3);
+  const cell = container.querySelector("td");
+  if (!cell) throw new Error("Missing table");
+  fireEvent.click(cell);
+  expect(container.querySelector("table")).toBeNull();
+  expect(view.state.selection.main.head).toBe(value.indexOf("| Путь"));
+  act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from } }));
+  await waitFor(() => expect(container.querySelectorAll(".cm-lp-gap")).toHaveLength(2));
+  expect(container.querySelector("td")).toHaveTextContent("Низ");
+  expect(view.state.doc.toString()).toBe(value);
+  expect(change).not.toHaveBeenCalled();
 });

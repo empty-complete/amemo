@@ -6250,12 +6250,12 @@ const scenes = {
     await page.locator(".prose .task").last().scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-callouts");
     await page.keyboard.press("ControlOrMeta+e");
-    const code = page.locator(".cm--edit .cm-lp-pre").last();
+    const code = page.locator(".cm--edit .cm-block pre").last();
     await code.waitFor();
     await shot(page, "68-text-look-editor");
     await code.scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-end");
-    await page.locator(".cm--edit .cm-lp-co-head").last().scrollIntoViewIfNeeded();
+    await page.locator(".cm--edit .cm-block .callout__head").last().scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-callouts");
   },
   // Only this scene gives the note a style. The side panel is folded so there is room for the wide column.

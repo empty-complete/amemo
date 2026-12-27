@@ -167,7 +167,9 @@ function keepReferences(state: StateCore) {
     if (token.type !== "reference_definition") return [token];
     const text = linesOf(lines, token).join("\n");
     // the first line may begin with the mark of a list item
-    return wrapped(state, "paragraph", "p", text.slice(text.indexOf("[")));
+    const paragraph = wrapped(state, "paragraph", "p", text.slice(text.indexOf("[")));
+    paragraph[0].map = token.map;
+    return paragraph;
   });
 }
 
@@ -382,7 +384,11 @@ export async function renderMarkdown(
   breaks = true,
 ) {
   const katex = src.includes("$") ? await loadKatex() : null;
-  const frag = clean(build(resolve, katex, breaks).render(src));
+  return finished(build(resolve, katex, breaks).render(src), breaks);
+}
+
+function finished(html: string, breaks: boolean) {
+  const frag = clean(html);
   if (breaks) dress(frag);
   // чужой адрес открывается вне приложения: страница записи остаётся на месте
   for (const a of frag.querySelectorAll<HTMLAnchorElement>("a[href]"))
@@ -391,6 +397,64 @@ export async function renderMarkdown(
       a.rel = "noopener noreferrer";
     }
   return frag;
+}
+
+/** Границы блока в строках исходника (с единицы, обе включены). Простой текст можно оставить строками
+ * редактора. Всё остальное рисуется из тех же токенов, что при чтении, вместе со ссылками на другие строки. */
+export type MarkdownBlock = {
+  first: number;
+  last: number;
+  tag: string;
+  plain: boolean;
+  draw: () => DocumentFragment | Promise<DocumentFragment>;
+};
+
+const editor = build((to) => `#${encodeURIComponent(to)}`, null, true);
+let formulas: MarkdownIt | undefined;
+
+function drawing(tokens: Token[]) {
+  const math = tokens.some(
+    (t) => t.type === "math_block" || t.children?.some((part) => part.type === "math_inline"),
+  );
+  const draw = (md: MarkdownIt) => finished(md.renderer.render(tokens, md.options), true);
+  return () => {
+    if (!math) return draw(editor);
+    if (formulas) return draw(formulas);
+    return loadKatex().then((katex) => {
+      formulas ??= build((to) => `#${encodeURIComponent(to)}`, katex, true);
+      return draw(formulas);
+    });
+  };
+}
+
+export function markdownBlocks(src: string): MarkdownBlock[] {
+  const blocks: MarkdownBlock[] = [];
+  const tokens = editor.parse(src, {});
+  const lines = src.split("\n");
+  let depth = 0;
+  let start = 0;
+  for (const [i, token] of tokens.entries()) {
+    if (!depth) start = i;
+    depth += token.nesting;
+    if (depth) continue;
+    const head = tokens[start];
+    if (!head?.map) continue;
+    const first = head.map[0] + 1;
+    let last = Math.min(head.map[1], lines.length);
+    // В конце списка разбор может забрать пустые строки следующего промежутка.
+    while (last > first && !lines[last - 1]?.trim()) last--;
+    const part = tokens.slice(start, i + 1);
+    const inline = part[1];
+    const plain =
+      head.tag === "p" &&
+      inline?.content === lines.slice(first - 1, last).join("\n") &&
+      !!inline.children?.every((t) => t.type === "text" || t.type === "softbreak");
+    const picture =
+      head.tag === "p" && inline?.children?.length === 1 && inline.children[0]?.type === "image";
+    const tag = picture ? "picture" : head.tag || head.type;
+    blocks.push({ first, last, tag, plain, draw: drawing(part) });
+  }
+  return blocks;
 }
 
 /** Формула LaTeX отдельно от текста (content.formula, обозначения): очищенный фрагмент, KaTeX — лениво. */

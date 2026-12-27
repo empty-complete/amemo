@@ -275,6 +275,7 @@ textarea.fld {
 
 .bodyedit {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
 }
 /* The text may have a wider column. The title and properties keep their places. */
@@ -422,10 +423,26 @@ textarea.fld {
 }
 .cm.cm--edit .cm-content {
   min-height: 12rem;
+  min-width: 0;
   font-family: var(--font);
-  font-size: var(--t-text);
-  line-height: var(--t-text-line);
-  hyphens: none;
+}
+/* Вне строки с курсором — те же блоки, что на странице. Пустая строка между ними даёт один отступ. */
+.cm.cm--edit .cm-block {
+  display: flow-root;
+  max-width: none;
+  white-space: normal;
+  cursor: text;
+}
+.cm.cm--edit .cm-block pre {
+  white-space: pre;
+}
+.cm.cm--edit .cm-line[data-block] {
+  padding-top: var(--block-gap);
+}
+.cm.cm--edit .cm-line.cm-lp-gap {
+  height: var(--line-gap);
+  line-height: var(--line-gap);
+  overflow: clip;
 }
 /* the list under [[, @ and #: a menu of the app. CodeMirror gives it a light ground in both themes */
 .cm .cm-editor .cm-tooltip {
@@ -765,7 +782,7 @@ body:has(.editor__foot--stick) .undo-stack {
   box-shadow: none;
 }
 .editor .cm.cm--edit .cm-content {
-  padding-inline: 0;
+  padding: 0;
 }
 .editor .cm.cm--edit {
   border-radius: 0;
