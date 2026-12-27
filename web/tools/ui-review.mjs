@@ -3360,6 +3360,73 @@ const scenes = {
       switcher: await crystalSwitcher(page).textContent(),
     });
   },
+  // 31b. «Все записи», когда не всё гладко: ответ ещё идёт; список не отвечает (500); нет службы — это видно по всей
+  // программе; имя в 200 букв; человек, который может только читать
+  async "31b-records-states"(page) {
+    const list = (url) => url.pathname.endsWith("/api/v1/records");
+    const retry = page.getByRole("button", { name: t("region.retry"), exact: true });
+    await open(page, "/ui/records");
+    let answer = () => {};
+    const asked = new Promise((resolve) => {
+      answer = () => resolve(undefined);
+    });
+    await page.route(list, async (route) => {
+      await asked;
+      await route.fulfill(problemJson(500, "internal"));
+    });
+    await page.reload();
+    await page.locator(".main .skeleton-row").first().waitFor();
+    await shot(page, "31b-records-loading");
+    answer();
+    await retry.first().waitFor();
+    await shot(page, "31b-records-error", { text: await page.getByRole("alert").first().textContent() });
+    await page.unroute(list);
+    await page.route("**/api/v1/**", (route) => route.abort());
+    await page.reload();
+    await retry.first().waitFor();
+    await idle(page);
+    await shot(page, "31b-records-offline");
+    await page.unroute("**/api/v1/**");
+    const words = "Сравнение показаний двух датчиков влажности на мачте метеостанции ";
+    const name = words.repeat(4).slice(0, 200);
+    await page.route(list, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.items[0]) body.items[0].label = name;
+      await route.fulfill({ response, json: body });
+    });
+    await open(page, "/ui/records");
+    await page.locator(".main .rows").getByText(name).waitFor();
+    await shot(page, "31b-records-long-name");
+    await page.unroute(list);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/session"),
+      async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), can_write: false } });
+      },
+    );
+    await open(page, "/ui/records");
+    await page.locator(".main .rows").waitFor();
+    await shot(page, "31b-records-reader");
+  },
+  // 31c. служба обновилась, а страница открыта со старой версией: полоса с «Перезагрузить»
+  async "31c-update-reload"(page) {
+    let asked = 0;
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/updates"),
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        // «ready» is asked again in five seconds: the second answer comes from the new version
+        const next = asked++ ? { state: "idle", current: "0.1.0a99" } : { state: "ready" };
+        await route.fulfill({ response, json: { ...body, latest: null, ...next } });
+      },
+    );
+    await open(page, "/ui/records");
+    await page.locator(".updbanner").waitFor();
+    await shot(page, "31c-update-reload", { banner: await box(page.locator(".updbanner")) });
+  },
   // 32. карта памяти: переключатель рядом с фильтрами
   async "32-crystal-map"(page) {
     await ensureCrystals(page);
