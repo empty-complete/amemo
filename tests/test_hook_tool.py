@@ -5,6 +5,8 @@ import pytest
 
 from amemo import db
 from amemo.agents import hook_tool, hooks
+from amemo.catalyst import scope
+from test_hooks import OWNER, git_folder, hooks_log, sees_what_the_tools_see
 
 
 @pytest.fixture
@@ -32,6 +34,16 @@ def transcript(tmp_path, *tools) -> str:
     return str(path)
 
 
+def test_the_plugin_hook_sees_what_the_tools_of_the_program_see(kb, env, tmp_path):
+    def ask(name, **fields):
+        with scope.operation(kb, OWNER):              # так инструмент зовёт служба (mcp._authorized_tool)
+            answer = hook_tool.answer(kb, name, {"session_id": "s-1", **fields}, env)
+        return text(answer) if answer else ""
+
+    sees_what_the_tools_see(kb, ask, str(git_folder(tmp_path, "alpha")))
+    assert hooks_log(env) == ""
+
+
 def test_first_prompt_of_a_session_carries_the_session_start_text_once(kb, env):
     data = {"session_id": "s-1", "cwd": "/nowhere", "prompt": "привет"}
     first = hook_tool.answer(kb, "UserPromptSubmit", data, env)
@@ -40,6 +52,18 @@ def test_first_prompt_of_a_session_carries_the_session_start_text_once(kb, env):
     assert hook_tool.answer(kb, "UserPromptSubmit", data, env) == {}
     other = hook_tool.answer(kb, "UserPromptSubmit", {**data, "session_id": "s-2"}, env)
     assert hooks.REMINDER[0] in text(other)
+
+
+def test_a_failed_search_keeps_the_session_start_of_the_first_prompt(kb, env, monkeypatch):
+    """Метка начала сессии уже стоит: потерянный с поиском текст не пришёл бы до конца сессии."""
+    def broken(*_args):
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(hooks, "confident", broken)
+    data = {"session_id": "s-1", "cwd": "/nowhere", "prompt": "привет"}
+    assert hooks.REMINDER[0] in text(hook_tool.answer(kb, "UserPromptSubmit", data, env))
+    assert hook_tool.answer(kb, "UserPromptSubmit", data, env) == {}
+    assert hooks_log(env).count("UserPromptSubmit records: RuntimeError: no answer") == 2
 
 
 def test_session_start_after_compaction_lists_opened_records_and_reminds(kb, env):

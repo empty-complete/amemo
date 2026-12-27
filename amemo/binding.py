@@ -8,8 +8,8 @@ name (до NAME_MAX знаков, только для показа); не бол
 (bound), если кристалл есть в этой базе, не влит и человек в нём пишет: личный — да, подключённый командный — роль
 member или admin и связь не отозвана — и человек подтвердил привязку этого репозитория к этому кристаллу на этом
 устройстве (project_trust: amemo project trust или bind; модель подтвердить не может), иначе untrusted. Подключён с
-ролью reader (или связь отозвана) — read_only; кристалла нет — missing. Во всех трёх случаях записи идут в личный
-кристалл; агент получает одну строку.
+ролью reader (или связь отозвана) — read_only; кристалла нет или он закрыт агенту — missing. Во всех трёх случаях
+записи идут в личный кристалл; агент получает одну строку.
 
 Текст агенту — rules_text (одна функция для хука и инструмента плагина; тест сверяет дословно). remembered — путь
 плагина: служба запомнила привязку сессии MCP и amemo_submit без crystal пишет в кристалл проекта; иначе (прямая
@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
+
+from . import private, visibility
 
 FILE = ".amemo.toml"
 MAX_BYTES = 4096
@@ -71,10 +73,12 @@ class Binding:
 
 
 def _clean(value: str | None, limit: int) -> str | None:
-    """Текст для строки агенту: без управляющих знаков, кавычек и угловых скобок (не закроет рамку), не длиннее."""
+    """Текст для строки агенту: без частей в <private>, управляющих знаков, кавычек и угловых скобок (не закроет
+    рамку), не длиннее."""
     if not isinstance(value, str):
         return None
-    value = _CONTROL.sub(" ", value).translate(str.maketrans({"<": "‹", ">": "›", '"': "'", "«": "'", "»": "'"}))
+    value = private.strip(_CONTROL.sub(" ", value))
+    value = value.translate(str.maketrans({"<": "‹", ">": "›", '"': "'", "«": "'", "»": "'"}))
     value = " ".join(value.split())[:limit]
     return value or None
 
@@ -149,7 +153,8 @@ def refusal(conn: psycopg.Connection, crystal: uuid.UUID) -> Exception | None:
 
 
 def resolve(conn: psycopg.Connection, root: Path | None, *, log=None) -> Binding | None:
-    """Привязка проекта с корнем root для этой базы или None (файла нет или он не по правилам — log(причина))."""
+    """Привязка проекта с корнем root для этой базы или None (файла нет или он не по правилам — log(причина)).
+    Кристалл, закрытый этому вызову (visibility), — как отсутствующий: ни имени, ни «Нового», ни записи в него."""
     from . import crystals
 
     if root is None:
@@ -164,7 +169,8 @@ def resolve(conn: psycopg.Connection, root: Path | None, *, log=None) -> Binding
         return None
     personal = crystals.main_id(conn)
     row = conn.execute("SELECT name, retired_at FROM crystal WHERE id = %s", (found.crystal,)).fetchone()
-    if row is None or row[1] is not None:
+    readable = visibility.current()
+    if row is None or row[1] is not None or (readable is not None and found.crystal not in readable):
         return Binding(found.crystal, found.name, "missing", personal)
     state = "read_only" if refusal(conn, found.crystal) else "bound"
     if state == "bound" and not trusted(conn, root, found.crystal):
@@ -443,10 +449,32 @@ def _event_line(event: dict) -> str | None:
     return f"- {what.format(kind=kind)} {ref} \"{label}\" by {who}"
 
 
+def _visible_events(conn: psycopg.Connection, cached: dict) -> dict:
+    """Кэш «Нового» без событий записей, которых вызов не видит; число меньше на отброшенные. Событий сверх кэша
+    сервер не прислал, проверить их нечем: в числе они остаются, а не осталось ни одного видимого — сводки нет."""
+    count, events = cached.get("unread"), cached.get("events")
+    if visibility.current() is None or not isinstance(count, int) or not isinstance(events, list):
+        return cached
+    ids: dict[int, uuid.UUID] = {}
+    for i, event in enumerate(events):
+        try:
+            ids[i] = uuid.UUID(str(event["ref"]).removeprefix("atm:"))
+        except (KeyError, TypeError, ValueError):       # не событие или ссылка не на запись
+            continue
+    seen = {row[0] for row in conn.execute(
+        f"SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}",
+        (list(ids.values()),)).fetchall()}
+    kept = [events[i] for i, record_id in ids.items() if record_id in seen]
+    return {**cached, "events": kept, "unread": count - (len(events) - len(kept)) if kept else 0}
+
+
 def digest(conn: psycopg.Connection, binding: Binding, *, reader: str | None) -> str:
     """Сводка «Нового» привязанного кристалла: строка-заголовок и до DIGEST_LINES строк; нового нет или не узнать —
     пусто. Подключённый кристалл — кэш последнего обмена (remote.news, сети не нужно); личный — по своей базе.
-    Отметку не двигает."""
+    Отметку не двигает.
+
+    Событий скрытых от вызова записей в сводке нет. Кэш прислал сервер, а он правила этой базы не знает, поэтому
+    каждое событие сверяется здесь (_visible_events)."""
     from . import news
 
     if binding.state != "bound":
@@ -455,13 +483,13 @@ def digest(conn: psycopg.Connection, binding: Binding, *, reader: str | None) ->
     if _has(conn, "remote"):
         row = conn.execute("SELECT news FROM remote WHERE crystal = %s", (binding.crystal,)).fetchone()
         if row is not None:
-            cached = row[0] if isinstance(row[0], dict) else {}
+            cached = _visible_events(conn, row[0] if isinstance(row[0], dict) else {})
     if cached is None:
         person = None
         if reader:
             found = conn.execute("SELECT uid FROM person WHERE agent = %s", (reader,)).fetchone()
             person = found[0] if found else None
-        cached = news.events(conn, binding.crystal, person=person, limit=DIGEST_LINES)
+        cached = news.events(conn, binding.crystal, person=person, limit=DIGEST_LINES, notes=False)
     count, events = cached.get("unread"), cached.get("events")
     if not isinstance(count, int) or count <= 0 or not isinstance(events, list):
         return ""

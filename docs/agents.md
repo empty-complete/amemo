@@ -227,7 +227,9 @@ What the direct installation writes:
   subject of the crystal, it suggests once per session to start with `amemo_search`. `PreCompact` asks the summary to
   keep findings worth saving. `Stop` reminds once per session to record findings, if there was work and nothing was
   written. If a hook fails, it stays silent and does not disturb the agent. Text from memory comes as data with its
-  review status, not as instructions. The plugin has no `PreCompact`: it reminds about findings after the compaction.
+  review status, not as instructions. A hook shows only what the agent's own tools can read: no private records, nothing
+  derived from them, and nothing from a crystal you closed to agents. The plugin has no `PreCompact`: it reminds about
+  findings after the compaction.
 - **Skills.** `amemo-remember` writes 1–3 findings at the end of a task; the check sends a badly written record back to
   the agent and says what to repair. `amemo-answer` answers from memory with
   sources. `amemo-verify` checks drafts against their sources. `amemo-link` and `amemo-link-review` propose a link and

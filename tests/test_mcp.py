@@ -838,6 +838,30 @@ def test_hook_tool_starts_the_session_once_and_lists_opened_records_after_compac
     sync(main)
 
 
+def test_one_closed_crystal_does_not_silence_the_hook_of_the_plugin(env, kb, tmp_path):
+    """Закрытый кристалл отказывал хуку целиком, а ссылка на невидимую запись в словах человека роняла его."""
+    from amemo.agents import hooks
+    from test_hooks import HIDDEN, git_folder, hidden_base
+
+    refs, _closed = hidden_base(kb)
+
+    async def main():
+        async with connect(env) as client:
+            err, start = await call(client, "amemo_hook", event="SessionStart", session_id="s-1", source="startup",
+                                    cwd=str(git_folder(tmp_path, "alpha")))
+            assert not err, start
+            said = start["hookSpecificOutput"]["additionalContext"]
+            assert hooks.REMINDER[0] in said and refs["@open"] in said
+            assert not [why for why in HIDDEN if refs[f"@{why}"] in said]
+            err, hint = await call(client, "amemo_hook", event="UserPromptSubmit", session_id="s-1",
+                                   prompt=f"Сравни {refs['@private']} с ВН-70")
+            assert not err and refs["@open"] in hint["hookSpecificOutput"]["additionalContext"], hint
+            err, silent = await call(client, "amemo_hook", event="UserPromptSubmit", session_id="s-1",
+                                     prompt=f"Открой {refs['@private']}, марка ВН-73")
+            assert not err and silent == {}, silent
+    sync(main)
+
+
 def test_hook_tool_answer_is_one_text_block_with_the_hook_json(env, base):
     async def main():
         async with connect(env) as client:

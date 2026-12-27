@@ -188,9 +188,10 @@ def _snapshot(conn, crystal: uuid.UUID, person: uuid.UUID | None):
 
 
 def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | None, everything: bool = False,
-           topic=None, limit=None) -> dict:
+           topic=None, limit=None, notes: bool = True) -> dict:
     """News: события кристалла после отметки человека person (новые первыми), их число и cursor — докуда отметит
-    read. Одним снимком; ничего не пишет."""
+    read. Одним снимком; ничего не пишет. notes=False — новые записи прочих видов не читаются, unread_all = unread:
+    сводке хука это число не нужно, а правило видимости проверяло бы для него каждую заметку."""
     limit, topic = _limit(limit), _topic_text(topic)
     with _snapshot(conn, crystal, person) as (mode, seq, at, last, now, params):
         params |= {"topic": topic, "limit": limit}
@@ -198,7 +199,7 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
         # строк. «Важное» — те же события без новых записей других видов. Отметка одна на все события: «прочитано» до
         # cursor закрывает и то, чего этот ответ не показал (заметки при «важном», события за limit). unread_all —
         # сколько закрыла бы отметка; экран отмечает при долистывании, только показав всё
-        union = _union(_queries(mode, topic, True))
+        union = _union(_queries(mode, topic, everything or notes))
         picked = "" if everything else f" WHERE {IMPORTANT}"
         unread_all, unread = conn.execute(f"SELECT count(*), count(*) FILTER (WHERE {IMPORTANT}) FROM ({union}) e",
                                           params).fetchone()

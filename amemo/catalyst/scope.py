@@ -2,15 +2,12 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .. import api, private, visibility
-
-MODES = ("deny", "read", "service")
-PRIORITIES = ("auto", "low", "normal", "high")
+from .policy import MODES, PRIORITIES, effective, policy_for, settings
 
 
 @dataclass(frozen=True)
@@ -37,34 +34,6 @@ def recheck(conn):
         policy, epoch = policy_for(conn, step.owner)
         if epoch != step.epoch or effective(policy, policy.keys(), step.granted, service=step.service) != step.granted:
             raise api.Conflict("the delegated policy has changed", code="policy_changed")
-
-
-def effective(policy, granted, selected, *, service=False):
-    """Intersect grants with the operation and selection. None selects every granted crystal."""
-    modes = {"service"} if service else {"service", "read"}
-    allowed = frozenset(c for c in granted if policy.get(c, "service") in modes)
-    return allowed if selected is None else allowed.intersection(selected)
-
-
-def policy_for(conn, owner) -> tuple[Mapping[uuid.UUID, str], int]:
-    """Current modes (including server ceilings) and revocation epoch, in one snapshot."""
-    data = settings(conn, owner)
-    return {uuid.UUID(row["crystal"]): row["effective"] for row in data["crystals"]}, data["epoch"]
-
-
-def settings(conn, owner):
-    rows = conn.execute(
-        "SELECT coalesce(e.epoch, 0), coalesce(e.priority_edits, 0), c.id, c.name, "
-        "coalesce(p.mode, 'service'), coalesce(p.priority, 'auto'), "
-        "amemo_catalyst_server_mode(r) "
-        "FROM (VALUES (%s::text)) actor(owner) LEFT JOIN catalyst_policy_epoch e USING (owner) "
-        "LEFT JOIN crystal c ON c.retired_at IS NULL LEFT JOIN remote r ON r.crystal=c.id "
-        "LEFT JOIN catalyst_policy p ON p.crystal=c.id AND p.owner=actor.owner ORDER BY lower(c.name), c.id",
-        (owner,)).fetchall()
-    return {"epoch": rows[0][0], "version": rows[0][0] + rows[0][1], "crystals": [
-        {"crystal": str(cid), "name": name, "mode": mode, "priority": priority, "server": server,
-         "effective": min(mode, server, key=MODES.index)}
-        for _, _, cid, name, mode, priority, server in rows if cid is not None]}
 
 
 def revoke(conn, owner) -> int:

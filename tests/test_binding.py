@@ -4,11 +4,13 @@ import os
 import uuid
 
 import pytest
+from psycopg.types.json import Jsonb
 
-from amemo import api, binding
+from amemo import api, binding, records
 from amemo.agents import hook_tool, hooks
 from amemo.ids import uuid7
 import contract
+from test_hooks import allow
 from test_mcp import call, connect, sync
 from test_service_write import problem
 
@@ -174,13 +176,58 @@ def test_the_digest_has_at_most_five_lines_once_per_session(kb, env, tmp_path, s
                        "summary_plain": text("Решение."), "basis": "author"}}])
     cwd = repo(tmp_path, f'crystal = "{target}"\n')
     trust(kb, cwd, target)
-    first = hooks.session_start(kb, cwd, env, session="s-1")
+    ready = []                            # что ушло бы, выйди бюджет хука на следующем шаге
+    first = hooks.session_start(kb, cwd, env, session="s-1", ready=ready.append)
     head = 'Since your last visit, the crystal "Манипулятор" has 7 new:'
     assert head in first
+    assert "is bound to" in ready[0] and head not in ready[0] and ready[1:] == [first]
     lines = first.split(head, 1)[1].strip().splitlines()
     assert len(lines) == 5 and all(line.startswith("- new decision atm:") and "by " in line for line in lines)
     assert head not in hooks.session_start(kb, cwd, env, session="s-1")      # раз за сессию
     assert head in hooks.session_start(kb, cwd, env, session="s-2")          # отметку не сдвинула
+
+
+def test_the_cached_news_of_a_connected_crystal_name_only_what_the_agent_sees(kb, env, tmp_path):
+    """Кэш прислал сервер: он не знает, что запись закрыта в этой базе. Чужого — ни строки, ни единицы в числе."""
+    target = crystal(kb)
+
+    def made(label, **extra) -> tuple[str, str]:
+        payload = {"ref": "@d", "kind": "decision", "label": text(label), "summary_plain": text(label), **extra}
+        written = records.commit(kb, [records.Item("atom", payload)], agent="person:boris", crystal=target)
+        return written.refs["@d"], label
+
+    def cache(*events, unread):
+        kb.execute("UPDATE remote SET news = %s", (Jsonb({"unread": unread, "events": [
+            {"event": "created", "kind": "decision", "ref": ref, "label": label, "by": {"name": "Борис"}}
+            for ref, label in events]}),))
+
+    def digest(session):
+        with hooks.seen(kb, "SessionStart", env):
+            return hooks.session_start(kb, cwd, env, session=session)
+
+    shown = made("Фасад на анкерах М12")
+    hidden = made("Скидка поставщику", scope={"visibility": "private"})
+    unknown = (f"atm:{uuid.uuid4()}", "Ещё не получена")
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, 'team', 'https://t.example', "
+               "'amt_x', %s, 'member')", (uuid7(), target))
+    cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    trust(kb, cwd, target)
+    cache(hidden, shown, unknown, unread=9)
+    said = digest("s-1")
+    assert 'the crystal "Манипулятор" has 7 new:\n- new decision ' + shown[0] in said
+    assert not any(part in said for part in (*hidden, *unknown))
+    cache(hidden, unread=4)
+    assert "Since your last visit" not in digest("s-2")
+
+
+def test_a_crystal_closed_to_the_agent_is_one_it_does_not_have(kb, env, tmp_path):
+    target = crystal(kb, "Личное")
+    cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    trust(kb, cwd, target)
+    allow(kb, target, "deny")
+    with hooks.seen(kb, "SessionStart", env):
+        said = hooks.session_start(kb, cwd, env, session="s-1")
+    assert "which you do not have" in said and "Личное" not in said
 
 
 # --- amemo_submit через слой MCP ---

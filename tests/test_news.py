@@ -282,3 +282,6 @@ def test_the_counter_does_not_read_own_records_and_notes(kb, store, docs):
     found = news.events(spy, main, person=reader, limit=1)
     assert (found["unread"], found["unread_all"], len(found["events"])) == (1, 31, 1)
     assert spy.rows < 15
+    # сводке хука заметки не нужны: их не читают и не считают
+    brief = news.events(kb, main, person=reader, limit=1, notes=False)
+    assert (brief["unread"], brief["unread_all"], brief["events"]) == (1, 1, found["events"])

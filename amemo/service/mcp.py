@@ -363,7 +363,9 @@ def _scoped(conn, scope, ctx, work, caller, *, cloud_grant):
         try:
             # For a local new record the destination may be a session binding. Submit validates its resolved target.
             check_name = "" if name == "amemo_submit" and cloud_grant is None else name
-            cloud_scope.check_inputs(conn, scope, check_name, arguments or {})
+            # The hook carries the person's own words, not references to open: a prompt that mentions a record the
+            # agent cannot see must neither fail the hook nor tell that such a record exists.
+            cloud_scope.check_inputs(conn, scope, check_name, {} if name == "amemo_hook" else arguments or {})
             if cloud_grant is not None and name in GRAPH_TOOLS:
                 cloud_scope.require_every_crystal(conn, cloud_grant)
             try:
