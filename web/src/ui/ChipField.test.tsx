@@ -12,7 +12,7 @@ const groups: ChipGroup[] = [
     id: "kind",
     title: "Виды",
     options: [
-      { id: "kind:fact", text: "Факт", count: 1200 },
+      { id: "kind:fact", text: "Факт", note: "наблюдение", count: 1200 },
       { id: "kind:rule", text: "Правило", count: 0, rare: true },
     ],
   },
@@ -57,6 +57,10 @@ test("a press opens the groups with the first of each; typing searches all of th
   expect(seen).not.toHaveBeenCalled();
   await user.type(field(), "прав");
   expect(options()).toEqual([expect.stringContaining("Правило")]);
+  await user.clear(field());
+  // the other name of a kind finds it too
+  await user.type(field(), "наблюд");
+  expect(options()).toEqual([expect.stringContaining("Факт")]);
   await user.clear(field());
   // «#зима» is the whole tag, so it goes before «#зима в городе»
   await user.type(field(), "Зима{Enter}");

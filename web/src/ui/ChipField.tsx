@@ -43,17 +43,20 @@ export type ChipOption = {
   chip?: string;
   /** How many records have it. */
   count?: number;
-  /** A muted word after the text: where an option of the same name comes from. */
+  /** A muted word after the text, searched too: its other name, where it comes from. */
   note?: string;
   /** The tooltip, when the text itself is not enough. */
   hint?: string;
   /** Offered only to the one who types for it (a kind without records). */
   rare?: boolean;
+  /** Does this instead of becoming a chip («С даты…» asks for the day). */
+  onPick?: () => void;
 };
 export type ChipGroup = { id: string; title?: string; options: ChipOption[] };
 
-/** The first options of each of several groups; the rest waits behind «Ещё N». */
+/** The first options of each of several groups; «Ещё N» shows the next STEP of them. */
 const FIRST = 5;
+const STEP = 50;
 /** The field grows to this many lines, then the chips that do not fit wait behind «Ещё N». */
 const LINES = 3;
 /** The two entries of the list that are not options. */
@@ -73,6 +76,7 @@ export function ChipField({
   loading,
   error,
   onRetry,
+  onOpenChange,
   disabled,
   required,
 }: {
@@ -88,6 +92,8 @@ export function ChipField({
   /** Some options did not come: the list says so and offers onRetry; the chips stay in use. */
   error?: boolean;
   onRetry?: () => void;
+  /** The list opens or closes: a field with many options loads them only then. */
+  onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
   /** The last choice cannot be taken away. */
   required?: boolean;
@@ -97,8 +103,8 @@ export function ChipField({
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState("");
-  /** The groups «Ещё N» has opened, until the list closes. */
-  const [whole, setWhole] = useState<readonly string[]>([]);
+  /** How many options «Ещё N» shows of a group, until the list closes. */
+  const [limits, setLimits] = useState<Readonly<Record<string, number>>>({});
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const ghosts = useRef<HTMLSpanElement>(null);
@@ -114,11 +120,13 @@ export function ChipField({
   const sections = groups
     .map((g) => {
       const left = g.options.filter(
-        (o) => !value.includes(o.id) && (typed ? contains(o.text, typed) : !o.rare),
+        (o) => !value.includes(o.id) && (typed ? contains(`${o.text} ${o.note ?? ""}`, typed) : !o.rare),
       );
       if (typed) left.sort((a, b) => rank(a) - rank(b));
-      const cut = groups.length > 1 && !whole.includes(g.id) && left.length > FIRST + 1;
-      return { ...g, options: cut ? left.slice(0, FIRST) : left, rest: cut ? left.slice(FIRST) : [] };
+      const limit = limits[g.id] ?? (groups.length > 1 ? FIRST : STEP);
+      // «Ещё 1» would take the line of the one it hides
+      const end = left.length > limit + 1 ? limit : left.length;
+      return { ...g, options: left.slice(0, end), rest: left.slice(end) };
     })
     .filter((s) => s.options.length > 0);
   // Enter without an arrow takes the closest one of all groups
@@ -132,6 +140,8 @@ export function ChipField({
 
   const add = (ids: string[]) => {
     setText("");
+    const act = names.get(ids[0] ?? "")?.onPick;
+    if (act) return act();
     setSaid(t("chips.added", { name: ids.map(nameOf).join(", ") }));
     onChange([...value, ...ids]);
   };
@@ -149,7 +159,7 @@ export function ChipField({
     const group = sections.find((s) => ids.includes(MORE + s.id));
     if (group) {
       goTo.current = group.rest[0]?.id ?? null;
-      setWhole([...whole, group.id]);
+      setLimits({ ...limits, [group.id]: group.options.length + STEP });
       return;
     }
     // Esc, Enter and leaving the field give the same choice back: nothing to change
@@ -287,9 +297,10 @@ export function ChipField({
         }}
         onOpenChange={(now) => {
           setOpen(now);
+          onOpenChange?.(now);
           if (now) return;
           setText("");
-          setWhole([]);
+          setLimits({});
         }}
         // the list opens on a press, on ↓ and on typing (above), never by itself
         menuTrigger="manual"
