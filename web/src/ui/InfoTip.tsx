@@ -44,17 +44,22 @@ export function InfoTip({
   // counts the untransformed place, which would add a horizontal scrollbar. Set on the element, before paint.
   useLayoutEffect(() => {
     const el = bubble.current;
+    const mark = root.current;
     // closed, it keeps the place it had: it leaves from there
-    if (!el || !open) return;
+    if (!el || !mark || !open) return;
+    mark.dataset.place = place;
     el.style.maxWidth = "";
     el.style.left = "";
     el.style.right = "";
     const margin = 16;
     let lo = margin;
     let hi = document.documentElement.clientWidth - margin;
+    let roof = 0;
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
       if (getComputedStyle(p).overflowX === "visible") continue;
-      const left = p.getBoundingClientRect().left + p.clientLeft;
+      const clip = p.getBoundingClientRect();
+      const left = clip.left + p.clientLeft;
+      roof = Math.max(roof, clip.top);
       lo = Math.max(lo, left + margin / 2);
       hi = Math.min(hi, left + p.clientWidth - margin / 2);
       break;
@@ -62,12 +67,16 @@ export function InfoTip({
     if (el.getBoundingClientRect().width > hi - lo) el.style.maxWidth = `${Math.max(0, hi - lo)}px`;
     const r = el.getBoundingClientRect();
     const shift = r.right > hi ? Math.max(lo - r.left, hi - r.right) : r.left < lo ? lo - r.left : 0;
-    const origin = root.current?.getBoundingClientRect().left;
-    if (shift && origin != null) {
-      el.style.left = `${r.left + shift - origin}px`;
+    const at = mark.getBoundingClientRect();
+    if (shift) {
+      el.style.left = `${r.left + shift - at.left}px`;
       el.style.right = "auto";
     }
-  }, [open]);
+    // the buttons of a window stay free: a bubble that would lie on them opens above, when there is room
+    const foot = el.closest(".modal")?.querySelector(".modal__foot");
+    if (foot && r.bottom > foot.getBoundingClientRect().top && at.top - r.height > roof)
+      mark.dataset.place = "above";
+  }, [open, place]);
   useEffect(() => {
     if (!pinned) return;
     const away = (e: PointerEvent) => {
