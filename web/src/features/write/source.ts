@@ -10,8 +10,8 @@ const inSource = (extra: Draft["extra"]) => {
   return extra.filter((x) => x.value.trim() && !KNOWN.has(x.property) && alone(x.property));
 };
 
-/** labels: the names of the records in «О чём». */
-export function sourceOf(d: Draft, labels: Record<string, string>, lang: string): string {
+/** Without «О чём»: it is chosen in the form, and is as it was after the source. */
+export function sourceOf(d: Draft, lang: string): string {
   return recordToDocument(
     {
       kind: d.kind,
@@ -24,7 +24,7 @@ export function sourceOf(d: Draft, labels: Record<string, string>, lang: string)
         value_text: x.value,
       })),
     },
-    ((d.values.about as string[]) ?? []).map((r) => ({ ref: r, label: labels[r] ?? r })),
+    null,
     d.sources as never,
     lang,
     d,

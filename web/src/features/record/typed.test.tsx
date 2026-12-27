@@ -324,7 +324,7 @@ const leave = (changed: Partial<Draft> = {}) =>
 const HELD = { session: touch(undefined, { by: "", crystal: null, base: null }, "held") };
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
 function leaveSource(was: string, now: string, more: Partial<Session> = {}) {
-  const text = sourceOf(fromPayload(views[N1].payload, note, "atom"), {}, "ru").replace(was, now);
+  const text = sourceOf(fromPayload(views[N1].payload, note, "atom"), "ru").replace(was, now);
   leave({ label: OLD, session: { ...HELD.session, state: "typing", source: text, ...more } });
 }
 const BROKEN = "kind: [";

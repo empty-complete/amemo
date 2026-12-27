@@ -45,18 +45,17 @@ const WIKI = /\[\[([^\]\n]+)\]\]/g;
 const wikiLabels = (s: string) => [...s.matchAll(WIKI)].map((m) => m[1] as string);
 
 /** words: the plain sentence and the text; without it they are the ones a reader sees (the draft of an editor gives
- * its own, whole). */
+ * its own, whole). about null: no such row, for a source that is read back, where a name alone leads to no record. */
 export function recordToDocument(
   p: AtomPayload,
-  about: RefLabel[] = [],
+  about: RefLabel[] | null = [],
   sources: SourceLike[] = [],
   lang = "ru",
   words = { summary: summaryOf(p, lang), body: textOf(p, lang) },
 ): string {
   const head: Record<string, unknown> = { kind: p.kind ?? "note" };
   // «о чём» и теги в шапке всегда, пустые тоже: видно, что их можно заполнить
-  if (about.length) head.about = about.map((a) => `[[${a.label}]]`).join(", ");
-  else head.about = null;
+  if (about) head.about = about.length ? about.map((a) => `[[${a.label}]]`).join(", ") : null;
   const s = sources[0];
   if (s?.object_name) {
     head.source = s.object_name;

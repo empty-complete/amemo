@@ -524,7 +524,7 @@ export function RecordEditor(p: RecordEditorProps) {
   };
 
   const toSource = () => {
-    const text = sourceOf(d, labels, lang);
+    const text = sourceOf(d, lang);
     inSource.current = { text, made: text };
     setSourceText(text);
     setSourceErr(null);

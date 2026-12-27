@@ -14,7 +14,7 @@ import {
   touch,
   whyNot,
 } from "./session";
-import { sourceOf } from "./source";
+import { sourceOf, withSource } from "./source";
 
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -69,10 +69,18 @@ test("only a change is news: not a space at the end, a line end or a letter type
   expect(differs(picked, named, formOf, (ref) => ref === A3)).toBe(false);
   // «Исходник»: what is typed there counts, and one that cannot be read is not thrown away
   const inSource = (text: string): Draft => ({ ...d, session: { ...touch(undefined, of), source: text } });
-  const source = sourceOf(d, {}, "ru");
+  const source = sourceOf(d, "ru");
   expect(news(inSource(source))).toBe(false);
   expect(news(inSource(source.replace("Отвес", "Наклон")))).toBe(true);
   expect(news(inSource(BAD.source))).toBe(true);
+});
+
+test("«Исходник» of an editor has no row «О чём», which it cannot read back", () => {
+  const d = { ...opened(), values: { ...opened().values, about: [A3] } };
+  const source = sourceOf(d, "ru");
+  expect(source).toMatch(/^kind: note$/m);
+  expect(source).not.toMatch(/^about/m);
+  expect(withSource(d, source).values.about).toEqual([A3]);
 });
 
 test("a text put aside is not lost, and never comes back over a newer one", () => {
