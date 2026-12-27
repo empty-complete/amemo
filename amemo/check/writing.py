@@ -275,8 +275,8 @@ def _misplaced(payload: dict, fields: Collection[str], before: dict | None) -> b
 def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collection[str] = (),
           before: dict | None = None) -> list[Finding]:
     """Замечания к тому, как написано тело. families — вид → его семья, fields — пути полей, которые называет шаблон
-    вида, before — тело ревизии, от которой начата правка (None — запись новая). Прежний текст — и body, и старое description:
-    перенести его в body, не переписывая, можно."""
+    вида, before — тело ревизии, от которой начата правка (None — запись новая). Прежний текст — и body, и старое
+    description: перенести его в body, не переписывая, можно."""
     old = before or {}
     sort = sort_of(payload.get("kind"), families.get(payload.get("kind")))
     out: list[Finding] = []
