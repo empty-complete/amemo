@@ -131,6 +131,30 @@ test("Catalyst's notes are one node under the tree, not among the owner's record
   expect(within(nav()).queryByRole("link", { name: "Вывод Каталиста о датчиках" })).toBeNull();
 });
 
+test("with «Каталист» chosen its own notes stay in their node, not in the tree", async () => {
+  keeperNote();
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <Library />
+      <AuthorFilter />
+    </>,
+  );
+  await link(/^Каталист 1$/);
+  screen.getByRole("button", { name: "Чьи записи: Все" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("option", { name: "Каталист" }));
+  const everything = await within(nav()).findByRole("link", { name: "Все записи" });
+  await waitFor(() =>
+    expect(everything).toHaveAttribute("href", expect.stringContaining("author=library%2Ckeeper")),
+  );
+  await link(/^Проекты 0$/);
+  expect(await link(/^Каталист 1$/)).toBeVisible();
+  expect(within(nav()).queryByRole("link", { name: "Вывод Каталиста о датчиках" })).toBeNull();
+  // the choice outlives a test
+  await user.click(within(nav()).getByRole("button", { name: "Убрать фильтр «Каталист»" }));
+});
+
 test("the author choice changes the folder counts and hides Catalyst's node for other authors", async () => {
   keeperNote();
   const user = userEvent.setup();

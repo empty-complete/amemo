@@ -40,8 +40,8 @@ import { Icon } from "../../ui/icons";
 import { useFolderMove } from "./FolderMove";
 import {
   collapseAll,
-  type LibraryAuthor,
   setFolderOpen,
+  treeAuthor,
   treePick,
   useLibraryAuthor,
   useOpen,
@@ -51,10 +51,9 @@ import {
 type Folder = components["schemas"]["Folder"];
 
 /** What the tree below shows: one crystal's records (null — every crystal) and whose records (the author choice;
- * «Все» is every author but Catalyst, whose notes have a node of their own). */
+ * «Все» and «Каталист» leave out Catalyst's own notes: they have a node of their own). */
 type TreeViewState = { crystal: string | null; author: TreeAuthor };
 const TreeView = createContext<TreeViewState>({ crystal: null, author: "library" });
-const apiAuthor = (a: LibraryAuthor): TreeAuthor => (a === "all" ? "library" : a);
 /** The address of a folder's or a crystal's list from the tree: the crystal becomes the chosen one. */
 const listSearch = (view: TreeViewState, folder?: string) => ({
   ...(folder ? { folder } : {}),
@@ -612,7 +611,7 @@ export function Library() {
   const tree = useQuery(q.folders());
   const allLink = useRef<HTMLAnchorElement>(null);
   const [authorChoice, setAuthorChoice] = useLibraryAuthor();
-  const author = apiAuthor(authorChoice);
+  const author = treeAuthor(authorChoice);
   const everything = listSearch({ crystal: null, author });
   const { crystals, id: chosen, main } = useCrystal();
   const several = crystals.length > 1;
