@@ -726,10 +726,11 @@ When a member opens the editor of a record of the cloud crystal (the pencil), th
 record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
 record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
 anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
-editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». «Записать» joins the two changes by itself
-and writes them in the same press; only a place both changed is shown first, to choose. Leaving the editor in any other
-way sends nothing: the typed text stays in this browser and on the page of its record, with «Видно только вам» ·
-«Продолжить».
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». A press writes and sends: «Записать»,
+Ctrl+Enter, the pencil once more or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown
+first, to choose; «Отменить» is there for 6 s. Esc, a link or another page send nothing: the typed text stays in this
+browser and on the page of its record, with «Видно только вам» · «Продолжить». So does a text whose window was closed,
+with «Не сохранено» · «Продолжить».
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
 `POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
