@@ -91,7 +91,7 @@ INSTRUCTIONS = (
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
 INSTRUCTIONS += (" How-to skills: skill://amemo-answer/SKILL.md (answer with sources), skill://amemo-remember/SKILL.md "
-                 "(save findings).")
+                 "(read before the first amemo_submit).")
 INSTRUCTIONS += (" When the conversation is compacted, keep unsaved findings and the atm: references of records "
                  "that helped in the summary.")
 HINTS = {
@@ -816,13 +816,20 @@ def build(runtime: Runtime) -> MCPServer:
             where=ref, lang=lang)
 
     @server.tool(annotations=WRITE, description=(
-        "Записать пакет: proposals [{target, payload, record_id?}], links, reason; проходит автопроверку, <private> "
-        "вырезается. Атом: label до 80 знаков — предмет; утверждение с числами и LaTeX — в начало body; codes — "
-        "обозначения; tags — сфера; объекты — в about. / Submit a batch through the check."))
+        "Записать пакет: proposals, links, reason; проходит автопроверку, <private> вырезается. До первой записи "
+        "прочитайте skill://amemo-remember/SKILL.md. label — предмет, до 80 знаков; summary_plain — одна фраза; body — "
+        "весь текст; факты о предмете — отдельные записи с about. / Submit a batch; read the skill first: all text "
+        "goes to body, facts of a thing are records of their own."))
     async def amemo_submit(
-            proposals: Annotated[list[dict[str, Any]], Field(description="[{target, payload, record_id?, base_revision?, distinct_from?}]; base_revision — номер ревизии из amemo_get, от которой начата правка; distinct_from — [{ref, reason}] only when a record with the same name is a different thing")],
+            proposals: Annotated[list[dict[str, Any]], Field(description=(
+                "[{target: \"atom\", payload, record_id?, base_revision?, distinct_from?}]; payload: {kind, label, "
+                "summary_plain, body, content, about, codes, sources | basis}; base_revision — номер ревизии из "
+                "amemo_get, от которой начата правка; distinct_from — [{ref, reason}] only when a record with the same "
+                "name is a different thing"))],
             ctx: Context,
-            links: Annotated[list[dict[str, Any]] | None, Field(description="тела связей")] = None,
+            links: Annotated[list[dict[str, Any]] | None, Field(description=(
+                "[{rel, src, dst, note?}]; part_of — only a real part of the same sort; \"speaks of\" is the field "
+                "about, not a link"))] = None,
             reason: Annotated[str | None, Field(description="причина пакета")] = None,
             crystal: Annotated[str | None, Field(description=(
                 "crystal of the new records (UUID); default: the crystal this project is bound to (.amemo.toml, "
