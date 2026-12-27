@@ -160,7 +160,7 @@ export const useTreePick = () => useSyncExternalStore(pickSub, () => picked);
 export type LibraryAuthor = "all" | "mine" | "agents" | "keeper";
 /** What the tree and its lists ask the service for: Catalyst's own notes stand in a node of their own under
  * the tree, so «Все» and «Каталист» leave them out — else that node would count them a second time. */
-export const treeAuthor = (a: LibraryAuthor): TreeAuthor =>
+export const treeAuthor = (a: LibraryAuthor): Exclude<TreeAuthor, "all" | "ai"> =>
   a === "all" ? "library" : a === "keeper" ? "library,keeper" : a;
 const AUTHOR = "amemo.library.author";
 const AUTHORS: readonly LibraryAuthor[] = ["all", "mine", "agents", "keeper"];
