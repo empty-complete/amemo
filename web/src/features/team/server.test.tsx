@@ -66,12 +66,16 @@ test("the left column leaves out Catalyst on a team server, and writing for a re
 
 test("Settings on a team server: no dictation, no Catalyst, no updates for a member; «Команда» is there", async () => {
   onTeamServer("member", MEMBER_OFF);
-  await renderWithApp(<SettingsView />);
+  await renderWithApp(<SettingsView initial="general" />);
   const nav = within(screen.getByRole("navigation", { name: "Разделы настроек" }));
   expect(await nav.findByRole("button", { name: "Команда" })).toBeInTheDocument();
-  expect(nav.queryByRole("button", { name: ru.speech.title })).not.toBeInTheDocument();
   expect(nav.queryByRole("button", { name: ru.keeper.title })).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Версия и обновления" })).not.toBeInTheDocument();
+  const page = within(screen.getByRole("region", { name: "Общие" }));
+  expect(await page.findByText(session.amem_version)).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(page.queryByRole("button", { name: ru.speech.title })).not.toBeInTheDocument(),
+  );
+  expect(page.queryByRole("switch", { name: "Обновлять автоматически" })).not.toBeInTheDocument();
 });
 
 test("Кристаллы on a team server: no connect, no create or migration for a member", async () => {

@@ -1,13 +1,12 @@
-// «Документы и поиск» (G25; спецификация приложения для Windows: папку документов и смысловой поиск «можно задать и
-// выключить потом в Настройках»): папка документов, смысловой поиск и распознавание сканов. Пишет те же ключи
-// amemo.toml, что мастер и команды; заданное окружением службы не меняется и так и подписано.
+// «Документы» (G25; спецификация приложения для Windows: папку документов «можно задать и выключить потом в
+// Настройках»): папка документов, распознавание сканов, текст документов и копии. Поиск по смыслу — в «Общих»
+// (SearchRows): ответ службы у них один (useDocumentSettings).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
-import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
@@ -15,20 +14,11 @@ import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
-import { Row, Switch } from "./Row";
+import { Row } from "./Row";
+import { type DocumentView, useDocumentSettings } from "./useDocumentSettings";
 import "./settings.css";
 import "./i18n/load";
 import "../documents/i18n/load";
-
-type View = components["schemas"]["DocumentSettings"];
-type Change = {
-  docs?: string | null;
-  semantic?: boolean;
-  ocr?: View["ocr"]["mode"];
-  ocr_languages?: string[];
-};
-
-const KEY = ["settings-documents"];
 
 // коды tessdata, у которых нет тега языка BCP 47 напрямую (chi_sim, chi_tra); остальные — ISO 639 (rus, eng, deu)
 const TESSDATA_TAG: Record<string, string> = { chi_sim: "zh-Hans", chi_tra: "zh-Hant" };
@@ -46,35 +36,10 @@ export function ocrLanguageName(code: string, uiLang: string): string {
   return code;
 }
 
-/** Байты — в мегабайтах для строки «Скачано 120 из 250 МБ». */
-const MB = (bytes: number | undefined) => Math.round((bytes ?? 0) / 1048576);
-
 export function DocumentSettings() {
   const { t, i18n } = useTranslation();
   const langName = (code: string) => ocrLanguageName(code, i18n.language);
-  const qc = useQueryClient();
-  const view = useQuery({
-    queryKey: KEY,
-    queryFn: async () => data(await api.GET("/settings/documents")),
-    // пока модель считает вектора, строка поиска обновляется сама
-    // пока модель считает вектора, строка поиска обновляется сама; пока качается модель — полоса раз в секунду
-    refetchInterval: (query) => {
-      const s = query.state.data?.search;
-      if (s?.download && ["downloading", "preparing"].includes(s.download.state)) return 1_000;
-      return s?.state === "loading" ? 5_000 : false;
-    },
-  });
-  // «Скачать» модель поиска (G25b): только по нажатию; служба качает в фоне и отдаёт, сколько уже скачано
-  const download = useMutation({
-    mutationFn: async () => data(await api.POST("/settings/documents/model")),
-    onSuccess: (fresh) => qc.setQueryData(KEY, fresh),
-  });
-  const save = useMutation({
-    mutationFn: async (body: Change) => data(await api.PUT("/settings/documents", { body: body as never })),
-    onSuccess: (fresh) => qc.setQueryData(KEY, fresh),
-    // отказ (например, язык не скачался) — строка показывает то, что действует на самом деле (D6)
-    onError: () => void qc.invalidateQueries({ queryKey: KEY }),
-  });
+  const { view, save } = useDocumentSettings();
   const [path, setPath] = useState("");
   const picker = useFolderPicker();
   const shown = view.data?.docs.path ?? "";
@@ -117,25 +82,6 @@ export function DocumentSettings() {
       : pending?.ocr === "tesseract"
         ? langs.filter((l) => !v.ocr.installed.includes(l))
         : [];
-  // настоящее состояние, а не «включается» навсегда (C13, C16)
-  const search = v.search;
-  const searchState =
-    search.state === "works"
-      ? t("docset.search_used")
-      : search.state === "off"
-        ? t("docset.search_off")
-        : search.state === "loading"
-          ? search.missing
-            ? t("docset.search_loading_left", { count: search.missing })
-            : t("docset.search_preparing")
-          : t("docset.search_cannot", { why: t(`docset.why.${search.why ?? "failed"}`) });
-  const searchHint = search.locked ? `${env} · ${searchState}` : searchState;
-  const got = search.download;
-  const busy = !!got && (got.state === "downloading" || got.state === "preparing");
-  const fetchable =
-    !search.locked &&
-    search.state === "unavailable" &&
-    (search.why === "no_model" || search.why === "other_model");
   // the ticked chips under the row already name the languages: no second line of them
   const chips = v.ocr.mode !== "none" && v.ocr.choices.length > 0;
   // switched on and nothing works: no chosen language is on this computer (a chip below downloads it)
@@ -149,7 +95,7 @@ export function DocumentSettings() {
   return (
     <>
       <Row
-        wide
+        long
         label={t("docset.docs")}
         info={t("docset.docs_info")}
         hint={v.docs.locked ? env : v.docs.path && !v.docs.exists ? t("docset.docs_missing") : undefined}
@@ -194,54 +140,6 @@ export function DocumentSettings() {
           </span>
         )}
       </Row>
-      <Row label={t("docset.search")} info={t("docset.search_info")} hint={searchHint}>
-        <Switch
-          label={t("docset.search")}
-          checked={v.search.on}
-          disabled={v.search.locked || save.isPending}
-          onChange={(on) => save.mutate({ semantic: on })}
-        />
-      </Row>
-      {(fetchable || busy || got?.state === "failed") && (
-        <Row
-          label={t("docset.model")}
-          hint={busy ? undefined : t("docset.model_size", { mb: MB(got?.total) })}
-        >
-          {busy && got ? (
-            <span className="docset__progress">
-              <progress
-                aria-label={t("docset.model")}
-                max={got.total || 1}
-                value={got.state === "preparing" ? got.total : got.bytes}
-              />
-              <span className="muted" role="status">
-                {got.state === "preparing"
-                  ? t("docset.search_preparing")
-                  : t("docset.model_progress", { done: MB(got.bytes), total: MB(got.total) })}
-              </span>
-            </span>
-          ) : (
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                isDisabled={download.isPending}
-                onPress={() => download.mutate()}
-              >
-                <Icon name="download" />
-                {t("docset.model_download")}
-              </Button>
-              {(got?.state === "failed" || download.isError) && (
-                <span className="fielderr" role="alert">
-                  {download.isError
-                    ? errorText(download.error, t("region.offline"))
-                    : t("docset.model_failed")}
-                </span>
-              )}
-            </>
-          )}
-        </Row>
-      )}
       <Row label={t("docset.ocr")} info={t("docset.ocr_info")} hint={ocrHint}>
         {v.ocr.locked ? (
           <span>{t(`docset.ocr_${v.ocr.mode === "tesseract" ? "on" : v.ocr.mode}`)}</span>
@@ -250,7 +148,7 @@ export function DocumentSettings() {
             label={t("docset.ocr")}
             value={v.ocr.mode}
             disabled={save.isPending}
-            onChange={(mode) => save.mutate({ ocr: mode as View["ocr"]["mode"] })}
+            onChange={(mode) => save.mutate({ ocr: mode as DocumentView["ocr"]["mode"] })}
           >
             <option value="auto">{t("docset.ocr_auto")}</option>
             <option value="tesseract">{t("docset.ocr_on")}</option>

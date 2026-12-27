@@ -2,9 +2,10 @@
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
 import { SettingsView } from "./SettingsView";
 import { settingsWindow, useSettingsWindow } from "./store";
+import { useTurn } from "./turn";
+import { Up } from "./Up";
 
 export default function SettingsWindow() {
   const { t } = useTranslation();
@@ -18,15 +19,27 @@ export default function SettingsWindow() {
     >
       <Modal className="modal setwin">
         <Dialog className="setwin__in" aria-label={t("settings.title")}>
-          <div className="setwin__bar">
-            <Heading slot="title" className="setwin__title">
-              {t("settings.title")}
-            </Heading>
-            <IconButton icon="cross" label={t("window.close")} onPress={() => settingsWindow.close()} />
-          </div>
-          {section != null && <SettingsView key={section} initial={section} />}
+          {section != null && <Inside key={section} section={section} />}
         </Dialog>
       </Modal>
     </ModalOverlay>
+  );
+}
+
+/** The head and the place asked for: another place asked for starts them anew. */
+function Inside({ section }: { section: string }) {
+  const { t } = useTranslation();
+  const turn = useTurn(section);
+  return (
+    <>
+      <div className="setwin__bar">
+        <Up turn={turn} />
+        <Heading slot="title" className="setwin__title">
+          {t("settings.title")}
+        </Heading>
+        <IconButton icon="cross" label={t("window.close")} onPress={() => settingsWindow.close()} />
+      </div>
+      <SettingsView initial={section} turn={turn} takesFocus />
+    </>
   );
 }

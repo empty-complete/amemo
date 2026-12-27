@@ -259,7 +259,7 @@ test("a pending update opens the update section; a failed one says so", async ()
     name: "Update 0.2.0 available. Open updates",
   });
   await user.click(update);
-  expect(screen.getByTestId("settings")).toHaveTextContent("profile");
+  expect(screen.getByTestId("settings")).toHaveTextContent("updates");
 });
 
 test("a failed update says so", async () => {

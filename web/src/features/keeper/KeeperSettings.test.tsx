@@ -300,6 +300,8 @@ test("в настройках один раздел «Каталист», раз
   expect(await screen.findByRole("heading", { name: "Каталист", level: 2 })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Фоновое связывание" })).toBeNull();
   expect(screen.getAllByRole("button", { name: "Каталист" })).toHaveLength(1);
+  // the switch of the limits in the status bar is about Catalyst's providers: it is here
+  expect(screen.getByRole("switch", { name: "Расход лимитов в строке состояния" })).toBeInTheDocument();
 });
 
 test("опрос чаще во время прохода, подпись причины — по основе кода", () => {

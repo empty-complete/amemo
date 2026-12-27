@@ -115,6 +115,13 @@ export type Spot = { section: SectionId; page?: string; anchor?: string };
 
 export const HOME: Spot = { section: "profile" };
 
+/** What a place gets from the shell: its open page, the row to show, and the way to a page of its own. */
+export interface PageProps {
+  page?: string;
+  anchor?: string;
+  go: (page: string) => void;
+}
+
 /** Where an id leads. An id nobody knows leads to «Профиль». */
 export function resolve(raw: string): Spot {
   const anchored = ANCHORS[raw];
@@ -199,8 +206,8 @@ export const SETTINGS: readonly Setting[] = [
   {
     id: "projects",
     at: "storage",
-    label: "settings.s_projects",
-    words: "привязать папку bind folder .amemo.toml git",
+    label: "crystals.projects_title",
+    words: "папки проектов привязать project folders bind .amemo.toml git",
   },
   { id: "base", at: "storage", label: "nav.base", words: "служебные сведения копии technical details backup" },
   {

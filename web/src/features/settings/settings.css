@@ -1,160 +1,13 @@
-/* Настройки: строки «подпись — значение», как в настройках Obsidian */
+/* Настройки: слева поиск и места, справа открытое место. Сетка самих строк — в rows.css. */
 .settings {
   display: grid;
   gap: var(--s-lg);
-  max-width: 720px;
+  /* the same body as in the window */
+  max-width: 60rem;
 }
-.settings__group {
-  display: grid;
-  border-top: 1px solid var(--separator);
-}
-.settings__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem);
-  gap: var(--s-md);
-  align-items: center;
-  padding: var(--s-sm) 0;
-  font-size: var(--t-label);
-}
-.settings__row > span {
-  display: grid;
-  gap: var(--s-3xs);
-}
-.settings__row .fld {
-  width: 100%;
-}
-.settings__row--flush {
-  padding: 0;
-  min-width: 0;
-}
-/* a wide row is a grid item: without this a long unbreakable line (the id) widens the whole section */
-.settings__wide {
-  min-width: 0;
-}
-.settings__row > .settings__id {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3xs);
-  min-width: 0;
-}
-.settings__id code {
-  flex: 1 1 auto;
-  min-width: 0;
-  text-align: end;
-  overflow-wrap: anywhere;
-  font-size: var(--t-meta);
-}
-/* the id is long, and so is the state of the key with its buttons: the control takes the room the label does not
-   need, on a phone it wraps */
-.settings__row.settings__row--id {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.settings__iderr {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs);
-}
-.settings__note:empty {
-  display: none;
-}
-.settings__adopt {
-  display: grid;
-  gap: var(--s-xs);
-  padding: var(--s-sm) 0;
-}
-.settings__adopt p {
-  margin: 0;
-}
-.settings__confirm {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-  gap: var(--s-xs);
-  font-size: var(--t-label);
-}
-.settings__confirm:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.settings__buttons {
-  display: flex;
-  gap: var(--s-xs);
-  flex-wrap: wrap;
-}
-.settings__name {
-  display: grid;
-  gap: var(--s-3xs);
-}
-/* длинное значение (путь к папке): поле — бо́льшая часть строки, путь виден целиком (M14) */
-.settings__row--wide {
-  grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 2fr);
-}
-/* ячейка поля — сетка (.settings__row > span), и её колонка без этой строки по ширине самого поля (M21) */
-.settings__row--wide > .settings__ctl {
-  grid-template-columns: minmax(0, 1fr);
-}
-.settings__about {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--s-xs) var(--s-lg);
-  margin: 0;
-  font-size: var(--t-label);
-}
-.settings__about dt {
-  color: var(--muted);
-}
-.settings__about dd {
-  margin: 0;
-}
-/* phone: label and a short control (switch, select) share a line; a long control wraps under the label, full width */
-@media (max-width: 40rem) {
-  .settings__row {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .settings__row--flush {
-    padding-block: var(--s-xs);
-  }
-  .settings__row > span:first-child {
-    flex: 999 1 8rem;
-  }
-  .settings__row > .settings__ctl {
-    flex: 1 1 auto;
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: end;
-  }
-  .settings__row > .settings__ctl:has(input.fld),
-  .settings__row > .settings__id {
-    flex-basis: 100%;
-  }
-  /* a field on its own line starts at the left edge and takes the full width, as the other rows (the name) */
-  /* (the cell is a grid: .settings__row > span) */
-  .settings__row > .settings__ctl:has(input.fld) {
-    justify-items: stretch;
-  }
-  .settings__row > .settings__ctl:has(input.fld) > :first-child {
-    width: 100%;
-    min-width: 0;
-  }
-  .settings__row > .settings__id code {
-    text-align: start;
-  }
-  /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
-  .setview__body .cryrow__acts {
-    flex-shrink: 1;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-}
-
-/* разделы настроек, как в Obsidian: слева поиск и разделы, справа строки */
 .setview {
   display: grid;
-  /* wide enough for «Документы и поиск» on one line beside the padding and the scrollbar */
-  grid-template-columns: 15.5rem minmax(0, 1fr);
+  grid-template-columns: 13rem minmax(0, 1fr);
   gap: var(--s-lg);
   min-height: 0;
 }
@@ -163,7 +16,10 @@
   align-content: start;
   gap: var(--s-sm);
 }
-.setview__nav ul {
+.setview__menu {
+  position: relative;
+}
+.setview__menu ul {
   display: grid;
   gap: var(--s-3xs);
   margin: 0;
@@ -171,6 +27,7 @@
   list-style: none;
 }
 .setview__sec {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--s-xs);
@@ -182,49 +39,136 @@
   color: var(--ink-2);
   font: inherit;
   font-size: var(--t-label);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
+}
+.setview__sec > span {
+  flex: 1;
+  min-width: 0;
 }
 .setview__sec svg {
   color: var(--muted);
 }
+.setview__chev {
+  display: none;
+}
 @media (hover: hover) {
-  .setview__sec:hover {
+  .setview__sec:not([aria-current]):hover {
     background: var(--surface-secondary);
   }
 }
 .setview__sec[aria-current="page"] {
-  background: var(--select);
   color: var(--foreground);
   font-weight: 500;
 }
+/* the mark of the open place slides to the new one (SelectionPill sets its place and size) */
+.setview__menu > .setview__mark {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border-radius: 8px;
+  background: var(--select);
+  pointer-events: none;
+}
+.setview__menu > .setview__mark[data-ready] {
+  transition-property: transform, width, height;
+  transition-duration: 420ms;
+  transition-timing-function: var(--sp-move, var(--ease));
+}
 .setview__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: var(--s-lg);
   min-width: 0;
+  /* the rows fold by the width of this column */
+  container: settings / inline-size;
 }
-.settings__group h2 {
+.settings__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings__group > h2 {
   margin: 0 0 var(--s-xs);
   font-size: var(--t-section);
   font-weight: 600;
 }
-.settings__ctl {
-  display: flex;
-  justify-content: flex-end;
+/* the heading takes the focus of a new place, it is not a control */
+.settings__group > h2:focus {
+  outline: none;
+}
+.settings__group > h2 + .setgroup {
+  margin-top: 0;
+}
+/* another place comes from below, the page of a row from the right, the way back from the left; the old one goes at
+   once. «Уменьшить движение» снимает это общим правилом app.css */
+.setview__page[data-way] {
+  animation:
+    set-in 140ms var(--ease),
+    set-shift 300ms var(--sp-size, var(--ease));
+}
+.setview__page[data-way="deeper"] {
+  --set-from: 8px 0;
+}
+.setview__page[data-way="back"] {
+  --set-from: -8px 0;
+}
+@keyframes set-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes set-shift {
+  from {
+    translate: var(--set-from, 0 8px);
+  }
+}
+/* the way back over the heading of a page */
+.setpage__back {
+  display: inline-flex;
   align-items: center;
+  justify-self: start;
+  gap: var(--s-2xs);
+  margin: 0 0 var(--s-xs) calc(-1 * var(--s-xs));
+  padding: var(--s-2xs) var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-label);
+  cursor: pointer;
+}
+.setpage__back:hover {
+  background: var(--surface-secondary);
+  color: var(--foreground);
+}
+/* the way back to the list of places: only a phone has it */
+.setview__up {
+  display: none;
+}
+.setview__page .kindspage {
+  max-width: none;
+}
+/* подзаголовок внутри места (Каталист) */
+.settings__sub {
+  margin: 0 0 var(--s-sm);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.settings__note:empty {
+  display: none;
+}
+.settings__leave > .button {
+  min-width: var(--set-btn);
+  height: var(--set-h);
+}
+.settings__buttons {
+  display: flex;
   gap: var(--s-xs);
+  flex-wrap: wrap;
 }
-.settings__wide {
-  padding: var(--s-sm) 0;
-}
-/* один разделитель между строками раздела, без линии после последней */
-.settings__group > :is(.settings__row, .settings__wide) + :is(.settings__row, .settings__wide),
-.settings__group > div > .settings__row ~ .settings__row {
-  border-top: 1px solid var(--separator);
-}
-.settings__leave {
-  margin-top: var(--s-sm);
+.settings__name {
+  display: grid;
+  gap: var(--s-3xs);
 }
 .settings__keys {
   width: 100%;
@@ -269,7 +213,7 @@
   text-align: center;
 }
 
-/* окно настроек: крупное, разделы слева, прокрутка справа */
+/* окно настроек: крупное, места слева, прокрутка справа */
 .modal-overlay.settings-backdrop {
   background: rgb(0 0 0 / 52%);
 }
@@ -312,110 +256,86 @@
   scrollbar-gutter: stable;
   padding: var(--s-lg);
 }
-.setwin .settings__group {
-  border-top: 0;
-}
-.setwin .settings__row {
-  min-height: 4.25rem;
-}
+/* a phone: the list of places, then the place; «‹ Настройки» stands for the title */
 @media (max-width: 40rem) {
-  .setview {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .setview,
   .setwin .setview {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .setview:not([data-menu]) .setview__nav,
+  .setview[data-menu]:not([data-find]) .setview__body,
+  .setview[data-find] .setview__menu,
+  .setview__mark {
+    display: none;
+  }
+  .setview[data-find] {
     grid-template-rows: auto minmax(0, 1fr);
   }
   .setwin .setview__nav {
     min-width: 0;
     border-inline-end: 0;
-    border-block-end: 1px solid var(--separator);
-    padding: var(--s-sm);
-  }
-  /* a strip that scrolls, in the window and on the page /settings: fades only on the sides with more sections
-     (data-start, data-end from SettingsView) */
-  .setview__nav ul {
-    --fs: #000;
-    --fe: #000;
-    display: flex;
-    overflow-x: auto;
-    scrollbar-width: none;
-    mask-image: linear-gradient(90deg, var(--fs), #000 3.5rem calc(100% - 3.5rem), var(--fe));
-  }
-  .setview__nav ul[data-start] {
-    --fs: transparent;
-  }
-  .setview__nav ul[data-end] {
-    --fe: transparent;
-  }
-  .setview__sec {
-    white-space: nowrap;
+    background: none;
   }
   .setwin .setview__body {
     padding: var(--s-md);
   }
-}
-
-/* список внутри раздела (виды записей): строки-ссылки с одним разделителем между ними */
-.settings__list {
-  display: grid;
-  margin: 0 0 var(--s-sm);
-  padding: 0;
-  list-style: none;
-}
-.settings__list > li + li {
-  border-top: 1px solid var(--separator);
-}
-.settings__item {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  padding: var(--s-sm) 0;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  text-decoration: none;
-}
-.settings__item > span:first-child {
-  flex: 1;
-  min-width: 0;
-}
-.settings__item svg {
-  color: var(--muted);
-}
-.settings__item:hover > span:first-child {
-  text-decoration: underline;
-}
-.settings__item:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-/* подзаголовок внутри раздела (Кристалл: «О кристалле», «Импорт и экспорт») */
-.settings__sub {
-  margin: 0 0 var(--s-sm);
-  font-size: var(--t-label);
-  font-weight: 600;
-}
-/* страница внутри раздела («Мои виды» в «Видах атомов»): возврат над заголовком */
-.setpage__back {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: var(--s-2xs);
-  margin: 0 0 var(--s-xs) calc(-1 * var(--s-xs));
-  padding: var(--s-2xs) var(--s-xs);
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.setpage__back:hover {
-  background: var(--surface-secondary);
-  color: var(--foreground);
-}
-.setpage .kindspage {
-  max-width: none;
+  .setview__nav .fld {
+    height: var(--set-h);
+  }
+  .setview__menu ul {
+    gap: 0;
+  }
+  .setview__sec {
+    min-height: 3rem;
+    padding-inline: 0;
+    border-radius: 0;
+    color: var(--foreground);
+  }
+  .setview__sec[aria-current="page"] {
+    font-weight: inherit;
+  }
+  .setview__menu li + li {
+    border-top: 1px solid var(--separator);
+  }
+  .setview__chev {
+    display: block;
+  }
+  .setview__up {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2xs);
+    min-height: var(--set-h);
+    margin-inline-start: calc(-1 * var(--s-2xs));
+    padding: 0 var(--s-xs) 0 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--foreground);
+    font: inherit;
+    font-size: var(--t-section);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .setwin__bar > .setview__up ~ .setwin__title,
+  .settings__head > .setview__up ~ h1 {
+    display: none;
+  }
+  .setview__page[data-way="beside"] {
+    --set-from: 8px 0;
+  }
+  .setview[data-back] .setview__nav {
+    --set-from: -8px 0;
+    animation:
+      set-in 140ms var(--ease),
+      set-shift 300ms var(--sp-size, var(--ease));
+  }
+  /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
+  .setview__body .cryrow__acts {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
 }
 
 /* «Проекты»: привязать папку к кристаллу и отвязать её (ProjectsBlock) */
@@ -451,12 +371,7 @@
 .projbind__status:empty {
   display: none;
 }
-/* «Теги» (TagsSection): the crystal rows; a long tag wraps and keeps its count and pencil on the right */
-.tags-set .cryrow__name {
-  max-width: none;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
+/* «Теги» (TagsSection) */
 .tags-set__head {
   --pad: 0px;
   position: sticky;
@@ -467,6 +382,10 @@
   padding: var(--s-xs) 0;
   border-bottom: 1px solid var(--separator);
   background: var(--background);
+}
+.tags-set__head .fld,
+.setitem .fld {
+  height: var(--set-h);
 }
 /* in the window the pane scrolls inside its padding: the head sticks to the pane's edge and its colour fills the
    padding above it, so no row shows through there */
@@ -479,14 +398,6 @@
   .setwin .tags-set__head {
     --pad: var(--s-md);
   }
-}
-/* a tag row has only a count and a pencil: they stay on the right of a wrapped name, on a phone too */
-.tags-set .cryrow:not(.cryrow--edit) {
-  flex-wrap: nowrap;
-}
-.tags-set .cryrow:not(.cryrow--edit) .cryrow__acts {
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
 }
 .tags-set__outcome {
   display: grid;
@@ -505,12 +416,7 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.tags-set__busy {
-  display: inline-grid;
-  place-items: center;
-}
 
-/* «Документы и поиск»: режим распознавания и языки — одной строкой, с переносом на узком экране */
 /* «Скачать» модель поиска: полоса и сколько скачано */
 .docset__progress {
   display: grid;

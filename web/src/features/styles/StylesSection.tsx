@@ -1,5 +1,6 @@
-// Settings → «Стили» (literature 8.7, lit-25), like Zotero's style manager: the table, «Из файла», «Вернуть
-// исходные», «Ещё стили», and one quiet line under it that the CC BY-SA licence of the CSL styles asks for.
+// Settings → «Документы» → «Библиография» (literature 8.7, lit-25), like Zotero's style manager: the table, «Из
+// файла», «Вернуть исходные», «Ещё стили», and one quiet line under it that the CC BY-SA licence of the CSL styles
+// asks for.
 // «Убрать» takes the row at once; «Стиль убран.» with «Вернуть» stays until the next change.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

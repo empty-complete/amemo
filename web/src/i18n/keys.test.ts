@@ -20,8 +20,12 @@ import reviewEn from "../features/review/i18n/en.json";
 import reviewRu from "../features/review/i18n/ru.json";
 import settingsEn from "../features/settings/i18n/en.json";
 import settingsRu from "../features/settings/i18n/ru.json";
+import speechEn from "../features/speech/i18n/en.json";
+import speechRu from "../features/speech/i18n/ru.json";
 import stylesEn from "../features/styles/i18n/en.json";
 import stylesRu from "../features/styles/i18n/ru.json";
+import updatesEn from "../features/updates/i18n/en.json";
+import updatesRu from "../features/updates/i18n/ru.json";
 import zoteroEn from "../features/zotero/i18n/en.json";
 import zoteroRu from "../features/zotero/i18n/ru.json";
 import en from "./en.json";
@@ -45,6 +49,8 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(zoteroEn).sort()).toEqual(flat(zoteroRu).sort());
   expect(flat(liveEn).sort()).toEqual(flat(liveRu).sort());
   expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
+  expect(flat(speechEn).sort()).toEqual(flat(speechRu).sort());
+  expect(flat(updatesEn).sort()).toEqual(flat(updatesRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -59,6 +65,8 @@ test("ru и en имеют одинаковые ключи", () => {
     aboutEn,
     zoteroEn,
     refsEn,
+    speechEn,
+    updatesEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });

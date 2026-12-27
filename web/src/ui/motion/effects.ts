@@ -1,4 +1,4 @@
-// Effects setting (Settings → Оформление → «Эффекты») and the conditions every effect checks before it runs.
+// Effects setting (Settings → «Общие» → «Эффекты») and the conditions every effect checks before it runs.
 // «all»: every effect; «calm»: no save wave and no glass, the voice ring and the thinking orbs stay; «off»: only
 // the static forms. With no choice saved, the system's "reduce motion" selects «calm».
 import { useSyncExternalStore } from "react";

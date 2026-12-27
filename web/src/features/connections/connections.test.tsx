@@ -557,7 +557,7 @@ test("мастер: то, что подключит «Принять», идёт
   expect(order).toEqual([...order].sort().reverse());
 });
 
-test("«Облачные чаты» — один блок в «Подключениях»: доступ и «Подключить чат» здесь", async () => {
+test("«Облачные чаты» — один блок в «Приложениях»: доступ и «Подключить чат» здесь", async () => {
   server.use(
     http.get("/api/v1/cloud-access", () =>
       HttpResponse.json({
@@ -957,5 +957,5 @@ for (const [name, was, cloud, now, before, after] of [
 }
 
 test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
-  expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close the access in Connections.");
+  expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close the access in Apps.");
 });
