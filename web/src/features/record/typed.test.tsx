@@ -352,6 +352,14 @@ test("a copy and the talk take the typed text, as words that no revision holds y
   await waitFor(async () => expect(await navigator.clipboard.readText()).toContain("Хомуты затянуты."));
 });
 
+test("the versions say that a text is not saved, and lead back to its editor", async () => {
+  service();
+  leave(HELD);
+  const { user } = await openPage(`/atom/${N1}?view=versions`);
+  await press(user, "Продолжить", await line("Видно только вам"));
+  expect(await title()).toHaveValue(TYPED);
+});
+
 test("a card opens as a note while a text typed over it waits", async () => {
   const card = { kind: "document", label: { ru: "Отчёт" }, bib: { type: "report", title: "Отчёт" } };
   service({ sources: [], about: [] }, [card]);
