@@ -126,8 +126,8 @@ export async function renderMath(latex: string, display: boolean) {
   );
 }
 
-function clean(html: string) {
-  return DOMPurify.sanitize(html, {
+function clean(html: string): DocumentFragment {
+  const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     ADD_TAGS: MATHML,
     ADD_ATTR: [
@@ -147,4 +147,6 @@ function clean(html: string) {
       "scriptlevel",
     ],
   });
+  // no fragment at all: the sanitizer found nothing it could read
+  return fragment ?? document.createDocumentFragment();
 }

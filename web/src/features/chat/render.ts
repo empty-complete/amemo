@@ -127,10 +127,12 @@ function marks(root: DocumentFragment, terms: Term[]) {
 /** Очищенный фрагмент ответа с плашками записей и пометками слов. */
 export function renderAnswer(text: string, o: Options): DocumentFragment {
   const html = parser().render(text.replace(GROUP, ""));
-  const frag = DOMPurify.sanitize(html, {
+  // no fragment at all: the sanitizer found nothing it could read
+  const clean = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     FORBID_TAGS: ["style", "form", "input"],
   });
+  const frag = clean ?? document.createDocumentFragment();
   for (const a of frag.querySelectorAll<HTMLAnchorElement>("a[href]")) {
     a.target = "_blank";
     a.rel = "noopener noreferrer";
