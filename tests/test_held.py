@@ -358,6 +358,45 @@ def test_a_drop_that_was_not_looked_for_everywhere_says_so_and_its_bytes_are_hel
     assert everywhere["state"] == "no_place" and "cut" not in everywhere
 
 
+def _backup_file(folder, data):
+    """data as an autobackup keeps it: <own folder>/files/<two letters>/<sha256>."""
+    name = hashlib.sha256(data).hexdigest()
+    file = folder / "amemo-DESKTOP-3f9a1c07" / "files" / name[:2] / name
+    file.parent.mkdir(parents=True)
+    file.write_bytes(data)
+    return file
+
+
+def test_a_file_of_a_backup_is_never_a_place_of_a_document(tmp_path, monkeypatch):
+    """The rotation of a backup deletes its files (a20): the last copy of the person's bytes would go with them."""
+    from amemo import held
+
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    monkeypatch.setattr(places, "DOCS_ROOTS", [tmp_path])
+    data = _pdf("a")
+    kept = _backup_file(tmp_path / "Бэкапы", data)
+    wanted = [("sha256:" + hashlib.sha256(data).hexdigest(), kept.name, len(data))]
+    for folder in (tmp_path, kept.parents[2], kept.parent):         # also when the walk begins inside the backup
+        assert held._search_all([folder], wanted, limit=100) == {}
+    assert not places.counts(kept) and not places.counter()(str(kept))
+    own = tmp_path / "amemo-notes" / "a.pdf"                        # an ordinary folder with a name of that kind
+    own.parent.mkdir()
+    own.write_bytes(data)
+    assert held._search_all([tmp_path], wanted, limit=100) == {wanted[0][0]: own}
+    assert places.counts(own) and places.counter()(str(own))
+
+
+def test_bytes_dropped_into_the_window_stay_held_when_only_a_backup_has_them(serve, pg, tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    _backup_file(tmp_path / "docs", _pdf("a"))
+    client = _client(serve, tmp_path)
+    assert _drop(client, "а.pdf", _pdf("a"))["state"] == "no_place" and len(_held_files(tmp_path)) == 1
+    asked = client.post("/api/v1/documents/find", json={"paths": [str(tmp_path / "docs")]}).json()
+    assert asked["bound"] == 0 and len(_held_files(tmp_path)) == 1
+    assert pg.execute("SELECT count(*) FROM object_place").fetchone()[0] == 0
+
+
 def test_a_document_picked_in_a_temporary_folder_is_held_and_let_go_when_it_has_a_place(
         serve, pg, tmp_path, monkeypatch):
     """no-path-4: a path inside a temporary folder is noted and its bytes are held all the same («Без места»);

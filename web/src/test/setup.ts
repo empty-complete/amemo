@@ -39,6 +39,7 @@ if (typeof document !== "undefined") {
   await loadLocale("en"); // a test may switch the language with changeLanguage alone
 }
 
+import { autobackupMock } from "../mocks/autobackup";
 import { careMock } from "../mocks/care";
 import { checkResponse } from "../mocks/contract";
 import { resetRuns } from "../mocks/crystals";
@@ -73,6 +74,7 @@ afterEach(async () => {
   resetDocuments();
   resetSpeech();
   careMock.reset();
+  autobackupMock.reset();
   writeLog.length = 0;
   deviceDrafts.clear();
   expect(errors, "ответы моков не по контракту").toEqual([]);

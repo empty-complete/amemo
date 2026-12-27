@@ -4423,6 +4423,30 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["name", "created_at", "outside_files", "carried", "missing"], "properties": {"name": {"type": "string"}, "created_at": {"type": "string"}, "outside_files": {"type": "integer"}, "carried": {"type": "integer"}, "missing": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /autobackup:
+    get:
+      summary: "The autobackup: the switch, the folder, how often, how many, the last copy and the state; only the person of a personal service"
+      operationId: getAutobackup
+      tags: [maintenance]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Autobackup" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      summary: "Any of the four settings of the autobackup. A folder is tried first, up to 20 s; a refusal changes nothing: 409 path, no_folder, no_right, folder_taken, away, folder_needed"
+      operationId: putAutobackup
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "minProperties": 1, "properties": {"on": {"type": "boolean"}, "folder": {"type": "string"}, "every": {"type": "string", "enum": ["day", "week", "month"]}, "keep": {"type": "integer", "enum": [3, 5, 10, 30]}}}}}}
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Autobackup" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /autobackup/run:
+    post:
+      summary: "«Сделать сейчас», also with the switch off; a copy that is being made already is the same answer; 409 folder_needed"
+      operationId: runAutobackup
+      tags: [maintenance]
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/Autobackup" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /backups:
     get:
       tags: [base]
@@ -12043,6 +12067,8 @@ components:
         created_at: { type: [string, "null"], format: date-time, description: "null — время не прочесть ни из манифеста, ни из имени" }
         size: { type: integer, description: "Only for a dump: a snapshot is a folder" }
         kind: { type: string, description: "dump (amemo backup create) or snapshot (amemo backup create --snapshot)" }
+
+    Autobackup: {"type": "object", "additionalProperties": false, "required": ["on", "folder", "every", "keep", "last", "state", "reason", "name"], "properties": {"on": {"type": "boolean"}, "folder": {"type": ["string", "null"], "description": "As the person typed it; for a folder amemo-… of a backup the one it lies in"}, "every": {"type": "string", "enum": ["day", "week", "month"]}, "keep": {"type": "integer", "enum": [3, 5, 10, 30]}, "last": {"type": ["string", "null"], "format": "date-time", "description": "The last copy that is whole"}, "state": {"type": "string", "enum": ["idle", "running", "failed"]}, "reason": {"type": ["string", "null"], "enum": ["away", "full", "no_right", "check", "full_here", "store", "database", "no_tool", "not_written", null], "description": "Only with failed"}, "name": {"type": ["string", "null"], "description": "The damaged document, only with store"}}}
 
     MaintenanceExecutor:
       type: object

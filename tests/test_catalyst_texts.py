@@ -18,10 +18,12 @@ STATES = {"executor_failed", "busy", "waiting_budget", "waiting_user", "unconfir
 
 # modules a Catalyst route reaches outside the Catalyst folders (the memory routes write through agents.memory)
 REACHED = ("agents/memory.py",)
-# routes of documents raise the same Refused, but their screens read error.code of the app (test_refusal_texts.py)
+# routes of documents and of the backup raise the same Refused, but their screens read error.code of the app
+# (test_refusal_texts.py)
 APP_TEXTS = ("http_add.py", "http_cards.py", "http_card_files.py", "document_list.py", "cards_fill.py",
              "card_proposals.py", "http_copies.py", "http_held.py", "http_lookup.py", "http_page_text.py",
-             "http_requests.py", "http_zotero.py", "http_fill.py", "document_tool.py", "file_requests.py")
+             "http_requests.py", "http_zotero.py", "http_fill.py", "document_tool.py", "file_requests.py",
+             "autobackup.py")
 CODE = re.compile(r"[a-z]+(?:_[a-z]+)*")
 
 

@@ -225,6 +225,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # копии в настройках и бэкап с файлами (lit-10b): счёт, «Убрать копии», «Сделать бэкап» с экрана
     ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
     ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,
+    # автобэкап (a20): папка этого компьютера; на сервере команды нет
+    ("GET", f"{V}/autobackup"): OWN, ("PUT", f"{V}/autobackup"): OWN, ("POST", f"{V}/autobackup/run"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
     ("POST", f"{V}/documents/fill"): OWN,
     # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет

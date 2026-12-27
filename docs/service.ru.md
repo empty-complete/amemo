@@ -215,6 +215,10 @@ docker compose --profile web up -d --wait amemo-web   # то же с веб-UI �
   `docker compose restart` новый `.env` не читает.
 - **Тома.** `amemo-pg` (база), `amemo-objects` (хранилище файлов), `amemo-state` (подборки, журнал запросов, токены,
   модели), `amemo-backups` (`docker compose exec amemo amemo backup create`; в образе есть клиент PostgreSQL 18).
+- **Автобэкап** видит только то, что подключено в контейнер. Подключите папку этой машины: `/mnt/nas/amemo:/backup` в
+  `volumes` службы. Затем выберите `/backup` в «Настройки → Кристаллы». Чтобы восстановить, пересоздайте базу, как в
+  пункте «Откат», подключите пустой том вместо `amemo-objects` и выполните
+  `docker compose run --rm amemo amemo backup restore /backup`.
 - **Документы.** `AMEMO_DOCS_DIR` подключает вашу папку документов только для чтения. Поэтому добавить файл через
   веб-UI в этой установке нельзя: кладите файлы в эту папку сами.
 - **Живость.** Образ и compose проверяют `/health`; `docker compose up --wait` ждёт его.

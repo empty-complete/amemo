@@ -136,6 +136,11 @@ restore FILE` restores into an empty database; `--objects DIR` puts the snapshot
 `AMEMO_DATA`. A backup needs the PostgreSQL 18 client (`pg_dump`, `pg_restore`, `psql`) in `PATH`, in the folder
 `AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
 
+**Auto backup** (Settings → Crystals) makes a folder `amemo-…` in the folder you chose. Its copies share the files, so
+keep it whole. To restore, stop the service, create an empty database, put it as `dsn` and a new empty folder as `data`
+into `amemo.toml` and run `amemo backup restore FOLDER` with the folder you chose: the newest whole copy comes back,
+the database and the files. The `.json` of an older copy instead of the folder restores that one.
+
 ## Settings and environment
 
 Each setting can be a key in `amemo.toml` or a variable. The variable is stronger than the file.

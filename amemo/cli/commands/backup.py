@@ -4,13 +4,16 @@
 или PATH). create — дамп с манифестом и ротацией (--snapshot — полный снимок с копией хранилища AMEMO_DATA); у модели
 create — без ротации: --keep и удаление старых копий — только человек. restore — только человек и только в пустую
 базу (и пустую папку объектов у снимка). verify — пробное восстановление во временную базу того же сервера, рабочая
-база не меняется. list — то же, что GET /backups.
+база не меняется. list — то же, что GET /backups. restore и verify берут и копию автобэкапа (amemo/autobackup.py): её
+список или папку, тогда — последнюю целую копию.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 from . import add, group
+
+SOURCE = "dump manifest (.json), snapshot directory or folder of the auto backup"
 
 
 def register(sub, shared) -> None:
@@ -22,10 +25,10 @@ def register(sub, shared) -> None:
     p.add_argument("--keep", type=int, help="number of recent dumps to keep (default 14 for a person)")
     add(inner, shared, "list", "List available database dumps.", run_list)
     p = add(inner, shared, "restore", "Restore into the empty database specified by AMEMO_DSN.", run_restore)
-    p.add_argument("source", metavar="SOURCE", help="dump manifest (.json) or snapshot directory")
+    p.add_argument("source", metavar="SOURCE", help=SOURCE)
     p.add_argument("--objects", metavar="DIR", help="restore the snapshot's object store here (default AMEMO_DATA)")
     p = add(inner, shared, "verify", "Test a restore and search in a temporary database.", run_verify)
-    p.add_argument("source", metavar="SOURCE", help="dump manifest (.json) or snapshot directory")
+    p.add_argument("source", metavar="SOURCE", help=SOURCE)
 
 
 def _person_only(ctx, what: str) -> None:
@@ -82,6 +85,11 @@ def _files_line(objects: dict | None) -> str:
     return line
 
 
+def _copy_line(done: dict) -> str:
+    """Из папки автобэкапа берётся последняя целая копия: какая — человеку видно."""
+    return f"\nThe copy: {done['copy']}" if done.get("copy") else ""
+
+
 def run_list(ctx, args) -> int:
     from ... import api
 
@@ -102,10 +110,10 @@ def run_restore(ctx, args) -> int:
 
     _person_only(ctx, "restores a crystal from a copy")
     source = Path(args.source)
-    objects = Path(args.objects) if args.objects else (ctx.settings.data if source.is_dir() else None)
+    objects = Path(args.objects) if args.objects else (ctx.settings.data if backup.whole(source) else None)
     done = backup.restore(source, ctx.dsn(), objects_root=objects, held=ctx.settings.state)
     ctx.emit(done, lambda d: f"Restored database {d['base_id']} (migrations: {len(d['migrations'])})."
-             + _files_line(d.get("objects")))
+             + _copy_line(d) + _files_line(d.get("objects")))
     team = done.get("team")
     if team is not None:                      # сервер команды: состав и роли — на момент копии
         ctx.note(f"Team server: every device token is revoked. Members and roles are as of the copy "
@@ -122,5 +130,6 @@ def run_verify(ctx, args) -> int:
 
     done = backup.verify(Path(args.source), ctx.dsn(), provider=None)
     ctx.emit(done, lambda d: f"Backup verified: restored database {d['base_id']} "
-                             f"({'search found the probe atom' if d['search']['found'] else 'no search probe'}).")
+                             f"({'search found the probe atom' if d['search']['found'] else 'no search probe'})."
+             + _copy_line(d))
     return 0

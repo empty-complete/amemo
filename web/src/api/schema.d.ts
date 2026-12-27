@@ -4201,6 +4201,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/autobackup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The autobackup: the switch, the folder, how often, how many, the last copy and the state; only the person of a personal service */
+        get: operations["getAutobackup"];
+        /** Any of the four settings of the autobackup. A folder is tried first, up to 20 s; a refusal changes nothing: 409 path, no_folder, no_right, folder_taken, away, folder_needed */
+        put: operations["putAutobackup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/autobackup/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Сделать сейчас», also with the switch off; a copy that is being made already is the same answer; 409 folder_needed */
+        post: operations["runAutobackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backups": {
         parameters: {
             query?: never;
@@ -12006,6 +12041,29 @@ export interface components {
             size?: number;
             /** @description dump (amemo backup create) or snapshot (amemo backup create --snapshot) */
             kind?: string;
+        };
+        Autobackup: {
+            on: boolean;
+            /** @description As the person typed it; for a folder amemo-… of a backup the one it lies in */
+            folder: string | null;
+            /** @enum {string} */
+            every: "day" | "week" | "month";
+            /** @enum {integer} */
+            keep: 3 | 5 | 10 | 30;
+            /**
+             * Format: date-time
+             * @description The last copy that is whole
+             */
+            last: string | null;
+            /** @enum {string} */
+            state: "idle" | "running" | "failed";
+            /**
+             * @description Only with failed
+             * @enum {string|null}
+             */
+            reason: "away" | "full" | "no_right" | "check" | "full_here" | "store" | "database" | "no_tool" | "not_written" | null;
+            /** @description The damaged document, only with store */
+            name: string | null;
         };
         MaintenanceExecutor: {
             /** @description claude-code | codex | codex-api | opencode */
@@ -22037,6 +22095,80 @@ export interface operations {
                         carried: number;
                         missing: number;
                     };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAutobackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Autobackup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putAutobackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    on?: boolean;
+                    folder?: string;
+                    /** @enum {string} */
+                    every?: "day" | "week" | "month";
+                    /** @enum {integer} */
+                    keep?: 3 | 5 | 10 | 30;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Autobackup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    runAutobackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Autobackup"];
                 };
             };
             default: components["responses"]["Problem"];

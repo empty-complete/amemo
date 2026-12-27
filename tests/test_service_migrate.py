@@ -1260,7 +1260,9 @@ def test_a_run_that_ends_while_it_is_read_is_never_interrupted(tmp_path):
     meta = {"id": run_id, "owner": "o", "state": "running", "crystal": {"id": "c", "name": "c"},
             "started_at": 0.0}
     runs._save(run_id, meta)
+    assert not runs.busy()
     runs.threads[run_id] = object()
+    assert runs.busy()                                       # the autobackup waits for it
     read = runs._read
 
     def read_then_finish(rid):
@@ -1270,6 +1272,6 @@ def test_a_run_that_ends_while_it_is_read_is_never_interrupted(tmp_path):
         return seen
 
     runs._read = read_then_finish
-    assert runs.get(run_id, owner="o")["state"] == "running"
+    assert runs.get(run_id, owner="o")["state"] == "running" and not runs.busy()
     runs._read = read
     assert runs.get(run_id, owner="o")["state"] == "done"

@@ -217,6 +217,10 @@ docker compose --profile web up -d --wait amemo-web   # the same with the web UI
   `docker compose restart` does not read the new `.env`.
 - **Volumes.** `amemo-pg` (database), `amemo-objects` (file store), `amemo-state` (bundles, query log, tokens, models),
   `amemo-backups` (`docker compose exec amemo amemo backup create`; the image has the PostgreSQL 18 client).
+- **Auto backup** sees only what is mounted into the container. Mount a folder of the host: `/mnt/nas/amemo:/backup` in
+  `volumes` of the service. Then choose `/backup` in Settings → Crystals. To restore, empty the database as in
+  **Rollback**, connect an empty volume in place of `amemo-objects` and run
+  `docker compose run --rm amemo amemo backup restore /backup`.
 - **Documents.** `AMEMO_DOCS_DIR` mounts your documents folder read-only. So files cannot be added through the web UI
   in this setup: put them into this folder yourself.
 - **Health.** Both the image and compose check `/health`; `docker compose up --wait` waits for it.

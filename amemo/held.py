@@ -148,12 +148,15 @@ PAUSE = 200                   # записей папки между пауза�
 
 def _files(folders: list[Path], sizes, *, limit: int, cut: list) -> Iterator[tuple[Path, int] | None]:
     """(файл, размер) — файлы папок с размером из sizes; None — место для паузы. limit — записей одной папки: дальше
-    её подпапки не читаются, и это отмечается в cut (True)."""
+    её подпапки не читаются, и это отмечается в cut (True). Папки автобэкапа не читаются (places.in_backup): файл
+    бэкапа стал бы местом документа, придержанные байты ушли бы, а ротация удалила бы и его."""
     walked: set[str] = set()
     for folder in folders:
+        if places.in_backup(folder):
+            continue
         seen = 0
         for here, dirs, files in os.walk(folder):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not places.in_backup(d)]
             key = os.path.normcase(here)
             if key in walked:                    # a folder inside one of the former
                 continue
