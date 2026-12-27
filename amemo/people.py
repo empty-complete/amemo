@@ -1354,6 +1354,20 @@ def _new_version(conn, state, uid: str, name: str | None, opener, text: dict, wa
     return pair, envelope, fields
 
 
+def key_after_restore(conn: psycopg.Connection, state, uid: str) -> None:
+    """«Готово» первого шага после запуска из бэкапа (card_step.restored): ключа копия не несёт, и нажатие делает
+    новый. Прежний id — «Раньше», текст его визитки ждёт подписи в черновике. В остальное время не делает ничего."""
+    from . import card_step, keyfile
+
+    if not card_step.restored(state) or keyfile.settle(conn, state, uuid.UUID(uid))["state"] != "missing":
+        return
+    draft = _draft(conn, uid)
+    text = _draft_text(conn, _own_id(conn), draft)
+    conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
+    conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb({**draft, **text}), uid))
+    keyfile.renew(conn, state, uuid.UUID(uid))
+
+
 def sign(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None, *,
          today: date | None = None) -> dict:
     """«Готово» без «Показать»: своя визитка подписана черновиком и лежит только здесь (HIDDEN). Кристаллов не

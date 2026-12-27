@@ -444,6 +444,38 @@ def test_the_card_is_signed_through_the_service_with_a_window_of_its_own(start, 
     assert start().post(f"{V1}{path}", json={"window": w}).status_code == 403
 
 
+@pytest.mark.parametrize("shown", [False, True])
+def test_done_after_a_restore_makes_a_new_key_and_loses_no_id(start, kb, shown):
+    """Копия приходит без ключа: шаг — как у всех, одно «Готово» делает новый. Прежний id — «Раньше», текст визитки тот
+    же — и когда прежнюю уже показали. Файл ключа просто пропал — шага нет."""
+    import contract
+    from amemo import card_step, keyfile
+    from test_keyfile import window
+    from test_service_write import V1
+    person = start(person=True)
+    state = person.app.state.settings.state
+
+    def me() -> dict:
+        return contract.check(person.get(f"{V1}/identity"), "/identity", "get")
+
+    def done() -> tuple:
+        signed = person.post(f"{V1}/people/me/sign", json={"window": window(person, "card")})
+        return _text(contract.check(signed, "/people/me/sign", "post")["card"])
+    assert person.put(f"{V1}/people/me", json={"about": "Лаборатория", "link": "@anna"}).status_code == 200
+    text, was = done(), me()["id"]
+    if shown:
+        people.reveal(kb, was)
+    kb.execute("UPDATE people_note SET draft = NULL")                     # текст — только на прежней визитке
+    (keyfile.folder(state) / keyfile.NAME).unlink()
+    assert me()["card_step"] == "passed"
+    card_step.mark_restored(state)
+    assert me()["card_step"] == "due"
+    assert done() == text == ("Лаборатория", None, "@anna")
+    now = me()
+    assert (now["card_step"], now["key"]["state"]) == ("passed", "open")
+    assert now["id"] != was and [w["id"] for w in now["was"]] == [was]
+
+
 def test_the_signature_is_checked_again_for_the_page_of_one_person(start, kb):
     """«Подпись верна» — ответ проверки при этом запросе: подпись в базе испорчена — verified ложно. В списке людей
     подписей нет."""
@@ -483,6 +515,17 @@ def test_the_first_step_comes_where_a_key_can_be_made_and_bars_nobody(tmp_path, 
     assert now("no_work", "none") == ["passed", "due"]                    # новая версия спрашивает ещё раз
     (tmp_path / card_step.FILE).write_text('{"card": 999}\n', encoding="utf-8")   # тесты и съёмка экранов
     assert now("no_work", "none") == ["passed", "passed"]
+
+
+def test_the_first_step_comes_after_a_restore_until_there_is_a_key(tmp_path):
+    from amemo import card_step
+    card_step.mark_restored(tmp_path)
+    assert [card_step.now(tmp_path, key) for key in ("missing", "no_work", "missing")] == ["due", "cannot", "due"]
+    assert card_step.now(tmp_path, "open") == "passed"
+    assert card_step.now(tmp_path, "missing") == "passed"                 # файл ключа пропал потом: ввести в Профиле
+    card_step.mark_restored(tmp_path)
+    card_step.skip(tmp_path, "missing")                                   # сбой службы не запирает и здесь
+    assert card_step.now(tmp_path, "missing") == "passed"
 
 
 def test_the_state_says_whether_the_first_step_is_due(start, kb, monkeypatch):
