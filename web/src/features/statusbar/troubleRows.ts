@@ -3,6 +3,7 @@ import type { Migration } from "../../api/queries/migrations";
 import type { IconName } from "../../ui/icons";
 import { CLOUD_CHATS } from "../settings/store";
 import { type Crystal, linkState, type Remote } from "../team/state";
+import { readable } from "../team/words";
 import { percent, timeOf } from "./limits";
 import type { Point } from "./points";
 
@@ -29,7 +30,7 @@ export type Entry = {
   point?: Point;
 };
 
-export function rank(r: Remote) {
+export function rank(r: Remote): Entry["order"] | null {
   switch (linkState(r)) {
     case "revoked":
     case "detached":
@@ -75,7 +76,8 @@ export function words(t: TFunction, e: Entry, lang: string, app: boolean) {
       case 1:
         return t("statusbar.cannot_change");
       case 2:
-        return r?.error || t(`team.state.${r?.state}`, { defaultValue: "" });
+        if (r?.error && readable(r.error)) return r.error;
+        return t(`team.state.${r?.state === "in_sync" ? "conflict" : r?.state}`, { defaultValue: "" });
       case 3:
         return t("statusbar.old_version");
       case 4:

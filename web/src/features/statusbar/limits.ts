@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState, useSyncExternalStore } from "react";
 import { api, data } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { useConnections } from "../chat/api";
 import "./i18n/load";
@@ -57,7 +58,7 @@ export const pollEvery = (rows?: ProviderUsage[]) => (reading(rows) ? SOON : EVE
 /** Расход по провайдерам: по pollEvery, пока чтение включено и вошёл владелец; ошибка — тихо, без повторов. */
 export function useUsage() {
   const enabled = useUsagePolling();
-  const { owner, scope } = useConnections();
+  const { owner, scope, session, query: agents } = useConnections();
   const qc = useQueryClient();
   const [refreshError, setRefreshError] = useState<number>();
   const key = ["provider-usage", ...scope];
@@ -79,11 +80,18 @@ export function useUsage() {
       setRefreshError(query.dataUpdatedAt);
     }
   };
-  const stale = query.isError || query.fetchStatus === "paused" || refreshError === query.dataUpdatedAt;
+  const stale =
+    session.isError ||
+    session.fetchStatus === "paused" ||
+    agents.fetchStatus === "paused" ||
+    (agents.error instanceof ApiError && agents.error.status === 0) ||
+    query.isError ||
+    query.fetchStatus === "paused" ||
+    refreshError === query.dataUpdatedAt;
   const shown = (enabled && owner ? (query.data?.providers ?? []) : [])
     .filter((p) => p.state !== "unsupported" && p.windows.length > 0)
     .map((p) => (stale ? { ...p, state: "unavailable" as const } : p));
-  return { query, shown, refresh, enabled, reading: reading(query.data?.providers) };
+  return { query, shown, refresh, enabled, reading: !stale && reading(query.data?.providers) };
 }
 
 /** Время до сброса коротко: «4 д 13 ч», «3 ч 30 м», «12 м»; прошло или неизвестно — пусто. */

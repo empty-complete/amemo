@@ -64,13 +64,20 @@ function useLastPass(person: string, open: boolean, last?: string | null) {
     retry: false,
     queryFn: async () => data(await api.GET("/catalyst/done")),
   }).data?.days[0];
-  const group = day?.groups[0];
-  const at = group?.rows?.[0]?.at ?? (day ? `${day.day}T12:00:00` : last);
+  // The service sorts groups by size. On a busy day it returns counts alone.
+  const group = day?.groups.reduce((latest, next) => {
+    const a = latest?.rows?.[0]?.at;
+    const b = next.rows?.[0]?.at;
+    return b && (!a || Date.parse(b) > Date.parse(a)) ? next : latest;
+  }, day.groups[0]);
+  const event = group?.rows?.[0]?.at;
+  const finish = !day || last?.startsWith(day.day) ? last : null;
+  const at = event ?? finish ?? (day && `${day.day}T12:00:00`);
   if (!at) return "";
   const date = new Date(at);
   const today = date.toDateString() === new Date().toDateString();
   const when = today ? t("statusbar.today") : dayText(date, i18n.language);
-  const time = day && !group?.rows?.length ? "" : `, ${timeOf(at)}`;
+  const time = event || finish ? `, ${timeOf(at)}` : "";
   const what = group ? t(`statusbar.last_${group.group}`, { count: group.n }) : t("statusbar.finished");
   return `${when}${time} · ${what}`;
 }
@@ -137,6 +144,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const line = () => {
     if (problem === "signin") return finish || t("statusbar.asks_signin", { name });
     if (problem === "failed") {
+      if (!reason) return t("statusbar.failed");
       if (reason.includes("timeout")) return t("statusbar.timeout", { name });
       return t(`maintenance.reason.${reason}`, { defaultValue: t("statusbar.failed") });
     }

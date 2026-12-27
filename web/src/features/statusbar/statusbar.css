@@ -54,11 +54,14 @@
   color: var(--ink-2);
 }
 .sbar__mark.provmark[data-size],
-.sbar__mark.provmark[data-size] .provmark__art,
 .sbar__letter {
   display: inline-grid;
   place-items: center;
   flex: none;
+}
+.sbar__mark.provmark[data-size],
+.sbar__mark.provmark[data-size] .provmark__art,
+.sbar__letter {
   width: 1rem;
   height: 1rem;
 }
@@ -139,15 +142,23 @@
 .sbar__figure[data-dot="high"]::after {
   background: var(--warning);
 }
-.sbar__trouble {
+.sbar__end {
+  display: flex;
   margin-left: auto;
   min-width: 0;
   max-width: 22.5rem;
-  color: var(--ink-2);
   transition: opacity var(--dur-micro);
   @starting-style {
     opacity: 0;
   }
+}
+.sbar__end[data-exiting] {
+  opacity: 0;
+}
+.sbar__trouble {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink-2);
 }
 .sbar__variants {
   display: grid;
@@ -199,6 +210,12 @@
   background: var(--overlay);
   color: var(--overlay-foreground);
   box-shadow: var(--overlay-shadow);
+}
+.small-pop .small {
+  max-height: calc(60dvh - 2px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .small {
   padding: var(--s-sm);
@@ -347,10 +364,13 @@
   padding-inline: 0;
   border-top: 1px solid var(--separator);
 }
+.sbar--line .sbar__end,
 .sbar--line .sbar__trouble {
   width: 100%;
   height: 100%;
   max-width: none;
+}
+.sbar--line .sbar__trouble {
   padding-inline: var(--s-md);
   font-size: var(--t-label);
 }

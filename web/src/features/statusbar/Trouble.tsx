@@ -1,4 +1,5 @@
 import { Button } from "@heroui/react";
+import { useExitAnimation } from "@react-aria/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,11 +8,12 @@ import { migrationQuery } from "../../api/queries/migrations";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { desktop, updateNow } from "../../ui/desktop";
 import { Icon } from "../../ui/icons";
+import { useHeld } from "../../ui/motion/useHeld";
 import { checkCloud, cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
 import { settingsWindow } from "../settings/store";
 import type { Crystal } from "../team/state";
-import { canInstall, useUpdateActions, useUpdates } from "../updates/updates";
+import { canInstall, type UpdateStatus, useUpdateActions, useUpdates } from "../updates/updates";
 import { usePoint } from "./points";
 import { Meter, type Place, Row, SmallWindow } from "./SmallWindow";
 import { type Entry, rank, words } from "./troubleRows";
@@ -101,9 +103,11 @@ function useTrouble(local: boolean) {
   }, []);
   const watching = replies.update?.answer === "watch" ? replies.update.entry : null;
   useEffect(() => {
-    if (!watching || !s || s.state === "installing" || s.state === "checking") return;
+    if (!watching || !s || qc.getQueryData<UpdateStatus>(["updates"])?.state !== s.state) return;
+    if (updates.isError) return reply(watching, "failed");
+    if (s.state === "installing" || s.state === "checking") return;
     reply(watching, s.state === "failed" || rolled ? "failed" : "done");
-  }, [watching, s, rolled, reply]);
+  }, [watching, s, rolled, reply, qc, updates.isError]);
 
   const act = async (e: Entry) => {
     const last = replies[e.id];
@@ -210,21 +214,24 @@ function Line({
 export function Trouble({ place, local }: { place: Place; local: boolean }) {
   const { t, i18n } = useTranslation();
   const { entries, replies, act } = useTrouble(local);
-  const first = entries[0];
+  const present = entries.length > 0;
+  const end = useRef<HTMLDivElement>(null);
+  const leaving = useExitAnimation(end, present);
+  const { first, count } = useHeld({ first: entries[0], count: entries.length - 1 }, present);
   const { open, phone, show } = place;
   useLayoutEffect(() => {
-    if (first || open !== "trouble") return;
+    if (present || open !== "trouble") return;
     show(null);
     document.querySelector<HTMLElement>(".sbar__catalyst")?.focus({ preventScroll: true });
-  }, [first, open, show]);
-  if (!first) return null;
+  }, [present, open, show]);
+  if (!first || (!present && !leaving)) return null;
   const go = (entry: Entry) => {
     show(null);
     if (entry.point) entry.point.onPress();
     else settingsWindow.open(words(t, entry, i18n.language, !!desktop()).target);
   };
   const line = (
-    <Line first={first} count={entries.length - 1} place={place}>
+    <Line first={first} count={count} place={place}>
       {entries.map((e) => {
         const row = words(t, e, i18n.language, !!desktop());
         const answer = replies[e.id]?.answer;
@@ -267,5 +274,10 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
       <Row name={t("statusbar.more")} go={() => go(first)} />
     </Line>
   );
-  return phone ? <footer className="keeper-status sbar sbar--line">{line}</footer> : line;
+  const item = (
+    <div ref={end} className="sbar__end" data-exiting={leaving || undefined} inert={leaving || undefined}>
+      {line}
+    </div>
+  );
+  return phone ? <footer className="keeper-status sbar sbar--line">{item}</footer> : item;
 }

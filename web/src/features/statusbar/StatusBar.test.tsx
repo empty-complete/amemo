@@ -11,6 +11,7 @@ import { finishJob, followJob, openedJob, ownerKey } from "../chat/results";
 import { passRequest } from "../maintenance/api";
 import synthetic from "../maintenance/synthetic.json";
 import { settingsWindow, useSettingsWindow } from "../settings/store";
+import type { Remote } from "../team/state";
 import { type ProviderUsage, pollEvery, untilReset, usagePolling } from "./limits";
 import { StatusBar } from "./StatusBar";
 import { type Entry, words } from "./troubleRows";
@@ -45,7 +46,7 @@ async function bar(onChat = () => {}) {
   return { ...out, bar: await screen.findByRole("contentinfo") };
 }
 
-const remote = (over: Record<string, unknown>) => ({
+const remote = (over: Partial<Remote>): Remote => ({
   name: "team",
   url: "https://team.example",
   role: "member",
@@ -65,7 +66,7 @@ const remote = (over: Record<string, unknown>) => ({
   synced_at: null,
   ...over,
 });
-const crystals = (r: Record<string, unknown> | null) =>
+const crystals = (r: Partial<Remote> | null) =>
   http.get("/api/v1/crystals", () =>
     HttpResponse.json({
       crystals: [
@@ -201,6 +202,30 @@ test("healthy exchange, empty limits and review counts leave only the figure", a
   expect(onChat).toHaveBeenCalledOnce();
 });
 
+test("the last thing Catalyst did can belong to the smaller group", async () => {
+  const user = userEvent.setup();
+  const row = (hour: number) => ({
+    at: `2026-12-01T${hour}:00:00Z`,
+    key: String(hour),
+    refs: [],
+    quote: null,
+    rel: null,
+    before: null,
+    after: null,
+  });
+  const groups = [
+    { group: "linked", n: 2, rows: [row(13), row(12)] },
+    { group: "typos", n: 1, rows: [row(14)] },
+  ];
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [{ day: "2026-12-01", groups }] })),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  await within(await screen.findByRole("dialog")).findByText(/corrected 1 typo/);
+});
+
 test("the figure opens a window first, even when the agent is not connected", async () => {
   const user = userEvent.setup();
   const { bar: footer } = await bar();
@@ -275,12 +300,16 @@ test("a ready conversation survives a pause, the dot goes out on sight", async (
   try {
     const figure = await within(footer).findByRole("button", { name: /Ready: “Estimate”/ });
     expect(figure.querySelector("[data-dot=ready]")).toBeInTheDocument();
+    followJob(ownerKey(session.base, session.agent), job, "Estimate");
+    act(() => finishJob(job.id, "completed"));
     await user.click(figure);
     await screen.findByRole("button", { name: "Open" });
     expect(figure.querySelector("[data-dot]")).toBeNull();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(figure).toHaveFocus());
     expect(figure).toHaveAccessibleName(/Estimate/);
+    act(() => openedJob(job.id));
+    await waitFor(() => expect(figure).toHaveAccessibleName("Catalyst: Paused"));
   } finally {
     act(() => openedJob(job.id));
   }
@@ -307,7 +336,7 @@ test("one limits button, one fullest window and model, pale figures after a fail
   const limits = await within(footer).findByRole("button", { name: /^Limits\. Claude:.*OpenAI:/ });
   expect(limits).toHaveTextContent(/33 %.*6d.*33 % Fable.*44 %/);
   expect(limits).not.toHaveTextContent("2 %");
-  expect(limits).toHaveAccessibleName(/5 hours: 2 % used, resets in 3h 30m/);
+  expect(limits).toHaveAccessibleName(/5\s+hours: 2\s+% used, resets in 3h 30m/);
   await user.click(limits);
   const win = within(await screen.findByRole("dialog", { name: "Limits" }));
   expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
@@ -415,15 +444,27 @@ test("one trouble per crystal, heaviest first, one More and no automatic navigat
   expect(screen.getByTestId("settings")).toHaveTextContent("storage");
 });
 
+test("a refusal is not described as successful exchange", async () => {
+  const user = userEvent.setup();
+  server.use(crystals({ rejected: 1 }));
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Meteo: exchange stopped" }));
+  await screen.findByText("The server answered with an error.");
+});
+
 test("a connection must stay down for twenty seconds", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     server.use(crystals({ state: "offline", unsent: 3 }));
     const { bar: footer, client } = await bar();
     await waitFor(() => expect(client.getQueryData(["crystals"])).toBeDefined());
-    await act(() => vi.advanceTimersByTimeAsync(18_000));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(18_000);
+    });
     expect(footer.querySelector(".sbar__trouble")).toBeNull();
-    await act(() => vi.advanceTimersByTimeAsync(2_100));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
     await within(footer).findByRole("button", { name: "Meteo: no connection, 3 not sent" });
   } finally {
     vi.useRealTimers();
@@ -467,6 +508,21 @@ test("Check answers in place, keeps focus after failure and hands it to Catalyst
   expect(footer.querySelector(".sbar__catalyst")).toHaveFocus();
 });
 
+test("the browser waits for the install result before saying Done", async () => {
+  const user = userEvent.setup();
+  resetUpdates();
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Update to 0.1.0a2" }));
+  const win = within(await screen.findByRole("dialog"));
+  const button = win.getByRole("button", { name: "Update" });
+  await user.click(button);
+  await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
+  expect(button).toHaveAttribute("aria-busy", "true");
+  expect(button).toHaveTextContent("Update");
+  await win.findByRole("button", { name: "Done" }, { timeout: 4_000 });
+  expect(button).toHaveFocus();
+});
+
 test("the app updates only from the action in the window and shows a refusal there", async () => {
   const user = userEvent.setup();
   const invoke = vi.fn().mockResolvedValue(null);
@@ -495,7 +551,7 @@ test("phone has the figure in the head and limits in its sheet", async () => {
   const figure = await within(screen.getByRole("banner")).findByRole("button", { name: "Catalyst" });
   expect(screen.queryByRole("contentinfo")).toBeNull();
   await user.click(figure);
-  await user.click(await screen.findByRole("button", { name: /Limits.*33 %.*44 %/ }));
+  await user.click(await screen.findByRole("button", { name: /Limits.*33\s+%.*44\s+%/ }));
   const sheet = await screen.findByRole("dialog", { name: "Limits" });
   await user.click(within(sheet).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(figure).toHaveFocus());
