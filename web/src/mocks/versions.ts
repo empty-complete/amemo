@@ -71,8 +71,14 @@ export const versionsMock = {
   fail: null as string | null,
   /** one revision only: «Других версий нет» */
   single: false,
-  /** an update of amemo wrote my newest text once more in a new form: the true head, and no version for a reader */
+  /** an update of amemo wrote my newest text anew in a new form: the true head, no version for a reader */
   technical: false,
+  /** somebody wrote in the crystal after the suggestion began: it is merged, not accepted at once */
+  since: false,
+  /** the suggestion was not accepted («Оставить веткой»); the answer reopen makes it wait again */
+  declined: false,
+  /** the review item of the suggestion: a new one each time it waits again */
+  item: ITEM,
   /** the cloud record (CLOUD_REF) has no own version yet: «Вести свою версию» */
   ownMissing: false,
   places: 2,
@@ -155,7 +161,7 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       connection: m.connection,
       head: R.lab3,
       mine: ref === CLOUD_REF,
-      proposal: m.state.startsWith("suggested") ? ITEM : null,
+      proposal: m.state.startsWith("suggested") ? m.item : null,
       suggested: m.state.startsWith("suggested") ? R.proposal : null,
       ...(m.state === "retired" && ref === VERSIONED ? m.retired : {}),
     },
@@ -370,6 +376,10 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       exposes: m.lineExposes,
     });
     const mineProposal = m.state === "suggested_mine";
+    // the rule of the service: accepted without a look only while nobody wrote there after it began
+    const answers: S["VersionNode"]["can"] =
+      m.role === "reader" ? [] : mineProposal ? ["withdraw"] : [m.since ? "merge" : "accept", "branch"];
+    if (answers.length > 1 && ref !== CLOUD_REF) answers.push("take");
     nodes.splice(
       2,
       0,
@@ -377,8 +387,9 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
         parents: [R.lab2],
         who: mineProposal ? ME_PERSON : PETR,
         sent: mineProposal,
-        proposal: ITEM,
-        can: m.role === "reader" ? [] : mineProposal ? ["withdraw"] : ["accept", "branch"],
+        ...(m.declined
+          ? { event: { kind: "declined" as const }, can: take }
+          : { proposal: m.item, can: answers }),
       }),
     );
   }
@@ -394,7 +405,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
   };
 }
 
-/** RecordView.version_count: the rows of «Версии», without the technical ones; revision — of a record alone. */
+/** RecordView.version_count: the rows of «Версии» without the technical ones; revision — a record alone. */
 export function versionCount(ref: string, revision: number): number {
   return recordVersions(ref) ? graph(ref).nodes.filter((n) => !n.technical).length : revision;
 }
@@ -487,6 +498,9 @@ const done = (ref: string, over: Partial<S["VersionActionResult"]> = {}): S["Ver
   status: "needs_review",
   ...over,
 });
+
+/** The id of the item under which a suggestion waits again. */
+const nextItem = (id: string) => `${id.slice(0, -2)}${String(Number(id.slice(-2)) + 1).padStart(2, "0")}`;
 
 /** Common refusals of an action: a stored failure, a reader, no connection, an old server. */
 function refused(kind: "local" | "server" | "send"): Response | undefined {
@@ -675,17 +689,28 @@ export const handlersVersions = [
     const body = await record("proposals", request);
     const fail = refused("server");
     if (fail) return fail;
+    const m = versionsMock;
     if (body?.answer === "accept") {
       const choices = chosenOf(body);
-      if (body.digest !== resultDigest(choices)) return problem(409, "version_moved");
-      if (
-        (versionsMock.state === "apart_same" || versionsMock.state === "unknown") &&
-        choices < versionsMock.places
-      )
+      // without the digest of a preview: only while nobody wrote there after the suggestion began
+      if (body.digest === undefined ? m.since : body.digest !== resultDigest(choices))
+        return problem(409, "version_moved");
+      if ((m.state === "apart_same" || m.state === "unknown") && choices < m.places)
         return problem(400, "choice_missing");
     }
+    if (body?.answer === "branch") m.declined = true;
+    if (body?.answer === "reopen" && m.declined) {
+      m.declined = false;
+      m.item = nextItem(m.item);
+    }
+    // the merge of an accepted suggestion is a changeset that can be reverted
+    const taken = body?.answer === "accept" || body?.answer === "take";
     return HttpResponse.json(
-      done(String(params.ref), { proposal: String(params.id), changeset_id: null, answer: null }),
+      done(String(params.ref), {
+        proposal: body?.answer === "reopen" ? m.item : String(params.id),
+        ...(taken ? {} : { changeset_id: null }),
+        answer: null,
+      }),
     );
   }),
   http.post("/api/v1/versions/undo", async ({ request }) => {

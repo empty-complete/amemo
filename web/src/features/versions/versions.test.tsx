@@ -943,6 +943,59 @@ test("in a suggestion «Сравнить» opens the suggested text and names it
   await waitFor(() => expect(JSON.stringify(router.state.location.search)).toContain(R.proposal));
 });
 
+test("others wrote after a suggestion began: «Объединить» opens its own merge", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "suggested_other";
+  versionsMock.since = true;
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
+  const merge = await screen.findByRole("button", { name: V.act.merge });
+  expect(screen.queryByRole("button", { name: V.act.accept })).toBeNull();
+  await user.click(merge);
+  await waitFor(() => expect(calls("proposals/preview")).toHaveLength(1));
+  expect(calls("merge/preview")).toEqual([]);
+});
+
+test("a suggestion that was not accepted waits again after «Отменить»", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "suggested_other";
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
+  await user.click(await screen.findByRole("button", { name: V.act.branch }));
+  const done = await screen.findByText(V.done.branch);
+  await user.click(within(done).getByRole("button", { name: V.act.undo }));
+  expect(await screen.findByText(V.done.undone)).toBeInTheDocument();
+  expect(calls("proposals").map((c) => c.body)).toEqual([{ answer: "branch" }, { answer: "reopen" }]);
+  expect(versionsMock.declined).toBe(false);
+});
+
+test("an accepted suggestion is taken back by the changeset of its merge", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "suggested_other";
+  const reverted: string[] = [];
+  server.use(
+    http.post("/api/v1/changesets/:id/revert", ({ params }) => {
+      reverted.push(String(params.id));
+      return HttpResponse.json({
+        changeset_id: ITEM,
+        reverted: String(params.id),
+        retired: [],
+        restored: [CLOUD_REF],
+        declined: [],
+        skipped: [],
+        links: 0,
+        reopened: [CLOUD_REF],
+      });
+    }),
+  );
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
+  await user.click(await screen.findByRole("button", { name: V.act.accept }));
+  const step = await screen.findByRole("region", { name: V.merge.title });
+  await user.click(within(step).getByRole("button", { name: V.act.accept }));
+  const done = await screen.findByText(V.done.accept);
+  await user.click(within(done).getByRole("button", { name: V.act.undo }));
+  await waitFor(() => expect(reverted).toHaveLength(1));
+  expect(calls("undo")).toEqual([]);
+});
+
 // --- quote links: every link opens the dot its address names ---
 
 /** The page as the route draws it: the record and ?revision= from the address. */

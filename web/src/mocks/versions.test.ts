@@ -104,6 +104,31 @@ test("a service revision is marked and not counted; a version has its shared id 
   expect(view.versions.count).toBe(view.version_count);
 });
 
+test("a suggestion is accepted at once while nobody wrote there; a refusal goes back twice", async () => {
+  Object.assign(versionsMock, { state: "suggested_other", since: true });
+  const waits = async () => {
+    const { nodes } = await (await get(`/records/${enc(VERSIONED)}/versions`)).json();
+    return nodes.find((n: { id: string }) => n.id === R.proposal);
+  };
+  const answer = async (item: string, of: string) =>
+    await post(`/records/${enc(CLOUD_REF)}/versions/proposals/${item}`, { answer: of });
+  expect((await waits()).can).toEqual(["merge", "branch", "take"]);
+  const moved = await answer(ITEM, "accept");
+  expect([moved.status, (await moved.json()).code]).toEqual([409, "version_moved"]);
+  versionsMock.since = false;
+  expect((await waits()).can).toEqual(["accept", "branch", "take"]);
+  let item = ITEM;
+  for (let i = 0; i < 2; i++) {
+    await answer(item, "branch");
+    expect(await waits()).toMatchObject({ event: { kind: "declined" }, can: ["take", "merge"] });
+    const { proposal } = await (await answer(item, "reopen")).json();
+    expect(proposal).not.toBe(item);
+    expect((await waits()).proposal).toBe(proposal);
+    item = proposal;
+  }
+  expect((await (await answer(item, "accept")).json()).changeset_id).toBeTruthy();
+});
+
 test("a failure of the next action, a stale stamp and a bulk run with stop", async () => {
   versionsMock.state = "newer";
   for (const code of ["version_moved", "template_check", "person_required"]) {

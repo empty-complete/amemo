@@ -13,6 +13,7 @@ import {
   refreshVersions,
   type VersionGraph,
   type VersionNode,
+  type VersionUndo,
   versionsApi,
   versionsQ,
 } from "../../api/queries/versions";
@@ -256,7 +257,7 @@ export function VersionsView({
 
   const [status, setStatus] = useState<{
     text: string;
-    undo?: { changeset?: string; answer?: string };
+    undo?: VersionUndo;
   } | null>(null);
   const [undoing, setUndoing] = useState(false);
   // after «Взять эту» the focus goes to the new current dot once it is in the list
