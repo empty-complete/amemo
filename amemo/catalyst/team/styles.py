@@ -31,8 +31,12 @@ def customize(base, patch, new_id):
     return {**base, **patch, "id": new_id if base["builtin"] else base["id"], "builtin": False}
 
 
+def chosen(config):
+    return (presets() | config.get("styles", {}))[config.get("style", "companion")]
+
+
 def prompt(config):
-    style = (presets() | config.get("styles", {}))[config.get("style", "companion")]
+    style = chosen(config)
     language = {"en": "English", "ru": "Russian", "system": "the language of the current interface"}[
         config.get("language", "system")
     ]

@@ -2,6 +2,7 @@
 from its start, «Стоп», the news for other windows and one order for questions and jobs."""
 import json
 import os
+import re
 import threading
 import uuid
 from datetime import datetime
@@ -9,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from amemo import limits, records
 from amemo.agents import chat, chat_followups
@@ -385,3 +387,30 @@ def test_questions_and_jobs_stand_in_one_order_of_time(dialogue_run, pg, monkeyp
     for _ in range(2):
         assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
     assert job()[0] == asked and when(last["answered_at"]) < when(job()[1])
+
+
+# ---------- the length of an answer ----------
+
+@pytest.mark.parametrize("task,reply,briefly", [
+    ("ask", "Два.", ["Write short and plain."]), ("statistics", "Два.", ["concisely"]),
+    ("duplicates", "Нет.", ["Say in one or two sentences"]),
+])
+def test_every_answer_has_the_length_the_person_chose(connected, pg, task, reply, briefly):  # noqa: F811
+    from amemo.catalyst.team import styles
+
+    def asked(detail):
+        config = {} if detail is None else {"style": "own", "styles": {"own": {**styles.presets()["companion"],
+                                                                                "id": "own", "detail": detail}}}
+        if detail:
+            pg.execute("INSERT INTO catalyst_team (owner, config) SELECT (value #>> '{}') || '/' || %s, %s FROM meta "
+                       "WHERE key='base_id' ON CONFLICT (owner) DO UPDATE SET config=excluded.config",
+                       (OWNER, Jsonb(config)))
+        seen = []
+        talk(pg, reply, task=task, seen=seen)
+        return seen[-1][0]
+    brief = asked(None)                                     # nothing chosen: the companion, brief as before
+    assert asked("brief") == brief and all(words in brief for words in briefly)
+    for detail in ("balanced", "detailed"):
+        longer = asked(detail)
+        assert f"{detail} detail" in longer
+        assert not re.search("short and plain|one or two sentences|concisely", longer)

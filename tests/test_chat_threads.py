@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -69,6 +70,9 @@ def test_the_name_and_the_words_follow_the_interface_language():
     assert "seed — A seed is a record with no accepted links." in en
     assert "Never retell what a card shows" in en and "Never retell what a card shows" in ru
     assert chat.instructions(None) == en
+    assert "short and plain" in chat.instructions("en", "brief") and "one or two" in chat.instructions("en", "brief")
+    for longer in (None, "balanced", "detailed"):           # «Обычно» and «Подробно» order nothing short
+        assert not re.search("short and plain|one or two sentences", chat.instructions("en", longer))
     with lang.using("ru"):
         assert chat.instructions(lang.current()) == ru
 
