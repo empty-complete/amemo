@@ -2998,6 +2998,62 @@
       "title": "TemplateBody",
       "type": "string"
     },
+    "TemplateFont": {
+      "description": "",
+      "enum": [
+        "text",
+        "mono"
+      ],
+      "title": "TemplateFont",
+      "type": "string"
+    },
+    "TemplateSize": {
+      "description": "",
+      "enum": [
+        "text",
+        "small"
+      ],
+      "title": "TemplateSize",
+      "type": "string"
+    },
+    "TemplateStyle": {
+      "additionalProperties": false,
+      "description": "Оформление текста записи при чтении и правке.",
+      "properties": {
+        "font": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateFont"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateWidth"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "title": "TemplateStyle",
+      "type": "object"
+    },
     "TemplateTarget": {
       "description": "",
       "enum": [
@@ -3029,6 +3085,16 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TemplateStyle"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "widgets": {
@@ -3106,6 +3172,15 @@
         "children"
       ],
       "title": "TemplateWidget",
+      "type": "string"
+    },
+    "TemplateWidth": {
+      "description": "",
+      "enum": [
+        "text",
+        "wide"
+      ],
+      "title": "TemplateWidth",
       "type": "string"
     },
     "Value": {

@@ -12734,6 +12734,14 @@ export interface components {
             /** @enum {string} */
             body: "wanted" | "required" | "none";
             widgets: ("sources" | "links" | "around" | "values_table" | "similar" | "children")[];
+            style?: {
+                /** @enum {string} */
+                font?: "text" | "mono";
+                /** @enum {string} */
+                size?: "text" | "small";
+                /** @enum {string} */
+                width?: "text" | "wide";
+            };
             editable: boolean;
             /** @description Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых */
             records?: number;
