@@ -130,6 +130,11 @@ class Runs:
             stop.set()
         return found
 
+    def busy(self) -> bool:
+        """A migration runs in this process now (the autobackup waits for it)."""
+        with self.lock:
+            return bool(self.threads)
+
     def close(self, timeout: float | None = 60) -> None:
         self.cancel.set()
         with self.lock:

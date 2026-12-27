@@ -179,6 +179,8 @@ def test_a_bundle_with_a_gap_in_versions_keeps_the_file_readable_on_a_team_serve
     kept, outside, missing = backup._split_versions(kb, store, backup._file_versions(kb))
     assert [(v["object"], v["n"]) for v in missing if v["object"] == oid] == [(oid, 1)]
     assert (oid, 2) in {(v["object"], v["n"]) for v in kept}
+    # the autobackup asks nobody where the files are: the same two lists, the third stays empty
+    assert backup._split_versions(kb, store, backup._file_versions(kb), look=False) == (kept, outside, [])
     backup._check_store(store.root, [v for v in kept if v["object"] == oid], "snapshot")
 
 

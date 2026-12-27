@@ -388,8 +388,9 @@ def _facts(conn: psycopg.Connection, *, extended_counts: bool = True) -> dict:
     }
 
 
-def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None) -> dict:
-    """Пара дамп + манифест; during(conn) вызывается в транзакции снимка до pg_dump (так снимок копирует объекты)."""
+def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None, run=None) -> dict:
+    """Пара дамп + манифест; during(conn) вызывается в транзакции снимка до pg_dump (так снимок копирует объекты).
+    run — чем запускать pg_dump вместо _run (автобэкап: ниже приоритет, можно прервать)."""
     backup_dir.mkdir(parents=True, exist_ok=True)
     dump, manifest = backup_dir / f"{name}.dump", backup_dir / f"{name}.json"
     tmp = backup_dir / f"{name}.dump.tmp"
@@ -411,9 +412,9 @@ def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None
             if during is not None:
                 during(conn)                                 # первым: снимок держит блокировку объектов как можно короче
             facts = _facts(conn)
-            _run([pg_dump, "--format=custom", f"--snapshot={snapshot}", "--no-password", f"--file={_arg(tmp)}",
-                  *(f"--exclude-table-data={table}" for table in NO_DATA), f"--dbname={conninfo}"],
-                 env, password, "pg_dump")
+            (run or _run)([pg_dump, "--format=custom", f"--snapshot={snapshot}", "--no-password",
+                           f"--file={_arg(tmp)}", *(f"--exclude-table-data={table}" for table in NO_DATA),
+                           f"--dbname={conninfo}"], env, password, "pg_dump")
             try:
                 conn.rollback()
             except psycopg.Error:
@@ -607,13 +608,15 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
 
 
 def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, versions: list[dict],
-                    finder: ObjectStore | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+                    finder: ObjectStore | None = None, *,
+                    look: bool = True) -> tuple[list[dict], list[dict], list[dict]]:
     """(версии с копией, версии вне снимка, из них не найденные нигде). Вне снимка — версия без своей копии в
     хранилище (копия другой редакции под тем же номером — не её, рецензия lost-2), у которой есть путь
     (_outside_candidates); у остальных копия обязана быть, как раньше: её отсутствие найдёт _check_store. Версия, чья
     копия в хранилище числится с тем же digest, а файла нет, остаётся в проверяемых: повреждённую копию найдёт
     _check_store (readers-2). finder — хранилище, знающее папку документов: им версии вне снимка ищутся на месте;
-    не нашлась ни копией, ни на месте — в третий список (missing) с именем файла."""
+    не нашлась ни копией, ни на месте — в третий список (missing) с именем файла. look=False — файлы не ищутся (ни на
+    диске, ни у Zotero), третий список пуст."""
     from . import copies
     from .objects import _copy_file, _find
 
@@ -632,7 +635,7 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
             outside.append(v)
         else:
             kept.append(v)
-    for v in outside:
+    for v in outside if look else ():
         found = None
         if finder is not None:
             try:
