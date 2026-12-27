@@ -86,7 +86,7 @@ test("the English mobile home keeps a draft while switching between the keeper a
   const panel = page.locator("#agent-chat-panel");
   await expect(panel).toBeVisible();
   await expect(column).toBeHidden();
-  // a sheet over the screen: the capture stays underneath, covered from the bar to the keeper line
+  // a sheet over the screen: the capture stays underneath, covered below the header
   const sheet = await panel.boundingBox();
   expect(sheet?.x).toBe(0);
   expect(sheet?.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
