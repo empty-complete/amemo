@@ -802,17 +802,21 @@ def test_write_transaction_holds_shared_object_lock(pg, pg2, monkeypatch, store,
     assert r.counts["created"] == 3
 
 
+def _weigh_again(file: Path) -> None:
+    """Файл исправили: цитаты записи @m («Масса 3 кг») в нём больше нет."""
+    file.write_text(file.read_text(encoding="utf-8").replace("Масса 3 кг", "Масса 35 кг"), encoding="utf-8")
+
+
 def test_new_version_between_objects_and_write_gives_source_changed(pg, pg2, monkeypatch, store, store2, docs,
                                                                     tmp_path):
     """Новая версия объекта, принятая параллельным ingest после приёма объектов подборки и до транзакции записи,
-    не теряется: ревизия со ссылкой на прежнюю версию получает пункт source_changed."""
+    не теряется: ревизия, чьей цитаты в новой версии нет, получает пункт source_changed."""
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     refs = _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
     # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
     _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
-    with (docs / "заметка.md").open("a", encoding="utf-8") as f:
-        f.write("\nДобавлено позже.\n")
+    _weigh_again(docs / "заметка.md")
     adopt, versions = objects.adopt, []
     with same_database(pg2, autocommit=True) as other:
         other.execute("SET lock_timeout = '5s'")      # импорт, держащий блокировку объектов, — отказ, а не зависание
@@ -958,8 +962,7 @@ def test_ingest_during_write_waits_and_marks_written_revision(pg, pg2, monkeypat
     _export(pg, store, tmp_path / "b")
     # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
     _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
-    with (docs / "заметка.md").open("a", encoding="utf-8") as f:
-        f.write("\nДобавлено позже.\n")
+    _weigh_again(docs / "заметка.md")
     app = f"amemo-ingest-{time.monotonic_ns()}"
     versions, errors, started = [], [], []
     commit = records.commit

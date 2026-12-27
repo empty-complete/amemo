@@ -611,7 +611,15 @@ def keep_bytes(conn, store: ObjectStore, object_id: uuid.UUID, n: int, file: Pat
 
 
 def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, *, agent: str) -> Version:
-    """Файл из папки документов → объект и версия (правила — в описании модуля)."""
+    """Файл из папки документов → объект и версия (правила — в описании модуля). Записи, которые цитировали его
+    раньше, сверяются с ним (moved.arrived)."""
+    from . import moved
+    version = _ingest(conn, store, docs, path, agent=agent)
+    moved.arrived(conn, store, version.digest)
+    return version
+
+
+def _ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, *, agent: str) -> Version:
     _require_autocommit(conn)
     _check_agent(agent)
     docs = Path(docs).resolve()
@@ -784,6 +792,7 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
     читать только эти страницы PDF (папка, lit-7: COVER_PAGES); остальные дочитывает extraction, когда нужны.
     text=False — страниц сейчас не читать вовсе (перенос заметок, amemo.migrate): их прочтёт extraction. online — как
     у _read_once: перенос нажал человек, и файл облачного диска скачивается, как заметки и картинки рядом с ним."""
+    from . import moved
     _require_autocommit(conn)
     _check_agent(agent)
     file = Path(file)
@@ -828,8 +837,8 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
         pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
         if same is not None and row is None:
             # the same text as the version before: no questions, as on «Проверить файлы» (6.6, moved-select-5)
-            from . import moved
             moved.questions(conn, version.object_id, version.n - 1, version.n, got, agent=agent, at=at)
+    moved.arrived(conn, store, digest)
     return AddedFile(version, got is None, pages)
 
 
@@ -910,6 +919,8 @@ def add_zotero_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *,
                      (st.st_size, st.st_mtime_ns if st.st_mtime_ns > 0 else None, place))
         conn.execute("INSERT INTO object_facts (digest, md5) VALUES (%s, %s) ON CONFLICT (digest) DO UPDATE "
                      "SET md5 = EXCLUDED.md5", (digest, md5.hexdigest()))
+    from . import moved
+    moved.arrived(conn, store, digest)
     return version
 
 
@@ -1232,6 +1243,9 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                            user=agent, message=f"amemo: adopt {label}", origin="bundle")
     except (psycopg.errors.IntegrityError, psycopg.errors.DataError) as e:      # ограничения таблиц, неверные даты
         raise ObjectError(f"{label}: the object record is not accepted: {e.diag.message_primary}") from e
+    from . import moved
+    for _, _, digest in copies:
+        moved.arrived(conn, store, digest)
     return warnings
 
 
