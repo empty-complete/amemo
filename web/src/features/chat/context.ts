@@ -46,18 +46,18 @@ export function selectionRange(text: string, from: number, to: number) {
   return { start, end: start + Array.from(quote).length, quote };
 }
 
-const blank = (hidden: string) => " ".repeat(hidden.length);
+const hide = (hidden: string) => " ".repeat(hidden.length);
 /** The stored text with spaces for what the page does not show: addresses of links, the marks of lists, tasks and
  * callouts, the line under the head of a table. Every letter keeps its place. */
 const withoutHidden = (text: string) =>
   text
     .replace(WIKI, (_all, inside: string) => {
       const { from, till } = wikiParts(inside);
-      return `  ${blank(inside.slice(0, from))}${inside.slice(from, till)}${blank(inside.slice(till))}  `;
+      return `  ${hide(inside.slice(0, from))}${inside.slice(from, till)}${hide(inside.slice(till))}  `;
     })
-    .replace(/(?<=\])\([^()\n]*\)|!(?=\[)/g, blank)
-    .replace(/^[ \t>|:-]+$/gm, blank)
-    .replace(/^(?:[ \t>]|(?:[-+*]|\d+[.)])[ \t]|\[[ xX]\][ \t]|\[![^[\]\n]+\][+-]?)+/gm, blank);
+    .replace(/(?<=\])\([^()\n]*\)|!(?=\[)/g, hide)
+    .replace(/^[ \t>|:-]+$/gm, hide)
+    .replace(/^(?:[ \t>]|(?:[-+*]|\d+[.)])[ \t]|\[[ xX]\][ \t]|\[![^[\]\n]+\][+-]?)+/gm, hide);
 
 /** Where drawn words stand in the stored text: signs of Markdown and spaces between the letters are passed over. */
 function storedPlaces(text: string, quote: string) {
