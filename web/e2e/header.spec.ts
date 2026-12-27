@@ -133,7 +133,7 @@ for (const locale of ["en", "ru"] as const) {
   });
 }
 
-test("zoomed desktop header keeps search, Write, update and window controls reachable", async ({
+test("zoomed desktop header keeps search, Write and window controls reachable", async ({
   page,
   isMobile,
 }) => {
@@ -155,8 +155,6 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
   await expect(place.getByText("amemo ставит новую версию и перезапустится")).toBeVisible();
   await closeSettings(page);
   const bar = page.getByRole("banner");
-  const update = bar.getByRole("button", { name: "Обновление установлено" });
-  await expect(update).toBeVisible();
   await bar.scrollIntoViewIfNeeded();
   await expect(bar).toHaveAttribute("data-tauri-drag-region", "");
   const search = bar.getByRole("combobox");
@@ -165,7 +163,6 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
     for (const name of ["Запомнить", "Свернуть", "Развернуть", "Закрыть"]) {
       await expect(bar.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
     }
-    await expect(update).toBeInViewport({ ratio: 1 });
     expect(await search.evaluate((el) => el.clientWidth)).toBeGreaterThan(100);
     expect(await bar.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width);
   }

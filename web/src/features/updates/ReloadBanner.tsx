@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useTranslation } from "react-i18next";
 import { useOpenedVersion, useUpdates } from "./updates";
-// the chip and the banner live in the shell, not in the lazy settings part that imports updates.css too
+// the banner lives in the shell, not in the lazy settings part that imports updates.css too
 import "./updates.css";
 
 /** Служба перезапустилась на новой версии, а страница открыта со старой — предложить перезагрузить. */
