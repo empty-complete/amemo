@@ -118,6 +118,25 @@ def test_the_record_of_the_server_names_the_file_of_a_source_while_the_server_ho
     assert "digest" not in source() and source()["object_name"] == "протокол.md"
 
 
+def test_a_picture_of_a_note_comes_to_the_other_member_with_the_exchange(two):
+    """A picture is an attachment, no source names it: the server gives it all the same, and only of its own notes."""
+    a, b, http, world = two["a"], two["b"], two["http"], two["world"]
+    data = b"\x89PNG picture of the mast"
+    (a.docs / "мачта.png").write_bytes(data)
+    picture = objects.store_file(a.conn, a.store, a.docs / "мачта.png", "мачта.png", agent=a.agent)
+    note = {**doc("Мачта"), "attachments": [{"object": f"obj:{picture.object_id}", "object_version": picture.n}]}
+    record = a.write(note, crystal=a.personal)["records"][0]["record_id"]
+    assert http.get(f"{V1}/sync/objects/{picture.digest}", headers=auth(world, "reader")).status_code == 404
+    publish(a, record)
+    a.exchange()
+    got = http.get(f"{V1}/sync/objects/{picture.digest}", headers=auth(world, "reader"))
+    assert got.status_code == 200 and got.content == data
+    b.exchange()
+    [(oid, n)] = b.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s",
+                                (picture.digest,)).fetchall()
+    assert b.store.content(oid, n).read_bytes() == data
+
+
 # --- a file not here: a new server takes the record without it; an older one waits (reading of lit-3) ---
 
 def test_a_file_gone_before_the_sending_goes_without_bytes_to_a_new_server(two):

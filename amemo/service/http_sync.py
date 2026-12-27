@@ -1,9 +1,9 @@
 """HTTP синхронизации командного кристалла (план 2026-12-14-amemo-crystal-sync, разделы (a) и (e)).
 
 Сервер команды: GET /sync/state, GET /sync/changes (читатель), GET /sync/objects/{digest} (читатель — файл источника
-ревизии командного кристалла), PUT /sync/objects/{digest} и POST /sync/push (участник). Кто вправе — таблица
-access.HTTP (session.Guard, до обработчика); человек пакета push — владелец токена, модель — по X-Amemo-Agent, как у
-POST /submit. Вне режима команды эти пути отвечают 404 not_team.
+или вложения ревизии командного кристалла), PUT /sync/objects/{digest} и POST /sync/push (участник). Кто вправе —
+таблица access.HTTP (session.Guard, до обработчика); человек пакета push — владелец токена, модель — по
+X-Amemo-Agent, как у POST /submit. Вне режима команды эти пути отвечают 404 not_team.
 
 Свой amemo: POST /crystals/{id}/sync и POST /crystals/{id}/publish (задачи 11–12) — на сервере команды выключены.
 """
@@ -104,12 +104,19 @@ async def sync_changes(request: Request) -> JSONResponse:
 
 
 def _file_of(conn, store, digest: str):
-    """Версия файла с этим содержимым, на которую ссылается источник ревизии командного кристалла."""
+    """Версия файла с этим содержимым, которую ревизия командного кристалла называет источником или вложением:
+    картинка заметки источника не имеет."""
+    team = sync_docs.team_crystal(conn)
     row = conn.execute(
         "SELECT v.object_id, v.n FROM object_version v JOIN source s ON s.object_id = v.object_id "
         "AND s.object_version = v.n JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
-        "WHERE v.digest = %s AND a.crystal = %s ORDER BY v.object_id, v.n LIMIT 1",
-        (digest, sync_docs.team_crystal(conn))).fetchone()
+        "WHERE v.digest = %s AND a.crystal = %s ORDER BY v.object_id, v.n LIMIT 1", (digest, team)).fetchone()
+    if row is None:
+        row = conn.execute(
+            "SELECT v.object_id, v.n FROM object_version v WHERE v.digest = %s AND EXISTS (SELECT 1 "
+            "FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s AND r.payload->'attachments' @> "
+            "jsonb_build_array(jsonb_build_object('object', 'obj:' || v.object_id::text, 'object_version', v.n))) "
+            "ORDER BY v.object_id, v.n LIMIT 1", (digest, team)).fetchone()
     if row is None:
         raise sync_docs.SyncError("no file of the team crystal has this content", code="not_found", status=404)
     # a version sent without its bytes, or whose bytes were taken back (lit-29, literature 10.7): no store error
