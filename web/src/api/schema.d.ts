@@ -3304,6 +3304,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/needs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Новое»: the questions only this person can answer, their number for the menu, the cloud crystals with something unread and how much Catalyst did. Rows are data, the words are the screen's. The own amemo adds the questions its team servers gave at the last exchange. On a team server: only what is addressed to this member. Only a person: 403 for a program */
+        get: operations["getNeeds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The answer. left and right are the pair of the row, right is the one that changes things; editor (ask), both and atm:<uuid> (two_values) are the further ones. The questions signin, login, paid, accepted, mine, made_on, key, refused, answered, declined, and an ask that names a known id, are answered by the calls of their own places: 400. The question of a cloud crystal is answered on its server. 409 already (with who) — settled elsewhere; changed — it is not the one that was shown. undo: for undoNeed, null — there is no way back */
+        post: operations["answerNeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/{key}/later": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Позже»: the question is asked again after a week, key after a month. until: null — after the third time key is not asked again. 400 for signin, which ends by itself */
+        post: operations["putOffNeed"];
+        /** «Отменить» after «Позже» */
+        delete: operations["bringBackNeed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/{key}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** answered and declined are read by opening them */
+        post: operations["readNeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/answers/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now; the other records of a group and of an import go back. 409 already_undone */
+        post: operations["undoNeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What Catalyst did in the own crystals in the last 30 days, by day and group. With day and group — the rows of that one group. Off on a team server */
+        get: operations["getCatalystDone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/done/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The list was opened: Needs.done.fresh counts from now */
+        post: operations["readCatalystDone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/done/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone */
+        post: operations["undoCatalystDone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects": {
         parameters: {
             query?: never;
@@ -10858,6 +10995,280 @@ export interface components {
                 /** Format: date-time */
                 decided_at: string | null;
             }[];
+        };
+        NeedValue: {
+            amount: number | null;
+            lower_bound: number | null;
+            upper_bound: number | null;
+            unit: string | null;
+            value_text: string | null;
+        };
+        NeedNamed: {
+            code: string;
+            label: string | null;
+        };
+        /** @description Where it is written */
+        NeedPlace: {
+            /** @description obj:<uuid> */
+            object: string;
+            version: number | null;
+            page: number | null;
+            quote: string | null;
+            /** @description The document card, else the name of the file */
+            title: string | null;
+        };
+        /** @description Another person (uid, name), or a program of this person (agent, client) */
+        NeedWho: {
+            /** Format: uuid */
+            uid: string | null;
+            name: string | null;
+            agent: string | null;
+            /** @description The name of the program on this computer */
+            client: string | null;
+        };
+        /** @description The closed list of questions: Need.kind is a name here, Need.values has its shape. A new question is one line here */
+        NeedValues: {
+            signin?: {
+                /** @description For POST /cloud-access/requests/{id} */
+                id: string;
+                /** @description Where the answer of the sign-in goes */
+                host: string;
+                /** @description Allowed; the code of its page is still awaited */
+                approved: boolean;
+                /**
+                 * Format: date-time
+                 * @description The request ends then
+                 */
+                until: string;
+                /** @description The program gave its name itself */
+                unverified: boolean;
+            };
+            login?: {
+                /** @description The program that wants a sign-in */
+                id: string | null;
+            };
+            paid?: {
+                /**
+                 * Format: uuid
+                 * @description The job
+                 */
+                id: string;
+                /** @description For POST /catalyst/jobs/{id}/actions */
+                version: number;
+                /** Format: uuid */
+                proposal: string;
+                /** @description Why the connections without payment per use cannot run */
+                reason: string;
+                /** @description The first words of the request */
+                text: string | null;
+                clients: string[];
+                cost: number | null;
+            };
+            ask?: {
+                note: string | null;
+                /**
+                 * @description The request names an id this server knows: it is answered in the list of the requests
+                 * @enum {string|null}
+                 */
+                known: "author" | "removed" | null;
+                known_name: string | null;
+                records: number | null;
+                /** @description Signed by an id that is accepted here */
+                proven: boolean | null;
+            };
+            accepted?: {
+                /**
+                 * Format: uuid
+                 * @description For POST /asks/{id}/connect
+                 */
+                id: string;
+                role: string | null;
+            };
+            new_id?: {
+                id: string;
+                computer: string | null;
+                /** @description The member says that the former id was stolen */
+                stolen: boolean;
+            };
+            mine?: {
+                /** @description The key of the computer */
+                id: string;
+                computer: string | null;
+            };
+            made_on?: {
+                id: string | null;
+                computer: string | null;
+            };
+            folder?: {
+                /** @description The name of the folder */
+                folder: string;
+                path: string;
+            };
+            file?: {
+                /** @description The name of the file */
+                file: string;
+                path: string;
+            };
+            key?: Record<string, never>;
+            refuted?: {
+                value: null | components["schemas"]["NeedValue"];
+            };
+            two_values?: {
+                property: components["schemas"]["NeedNamed"];
+                /** @description The older one first */
+                sides: {
+                    ref: string;
+                    title: string | null;
+                    /** Format: date-time */
+                    at: string;
+                    place: null | components["schemas"]["NeedPlace"];
+                    value: components["schemas"]["NeedValue"];
+                }[];
+            };
+            edit?: {
+                /** @description The other fields the edit changes */
+                fields: string[];
+                /** @description The one value it changes */
+                value: null | {
+                    before: components["schemas"]["NeedValue"];
+                    after: components["schemas"]["NeedValue"];
+                };
+            };
+            deviation?: {
+                /** @description Why, in the first words of the record */
+                text: string | null;
+            };
+            versions?: {
+                /**
+                 * Format: date-time
+                 * @description When the text of this person, or the one that stands, was written
+                 */
+                mine: string;
+                /** Format: date-time */
+                theirs: string;
+                /**
+                 * Format: uuid
+                 * @description The other text among the versions of the record
+                 */
+                version: string;
+            };
+            import?: {
+                file: string | null;
+            };
+            rule?: {
+                kind: components["schemas"]["NeedNamed"];
+            };
+            refused?: {
+                /** @description The words of the server */
+                reason: string | null;
+            };
+            answered?: {
+                /** @description The first words of the answer */
+                text: string | null;
+            };
+            declined?: Record<string, never>;
+        };
+        Need: {
+            /** @description Names the question and what was shown: an answer to a question that changed since is refused */
+            key: string;
+            /** @description A name in NeedValues */
+            kind: string;
+            /** Format: date-time */
+            at: string | null;
+            who: null | components["schemas"]["NeedWho"];
+            crystal: null | {
+                /**
+                 * Format: uuid
+                 * @description null — a request accepted by a server that did not name its crystal
+                 */
+                id: string | null;
+                name: string | null;
+            };
+            /** @description The records it is about, at most three of a group or an import */
+            refs: {
+                ref: string;
+                title: string | null;
+            }[];
+            /** @description As NeedValues says for the kind; empty for a group */
+            values: {
+                [key: string]: unknown;
+            };
+            place: null | components["schemas"]["NeedPlace"];
+            /** @description How many questions the row stands for */
+            n: number;
+            /** @description Waits behind «Ещё» and is not in count */
+            late: boolean;
+            /** @description The rows of a group; empty for one question */
+            items: components["schemas"]["Need"][];
+        };
+        Needs: {
+            /** @description The number of the menu */
+            count: number;
+            items: components["schemas"]["Need"][];
+            /** @description The cloud crystals and their news */
+            crystals: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+                unread: number;
+                /** @description The rows are those of the last exchange */
+                offline: boolean;
+            }[];
+            /** @description Cloud crystals whose first exchange did not go through */
+            failed: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            /** @description What Catalyst did; null on a team server */
+            done: null | {
+                /** @description Since CatalystDone was last opened */
+                fresh: number;
+                /** @description Anything in 30 days */
+                any: boolean;
+            };
+        };
+        NeedUndone: {
+            /** @description Questions asked again, of an import its records; things taken back */
+            undone: number;
+            /** @description Changed since: left as they are now */
+            skipped: {
+                key: string;
+                /** @description The record that was changed */
+                ref: string | null;
+                /** @enum {string} */
+                code: "changed_since";
+            }[];
+        };
+        CatalystDone: {
+            days: {
+                /** Format: date */
+                day: string;
+                /** @description The largest first */
+                groups: {
+                    /** @enum {string} */
+                    group: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    n: number;
+                    /** @description null in a day with more than five things: ask for the group */
+                    rows: null | components["schemas"]["CatalystDoneRow"][];
+                }[];
+            }[];
+        };
+        CatalystDoneRow: {
+            key: string;
+            /** Format: date-time */
+            at: string;
+            /** @description The record; then the one it was linked with, or the repeat it took in */
+            refs: {
+                ref: string;
+                title: string | null;
+            }[];
+            /** @description What the document says */
+            quote: string | null;
+            rel: null | components["schemas"]["NeedNamed"];
+            /** @description The corrected words */
+            before: string | null;
+            after: string | null;
         };
         CrystalNews: {
             /** Format: uuid */
@@ -20209,6 +20620,227 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getNeeds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Needs"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    answer: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        undo: string | null;
+                    };
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putOffNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        until: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    bringBackNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeedUndone"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystDone: {
+        parameters: {
+            query?: {
+                day?: string;
+                group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDone"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readCatalystDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoCatalystDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    key?: string;
+                    /** Format: date */
+                    day?: string;
+                    /** @enum {string} */
+                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeedUndone"];
+                };
+            };
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

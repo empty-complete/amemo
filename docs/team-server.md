@@ -614,10 +614,18 @@ device. `amemo news [CRYSTAL] [--topic TOPIC] [--all]`, `GET /api/v1/crystals/{i
 and the plugin command `/amemo:news [topic]` list what other people and their models did after the mark: new
 decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision and
 closed questions (`--all` adds notes and every other new record). Your own actions and your models' are never listed.
-Reading never moves the mark; only the person does, with `amemo news --read` or `POST /api/v1/crystals/{id}/read`
-(a model gets 403). In a bound repository the agent gets a short summary at the start of a session (at most five
-lines, once per session); it does not move the mark either. `GET /api/v1/crystals` carries the unread count of each
-crystal; on a member's device it comes from the last exchange.
+The mark of a new member stands at the moment of joining: what was written before is not news. Reading never moves the
+mark; only the person does, with `amemo news --read` or `POST /api/v1/crystals/{id}/read` (a model gets 403). In a
+bound repository the agent gets a short summary at the start of a session (at most five lines, once per session); it
+does not move the mark either. `GET /api/v1/crystals` carries the unread count of each crystal; on a member's device
+it comes from the last exchange.
+
+What needs an answer comes apart from the news: `GET /api/v1/needs` gives a person only the questions addressed to
+them. An edit, another version, an import or a contradiction goes to the authors of the texts it is about, a departure
+from a decision to the author of that decision, a request for access and a new id of a member to the administrators.
+The questions of an author who does not write here any more go to the administrators too. A reader and a model get
+none. The member's own amemo brings these questions with each exchange (amemo 0.1.0a20 on both sides) and sends the
+answer to the server, `POST /api/v1/needs/{key}`; `POST /api/v1/needs/answers/{id}/undo` takes it back.
 
 ## The crystal page, links and neighbours
 
@@ -652,7 +660,8 @@ invitation code itself and sends only its hash (`POST /api/v1/asks` without a si
 and answers «Принять» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
 the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
-withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests.
+withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests. An answer given
+through `/api/v1/needs` can be taken back, an accepted one until the person has joined; then the request waits again.
 
 The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
@@ -663,7 +672,8 @@ the same id. A request signed by an id that is not accepted here names only an a
 
 Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
 100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
-closed link and an unknown hash all answer `404`. Every request and answer is in the access log (`ask`).
+closed link and an unknown hash all answer `404`. Every request, answer and answer taken back is in the access log
+(`ask`, `ask_answer`, `ask_reopen`).
 
 ### Moving the server to another address
 

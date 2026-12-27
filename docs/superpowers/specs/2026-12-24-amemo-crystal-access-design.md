@@ -659,9 +659,10 @@ ALTER TABLE access_log ADD CONSTRAINT access_log_action_check
 ```
 
 - `team.ACTIONS` — прежние двенадцать действий и новые: `ask`, `ask_answer`, `join_key`, `admit`, `name_change`,
-  `pass_on_change`, `token_agent`; действия «Личности» и «Людей» дописывают они. Отказы у двери не получают новых
-  имён: `join_refused` с `detail.what` (`code`, `key`, `ask`), чтобы сторож журнала (`0034`) и `prune_refusals`
-  остались как есть.
+  `pass_on_change`, `token_agent`, с a20 — `ask_reopen` (ответ на заявку взят назад со страницы «Новое»: заявка снова
+  ждёт; принятая — пока по приглашению не вошли); действия «Личности» и «Людей» дописывают они. Отказы у двери не
+  получают новых имён: `join_refused` с `detail.what` (`code`, `key`, `ask`), чтобы сторож журнала (`0034`) и
+  `prune_refusals` остались как есть.
 - Без новых таблиц: `meta.team` получает ключи `pass_on` и `held` (`{at, copied_at}`; ставит `backup._quiesce`, снимает
   `team.admit`); `meta.name_sent` — по каждому кристаллу последнее имя, известное его серверу, и имя, которое ждёт
   отправки; `nonce` входа по ключу — в `detail` строки `join_key`.

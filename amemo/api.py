@@ -4714,7 +4714,7 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
         _within_quota(state, owner, quota, folder, "bundle upload")
         report = _ontology_report(root) or (notes_md.inspect(root) if notes_md.is_notes(root) else
                                             _export_report(root) or bundle.inspect(migrate.unpacked_root(root)[0]))
-        _write_meta(folder, {"owner": owner, "created_at": _now()})
+        _write_meta(folder, {"owner": owner, "created_at": _now(), "filename": filename})
     except BaseException:
         _remove(folder)
         Path(part).unlink(missing_ok=True)
@@ -4784,12 +4784,12 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     if not dry and not (isinstance(agent, str) and agent.startswith("person:")):
         raise Forbidden(f"only a person (person:) merges a bundle into the crystal, not {agent}: a model can run "
                         f"a trial import (dry_run: true)")
-    folder, _ = _stored(state, UPLOADS, upload_id, owner)
+    folder, meta = _stored(state, UPLOADS, upload_id, owner)
     if notes_md.is_notes(folder / UPLOAD_DIR):
         return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry,
                                           crystal=crystal))
     result = bundle.import_(conn, store, migrate.unpacked_root(folder / UPLOAD_DIR)[0], agent=agent, trust=trust,
-                            dry_run=dry, crystal=crystal)
+                            dry_run=dry, crystal=crystal, name=meta.get("filename"))
     out = {"changeset_id": str(result.changeset_id) if result.changeset_id is not None else None,
            "counts": result.counts, "queued": result.queued, "warnings": result.warnings,
            "collisions": result.collisions, "complete": result.complete}

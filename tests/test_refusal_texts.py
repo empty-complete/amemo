@@ -44,7 +44,7 @@ def _codes() -> dict[str, str]:
                 code = code if kw.get("status", 409 if rel == "amemo/sync.py" else 400) in (403, 409) else None
             elif name == "FarError" and code:
                 code = code if kw.get("status", 400) in (403, 409) else None
-            elif name == "VersionError" and code:
+            elif name in ("VersionError", "NeedError") and code:
                 code = code if kw.get("status", 409) in (403, 409) else None
             elif name == "RemoteError" and code:
                 code = code if kw.get("status", 400) in (403, 409) else None
@@ -67,7 +67,7 @@ CODE = re.compile(r"[a-z][a-z0-9_]*")
 # exceptions that carry the code of the answer by themselves, with a status of their own
 CARRY = {"Rejected", "BadRequest", "RecordError", "AboutError", "AskError", "PeopleError", "FarError", "IdentityError",
          "RemoteError", "ListError", "ExchangeError", "PairError", "CardsRefused", "TeamError", "KeysRefused",
-         "MergeError", "BundleError"}
+         "MergeError", "BundleError", "NeedError"}
 # texts that the screen of the feature reads by itself, not through error.code: dictionary, path in it, codes
 READ_BY = (
     # CatalystTexts adds these to error.code with the screens of Catalyst

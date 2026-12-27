@@ -135,6 +135,18 @@ def text_head(conn: psycopg.Connection, record_id) -> tuple | None:
         f"WHERE r.id = {text_revision_sql('%(id)s', '%(n)s')}", {"id": record_id, "n": current[0]}).fetchone()
 
 
+def text_stands(conn: psycopg.Connection, record_id, n: int) -> bool:
+    """Does the record still hold the text it had at its revision n. A tag rename, before that revision or after it, is
+    not an edit of the text (text_revision_sql), and neither is that text put back word for word: an undo writes the
+    former text as a new revision."""
+    head = text_head(conn, record_id)
+    return head is not None and conn.execute(
+        "SELECT 1 FROM atom_revision r JOIN atom_revision h ON h.content_hash = r.content_hash "
+        "WHERE h.id = %(head)s AND r.atom_id = %(id)s AND (r.id = h.id OR r.review_state IN ('none', 'accepted')) "
+        f"AND {text_revision_sql('r.atom_id', 'r.n')} = {text_revision_sql('%(id)s', '%(n)s')} LIMIT 1",
+        {"head": head[0], "id": record_id, "n": n}).fetchone() is not None
+
+
 def origin_sql(table: str, record: str) -> str:
     """SQL expression: the original author (agent id) of the record whose id is the SQL expression record, or NULL
     when it is unknown. table — atom (entity is the deprecated name of the same table). Only revision 1 and its own changeset
