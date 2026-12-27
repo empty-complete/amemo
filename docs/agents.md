@@ -236,6 +236,22 @@ What the direct installation writes:
   the agent and says what to repair. `amemo-answer` answers from memory with
   sources. `amemo-verify` checks drafts against their sources. `amemo-link` and `amemo-link-review` propose a link and
   check it; they work in Catalyst's background pass.
+- **How a text is written.** One thought is one paragraph, things of one sort are a list, numbers that changed are a
+  table. A paragraph over 400 characters with six sentences or six values goes back to the agent. amemo tidies the
+  layout of an agent's text by itself, the words stay; yours only when you press "Tidy the layout" in "⋯" of the
+  record. For example:
+
+  ```markdown
+  The north span is raised by 200 mm, the rest of the bridge stays.
+
+  | What | Was | Now |
+  |---|---|---|
+  | Top of the span | 3.526 m | 3.726 m |
+  | Slope | 5 % | 6 % |
+
+  The boat hire asked for more room under the deck.
+  ```
+
 - **Who writes.** An agent writes as a model, never as you: `model:claude-code`, `model:codex`, `model:opencode`.
   Through the Claude plugin, both in Claude Code and in the Claude app, records are written as `model:cowork`.
 

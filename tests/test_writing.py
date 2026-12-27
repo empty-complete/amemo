@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, check, model_v1, packs, records
+from amemo import api, check, model_v1, packs, records, textform
 from amemo.agents import install
 from amemo.check import Proposal, level1, writing
 from amemo.check.report import Report
@@ -238,6 +238,11 @@ def test_every_good_example_of_the_skill_passes():
         assert judged(p["payload"]) == {}, p["payload"]["kind"]
     link = json.loads(re.search(r'\{"rel": "part_of".*?\}', SKILL).group())
     model_v1.LinkPayload.model_validate_json(json.dumps(link), strict=True)
+
+
+def test_the_good_text_of_the_skill_needs_no_tidying():
+    text = re.search(r"~~~markdown\n(.*?)\n~~~", SKILL, re.S).group(1)
+    assert textform.tidy(text) == text
 
 
 LETTER = "please renew the offer"
