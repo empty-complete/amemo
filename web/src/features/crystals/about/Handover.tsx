@@ -37,11 +37,17 @@ function useKeyState() {
 export const signOwner = (crystal: string, uid: string, to: string, password?: string) =>
   withWindow("owner", (win) => aboutApi.signOwner(crystal, uid, to, win, password));
 
-/** A change nobody signed, in one line: who can sign it, and where. */
-export function unsignedLine(change: Unsigned, mine: boolean, t: TFunction): string {
+/** A change nobody signed, in one line: who can sign it, and where. here — this amemo can; the page of a server does
+ * not say (no `to`), and its person signs in their own amemo. */
+export function unsignedLine(
+  change: Unsigned,
+  mine: boolean,
+  t: TFunction,
+  here = change.to !== null,
+): string {
   if (!change.able) return t("about.handover_nobody");
-  if (mine) return t("about.handover_own");
-  return t("about.handover_ask", { name: change.name ?? change.uid.slice(0, 8) });
+  if (!mine) return t("about.handover_ask", { name: change.name ?? change.uid.slice(0, 8) });
+  return here ? t("about.handover_own") : t("about.handover_not_here");
 }
 
 function NewId({ id }: { id: string }) {
@@ -130,7 +136,7 @@ export function Handover({
   if (key === undefined) return null;
   const to = change.to;
   if (!to || (key !== "open" && key !== "locked"))
-    return <p className="muted">{unsignedLine(change, !!change.mine, t)}</p>;
+    return <p className="muted">{unsignedLine(change, !!change.mine, t, false)}</p>;
   const locked = key === "locked";
   const sign = async () => {
     setBusy(true);

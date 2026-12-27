@@ -117,7 +117,7 @@ test("«Новый адрес» stands only for the owner whose id this amemo re
 });
 
 test.each([
-  { change: { able: true, mine: true }, line: A.handover_own },
+  { change: { able: true, mine: true }, line: A.handover_not_here },
   { change: { able: true, mine: false }, line: "Передачу подписывает Вера в своём amemo." },
   { change: { able: false, mine: false }, line: A.handover_nobody },
 ])("a change of the owner nobody signed: «$line»", async ({ change, line }) => {

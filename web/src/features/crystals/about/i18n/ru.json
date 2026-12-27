@@ -34,6 +34,7 @@
     "handover": "Подпишите передачу",
     "handover_own": "Подпишите передачу в своём amemo.",
     "handover_ask": "Передачу подписывает {{name}} в своём amemo.",
+    "handover_not_here": "Здесь передачу не подписать.",
     "handover_nobody": "Передачу подписать некому.",
     "new_address": "Новый адрес",
     "address": "Адрес",

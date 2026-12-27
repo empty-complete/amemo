@@ -142,7 +142,7 @@ def owner_steps(conn, crystal) -> list[dict]:
 
 
 def _former(conn, crystal, owner) -> list[tuple]:
-    """The owners before this one, the latest first: (uid, name, id, able). id is the one they had as the owner, the
+    """The owners before this one, the earliest first: (uid, name, id, able). id is the one they had as the owner, the
     one the members' amemo may remember; able — it is still theirs, and they are an administrator, so they can sign
     the change now. Who never had a key as the owner is nobody's remembered owner and is not listed."""
     return conn.execute(
@@ -152,13 +152,14 @@ def _former(conn, crystal, owner) -> list[tuple]:
         "JOIN LATERAL (SELECT w.id, w.state FROM person_key w WHERE w.person = o.person AND w.crystal = %s "
         "AND w.state IN ('bound', 'replaced') AND w.seen <= (SELECT min(l.at) FROM access_log l "
         "WHERE l.action = 'owner_change' AND l.id > o.last) ORDER BY w.seen DESC LIMIT 1) k ON true "
-        "WHERE o.person <> %s ORDER BY o.last DESC", (crystal, owner)).fetchall()
+        "WHERE o.person <> %s ORDER BY o.last", (crystal, owner)).fetchall()
 
 
 def _chain(conn, crystal, owner: dict | None) -> dict:
     """What the page says of the chain of owners, nothing for a crystal without one: n — the number of the last step;
-    handover {uid, name, able} — the former owner whose members no signed step leads to the present one, first one who
-    can still sign it."""
+    handover {uid, name, id, able} — the former owner whose members no signed step leads to the present one. Of several
+    first one who can still sign it, before those who handed over with a signature already the ones who did not, and of
+    them the earliest: the most members remember them. When they have signed, the next one is named."""
     if owner is None:
         return {}
     steps = [{"id": a, "to": b, "n": n} for a, b, n in conn.execute(
@@ -168,8 +169,8 @@ def _chain(conn, crystal, owner: dict | None) -> dict:
         open_ = [f for f in _former(conn, crystal, uuid.UUID(owner["uid"]))
                  if owner_chain.walk(steps, f[2])[0] != owner["id"]]
         if open_:
-            uid, name, _, able = next((f for f in open_ if f[3]), open_[0])
-            out["handover"] = {"uid": str(uid), "name": name, "able": able}
+            uid, name, id_, able = min(open_, key=lambda f: (not f[3], owner_chain.walk(steps, f[2])[0] != f[2]))
+            out["handover"] = {"uid": str(uid), "name": name, "id": id_, "able": able}
     return out
 
 
@@ -529,7 +530,8 @@ def kept(conn: psycopg.Connection, crystal_id) -> dict:
     """The page of a crystal as it is kept here: the page of a connected crystal from remote.about, or one built
     from the copy (name, number of records, frequent tags) when the server has no about. owner_id — the remembered id
     of the owner, never the page's word: only that one signs a new address the members accept. handover — a change of
-    the owner nobody signed, with mine (the former owner is this person) and to (the id to sign it for here)."""
+    the owner nobody signed, with mine (the former owner is this person) and to (owner_to: the id to sign it for here;
+    None — it cannot be signed here)."""
     cid = _uuid(crystal_id, "crystal")
     from .far import BRIEF
     row = conn.execute(f"SELECT r.about, r.url, cr.name, r.role, r.id IS NOT NULL AND {BRIEF}, "
@@ -632,7 +634,7 @@ def _followed(known: Known, cid, steps) -> Known:
 
 def _keep_owner(conn, cid, known: Known) -> None:
     """The remembered owner of the connection and of the crystal row, both at once; nothing when they are the same."""
-    chain = {"owner_n": known.owner_n, "former": known.former} if known.owner_n else {}
+    chain = {"owner_n": known.owner_n, "former": known.former} if known.owner_n or known.former else {}
     with conn.transaction():
         conn.execute("UPDATE remote SET owner_id = %s WHERE crystal = %s AND owner_id IS DISTINCT FROM %s",
                      (known.owner_id, cid, known.owner_id))
@@ -779,14 +781,15 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _owner_pair(conn, known: Known, secret: bytes):
-    """The private key of this amemo, only when its id is the owner the members remember."""
+def _owner_pair(conn, known: Known, secret: bytes, *, late: bool = False):
+    """The private key of this amemo, only when its id is the owner the members remember; late — or the former one
+    whose change waits for its signature (_late)."""
     from . import keyfile, keys
     pair = keys.derive(secret, "identity")
     own = keyfile._own(conn)
     if own is None or pair.id() != own[0]:
         raise AboutError("this is not your key here", code="not_own", status=409)
-    if known.owner_id != own[0]:
+    if known.owner_id != own[0] and not (late and _late(known, own[0])):
         raise AboutError("only the owner signs this", code="not_owner", status=403)
     return pair
 
@@ -803,17 +806,25 @@ def _next_n(known: Known) -> int:
 
 # --- the change of the owner, signed in the own amemo (a20, owner_chain) ---
 
+def _late(known: Known, own: str) -> bool:
+    """The page names the key of this computer as the former owner whose change waits for a signature. This amemo may
+    follow another owner itself (it never took their key, or went on already): the step leads those who remember it."""
+    waits = (known.about or {}).get("handover")
+    return isinstance(waits, dict) and waits.get("id") == own
+
+
 def owner_to(conn: psycopg.Connection, crystal_id, uid) -> str | None:
     """The id a hand-over to this person may name: the one this amemo knows already and shows in «Люди», never the
-    word of a page. None — nothing to sign here: the key of this computer is not the owner's, the owner on the page is
-    a third person, or no id of the new owner is known yet."""
+    word of a page. None — nothing to sign here: the key of this computer is neither the owner's nor of the former one
+    who signs late, the owner on the page is a third person, or no id of the new owner is known yet."""
     from . import keyfile
     cid = _uuid(crystal_id, "crystal")
     known, own = _remembered(conn, cid), keyfile._own(conn)
-    if known is None or own is None or known.owner_id != own[0]:
+    owner = (known.about or {}).get("owner") if known else None
+    if known is None or own is None or not isinstance(owner, dict):
         return None
-    owner = (known.about or {}).get("owner")
-    if not isinstance(owner, dict) or (owner.get("id") != own[0] and owner.get("uid") != str(uid)):
+    given = owner.get("uid") == str(uid)                   # the change is made already, only its signature is missing
+    if not (given and _late(known, own[0])) and (known.owner_id != own[0] or not (given or owner.get("id") == own[0])):
         return None
     row = conn.execute("SELECT id FROM person_key WHERE person::text = %s AND crystal = %s AND state = 'bound' "
                        "AND by <> 'import'", (str(uid), cid)).fetchone()
@@ -821,12 +832,12 @@ def owner_to(conn: psycopg.Connection, crystal_id, uid) -> str | None:
 
 
 def owner_step(conn: psycopg.Connection, crystal_id, to: str, secret: bytes) -> dict:
-    """The step to the next owner {signed, sig, public}, signed by the owner. It names the last statement of a new
-    address this owner made: of all of theirs only that one counts afterwards."""
+    """The step to the next owner {signed, sig, public}, signed by the owner, or late by a former one (_late). It names
+    the last statement of a new address the signer made: of all of theirs only that one counts afterwards."""
     from . import keys
     cid = _uuid(crystal_id, "crystal")
     known = _connected(conn, cid)
-    pair = _owner_pair(conn, known, secret)
+    pair = _owner_pair(conn, known, secret, late=True)
     page_, mine = known.about or {}, [known.said] if known.said else []
     for env in (page_.get("moved"), page_.get("moved_seen")):
         if isinstance(env, dict) and keys.check(env, "crystal", pair.public()) == keys.FITS:

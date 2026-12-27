@@ -8651,14 +8651,16 @@ export interface components {
             owners?: components["schemas"]["OwnerStep"][];
             /** @description A change of the owner without a signature: the members' amemo still knows the former owner. Absent when there is none */
             handover?: {
-                /** @description The former owner */
+                /** @description The former owner; of several the one to sign first */
                 uid: string;
                 name: string | null;
+                /** @description Team server: the id of their key that signs */
+                id?: string;
                 /** @description They still can sign it: an acting administrator with the same key */
                 able: boolean;
                 /** @description Own amemo: the former owner is this person */
                 mine?: boolean;
-                /** @description Own amemo: the id of the new owner to sign for on this computer (POST /crystals/{id}/about/owner); null — not here */
+                /** @description Own amemo: the id of the new owner to sign for on this computer (POST /crystals/{id}/about/owner); null — it cannot be signed here */
                 to?: string | null;
             };
             /** @description Own amemo: the page as kept here */

@@ -1,7 +1,8 @@
 """«Назначить владельцем» with the signature of the former owner (a20; the rules without a database — in
 test_owner_chain.py): the change signed in the amemo of the owner leads every member on, and the new owner's address
-counts for them; a change without a signature names who can still sign it; the server keeps no step but the owner's;
-nothing is signed for an id this amemo does not know; the last address of the former owner outlives the hand-over."""
+counts for them; a change without a signature names who can still sign it, one former owner after another; the server
+keeps no step but the owner's; nothing is signed for an id this amemo does not know; the last address of the former
+owner outlives the hand-over."""
 import json
 import secrets
 import uuid
@@ -10,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 import contract
-from amemo import about, api, keys, sync
+from amemo import about, api, keys, owner_chain, sync, team
 from test_crystal_moved import _bound, _connected, statement
 from test_keyfile import window
 from test_owner_chain import step
@@ -107,6 +108,39 @@ def test_a_change_without_a_signature_names_who_can_sign_it_and_is_signed_later(
     assert len(logged(server, "owner_change")) == changes and logged(server, "owner_sign") == [{"n": 1}]
     b.exchange()
     assert remembered(b) == b.key.id and "handover" not in about.kept(b.conn, lab.crystal)
+
+
+def test_two_changes_without_a_signature_are_signed_one_after_another(lab):
+    """Alex → Bella → Vera, nobody signed: the members of the first days remember Alex, so he signs first. The amemo
+    of Bella never took her own key for the owner's, and yet she signs her step: some members remember her."""
+    a, b, server, vera = lab.a, lab.b, lab.server, _key()
+    uid = team.join(server, team.invite(server, role="member")["code"], name="Vera",
+                    uid=str(uuid.uuid4()))["member"]["uid"]
+    server.execute("UPDATE member SET role = 'admin' WHERE person = %s", (uid,))
+    _bound(server, uid, lab.crystal, vera.pair)
+    for one in (b.uid, uid):
+        about.set_owner(server, one, actor=uuid.UUID(one))
+    for me in (a, b):
+        me.conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', "
+                        "'server')", (uid, lab.crystal, vera.id))
+        me.exchange()
+        assert remembered(me) == a.key.id
+
+    def late(me) -> dict:
+        return api.crystal_owner_sign(me.conn, lab.crystal, uid, agent=me.agent, to=vera.id, secret=me.key.secret)
+
+    def waits(me) -> tuple:
+        change = about.kept(me.conn, lab.crystal)["handover"]
+        return change["uid"], change["able"], change["mine"], change["to"]
+    assert waits(a) == (a.uid, True, True, vera.id) and waits(b) == (a.uid, True, False, None)
+    assert refusal(lambda: late(b)) == "changed"                     # it is not her turn
+    assert late(a)["handover"]["uid"] == b.uid
+    b.exchange()
+    assert remembered(b) == vera.id and waits(b) == (b.uid, True, True, vera.id)
+    assert "handover" not in late(b) and logged(server, "owner_sign") == [{"n": 1}, {"n": 2}]
+    steps = about.page(server)["owners"]
+    for former in (a.key.id, b.key.id):
+        assert owner_chain.follow(steps, owner_id=former, crystal=lab.crystal)[0] == vera.id
 
 
 def test_the_server_keeps_no_step_but_the_owners_and_changes_nothing_on_a_refusal(lab):
