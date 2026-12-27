@@ -162,7 +162,7 @@ test("приложение для Windows не перешло на новую в
       "failed",
     );
     expect(screen.getByRole("button", { name: "Попробовать снова" })).toBeInTheDocument();
-    // приложение уже этой версии: «Обновить сейчас» ответила бы «Обновлений нет»
+    // приложение уже этой версии: «Обновить сейчас» новой не нашла бы
     expect(screen.queryByRole("button", { name: "Обновить сейчас" })).toBeNull();
   } finally {
     vi.unstubAllGlobals();
@@ -259,6 +259,39 @@ test("в приложении для Windows «Обновить сейчас» �
     expect(await screen.findByText("amemo ставит новую версию и перезапустится")).toBeInTheDocument();
     expect(screen.queryByText(/Install the new version/)).toBeNull();
     expect(screen.queryByText("Сведения службы")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("в приложении для Windows «Обновить сейчас» отвечает: ставится, новой пока нет, не встало", async () => {
+  resetUpdates({ auto_locked: true, install: "source", state: "available" });
+  let answer!: (found: string | null) => void;
+  const reason = "обновление до 0.1.0a2: error sending request";
+  const invoke = vi.fn(
+    () =>
+      new Promise<string | null>((done) => {
+        answer = done;
+      }),
+  );
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<UpdatesSection />);
+    await user.click(await screen.findByRole("button", { name: "Обновить сейчас" }));
+    // приложение ещё качает и ничего не ответило, а строка уже есть
+    expect(await screen.findByText("amemo ставит новую версию и перезапустится")).toBeInTheDocument();
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    answer(null);
+    // рядом стоит «Доступна 0.1.0a2»: «Обновлений нет» ей противоречила бы
+    expect(await screen.findByText("Для Windows новой версии пока нет")).toBeInTheDocument();
+    expect(screen.queryByText("Обновлений нет")).toBeNull();
+    invoke.mockRejectedValueOnce(reason);
+    await user.click(screen.getByRole("button", { name: "Обновить сейчас" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Обновление не встало$/);
+    await user.click(screen.getByRole("button", { name: "Подробнее" }));
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Обновить сейчас" })).toBeEnabled();
   } finally {
     vi.unstubAllGlobals();
   }

@@ -13,8 +13,8 @@ export async function openLink(url: string): Promise<void> {
   await desktop()?.core.invoke("open_link", { url });
 }
 
-/** «Обновить» in Settings of the desktop app: the app checks and installs the new version now (then restarts);
- * null — there is no newer version. */
+/** «Обновить» in Settings of the desktop app: the app checks and installs the new version now. On Windows it closes
+ * before the answer and the new version starts; null — there is no newer version; it did not install — a refusal. */
 export async function updateNow(): Promise<string | null> {
   const found = await desktop()?.core.invoke("update_now", {});
   return typeof found === "string" ? found : null;

@@ -34,6 +34,13 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.upd__raw {
+  color: var(--muted);
+  font-size: var(--t-label);
+}
+.upd__raw .uifold__panel span {
+  overflow-wrap: anywhere;
+}
 .upd > div:last-of-type {
   margin-top: var(--s-2xs);
 }

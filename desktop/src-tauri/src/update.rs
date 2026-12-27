@@ -10,7 +10,7 @@
 //!   старую версию. На проверку — не больше `FIRST_CHECK`: без сети она падает сразу, на медленной сети не ждёт;
 //!   загрузка сдаётся, если `STALL` не пришло ни байта, — во всех этих случаях открывается мастер, а обновление
 //!   подождёт следующей проверки. Установка, начатая в мастере, обновление не прерывает: флаг `installing`
-//!   проверяется и перед загрузкой, и перед самой установкой.
+//!   проверяется и перед загрузкой, и перед самой установкой; конец мастера его снимает (`setup::wizard_done`).
 //! - Выключатель — пункт значка «Обновлять автоматически» (`State::no_auto_update`).
 //! - Манифесты лежат в постоянном релизе `updates` (их обновляет workflow релиза): `releases/latest/download/…` не
 //!   видит предварительные релизы. `AMEMO_UPDATE_URL` — другой адрес манифеста (проверки CI).
@@ -28,7 +28,8 @@ pub const MANIFESTS: &str = "https://github.com/empty-complete/amemo/releases/do
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 /// Сколько мастер ждёт ответа о новой версии (загрузка найденной версии в этот предел не входит).
 const FIRST_CHECK: Duration = Duration::from_secs(3);
-/// Загрузка найденной версии сдаётся, если столько не пришло ни байта.
+/// Загрузка найденной версии сдаётся, если столько не пришло ни байта; столько же ждём и ответа о новой версии
+/// после мастера.
 const STALL: Duration = Duration::from_secs(20);
 
 /// Что окно показывает до мастера: `phase` — "checking" или "updating"; `done` и `total` — байты загрузки.
@@ -90,6 +91,15 @@ async fn install(app: &AppHandle, update: Update, first_run: bool) -> Result<Opt
     install_as(app, update, first_run, false).await
 }
 
+/// Версия найдена, но мастер ещё ставит amemo. Нажавшему «Обновить» — отказ: ответ с версией значит «ставится».
+fn held(found: String, pressed: bool) -> Result<Option<String>, String> {
+    if pressed {
+        Err(format!("обновление до {found}: идёт установка мастером"))
+    } else {
+        Ok(Some(found))
+    }
+}
+
 /// `pressed` — человек нажал «Обновить» в настройках: выключатель автообновления не мешает.
 async fn install_as(app: &AppHandle, update: Update, first_run: bool, pressed: bool) -> Result<Option<String>, String> {
     let found = update.version.clone();
@@ -100,7 +110,7 @@ async fn install_as(app: &AppHandle, update: Update, first_run: bool, pressed: b
     }
     if installing() {
         log!("доступна версия {found}; идёт установка мастером — обновление при следующей проверке");
-        return Ok(Some(found));
+        return held(found, pressed);
     }
     log!("обновление до {found}: загрузка");
     let updating = |done: u64, total: Option<u64>| {
@@ -126,7 +136,7 @@ async fn install_as(app: &AppHandle, update: Update, first_run: bool, pressed: b
         .map_err(|e| format!("обновление до {found}: {e}"))?;
     if installing() {
         log!("версия {found} загружена, но мастер уже ставит amemo — обновление при следующей проверке");
-        return Ok(Some(found));
+        return held(found, pressed);
     }
     log!("обновление до {found}: установка");
     update.install(bytes).map_err(|e| format!("обновление до {found}: {e}"))?;
@@ -152,7 +162,7 @@ where
 
 /// Проверить и, если есть новая версия, поставить её.
 pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
-    match find(app).await? {
+    match within(STALL, find(app)).await? {
         Some(update) => install(app, update, false).await,
         None => Ok(None),
     }
@@ -161,7 +171,7 @@ pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
 /// «Обновить» в настройках (команда `update_now`): проверить сейчас и поставить найденную версию, даже если
 /// автообновление выключено в меню значка. Новой нет — None; приложение перед установкой завершается.
 pub async fn check_now(app: &AppHandle) -> Result<Option<String>, String> {
-    match find(app).await? {
+    match within(STALL, find(app)).await? {
         Some(update) => {
             log!("обновление по нажатию в настройках");
             install_as(app, update, false, true).await
@@ -170,19 +180,26 @@ pub async fn check_now(app: &AppHandle) -> Result<Option<String>, String> {
     }
 }
 
-/// Ответ о новой версии не дольше `limit`; ошибка и долгий ответ — «новой нет»: мастер не ждёт сети.
-pub async fn answer_within<T, F>(limit: Duration, found: F) -> Option<T>
+/// Ответ о новой версии не дольше `limit`: сеть молчит — отказ, а не вечное ожидание (у updater предела нет).
+async fn within<T, F>(limit: Duration, found: F) -> Result<Option<T>, String>
 where
     F: Future<Output = Result<Option<T>, String>>,
 {
     match tokio::time::timeout(limit, found).await {
-        Ok(Ok(update)) => update,
-        Ok(Err(e)) => {
+        Ok(answer) => answer,
+        Err(_) => Err(format!("нет ответа за {} с", limit.as_secs())),
+    }
+}
+
+/// То же до мастера; ошибка и долгий ответ — «новой нет»: мастер не ждёт сети.
+pub async fn answer_within<T, F>(limit: Duration, found: F) -> Option<T>
+where
+    F: Future<Output = Result<Option<T>, String>>,
+{
+    match within(limit, found).await {
+        Ok(update) => update,
+        Err(e) => {
             log!("проверка обновлений до мастера не удалась: {e}");
-            None
-        }
-        Err(_) => {
-            log!("проверка обновлений до мастера: нет ответа за {} с", limit.as_secs());
             None
         }
     }
@@ -233,8 +250,16 @@ mod tests {
             // сеть молчит: мастер ждёт не дольше предела
             let start = Instant::now();
             assert_eq!(answer_within::<&str, _>(limit, std::future::pending()).await, None);
+            // нажатие «Обновить» и проверка раз в 6 часов тоже не ждут вечно и говорят почему
+            assert!(within::<&str, _>(limit, std::future::pending()).await.is_err());
             assert!(start.elapsed() < limit * 5, "{:?}", start.elapsed());
         });
+    }
+
+    #[test]
+    fn a_pressed_update_is_refused_while_the_wizard_installs() {
+        assert_eq!(held("0.2.0".into(), false), Ok(Some("0.2.0".into())));
+        assert!(held("0.2.0".into(), true).is_err());
     }
 
     #[test]
