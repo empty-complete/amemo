@@ -232,6 +232,46 @@ test("a retry after a lost response reuses the delivery key and the base keeps o
   await waitFor(() => expect(deletes).toContain(id));
 });
 
+test("replay waits for both the people list and link lookup before sending typed names", async () => {
+  const [first] = db.records;
+  if (!first) throw new Error("no sample records");
+  const gleb = "atm:0193b7c2-5e1a-7d40-9f2e-000000000a01";
+  db.records.push({ ...first, kind_or_class: "person", ref: gleb, label: "Глеб", about: [], tags: [] });
+  const dew = db.records.find((r) => r.label === "Точка росы")?.ref;
+  const sent: unknown[] = [];
+  let people = false;
+  let online = false;
+  server.use(
+    http.get("/api/v1/records", ({ request }) => {
+      if (!people && new URL(request.url).searchParams.has("kind")) return HttpResponse.error();
+    }),
+    http.get("/api/v1/suggest", () => {
+      if (!online) return HttpResponse.error();
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push(await request.clone().json());
+      if (!online) return HttpResponse.error();
+    }),
+  );
+  const { client } = await renderWithApp(<DraftsOrHome />);
+  const field = await screen.findByRole("textbox");
+  fireEvent.change(field, { target: { value: "@Глеб про [[Точка росы]]" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await screen.findByText("Ждёт связи: 1");
+  expect(readQuickDrafts()[0]?.outbox?.found).toBeUndefined();
+  people = true;
+  await act(() => drainOutbox(client, captureScope(session)));
+  expect(readQuickDrafts()[0]?.delivery).toBe("queued");
+  expect(readQuickDrafts()[0]?.outbox?.found).toBeUndefined();
+  expect(sent).toHaveLength(0);
+  online = true;
+  await act(() => drainOutbox(client, captureScope(session)));
+  expect(sent).toMatchObject([
+    { proposals: [{ payload: { about: [gleb] } }], links: [{ rel: "see_also", src: "@n0", dst: dew }] },
+  ]);
+  expect(readQuickDrafts()).toHaveLength(0);
+});
+
 test("the copy of a saved thought names the same records as its submission", async () => {
   deviceHandlers();
   const sent: { proposals: { payload: { about?: string[] } }[]; links: { dst: string }[] }[] = [];

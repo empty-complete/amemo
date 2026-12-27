@@ -36,18 +36,16 @@ export function resolveToken(
 /** At save: every token resolved against fresh lists (a link label the list has not looked up yet is fetched). */
 export async function resolveDraft(d: QuickDraft, markKind: string, qc: QueryClient) {
   const all = d.privateRemoved ? [] : parseTokens(d.text);
-  const kindList = await qc
-    .fetchQuery({ ...q.ofKind(markKind), networkMode: "always" })
-    .catch(() => []);
+  // A failed lookup must leave the names unresolved for the next delivery attempt.
+  const mentions = all.some((tk) => tk.trigger === "mention" && !pickedFor(d.picked, tk));
+  const kindList = mentions ? await qc.fetchQuery({ ...q.ofKind(markKind), networkMode: "always" }) : [];
   const lookups = new Map<string, readonly Hit[]>();
   for (const tk of all) {
     if (tk.trigger !== "link" || pickedFor(d.picked, tk)) continue;
     const label = tk.value.toLocaleLowerCase();
     if (lookups.has(label)) continue;
-    const hits = await qc
-      .fetchQuery({ ...q.pick("atom", tk.value), networkMode: "always" })
-      .catch(() => null);
-    lookups.set(label, hits?.items ?? []);
+    const hits = await qc.fetchQuery({ ...q.pick("atom", tk.value), networkMode: "always" });
+    lookups.set(label, hits.items);
   }
   // the same reading of #tags as the service's for a delivered draft (hashtagsOf, amemo/drafts.py), each in the
   // spelling the pool already has (poolSpelling): typing #work beside #Work never makes a twin

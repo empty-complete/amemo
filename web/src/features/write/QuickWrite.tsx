@@ -453,8 +453,12 @@ export function QuickWrite({
   })();
   /** Again after a failed write, as it was meant: a thought already sent is not a text being typed. */
   async function retryDevice(d: QuickDraft) {
-    const saved = d.delivery === "unconfirmed" ? await captureNames(d, markKind, qc) : undefined;
-    await writeDevice(d, saved);
+    try {
+      const saved = d.delivery === "unconfirmed" ? await captureNames(d, markKind, qc) : undefined;
+      await writeDevice(d, saved);
+    } catch {
+      // Keep the failed copy and its Retry button until the names can be resolved.
+    }
   }
   async function submit() {
     if (
