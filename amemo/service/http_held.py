@@ -176,14 +176,16 @@ async def apply_endpoint(request):
             return {"added": 0, **declined}
         store = request.app.state.store
         added: dict[str, list] = {}             # card → its new files
-        taken: dict[str, str] = {}              # offer → card
+        taken: list[str] = []                   # the offers that are answered now
+        lost: dict[str, list] = {}              # card → its lost files whose place they take
         failed = None
         with visibility.using([row[0] for row in conn.execute("SELECT id FROM crystal")]):
             for key, offer in offers.items():
                 try:
                     file = places.allowed(str(offer["file"]), forbidden=_forbidden(settings))
                     got = moved.accept_work(conn, store, file, offer["digest"], offer["card"], agent=agent)
-                    taken[key] = offer["card"]
+                    taken.append(key)
+                    lost.setdefault(offer["card"], []).extend(offer["lost"])
                     if got is not None:
                         added.setdefault(offer["card"], []).append(got)
                 except places.PathRefused as e:
@@ -195,9 +197,9 @@ async def apply_endpoint(request):
             if failed is not None and not added:
                 raise failed
             quotes = same_quotes.counted(conn, store, added)
-            for card in dict.fromkeys(taken.values()):      # the lost file is not looked for any more
-                moved.replaced(conn, store, card)
-            moved.drop_offers(list(taken))
+            for card, files in lost.items():                # a lost file is not looked for any more
+                moved.replaced(conn, store, card, files)
+            moved.drop_offers(taken)
             return {"added": sum(map(len, added.values())), **quotes, **declined}
 
     try:

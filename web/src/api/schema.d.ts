@@ -683,7 +683,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Принять»: the offered files (the ids of other of documentFind) are added from their places and become files of their cards, as by «Ещё файл». The file that was not found is neither looked for nor counted any more; its card and quotes stay. no — «Нет»: these files are not offered again. An unknown or old offer — 409 ticket_unavailable; a file that changed since — 409 other_file. Only a person. */
+        /** «Принять»: the offered files (the ids of other of documentFind) are added from their places and become files of their cards, as by «Ещё файл». The lost file whose quotes it has (else the one «Найти» was pressed at, the only one or the first of the card) is neither looked for nor counted any more; its card and quotes stay. no — «Нет»: these files are not offered again. An unknown or old offer — 409 ticket_unavailable; a file that changed since — 409 other_file. Only a person. */
         post: operations["documentFindApply"];
         delete?: never;
         options?: never;

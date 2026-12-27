@@ -15,8 +15,8 @@
     становится ещё одним файлом карточки («Ещё файл»). same_works — то же по шагам, для работы со «Стоп».
   offer(conn, found) — предложенные файлы для экрана: id вместо пути; служба помнит путь OFFER_AGE секунд; offers —
     те из них, которые ещё можно принять.
-  replaced(conn, store, card) — «Это он»: у первого потерянного файла карточки теперь есть другой; его больше не ищут
-    и не считают.
+  replaced(conn, store, card, files) — «Это он»: у этих потерянных файлов карточки теперь есть другой; их больше не
+    ищут и не считают. Неизвестно, у каких, — у первого. Нашёлся сам потерянный файл — отметки нет (_note).
   new_version(conn, store, object_id, file, agent=…) — тот же путь, новые байты: новая версия того же объекта, без
     копии; тот же текст (same_text) — пунктов нет, иначе source_changed.
   check_all(conn, store, agent=…) — «Проверить файлы»: все места по нажатию; быстрая проверка (размер и время),
@@ -81,6 +81,10 @@ def _note(conn, object_id, n, file: Path, agent: str) -> None:
             if place.n == n and places.reach(place) is None:
                 conn.execute("UPDATE object_place SET gone_at = %s WHERE id = %s", (at, place.id))
         places.note(conn, object_id, n, file, added_by=agent, at=at)
+        # the file itself is here: lost once more, it is looked for and counted again (replaced)
+        conn.execute("UPDATE meta SET value = value - %s::text WHERE key = %s "
+                     "AND %s = (SELECT max(v.n) FROM object_version v WHERE v.object_id = %s)",
+                     (str(object_id), REPLACED, n, object_id))
 
 
 def _once(folders: list[Path]) -> list[Path]:
@@ -215,19 +219,24 @@ WORK_FILES = 2_000              # PDFs opened for one look at the folder; more �
 WORK_SECONDS = 60               # for the whole second step
 
 
-def _works(conn, files: list) -> dict[str, list[tuple[str, set]]]:
-    """DOI → the person's own cards of these files whose DOI is trusted (4.3): (id, the digests the card holds). A card
-    of a cloud crystal is not here: its files are changed on the server («Ещё файл» refuses it)."""
-    out: dict[str, list[tuple[str, set]]] = {}
-    for doi, card, digests in conn.execute(
+def _works(conn, files: list, first) -> dict[str, list[tuple[str, set, list]]]:
+    """DOI → the person's own cards of these files whose DOI is trusted (4.3): (id, the digests the card holds, the lost
+    file a PDF with this DOI stands for): `first` or the only one of these files the card has; of several the DOI does
+    not tell which: []. A card of a cloud crystal is not here: its files are changed on the server («Ещё файл» refuses
+    it)."""
+    out: dict[str, list[tuple[str, set, list]]] = {}
+    for doi, card, digests, own in conn.execute(
             "SELECT DISTINCT k.value, a.id, ARRAY(SELECT v.digest FROM source f JOIN object_version v "
             "ON v.object_id = f.object_id WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND v.digest IS NOT NULL "
-            "ORDER BY 1) FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "ORDER BY 1), ARRAY(SELECT DISTINCT w.object_id FROM source w WHERE w.atom_revision_id = r.id "
+            "AND w.quote IS NULL AND w.object_id = ANY(%s) ORDER BY 1) "
+            "FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
             "JOIN atom a ON a.id = r.atom_id JOIN card_key k ON k.atom_id = a.id AND k.kind = 'doi' AND k.trusted "
             "WHERE s.object_id = ANY(%s) AND s.quote IS NULL AND a.kind = 'document' AND r.payload ? 'bib' "
             "AND a.status <> ALL(%s) AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
-            "ORDER BY k.value, a.id", (files, list(cards.RETIRED))).fetchall():
-        out.setdefault(doi, []).append((str(card), set(digests)))
+            "ORDER BY k.value, a.id", (files, files, list(cards.RETIRED))).fetchall():
+        out.setdefault(doi, []).append((str(card), set(digests),
+                                        [first] if first in own else own if len(own) == 1 else []))
     return out
 
 
@@ -260,9 +269,10 @@ def _named_doi(file: Path) -> str | None:
 
 
 def _quoted(conn, files: list, first, offered: set[str]) -> list[list]:
-    """What same_quotes.fitting looks for: [((card, the digests it holds), its quotes)] of the person's own cards that
-    hold one of these files whole; first the cards of the file on whose page «Найти» was pressed, then the rest. A card
-    of some pages of a file, one with too little quoted (same_quotes.needed) and an offered one are not here."""
+    """What same_quotes.fitting looks for: [((card, the digests it holds, [the file quoted]), its quotes)] of the
+    person's own cards that hold one of these files whole; first the cards of the file on whose page «Найти» was
+    pressed, then the rest. A card of some pages of a file, one with too little quoted (same_quotes.needed) and an
+    offered one are not here."""
     out: list[list] = [[], []]
     for card, object_id, payload, digests in conn.execute(
             "SELECT DISTINCT a.id, s.object_id, r.payload, ARRAY(SELECT v.digest FROM source f JOIN object_version v "
@@ -276,7 +286,7 @@ def _quoted(conn, files: list, first, offered: set[str]) -> list[list]:
             continue
         quotes = same_quotes.needed([q for q in same_quotes.of_card(conn, card) if q.object_id == object_id])
         if quotes:
-            out[0 if object_id == first else 1].append(((str(card), set(digests)), quotes))
+            out[0 if object_id == first else 1].append(((str(card), set(digests), [object_id]), quotes))
     return out
 
 
@@ -285,7 +295,7 @@ def same_works(conn: psycopg.Connection, folder: Path, files: list, *, first: uu
     """same_work step by step: an offer, or None — a place for a pause. The base is asked here, at once; the walk that
     comes back reads the disk only, so its steps may go on with another connection."""
     until = time.monotonic() + (WORK_SECONDS if seconds is None else seconds)
-    works = _works(conn, files) if files else {}
+    works = _works(conn, files, first) if files else {}
     quoted = _quoted(conn, files, first, set()) if files else []
     return _walk_works(Path(folder), works, quoted, forbidden, cut, until)
 
@@ -303,14 +313,26 @@ def _walk_works(folder: Path, works: dict, quoted: list, forbidden: tuple, cut: 
                 return
             fit = fitting(file)
             digest = held._sha(file) if fit else None
-            for card, known in fit:
+            new: dict[str, dict] = {}
+            for card, known, gone in fit:
                 if digest is not None and digest not in known and (card, digest) not in seen:
-                    seen.add((card, digest))
-                    yield {"card": card, "file": file, "digest": digest}
+                    one = new.setdefault(card, {"card": card, "file": file, "digest": digest, "lost": []})
+                    one["lost"] += gone             # one file may have the quotes of two lost ones
+            seen.update((card, one["digest"]) for card, one in new.items())
+            yield from new.values()
             yield None
 
+    def by_doi(file: Path) -> list[tuple[str, set, list]]:
+        out = []
+        for card, known, gone in works.get(_named_doi(file) or "", []):
+            # a card may have several lost files: the quotes, when there are any, tell better which of them this one is
+            mine = [one for waiting in quoted for one in waiting if one[0][0] == card]
+            fit = [o for key in same_quotes.fitting(file, mine) for o in key[2]] if mine else []
+            out.append((card, known, fit or gone))
+        return out
+
     if works:
-        yield from through(lambda file: works.get(_named_doi(file) or "", []))
+        yield from through(by_doi)
     named = {card for card, _ in seen}                # a card whose file named its DOI: its quotes are not looked for
     for waiting in quoted:
         left = [one for one in waiting if one[0][0] not in named]
@@ -322,17 +344,18 @@ def _walk_works(folder: Path, works: dict, quoted: list, forbidden: tuple, cut: 
 
 def same_work(conn: psycopg.Connection, folder: Path, files: list, *, first: uuid.UUID | None = None,
               forbidden: tuple = (), cut: list | None = None) -> list[dict]:
-    """[{card, file, digest}] — PDFs of the folder that a card of one of these files (object ids) does not hold yet and
-    that name its trusted DOI or, for a card with no such PDF, have every quote of the records from the file. The DOI
-    is looked for in the whole folder first: reading for the quotes takes only the time that is left, first for the
-    file `first`. Nothing is written. A search stopped at its limit is marked in cut."""
+    """[{card, file, digest, lost}] — PDFs of the folder that a card of one of these files (object ids) does not hold
+    yet and that name its trusted DOI or, for a card with no such PDF, have every quote of the records from the file;
+    lost — which of these files it stands for, [] — not known. The DOI is looked for in the whole folder first: reading
+    for the quotes takes only the time that is left, first for the file `first`. Nothing is written. A search stopped
+    at its limit is marked in cut."""
     found = same_works(conn, folder, files, first=first, forbidden=forbidden, cut=cut)
     return [one for one in found if one is not None]
 
 
 OFFER_AGE = 3600                # секунд: столько ждут нажатия «Принять» файлы, которые предложило «Найти»
 OFFERS = 200                    # предложений одного нажатия
-_OFFERS: dict[str, dict] = {}   # id → {card, file, digest, at}; память процесса: путь файла из службы не выходит
+_OFFERS: dict[str, dict] = {}   # id → {card, file, digest, lost, at}; память процесса: путь из службы не выходит
 
 
 def offer(conn, found: list[dict]) -> list[dict]:
@@ -367,21 +390,28 @@ def drop_offers(keys: list[str]) -> int:
     return sum(_OFFERS.pop(key, None) is not None for key in keys)
 
 
-def replaced(conn: psycopg.Connection, store: ObjectStore, card: str) -> uuid.UUID | None:
-    """«Это он»: the card has another file of the same work now, so its first file that is not found is neither looked
-    for nor counted any more. The card, its row, the quotes and their versions stay as they are."""
+def replaced(conn: psycopg.Connection, store: ObjectStore, card: str, files: list) -> list[uuid.UUID]:
+    """«Это он»: the card has another file of the same work now, so those of these files (`lost` of the offer) that are
+    still not found are neither looked for nor counted any more; [] — it is not known which: the first lost one of the
+    card. The card, its row, the quotes and their versions stay as they are."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (REPLACED,)).fetchone()
+    before, marked = set(row[0]) if row is not None else set(), []
     for (object_id,) in conn.execute(
             "SELECT s.object_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id JOIN object o "
             "ON o.id = s.object_id WHERE r.atom_id = %s AND s.quote IS NULL AND o.kind = 'file' ORDER BY s.position",
             (uuid.UUID(str(card)),)).fetchall():
+        if (files and object_id not in files) or str(object_id) in before:
+            continue
         n = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (object_id,)).fetchone()[0]
         if n is None or objects.file_state(conn, store, object_id, n) != "not_found":
             continue
         conn.execute("INSERT INTO meta (key, value) VALUES (%s, jsonb_build_array(%s::text)) ON CONFLICT (key) DO "
                      "UPDATE SET value = CASE WHEN meta.value @> excluded.value THEN meta.value "
                      "ELSE meta.value || excluded.value END", (REPLACED, str(object_id)))
-        return object_id
-    return None
+        marked.append(object_id)
+        if not files:
+            break
+    return marked
 
 
 def accept_work(conn: psycopg.Connection, store: ObjectStore, file: Path, digest: str, card: str, *,
