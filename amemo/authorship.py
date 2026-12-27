@@ -14,8 +14,8 @@ X-Amemo-Agent, a client name, the reason text or provenance.origin_agent never m
 Until such a channel exists, a model's verbatim copy of a dictation is classed agent, not owner.
 
 Author filters classify the current revision writer; a tag rename and the service revision of 0029 (service_sql) are
-looked through. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
-agent (any other model:…), person (another human) and unknown.
+looked through. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's
+own notes), agent (any other model:…), person (another human) and unknown.
 Scopes: all — every visible record; mine — class owner; agents — class agent (models and agents except the keeper);
 keeper — class keeper; ai — agents and keeper together (the older All / Mine / AI switch, kept for compatibility);
 library excludes registered memory, and memory selects the owner's active memory entries.
@@ -71,7 +71,7 @@ def service_sql(changeset: str, n: str) -> str:
 
 
 def neutral_sql(changeset: str, n: str) -> str:
-    """SQL condition: the changeset left the text of its revision (number n) as it was: a tag rename or a service one."""
+    """SQL condition: the changeset left the text of its revision (number n) as it was: a tag rename or 0029."""
     return f"({renamed_sql(changeset)} OR {service_sql(changeset, n)})"
 
 

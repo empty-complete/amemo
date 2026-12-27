@@ -388,9 +388,9 @@ export function storedBodies(base: Record<string, unknown> | undefined): string[
 }
 
 /** A draft left behind (the window was closed after «Записать», or others wrote the shared text since) over the record
- * as it is now. True: each field it changed since its own revision (begun) stands in the record so, with what a save adds
- * (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order, language or
- * letter is news. */
+ * as it is now. True: each field it changed since its own revision (begun) stands in the record so, with what a save
+ * adds (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order,
+ * language or letter is news. */
 export function saysNothingNew(
   left: Draft,
   t: Template,

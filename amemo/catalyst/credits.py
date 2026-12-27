@@ -62,8 +62,9 @@ def _read(conn, ids, current):
         "LEFT JOIN person cq ON cw.revision IS NOT NULL AND cq.agent IS NOT NULL "
         "AND cq.uid::text = cw.person->>'uid' "
         f"WHERE cr.{key} = ANY(%s::uuid[])", (list(ids),)).fetchall()
-    out = {str(key): {"writer": writer, "person": person if writer and writer.startswith("person:") else None, "role": role, "observed_model": model,
-                      "effort": effort, "restored_from": str(source) if source else None}
+    out = {str(key): {"writer": writer, "person": person if writer and writer.startswith("person:") else None,
+                      "role": role, "observed_model": model, "effort": effort,
+                      "restored_from": str(source) if source else None}
            for key, writer, person, role, model, effort, source, _ in rows}
     under = {str(key): text for key, writer, *_, text in rows if writer is None and text is not None}
     below = _read(conn, set(under.values()), False)

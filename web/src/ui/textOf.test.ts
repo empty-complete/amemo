@@ -25,7 +25,8 @@ test("a first paragraph equal to the title is not shown twice, and nothing else 
 });
 
 test("the gist is summary_plain alone, and it says neither the title nor the text again", () => {
-  const gist = (text: string, fields: object = {}) => summaryOf(record({ summary_plain: ru(text), ...fields }));
+  const gist = (text: string, fields: object = {}) =>
+    summaryOf(record({ summary_plain: ru(text), ...fields }));
   expect(gist("Ригель держит снег")).toBe("Ригель держит снег");
   expect(gist("Прогиб ригеля ")).toBe("");
   expect(gist("Прогиб ригеля…")).toBe("");

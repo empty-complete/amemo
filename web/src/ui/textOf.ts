@@ -41,7 +41,8 @@ export function wholePieces(payload: unknown, lang?: string | null): TextPiece[]
   const piece = (field: TextField): TextPiece[] => {
     const value = p[field];
     const text = filled(pickText(value, lang));
-    return text ? [{ field, slot: typeof value === "string" ? null : slotOf(value, lang), skip: 0, text }] : [];
+    const slot = typeof value === "string" ? null : slotOf(value, lang);
+    return text ? [{ field, slot, skip: 0, text }] : [];
   };
   const [body] = piece("body");
   const [other] = piece("description");
