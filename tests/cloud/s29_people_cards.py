@@ -1,8 +1,8 @@
-"""Business cards across two servers (net-12, net-13): shown, read, passed on after «Включить», removed everywhere.
+"""Pass Cards across two servers (net-12, net-13): shown, read, passed on after «Включить», removed everywhere.
 
 Two team servers that know nothing of each other (World.second()). Anna, a member of the first, shows her card there.
 Boris, a member of both, reads it with his exchange of the first. The administrator of the second turns on «Чужие
-визитки»; Boris turns on «Передавать», and his exchange with the second brings Anna's card there (the seven days a
+Pass Card»; Boris turns on «Передавать», and his exchange with the second brings Anna's card there (the seven days a
 card waits at home before it is passed on are stood in for by an older got_at in Boris's base). Vera, a member of the
 second only, reads it there. Anna removes her card: the revocation goes to the first with her exchange, to Boris with
 his, to the second with Boris's next exchange there (the once-a-day mark is cleared in his base), and to Vera. At the
@@ -42,11 +42,11 @@ def run(world):
         boris.exchange()
         check(_card(boris.sql, kid) == "kept", "Boris's amemo did not read Anna's card from the first server")
 
-    with step("the second server: its administrator turns on «Чужие визитки», Vera and Boris join"):
+    with step("the second server: its administrator turns on «Чужие Pass Card», Vera and Boris join"):
         admin2 = world.member("s29admin2", "Администратор второго")
         admin2.connect(second.invite(role="admin"))
         on = admin2.request("PUT", f"/api/v1/crystals/{admin2.team_id}/team/people", {"brought": True})
-        check(on.get("brought") is True, "«Чужие визитки» did not turn on on the second server", on)
+        check(on.get("brought") is True, "«Чужие Pass Card» did not turn on on the second server", on)
         vera = world.member("s29vera", "Вера")
         vera.connect(second.invite(role="member"))
         boris.connect(second.invite(role="member"))

@@ -189,7 +189,7 @@ def test_a_server_joins_no_card_to_a_person_another_server_names_by_another_id(k
 
 def test_a_pair_whose_person_also_writes_elsewhere_is_offered_not_called_a_stranger(kb):
     """read-28 rows-2: обе визитки называют друг друга, но «Лаборатория» этого id не назвала. Само не соединяется, а
-    страница новой называет Анну и её кристалл и предлагает «Один человек»; «Прежней визитки нет» не говорится."""
+    страница новой называет Анну и её кристалл и предлагает «Один человек»; «Прежней Pass Card нет» не говорится."""
     anna, _ = _met(kb)
     old, new = _keep(kb, 125), _id(126)
     _names(kb, anna, uuid.uuid4(), old)

@@ -1979,7 +1979,7 @@ paths:
     get:
       tags: [team]
       operationId: listCards
-      summary: "Business cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service"
+      summary: "Pass Cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service"
       parameters:
         - { name: after, in: query, schema: { type: integer, minimum: 0 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
@@ -2100,7 +2100,7 @@ paths:
     put:
       tags: [session]
       operationId: changePeopleSettings
-      summary: "«Pass cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server"
+      summary: "«Share Pass Cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/PeopleSettings" } } }
@@ -2154,7 +2154,7 @@ paths:
     get:
       tags: [session]
       operationId: getOwnCard
-      summary: "The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server"
+      summary: "The own Pass Card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -2254,7 +2254,7 @@ paths:
     delete:
       tags: [session]
       operationId: removeFormerCard
-      summary: "«Remove» at «old card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange; a removal that already waits for a crystal in brief goes there again. no-store. Only the person of the app; off on a team server"
+      summary: "«Remove» at «old Pass Card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange; a removal that already waits for a crystal in brief goes there again. no-store. Only the person of the app; off on a team server"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [remote], properties: { remote: { type: string, format: uuid } } } } }
@@ -9331,7 +9331,7 @@ components:
           description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
-        people: { type: integer, description: "The last number of the list of business cards (feature people): a client reads the list only when it grew" }
+        people: { type: integer, description: "The last number of the list of Pass Cards (feature people): a client reads the list only when it grew" }
         keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person, their states and the computers not vouched yet (feature keys): the same — nothing to present" }
         team_ids:
           type: object
@@ -10050,9 +10050,9 @@ components:
               crystal: { type: string }
               want: { type: boolean }
               result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection. After «Remove»: remove, unshow — the removal waits for connection, held — the server needs the revocation" }
-              older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
+              older: { type: boolean, description: "The server has no Pass Cards (no feature people): «older server»" }
               crystal_id: { type: [string, "null"], format: uuid, description: "The crystal of this connection" }
-              former: { type: boolean, description: "A card shown with a former own id lies there and the new one does not: «old card» with «Remove» (DELETE /people/me/former); with result unshow its removal waits for connection" }
+              former: { type: boolean, description: "A card shown with a former own id lies there and the new one does not: «old Pass Card» with «Remove» (DELETE /people/me/former); with result unshow its removal waits for connection" }
         name_changed: { type: boolean }
         before:
           type: array
@@ -10078,7 +10078,7 @@ components:
 
     CardEnvelope:
       type: object
-      description: "A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer"
+      description: "A signed Pass Card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer"
       required: [signed, sig, public]
       properties:
         signed: { type: string, maxLength: 4096 }
@@ -10135,7 +10135,7 @@ components:
         not_met_count: { type: integer }
         pass: { type: boolean }
         get: { type: boolean }
-        servers: { type: integer, description: "Connected servers with business cards: the switch «Receive» shows from one, «Pass cards» from two" }
+        servers: { type: integer, description: "Connected servers with Pass Cards: the switch «Receive» shows from one, «Share Pass Cards» from two" }
 
     PersonPage:
       allOf:
@@ -10186,7 +10186,7 @@ components:
               required: [n, all]
               properties: { n: { type: integer, minimum: 0 }, all: { type: integer, minimum: 1 } }
             card:
-              description: "The business card of this person held here (net-12); gone — revoked: «Card not shown»"
+              description: "The Pass Card of this person held here (net-12); gone — revoked: «Pass Card not shown»"
               oneOf:
                 - type: "null"
                 - type: object
@@ -10428,7 +10428,7 @@ components:
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
         records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
-        people: { type: boolean, description: "The server keeps business cards: «Show business card» in the connect dialog" }
+        people: { type: boolean, description: "The server keeps Pass Cards: «Show Pass Card» in the connect dialog" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets the server reads in proof (POST /join, POST /asks); absent or empty — the field is left out. Only of an ordinary invitation" }
         repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
         you:
@@ -10449,7 +10449,7 @@ components:
       type: object
       required: [url, crystal, role, label, device, expires_at, name, connected, detached]
       properties:
-        people: { type: boolean, description: "The server keeps business cards: «Show business card» in the connect dialog" }
+        people: { type: boolean, description: "The server keeps Pass Cards: «Show Pass Card» in the connect dialog" }
         url: { type: string, description: "The address as it will be stored: https://host[:port]" }
         crystal:
           type: object

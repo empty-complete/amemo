@@ -1,4 +1,4 @@
-// «Профиль»: кто я — имя, личный ключ, компьютеры, визитка, люди. Язык и версия — в «Общих».
+// «Профиль»: кто я — имя, личный ключ, компьютеры, Pass Card, люди. Язык и версия — в «Общих».
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

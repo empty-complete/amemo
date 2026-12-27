@@ -1,4 +1,4 @@
-// «Чужие визитки: N» (net-13): an administrator sees the count and the switch; the switch says PUT {brought}.
+// «Чужие Pass Card: N» (net-13): an administrator sees the count and the switch; it says PUT {brought}.
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -7,7 +7,7 @@ import { ME, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { TeamSection } from "./TeamSection";
 
-test("an administrator sees «Чужие визитки: N» and turns them off", async () => {
+test("an administrator sees «Чужие Pass Card: N» and turns them off", async () => {
   const user = userEvent.setup();
   let state = { brought: true, count: 1240 };
   let asked: unknown = null;
@@ -20,7 +20,7 @@ test("an administrator sees «Чужие визитки: N» and turns them off"
     }),
   );
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="admin" me={ME} />);
-  const sw = await screen.findByRole("switch", { name: /^Чужие визитки: 1\s?240$/ });
+  const sw = await screen.findByRole("switch", { name: /^Чужие Pass Card: 1\s?240$/ });
   expect(sw).toBeChecked();
   await user.click(sw);
   await waitFor(() => expect(asked).toEqual({ brought: false }));

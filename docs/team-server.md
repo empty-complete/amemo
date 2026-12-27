@@ -312,8 +312,8 @@ on that computer: records, the names at them and signatures do not change, nothi
 agents and the server page never see these names or numbers. Text written by an agent carries a small «агент» bubble at the
 person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
 
-A member may write a business card (Profile → «Визитка»): the name of the Profile and a few words «О себе», signed by
-the member's own key, and also a site and a link, up to 80 characters each. An older server or member keeps such a card
+A member may write a Pass Card (Profile → «Pass Card»): the name of the Profile and a few words «О себе», signed by the
+member's own key, and also a site and a link, up to 80 characters each. An older server or member keeps such a card
 and passes it on, but does not show these two. A card may be signed before it is shown to anybody: it then stays in the
 member's own base, also when that base becomes a server. It reaches a server only after «Показать» for that crystal;
 the server keeps it only for an id it knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and
@@ -322,7 +322,7 @@ card is not kept. «Убрать» lays a revocation, which reaches the others t
 until then lies only in the member's own base, so no password is asked. A card shown by an older amemo or changed on
 another computer has none there: when the key is saved with a password, the window offers a field for it; without it
 the servers drop the card by the token and copies others hold may stay. After «Новый ключ» the card shown with the
-former id stays where the new one is not shown: the Profile names it («Кухня · старая визитка»), and «Убрать» beside it
+former id stays where the new one is not shown: the Profile names it («Кухня · старая Pass Card»), and «Убрать» beside it
 takes it off that server only. Without a connection the line is «Убрать: Кухня · ждёт связи», and the same «Убрать»
 sends it again. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's
 page, `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
@@ -334,7 +334,7 @@ not in search, MCP or the Catalyst.
 Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
 member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
 member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
-brought by others. Servers never talk to each other. An administrator sees «Чужие визитки: N» and switches them off
+brought by others. Servers never talk to each other. An administrator sees «Чужие Pass Card: N» and switches them off
 with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
 they are «Не встречались» until the person meets them; «Очистить» removes them, and «Получать» off reads no new ones
 (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on

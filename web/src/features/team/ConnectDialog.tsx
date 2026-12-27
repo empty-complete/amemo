@@ -182,7 +182,7 @@ export function ConnectDialog({
   const [page, setPage] = useState<components["schemas"]["AboutPublic"] | null>(null);
   // the rows of «Подключить» by the link of a second computer (net-10)
   const [paired, setPaired] = useState<Awaited<ReturnType<typeof remoteApi.pair>> | null>(null);
-  // «Показать визитку» is off; the card goes only after connecting and only with it on
+  // «Показать Pass Card» is off; the card goes only after connecting and only with it on
   const [card, setCard] = useState<CardChoice>({ on: false, about: "" });
   const showAfter = useShowAfterConnect();
   // the number of the text in the field: an answer for an older text (a slow server, a link replaced) is dropped

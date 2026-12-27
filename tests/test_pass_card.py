@@ -282,7 +282,7 @@ def _listed(kb, after: int = 0) -> list[str]:
 
 
 def test_the_exchange_carries_no_card_that_was_only_signed(kb, me, monkeypatch):
-    """Дороги «своя визитка» и «Передавать»: кристалл в черновике отмечен, «Передавать» включено, визитка лежит здесь
+    """Дороги «своя Pass Card» и «Передавать»: кристалл в черновике отмечен, «Передавать» включено, визитка лежит здесь
     больше недели — на сервер едет только чужая. После «Показать» едет и своя, без новой подписи."""
     from amemo import ids, keyfile, people_net
     monkeypatch.setattr(keyfile, "works", lambda: True)

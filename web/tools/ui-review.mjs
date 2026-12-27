@@ -5893,8 +5893,8 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "106-person");
   },
-  // 107. Визитки (net-12, net-13): «Показать визитку» в окне подключения — выключен, включён — «О себе»; ответы
-  // сервера подменены (RemotePreview с people), секрет «открыт», визитки ещё нет
+  // 107. Pass Card (net-12, net-13): «Показать Pass Card» в окне подключения — выключен, включён — «О себе»; ответы
+  // сервера подменены (RemotePreview с people), секрет «открыт», Pass Card ещё нет
   async "107-people-connect-card"(page) {
     await fakeTeam(page, { states: [] });
     await page.route("**/api/v1/remotes/preview", (route) =>
@@ -5947,7 +5947,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "107-people-connect-card-on", { dialog: await box(dialog) });
   },
-  // 108. «Люди» без своей строки: «Вас здесь нет» и строка визитки (список подменён: me — null)
+  // 108. «Люди» без своей строки: «Вас здесь нет» и строка Pass Card (список подменён: me — null)
   async "108-people-not-here"(page) {
     await page.route(
       (u) => u.pathname === "/api/v1/people",
@@ -5964,7 +5964,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "108-people-not-here", { row: await box(here) });
   },
-  // 109. Команда облачного кристалла, администратор: «Чужие визитки: 1 240» с переключателем
+  // 109. Команда облачного кристалла, администратор: «Чужие Pass Card: 1 240» с переключателем
   async "109-team-outside-cards"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     let brought = true;
@@ -5979,7 +5979,7 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие визитки: / });
+    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие Pass Card: / });
     await sw.waitFor();
     await sw.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
