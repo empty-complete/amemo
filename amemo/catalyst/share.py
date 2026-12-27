@@ -42,6 +42,7 @@ class Run:
 class Share:
     level: str                           # tokens | bound | estimate
     points: int | None = None
+    price: float | None = field(default=None, compare=False)     # of an estimate: points for a weighted token
 
 
 @dataclass
@@ -146,4 +147,11 @@ def share(readings, runs, *, minutes: int | None, since: datetime | None) -> Sha
                     if row.clean and row.growth >= GROWTH and row.weight)
     if len(prices) < ENOUGH or None in weights:
         return Share("bound", bound)
-    return Share("estimate", min(round(prices[(len(prices) - 1) // 4] * sum(weights)), bound))
+    price, spent = prices[(len(prices) - 1) // 4], sum(weights)
+    return Share("estimate", min(round(price * spent), bound), min(price, bound / spent) if spent else price)
+
+
+def over(readings, *, minutes: int, now: datetime) -> list[tuple[datetime, int]]:
+    """The windows that are over: when each was reset and the most that was used in it, the oldest first."""
+    windows = _windows(sorted(readings, key=lambda r: r.at), timedelta(minutes=minutes))
+    return [(w.resets_at, max(percent for _, percent in w.points)) for w in windows if w.resets_at <= now]

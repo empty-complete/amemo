@@ -60,9 +60,7 @@ RESULTS = {
 def report(conn) -> dict:
     now = datetime.now().astimezone()
     first = now.date() - timedelta(days=DAYS - 1)
-    since, = conn.execute("SELECT least((SELECT min(started_at) FROM model_run), "
-                          "(SELECT min(read_at) FROM limit_reading))").fetchone()
-    runs = _runs(conn)
+    since, runs = begun(conn), kept(conn)
     begin = datetime.combine(first, time()).astimezone()                  # midnight of this computer
     week = [r for r in runs if r["started_at"] >= begin]
     by_day: dict = {first + timedelta(days=n): [] for n in range(DAYS)}
@@ -79,12 +77,18 @@ def _iso(at: datetime | None) -> str | None:
     return at.isoformat() if at else None
 
 
-def _runs(conn) -> list[dict]:
+def begun(conn) -> datetime | None:
+    """When the statistics began."""
+    return conn.execute("SELECT least((SELECT min(started_at) FROM model_run), "
+                        "(SELECT min(read_at) FROM limit_reading))").fetchone()[0]
+
+
+def kept(conn) -> list[dict]:
     """Every run that is kept; without the ones the provider refused, they cost nothing."""
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            "SELECT started_at, finished_at, purpose, provider, model, account, own_key, input, cache_write, "
-            "cache_read, output, weight, cost_micros, ref_kind, ref FROM model_run "
+            "SELECT started_at, finished_at, purpose, asked, provider, client, model, account, own_key, input, "
+            "cache_write, cache_read, output, weight, cost_micros, ref_kind, ref FROM model_run "
             "WHERE reason IS NULL OR reason <> ALL(%s) ORDER BY started_at, id", (list(spending.UNUSED),)).fetchall()
     for r in rows:
         said = [r[k] for k in KINDS if r[k] is not None]
@@ -136,34 +140,59 @@ def _limits(conn, runs, since, now) -> list[dict]:
         windows.setdefault((r["kind"], r["scope"], r["minutes"]), []).append(r)
     out = []
     for (provider, account), windows in accounts.items():
-        live = [w for w in windows.values() if _live(w[-1], now)]
+        live = [w for w in windows.values() if goes_on(w[-1], now)]
         if not live:
             continue
         # a run whose program did not name its account may have been on this one
-        mine = [r for r in runs if r["provider"] == provider and not r["own_key"]
-                and (r["account"] == account or None in (r["account"], account))]
+        mine = of_account(runs, provider, account)
         live.sort(key=lambda w: (WINDOWS.index(w[-1]["kind"]), w[-1]["scope"] or "", w[-1]["minutes"] or 0))
         out.append({"provider": provider, "read_at": _iso(max(w[-1]["read_at"] for w in live)),
                     "windows": [_window(w, mine, account, since) for w in live]})
     return sorted(out, key=lambda limit: datetime.fromisoformat(limit["read_at"]), reverse=True)
 
 
-def _live(last: dict, now: datetime) -> bool:
+def goes_on(last: dict, now: datetime) -> bool:
     if last["resets_at"] is None:                                          # not used when it was read
         return last["read_at"] > now - timedelta(days=1)
     return last["resets_at"] > now
 
 
+def of_account(runs, provider, account) -> list[dict]:
+    """The runs that may have spent the limit of this account."""
+    return [r for r in runs if r["provider"] == provider and not r["own_key"]
+            and (r["account"] == account or None in (r["account"], account))]
+
+
+def length(window) -> int | None:
+    """Minutes of a window by its reading."""
+    return window["minutes"] or (WEEK if window["kind"] == "model" else None)
+
+
+def within(scope, model) -> bool:
+    """Does a run of this model spend this window? scope — the model of a window that is only for one."""
+    if not scope:
+        return True
+    name = re.sub(r"[^a-z0-9]+", "-", scope.lower()).strip("-")            # «Fable 5» → fable-5
+    return bool(name) and name in model.lower()
+
+
+def read(readings) -> list[share.Reading]:
+    return [share.Reading(r["read_at"], r["percent"], r["resets_at"]) for r in readings]
+
+
+def told(readings, runs, account, since) -> share.Share:
+    """The share of these runs in the window of these readings."""
+    return share.share(
+        read(readings),
+        [share.Run(r["started_at"], r["finished_at"], r["weight"] if r["account"] == account else None) for r in runs],
+        minutes=length(readings[-1]), since=since)
+
+
 def _window(readings, runs, account, since) -> dict:
     last = readings[-1]
-    minutes = last["minutes"] or (WEEK if last["kind"] == "model" else None)
-    if last["scope"]:                                                      # a window of one model: «Fable 5» → fable-5
-        name = re.sub(r"[^a-z0-9]+", "-", last["scope"].lower()).strip("-")
-        runs = [r for r in runs if name and name in r["model"].lower()]
-    told = share.share(
-        [share.Reading(r["read_at"], r["percent"], r["resets_at"]) for r in readings],
-        [share.Run(r["started_at"], r["finished_at"], r["weight"] if r["account"] == account else None) for r in runs],
-        minutes=minutes, since=since)
+    minutes = length(last)
+    runs = [r for r in runs if within(last["scope"], r["model"])]
+    ours = told(readings, runs, account, since)
     begin = last["resets_at"] - timedelta(minutes=minutes) if last["resets_at"] and minutes else None
     spent = _total([r for r in runs if r["finished_at"] > begin]) if begin else None
     return {"kind": last["kind"], "scope": last["scope"], "percent": last["percent"], "minutes": last["minutes"],
@@ -171,4 +200,4 @@ def _window(readings, runs, account, since) -> dict:
             "tokens": spent["tokens"] if spent else None,
             # a window older than the journal: what we spent in it before is not known
             "partial": bool(spent and (spent["partial"] or since is None or begin < since)),
-            "share": {"level": told.level, "points": told.points}}
+            "share": {"level": ours.level, "points": ours.points}}
