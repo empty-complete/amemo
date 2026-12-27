@@ -197,16 +197,18 @@
   font-weight: 600;
 }
 a.chat-ref {
-  display: inline;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--surface-secondary);
   color: var(--ink-2, var(--foreground));
   font-size: var(--t-meta);
-  white-space: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   text-decoration: none;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  vertical-align: bottom;
 }
 a.chat-ref:hover {
   background: var(--surface-tertiary);
