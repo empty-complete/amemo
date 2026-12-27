@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -134,7 +134,8 @@ function GenericNew({
   const { writeId, inbox } = useCrystal();
   // a decision for a question is written into the question's crystal (a link stays inside one crystal)
   const crystal = (answers && question.data?.crystal?.id) || writeId || inbox?.id;
-  const templates = useQuery(q.templates("atom", crystal));
+  // the editor stays while the forms of the crystal, known a moment later, are asked
+  const templates = useQuery({ ...q.templates("atom", crystal), placeholderData: keepPreviousData });
   if ((about && aboutRec.isPending) || (answers && question.isPending) || templates.isPending)
     return <RegionState state="loading" />;
   const saved = loadDraft(key);

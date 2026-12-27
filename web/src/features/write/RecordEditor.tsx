@@ -1,5 +1,5 @@
 import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
@@ -229,7 +229,8 @@ export function RecordEditor(p: RecordEditorProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
-  const templates = useQuery(q.templates("atom", p.crystal));
+  // the crystal is known a moment after the page opens: the fields stay, with what is typed and open in them
+  const templates = useQuery({ ...q.templates("atom", p.crystal), placeholderData: keepPreviousData });
   // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
   const [markKind] = useMentionKind();
   const kindNames = useKindVocab(p.crystal);

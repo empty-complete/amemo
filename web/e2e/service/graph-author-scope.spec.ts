@@ -19,6 +19,7 @@ type Node = components["schemas"]["GraphNode"];
 type Handle = {
   screen: (id: string) => { x: number; y: number } | null;
   positions: (ids: string[]) => Record<string, { x: number; y: number }>;
+  world: (ids: string[]) => Record<string, { x: number; y: number; z: number }>;
   hidden: () => string[];
 };
 
@@ -212,17 +213,15 @@ test("3D keeps the same world positions for visible nodes in Mine", async ({ pag
   await expect(map.locator("canvas[data-engine]")).toBeVisible();
   await handle(page);
   await page.waitForTimeout(1500);
+  // the places in space: the frame fits the records shown, so their points on the screen may move
   const read = () =>
-    page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(ids), ownerIds);
+    page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.world(ids), ownerIds);
   const all = await read();
   expect(Object.keys(all).length).toBeGreaterThan(0);
   await pickAuthor(page, "Я");
   expect((await hidden(page)).length).toBe(nodes.length - ownerIds.length);
   const mine = await read();
-  for (const id of Object.keys(all)) {
-    expect(Math.abs((mine[id]?.x ?? 0) - (all[id]?.x ?? 0))).toBeLessThan(0.5);
-    expect(Math.abs((mine[id]?.y ?? 0) - (all[id]?.y ?? 0))).toBeLessThan(0.5);
-  }
+  expect(mine).toEqual(all);
 });
 
 for (const width of [390, 412]) {

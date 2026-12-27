@@ -2923,6 +2923,12 @@ const scenes = {
       .locator(".crymenu")
       .getByRole("option", { name: t("search.scope_mine"), exact: true })
       .click();
+    if (phone) {
+      // the choice filters the open list and closes the menu over it
+      await idle(page);
+      await page.waitForTimeout(400);
+      await openMenu(page);
+    }
     const mark = page.locator("#sidebar .library__filter");
     await mark.waitFor();
     await page.waitForTimeout(500);
@@ -4653,6 +4659,7 @@ const scenes = {
     await page.getByRole("option", { name: t("search.scope_agents"), exact: true }).click();
     await idle(page);
     await page.waitForTimeout(600);
+    if (phone) await openMenu(page); // the choice filters the open list and closes the menu over it
     await shot(page, "40-library-crystals-agents");
     // the next scenes start from «Все»
     await page.locator("#sidebar .library__filter").click();

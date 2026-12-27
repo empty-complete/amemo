@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { problem } from "../../mocks/handlers-b";
@@ -51,6 +52,37 @@ async function openPicker(kind = "note") {
   expect(dialog.getByRole("textbox", { name: "Название" })).toHaveValue("InchTools");
   return { ...editor, dialog };
 }
+
+/** The page of a new record: its crystal is known a moment after it opens. */
+function Opening() {
+  const [crystal, setCrystal] = useState<string>();
+  return (
+    <>
+      <button type="button" onClick={() => setCrystal("01a2b523-8cb7-73cb-b224-7656183dc93b")}>
+        кристалл известен
+      </button>
+      <RecordEditor
+        crystal={crystal}
+        initial={emptyDraft("note")}
+        draftKey="named-object-test"
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    </>
+  );
+}
+
+test("what is typed in a field stays when the crystal of the new record becomes known", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<Opening />);
+  const picker = await screen.findByRole("combobox", { name: "О чём" });
+  await user.click(picker);
+  await user.paste("InchTools");
+  fireEvent.click(screen.getByText("кристалл известен")); // by its text: an open list hides the rest from roles
+  await screen.findByRole("option", { name: /Создать объект/ });
+  expect(picker).toBeInTheDocument();
+  expect(picker).toHaveValue("InchTools");
+});
 
 test("Escape closes subject suggestions and keeps their query without cancelling the note", async () => {
   const { user, picker } = await enterSubject();
