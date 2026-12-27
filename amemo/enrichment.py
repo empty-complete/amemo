@@ -792,12 +792,15 @@ def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, r
         if p["state"] != "pending":
             raise Conflict("proposal_closed", f"the proposal is {p['state']}")
         atom_id = uuid.UUID(body["atom"][4:])
-        remote = _cloud(conn, [atom_id])
-        if remote is not None:
-            _fresh(conn, remote)
+        remote, slot = _cloud(conn, [atom_id]), body["lang"]
+        there = None if remote is None else _arrived(
+            conn, p, remote, "person:", "", lambda _was, now: (now.get("label") or {}).get(slot) == title)
         n, payload, _kind, status = _head(conn, atom_id, lock=remote is None)
-        slot = body["lang"]
-        if n != body["revision"] or status in INACTIVE or (payload.get("label") or {}).get(slot) != body["before"]:
+        if there is not None:                          # the press before this one was heard, its answer was lost
+            _close(conn, proposal_id, "applied", None,
+                   {"atom": body["atom"], **there[0], "choice": choice, "label": title, "by": agent})
+            out = proposal(conn, proposal_id)
+        elif n != body["revision"] or status in INACTIVE or (payload.get("label") or {}).get(slot) != body["before"]:
             _close(conn, proposal_id, "stale", "stale_revision", {"by": agent})
             out = proposal(conn, proposal_id)
         else:
@@ -1099,16 +1102,41 @@ def _send(conn, p, texts: list[tuple[uuid.UUID, int, dict]], *, reason: str) -> 
         raise _Closed("rejected", "not_written", {"message": str(e)}) from None
 
 
+def _arrived(conn, p, remote, agent: str, reason: str, same=None) -> list[dict] | None:
+    """What this batch has written on the server already, when only the answer was lost, in the form of _sent; None —
+    nothing. The copy catches up first, then every record is asked for a version after the pinned one by this member
+    under the name agent (its beginning) with the reason of the batch (its beginning too). same(pinned text, that
+    version) tells the batch where the reason is not its own. Asked before anything else: the text may have moved on
+    since, and what is done is done."""
+    _fresh(conn, remote)
+    out = []
+    for pin in p["inputs"]:
+        rows = conn.execute(
+            "SELECT was.id, was.payload, r.id, r.payload, r.n, r.changeset_id, r.review_state FROM atom_revision was "
+            "JOIN atom a ON a.id = was.atom_id JOIN remote m ON m.crystal = a.crystal "
+            "JOIN atom_revision r ON r.atom_id = was.atom_id AND r.n > was.n "
+            "JOIN changeset c ON c.id = r.changeset_id AND c.person = m.member "
+            "WHERE was.atom_id = %s AND was.n = %s AND starts_with(c.agent, %s) AND starts_with(c.reason, %s) "
+            "ORDER BY r.n", (pin["atom"][4:], pin["revision"], agent, reason)).fetchall()
+        found = next((row for row in rows if same is None or same(
+            verbatim.overlay(conn, "atom", row[0], row[1]), verbatim.overlay(conn, "atom", row[2], row[3]))), None)
+        if found is None:
+            return None
+        *_, n, changeset, state = found
+        # a person decides about it, or has decided meanwhile
+        out.append({"revision": n, "changeset_id": str(changeset), **({"waits": True} if state != "none" else {})})
+    return out
+
+
 def _lock_inputs(conn, p, remote=None) -> dict[uuid.UUID, tuple]:
     """Lock every input atom (in id order) and check it is still at its pinned revision and active. Records of a cloud
-    crystal are read from a copy that has just caught up, without a lock (_submit); whether Catalyst may change them is
-    asked once more, for a batch of an older version did not ask."""
+    crystal are read from a copy that has just caught up (_arrived), without a lock (_submit); whether Catalyst may
+    change them is asked once more, for a batch of an older version did not ask."""
     if remote is not None:
         rights.require(conn, [remote.crystal])
         if conn.execute("SELECT 1 FROM unnest(%s::uuid[]) one(id) "
                         f"WHERE NOT {access.text_record_sql('one.id')} LIMIT 1", (p["atoms"],)).fetchone():
             raise _Closed("withdrawn", "cloud_record")
-        _fresh(conn, remote)
     heads = {}
     for item in sorted(p["inputs"], key=lambda x: x["atom"]):
         atom_id = uuid.UUID(item["atom"][4:])
@@ -1125,15 +1153,24 @@ def _lock_inputs(conn, p, remote=None) -> dict[uuid.UUID, tuple]:
 def _apply_clarify(conn, p, context) -> dict:
     if _is_title(p["body"]):
         raise _Closed("pending", "owner_decides")       # never staged (review refuses it); the owner decides
+    body = p["body"]
+    atom_id, slot = uuid.UUID(body["atom"][4:]), body["lang"]
+
+    def words(was: dict) -> str:
+        return was["body"][slot].replace(body["before"], body["after"], 1)
+
+    def same(was: dict, now: dict) -> bool:            # the server may have tidied the layout of the text it took
+        return textform.tidy(words(was)) == textform.tidy((now.get("body") or {}).get(slot) or "")
+
+    remote = _cloud(conn, [atom_id])
+    if remote is not None:
+        done = _arrived(conn, p, remote, authorship.KEEPER_THERE, body["reason"], same)
+        if done is not None:
+            return {"atom": body["atom"], **done[0]}
     if not _clarity_allowed(conn):
         raise _Closed("withdrawn", "clarity_disabled")
-    body = p["body"]
-    atom_id = uuid.UUID(body["atom"][4:])
-    remote = _cloud(conn, [atom_id])
     n, payload, _, status = _lock_inputs(conn, p, remote)[atom_id]
-    slot = body["lang"]
-    words = payload["body"][slot].replace(body["before"], body["after"], 1)
-    payload = {**payload, "body": {**payload["body"], slot: words}}
+    payload = {**payload, "body": {**payload["body"], slot: words(payload)}}
     if remote is not None:
         return {"atom": body["atom"], **_send(conn, p, [(atom_id, n, payload)], reason=body["reason"])[0]}
     model = conn.execute("SELECT model FROM link_run WHERE run_id = %s", (p["proposer_run_id"],)).fetchone()[0]
@@ -1150,8 +1187,19 @@ def _apply_clarify(conn, p, context) -> dict:
 
 def _apply_classify(conn, p, context) -> dict:
     remote = _cloud(conn, p["atoms"])
-    heads = _lock_inputs(conn, p, remote)
     items = p["body"]["items"]
+    why = f"classification {context['proposal']} (runs {context['proposer_run']} → {context['reviewer_run']})"
+
+    def there(done: list[dict]) -> dict:               # its history of kinds is the history of the record there
+        return {"changeset_id": done[0]["changeset_id"], "items": [
+            {"atom": i["atom"], "before": i["before"], "kind": i["kind"],
+             **{k: v for k, v in d.items() if k != "changeset_id"}} for i, d in zip(items, done)]}
+
+    if remote is not None:                             # the reason names the batch, whichever run reviewed it
+        done = _arrived(conn, p, remote, authorship.KEEPER_THERE, f"classification {context['proposal']} ")
+        if done is not None:
+            return there(done)
+    heads = _lock_inputs(conn, p, remote)
     for item in items:
         if _pin(conn, uuid.UUID(item["atom"][4:])):
             raise _Closed("withdrawn", "owner_pinned")
@@ -1163,13 +1211,9 @@ def _apply_classify(conn, p, context) -> dict:
             issues[item["atom"]] = found
     if issues:
         raise _Closed("rejected", "template_unmet", {"issues": issues})
-    why = f"classification {context['proposal']} (runs {context['proposer_run']} → {context['reviewer_run']})"
     texts = [(a := uuid.UUID(i["atom"][4:]), heads[a][0], {**heads[a][1], "kind": i["kind"]}) for i in items]
-    if remote is not None:                             # its history of kinds is the history of the record there
-        done = _send(conn, p, texts, reason=why)
-        return {"changeset_id": done[0]["changeset_id"], "items": [
-            {"atom": i["atom"], "before": i["before"], "kind": i["kind"],
-             **{k: v for k, v in d.items() if k != "changeset_id"}} for i, d in zip(items, done)]}
+    if remote is not None:
+        return there(_send(conn, p, texts, reason=why))
     try:
         written = records.commit(conn, [records.Item("atom", payload, record_id=a) for a, _n, payload in texts],
                                  agent=PUBLISHER, reason=why)

@@ -3,7 +3,7 @@ write, he writes there through its server alone, as Catalyst of this member. Eve
 the title and the kind he changes only in what this member wrote, and the server decides as about any other edit."""
 import pytest
 
-from amemo import enrichment, identity, link_review, rights, sync, sync_docs
+from amemo import api, enrichment, identity, link_review, rights, sync, sync_docs
 from amemo.catalyst import credits, done, scope
 from amemo.maintenance import runs, scan
 from test_enrichment import accept, classify, head, linker, reviewer, seal
@@ -51,6 +51,16 @@ def linked(conn, src, dst):
     pid, lnk, rev = checked(conn, src, dst)
     assert seal_both(conn, lnk, rev)["published"] == 1
     return conn.execute("SELECT link_id FROM link_proposal WHERE id = %s", (pid,)).fetchone()[0]
+
+
+def deaf(member) -> None:
+    """The server writes what this member sends, and the answer does not reach them."""
+    def lost(_method, path, answer):
+        if path.endswith("/submit"):
+            raise sync.TransportError("the answer was lost", sent=True)
+        return answer
+
+    member.transport.rewrite = lost
 
 
 def ended(conn, link) -> bool:
@@ -214,3 +224,53 @@ def test_what_cannot_be_sent_now_waits_and_is_done_later(two):
     assert server.execute("SELECT payload->'body'->>'ru', review_state FROM atom_revision WHERE atom_id = %s "
                           "ORDER BY n DESC LIMIT 1", (mine,)).fetchone() == ("Вечером искал место в книге", "pending")
     assert done.view(a.conn) == {"days": []}                 # nothing of the person has changed yet
+
+
+def test_an_edit_whose_answer_was_lost_is_found_on_the_server_and_not_sent_again(two):
+    """The head has moved by his own edit, and by others after it: that is no stale proposal."""
+    a, b = two["a"], two["b"]
+    mine, _ = shared(two)
+    a.conn.execute("UPDATE maintenance_state SET allow_clarity = true")
+    let(a)
+    with identity.using(a.agent):
+        made = rid(by_program(a, note("Как вечером найти место?")))
+    a.exchange()
+    lnk, rev = linker(a.conn), reviewer(a.conn)
+    kind = classify(a.conn, lnk, (f"atm:{made}", "question"))
+    words = enrichment.propose(a.conn, principal=lnk, op="clarify", body={
+        "atom": f"atm:{mine}", "revision": 1, "lang": "ru", "before": "ищу", "after": "искал",
+        "reason": "Keep the tense of the note."})
+    for p in (kind, words):
+        accept(a.conn, p, rev)
+    deaf(a)
+    assert seal(a.conn, lnk, rev)["enrichment"]["waiting"] == {"needs_connection": 2}
+    a.transport.rewrite = None
+    b.exchange()
+    b.write(records=[(made, 2, note("Где вечером искать место?", kind="question"))])
+    a.exchange()
+    asked, = a.conn.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'edit' AND state = 'queued'",
+                            (mine,)).fetchone()
+    api.review_resolve(a.conn, asked, agent=a.agent, outcome="confirmed", store=a.store)
+    a.transport.calls.clear()
+    assert enrichment.apply_ready(a.conn, read_run=link_review.sealed_evidence)["applied"] == 2
+    assert ("POST", "/api/v1/submit") not in a.transport.calls
+    assert writers(two, made) == [f"{CLAUDE}.alex", KEEPER, b.agent] and writers(two, mine) == [a.agent, KEEPER]
+    [item] = enrichment.proposal(a.conn, kind["id"])["result"]["items"]
+    assert (item["revision"], "waits" in item) == (2, False)
+    found = enrichment.proposal(a.conn, words["id"])["result"]
+    assert (found["revision"], found["waits"]) == (2, True)                           # the person decided about it
+
+
+def test_a_title_whose_answer_was_lost_is_accepted_by_the_next_press(two):
+    a = two["a"]
+    mine, _ = shared(two)
+    let(a)
+    title = enrichment.propose(a.conn, principal=linker(a.conn), op="clarify", body={
+        "atom": f"atm:{mine}", "revision": 1, "field": "label", "lang": "ru", "before": "Вечером ищу место в книге",
+        "variants": ["Место в книге вечером"], "reason": "The title names the topic."})
+    deaf(a)
+    with pytest.raises(sync.SyncError):
+        enrichment.title_accept(a.conn, title["id"], agent=a.agent, choice=0)
+    a.transport.rewrite = None
+    assert enrichment.title_accept(a.conn, title["id"], agent=a.agent, choice=0)["state"] == "applied"
+    assert writers(two, mine) == [a.agent, a.agent]
