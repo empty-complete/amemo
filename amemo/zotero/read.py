@@ -5,8 +5,10 @@ Zotero ни одного запроса: ни при запуске, ни по �
 
   settings(conn) — что помнит раздел: переключатель, коллекции, «Вся библиотека», группы, последнее чтение;
   set_settings(conn, body) — переключатель и выбор (PUT /zotero); запроса к Zotero нет;
+  require_on(conn) — отказ при выключенном переключателе: его спрашивают раньше Zotero;
   connect(base=…) — есть ли Zotero (state клиента): одна строка ответа раздела 9.1;
-  collections(conn, base=…) — коллекции своей библиотеки для выбора; groups(conn, base=…) — группы;
+  collections(base=…) — коллекции своей библиотеки для выбора; groups(base=…) — группы;
+  ready(conn), reach(base=…), start(conn) — проверки и начало работы по нажатию «Прочитать»;
   read(conn, store, docs, agent=…, base=…) — прочитать отмеченное: родительский элемент — карточка, вложение —
     место; вложение без родителя — карточка только с названием. Ни одного файла не читает.
 
@@ -136,18 +138,18 @@ def set_settings(conn: psycopg.Connection, body: dict) -> dict:
     return settings(conn)
 
 
-def _require_on(conn) -> None:
+def require_on(conn: psycopg.Connection) -> None:
     row = conn.execute("SELECT enabled FROM zotero_link WHERE library = 'user'").fetchone()
     if not (row and row[0]):
         raise ReadError("zotero_off", "Zotero is switched off in the settings")
 
 
-# --- Zotero
+# --- Zotero: здесь соединения с базой нет — Zotero может молчать секундами, а соединений у службы немного
 
 
 def connect(*, base: str = ZOTERO_URL) -> dict:
     """Строка раздела 9.1: ready или вид ошибки (closed, silent, forbidden, version, wsl). Не бросает."""
-    found = client.state(base=base)
+    found = client.state(base=base, wait=client.LOOK)
     kind = found.kind
     if kind == "closed" and base == ZOTERO_URL and _wsl_not_mirrored():
         kind = "wsl"
@@ -170,9 +172,15 @@ def _wsl_not_mirrored() -> bool:
     return out.returncode == 0 and mode in ("nat", "virtioproxy")
 
 
-def collections(conn: psycopg.Connection, *, base: str = ZOTERO_URL) -> list[dict]:
-    """Коллекции личной библиотеки: [{key, name, parent}] по имени. Только при включённом переключателе."""
-    _require_on(conn)
+def reach(*, base: str = ZOTERO_URL) -> None:
+    """Zotero отвечает, или ZoteroError: перед «Прочитать» человек видит причину сразу, а не в итоге работы."""
+    found = client.state(base=base)
+    if found.kind != "ready":
+        raise ZoteroError(found.kind)
+
+
+def collections(*, base: str = ZOTERO_URL) -> list[dict]:
+    """Коллекции личной библиотеки: [{key, name, parent}] по имени. Зовут только после require_on."""
     out = []
     for page in client.pages("collections", library="users/0", base=base):
         for c in page.items:
@@ -184,10 +192,9 @@ def collections(conn: psycopg.Connection, *, base: str = ZOTERO_URL) -> list[dic
     return sorted(out, key=lambda c: c["name"].lower())
 
 
-def groups(conn: psycopg.Connection, *, base: str = ZOTERO_URL) -> list[dict] | None:
+def groups(*, base: str = ZOTERO_URL) -> list[dict] | None:
     """Группы Zotero для галочек: [{library, name}] по имени. None — Zotero их не отдал: коллекции от этого не
-    пропадают. Адреса групп у Zotero нет (404) — групп нет."""
-    _require_on(conn)
+    пропадают. Адреса групп у Zotero нет (404) — групп нет. Зовут только после require_on."""
     try:
         found = client.groups(base=base)
     except ZoteroError as e:
@@ -351,7 +358,7 @@ def _end_job(conn, job: uuid.UUID, state: str, *, total: int | None, done: int, 
 
 def _links(conn) -> list[dict]:
     """Отмеченное: своя библиотека, за ней группы. «Заметки и выделения» — одна галочка на все (строка user)."""
-    _require_on(conn)
+    require_on(conn)
     links = [{"library": r[0], "picked": list(r[1]), "whole": r[2], "notes": r[5], "server_id": r[3],
               "version": r[4]}
              for r in conn.execute("SELECT l.library, l.picked, l.whole, l.server_id, l.version, u.notes FROM "
@@ -362,20 +369,18 @@ def _links(conn) -> list[dict]:
     return links
 
 
-def ready(conn: psycopg.Connection, *, base: str = ZOTERO_URL) -> None:
-    """Проверки до работы, по нажатию «Прочитать»: переключатель, выбор, работа не идёт, Zotero отвечает. Отказ —
-    ReadError или ZoteroError; так человек видит причину сразу, а не в итоге работы."""
+def ready(conn: psycopg.Connection) -> None:
+    """Проверки до работы, по нажатию «Прочитать»: переключатель, выбор, работа не идёт. Отказ — ReadError. Дальше
+    служба спрашивает Zotero (reach), уже без соединения с базой."""
     _links(conn)
     if conn.execute("SELECT 1 FROM doc_job WHERE kind = %s AND state = 'running'", (JOB,)).fetchone():
         raise ReadError("zotero_busy", "Zotero is being read already")
-    found = client.state(base=base)
-    if found.kind != "ready":
-        raise ZoteroError(found.kind)
 
 
-def start(conn: psycopg.Connection, *, agent: str, base: str = ZOTERO_URL) -> uuid.UUID:
-    """«Прочитать» нажато: проверки (ready) и строка работы zotero; саму работу ведёт read(job=…)."""
-    ready(conn, base=base)
+def start(conn: psycopg.Connection, *, agent: str) -> uuid.UUID:
+    """«Прочитать» нажато, Zotero ответил: проверки ещё раз (ready) и строка работы zotero; саму работу ведёт
+    read(job=…)."""
+    ready(conn)
     return _start_job(conn, agent)
 
 

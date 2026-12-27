@@ -202,7 +202,17 @@ def test_only_the_local_http_api(zotero):
     for base in ("https://localhost:23119/api/", "file:///tmp/api/", "http://localhost:23119/"):
         with pytest.raises(ValueError):
             client.state(base=base)
-    assert client.ZOTERO_URL == "http://localhost:23119/api/"
+    # not localhost: on Windows it means ::1 first, where Zotero does not listen, and every request waits for a refusal
+    assert client.ZOTERO_URL == "http://127.0.0.1:23119/api/"
+
+
+def test_bytes_go_only_to_this_zotero_whatever_name_it_gives_itself():
+    for named in ("http://localhost:23119/upload/1?k=2", "http://127.0.0.1:23119/upload/1?k=2"):
+        assert client._local_upload(named, client.ZOTERO_URL) == "http://127.0.0.1:23119/upload/1?k=2"
+    for named in ("http://localhost:23120/u", "https://localhost:23119/u", "http://example.org:23119/u",
+                  "http://localhost:23119@example.org/u"):
+        with pytest.raises(ZoteroError):
+            client._local_upload(named, client.ZOTERO_URL)
 
 
 # --- П9.3, П9.13: заголовки
