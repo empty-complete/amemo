@@ -5,6 +5,7 @@ import { handlersCare } from "./care";
 import { handlersConnections } from "./connections";
 import { handlersCrystals } from "./crystals";
 import { handlersDocuments } from "./documents";
+import { handlersFind } from "./find";
 import { handlers } from "./handlers";
 import { handlersB } from "./handlers-b";
 import { handlersC } from "./handlers-c";
@@ -42,6 +43,7 @@ export const server = setupServer(
   ...handlersTeamWork,
   ...handlersCrystals,
   ...handlersTags,
+  ...handlersFind,
   ...chatHandlers(),
   ...handlersLinking,
   ...handlersE,

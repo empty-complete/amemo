@@ -62,6 +62,12 @@ export function filterSummaries<
   return items.filter(ofProjects(url.searchParams.getAll("project").filter(Boolean)));
 }
 
+/** Whether a sample record was written at the moment of ?since= or later (GET /search and /find). */
+export function writtenSince(url: URL): (r: { recorded_at: string }) => boolean {
+  const since = url.searchParams.get("since");
+  return (r) => !since || Date.parse(r.recorded_at) >= Date.parse(since);
+}
+
 /** Another person of the sample team (team.ts). Every other sample person is the owner. */
 const OTHER_PERSON = "person:boris";
 type Author = "owner" | "agent" | "keeper" | "person" | "unknown";
@@ -293,9 +299,13 @@ export const handlers = [
         }),
         url,
       ),
-      url.searchParams.get("crystal"),
+      url.searchParams.getAll("crystal"),
     );
     if (kinds.length) items = items.filter((i) => kinds.includes(i.kind));
+    if (url.searchParams.has("tag") || url.searchParams.has("since")) {
+      const kept = filterSummaries(db.records, url).filter(writtenSince(url));
+      items = items.filter((i) => kept.some((r) => r.ref === i.ref));
+    }
     const statuses = url.searchParams.getAll("status");
     if (statuses.length) items = items.filter((i) => statuses.includes(i.status));
     const limit = Number(url.searchParams.get("limit") ?? 10);

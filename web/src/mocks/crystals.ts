@@ -18,17 +18,17 @@ export function crystalOf(ref: string) {
   const c = db.crystals.find((x) => x.id === id);
   return { id, name: c?.name ?? "Основной" };
 }
-/** Rows with their crystal, narrowed by ?crystal= like the service (before the limit). */
-export function byCrystal<T extends { ref: string }>(items: T[], crystal: string | null | undefined) {
+/** Rows with their crystal, narrowed by ?crystal= (one or several) like the service (before the limit). */
+export function byCrystal<T extends { ref: string }>(items: T[], crystal?: string | string[] | null) {
   const placed = items.map((i) => ({ ...i, crystal: crystalOf(i.ref) }));
-  return crystal ? placed.filter((i) => i.crystal.id === crystal) : placed;
+  const named = [crystal ?? []].flat().filter(Boolean);
+  return named.length ? placed.filter((i) => named.includes(i.crystal.id)) : placed;
 }
 /** An unknown crystal in a reading request: 404 crystal_not_found, as the service answers. */
 export function unknownCrystal(url: URL) {
-  const id = url.searchParams.get("crystal");
-  return id && !db.crystals.some((c) => c.id === id)
-    ? problem(404, "crystal_not_found", `no crystal ${id}`)
-    : undefined;
+  const named = url.searchParams.getAll("crystal");
+  const id = named.find((one) => one && !db.crystals.some((c) => c.id === one));
+  return id ? problem(404, "crystal_not_found", `no crystal ${id}`) : undefined;
 }
 const view = (c: (typeof db.crystals)[number]) => ({
   id: c.id,
