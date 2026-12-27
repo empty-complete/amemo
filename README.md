@@ -346,10 +346,11 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
-  list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals you
-  keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a request for
-  the page whose address you give there. By itself amemo asks GitHub and PyPI for a new version; nothing of yours goes
-  with it.
+  list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals
+  you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a request
+  for the page whose address you give there; the address of a picture in a text to its site, once: at once if you
+  typed it, after **Show** if an agent or another person wrote it. By itself amemo asks GitHub and PyPI for a new
+  version; nothing of yours goes with it.
 - To Zotero on this computer: cards and files after **Send to Zotero**; Zotero may upload the files to its server.
 - Your private key: only as a file or the words.
 

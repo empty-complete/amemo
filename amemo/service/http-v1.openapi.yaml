@@ -3854,6 +3854,50 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /pictures:
+    post:
+      tags: [objects]
+      operationId: getPictures
+      summary: "What stands in the place of each picture of a text: here (its copy, src), ask (waits for one press, load) or failed. Without load a site is asked only for an address the person's own hand brought into the record ref, or for one of typed, their typed text that is not a version yet; load asks for every named one. Without ref (a record that is not here) nothing is their own. obj:<id> is a picture among the own documents, its current version. A site is asked once, over https, on public addresses only. Only the person in the session of the local app — 403 person_required; on a team server any member, a reader too"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [urls]
+              additionalProperties: false
+              properties:
+                ref: { type: string, description: "The record whose text holds the pictures" }
+                urls: { type: array, maxItems: 50, items: { type: string } }
+                typed: { type: array, maxItems: 50, items: { type: string }, description: "Those of the text the person typed that is not a version yet" }
+                load: { type: boolean, description: "The press: ask the sites for all of them" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Picture" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /pictures/{id}:
+    get:
+      tags: [objects]
+      operationId: getPicture
+      summary: "The kept copy of a picture; id is the sha256 of its address. PNG, JPEG, GIF or WebP by the first bytes"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: The picture, content: { "image/*": { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /review/queue:
     get:
       tags: [review]
@@ -11918,6 +11962,14 @@ components:
         selectors: { type: array, items: { type: object } }
         quote: { type: [string, "null"] }
         verdict: { type: [string, "null"], enum: [ok, moved, fuzzy, by_locator, unresolved, not_found, no_file, no_text, external, error, null] }
+
+    Picture:
+      type: object
+      required: [url, state, src]
+      properties:
+        url: { type: string }
+        state: { type: string, enum: [here, ask, failed] }
+        src: { type: [string, "null"], description: "The path of its bytes at this service, when it is here" }
 
     ReviewQueueFacet:
       type: object
