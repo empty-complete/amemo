@@ -180,7 +180,9 @@ def _relay_with_reader(monkeypatch):
     reader = live_relay.Reader(relay, "lab", "https://team.example", "amt_x", "crystal", "remote")
     reader.open, reader.conn = True, "c1"
     relay.readers["lab"] = reader
-    monkeypatch.setattr(relay, "_remote", lambda crystal: ("lab", "u", "t", crystal, True, "remote"))
+    # the connection of the reader above: another address or token would make a new reader (Relay.sweep)
+    monkeypatch.setattr(relay, "_remote",
+                        lambda crystal: ("lab", "https://team.example", "amt_x", crystal, True, "remote"))
     monkeypatch.setattr(relay, "wire", lambda r, local: f"wire-{local}")
     monkeypatch.setattr(relay, "local", lambda r, wires: {w: w.removeprefix("wire-") for w in wires})
     monkeypatch.setattr(relay, "ids", lambda r, value, inward: value)
