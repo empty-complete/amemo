@@ -65,6 +65,13 @@ const BodyEditor = lazy(() => import("./BodyEditor"));
 /** Kinds of a person's thought: their title reads best as a claim one can agree or argue with. */
 const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
 
+/** Why a shared text was not written, in the words beside its buttons. */
+const NOT_WRITTEN = {
+  moved: "live.new_edit_any",
+  old_server: "error.code.card_home_old",
+  failed: "live.not_saved",
+} as const;
+
 /** References in an «About» value: plain refs or {ref} objects. */
 const refsOf = (value: unknown): string[] =>
   Array.isArray(value)
@@ -732,7 +739,7 @@ export function RecordEditor(p: RecordEditorProps) {
         settleDraft(text, false, mark);
         setSharedNote(null);
         if (inText) requestAnimationFrame(() => editor.current?.focus());
-      } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
+      } else setSharedNote(t(NOT_WRITTEN[done]));
       return;
     }
     let going = proposal;
