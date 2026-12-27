@@ -6774,8 +6774,17 @@ async function fxSpeech(page) {
       language: "auto",
       runtime: true,
       downloading: null,
+      download: null,
       failure: null,
-      models: [{ id: "Systran/faster-whisper-tiny", label: "Whisper Tiny", installed: true, size_mb: 78 }],
+      models: [
+        {
+          id: "Systran/faster-whisper-tiny",
+          label: "Whisper Tiny",
+          name: null,
+          installed: true,
+          size_mb: 78,
+        },
+      ],
     }),
   );
   // what has been said so far comes back quickly; once `hang` is set, the final one never answers («обрабатывает»)

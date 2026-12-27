@@ -1687,8 +1687,59 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Download a multilingual CTranslate2 Whisper model from a public Hugging Face model repository (owner) */
+        /** Download a multilingual CTranslate2 Whisper model from Hugging Face or a GitHub release in the background; its progress is in download, a refusal in failure (owner) */
         post: operations["downloadSpeechModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/speech/models/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The facts of a model by its link, asked from the open interface of huggingface.co or github.com; nothing is downloaded (owner). Refusals: 422 speech_model_id (not a link of these sites), speech_model_ggml, speech_model_original, speech_model_english, speech_model_file (file: the missing one), speech_model_closed, speech_model_many (several models: a link to one folder is needed), speech_model_none; 404 speech_page_missing; 409 speech_no_space (needed, free: bytes); 503 speech_offline, speech_site_failed */
+        post: operations["checkSpeechModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/speech/models/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop the download and remove what it brought; without a download nothing changes (owner) */
+        post: operations["cancelSpeechDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/speech/models/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a downloaded model from the computer (owner). 409 speech_model_chosen: another model is chosen first; 409 speech_busy: it works now */
+        post: operations["removeSpeechModel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9050,21 +9101,65 @@ export interface components {
             config: string;
         };
         SpeechSettings: {
+            /** @description The chosen model, while it is on the computer */
             model: string | null;
             /** @enum {string} */
             language: "auto" | "ru" | "en";
             runtime: boolean;
+            /** @description The id of download */
             downloading: string | null;
+            download: {
+                model: string;
+                label: string;
+                /** @enum {string} */
+                phase: "checking" | "downloading" | "unpacking" | "testing";
+                bytes: number;
+                /** @description null: the size is not known yet (checking) */
+                total: number | null;
+            } | null;
+            /** @description Why the last download did not end well: code as of the check of a link, or speech_download_damaged, speech_download_failed, speech_model_incompatible (the test start failed), speech_runtime_missing */
             failure: {
                 model: string;
+                label: string;
                 code: string;
+                /** @description speech_model_file: the missing file */
+                file?: string;
+                /** @description speech_no_space: bytes */
+                needed?: number;
+                /** @description speech_no_space: bytes */
+                free?: number;
             } | null;
             models: {
                 id: string;
                 label: string;
-                size_mb: number | null;
+                /**
+                 * @description One of the three models amemo offers; null: another model on the computer
+                 * @enum {string|null}
+                 */
+                name: "fast" | "normal" | "exact" | null;
+                /** @description Of a downloaded model: measured on the disk */
+                size_mb: number;
                 installed: boolean;
             }[];
+        };
+        SpeechModelFacts: {
+            id: string;
+            /** @description The model as POST /speech/models takes it */
+            link: string;
+            label: string;
+            /** @description To download */
+            bytes: number;
+            /** @description null: the author named none */
+            license: string | null;
+            /** @description As the page lists them; empty: it lists none */
+            languages: string[];
+            /** @description Russian is in the list */
+            russian: boolean;
+            /** @description Free bytes on the disk */
+            free: number;
+            /** @description The model needs about as much memory as is free now, or more */
+            heavy: boolean;
+            installed: boolean;
         };
         /** @description Текст на нескольких языках (LangString схемы v1): нужен хотя бы один из слотов ru, en */
         LangString: {
@@ -15992,6 +16087,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description An id of models, or link of SpeechModelFacts: exactly the files that were shown */
                     model: string;
                 };
             };
@@ -15999,6 +16095,82 @@ export interface operations {
         responses: {
             /** @description Download accepted */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkSpeechModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description author/model, or an address of huggingface.co, hf.co or github.com */
+                    link: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechModelFacts"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelSpeechDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeSpeechModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    model: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

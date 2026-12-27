@@ -1,6 +1,5 @@
-"""Local model downloads and transient dictation through the same HTTP interface as the browser."""
+"""Transient dictation through the same HTTP interface as the browser; the models are in test_speech_models."""
 import io
-import threading
 import wave
 from types import SimpleNamespace
 
@@ -19,59 +18,6 @@ def audio(frames=1600, rate=speech.RATE):
         f.setparams((1, 2, rate, 0, 'NONE', ''))
         f.writeframes(bytes(frames * 2))
     return out.getvalue()
-
-
-@pytest.mark.parametrize('bad', ['https://outside.test/foo', '../folder', 'org/../folder', 'C:\\folder', 'z/a.git', None])
-def test_model_ids_are_hub_ids(bad):
-    with pytest.raises(speech.SpeechError, match='speech_model_id'):
-        speech.repo_id(bad)
-
-
-def test_download_keeps_working_selection_on_failure_and_restart(tmp_path, monkeypatch):
-    service = speech.Speech(tmp_path)
-    started, release = threading.Event(), threading.Event()
-    threads = []
-    original = threading.Thread
-
-    def thread(**args):
-        t = original(**args)
-        threads.append(t)
-        return t
-
-    def download(model, directory):
-        directory.mkdir(parents=True, exist_ok=True)
-        started.set()
-        assert release.wait(5)
-
-    monkeypatch.setattr(speech.threading, 'Thread', thread)
-    monkeypatch.setattr(speech, 'find_spec', lambda _: True)
-    monkeypatch.setattr(speech, '_download', download)
-    monkeypatch.setattr(speech, '_load', lambda _: object())
-    a, b = 'test/voice-one', 'other/voice-two'
-    assert service.install(a)['downloading'] == a
-    assert started.wait(5)
-    assert service.install(a)['downloading'] == a
-    with pytest.raises(speech.SpeechError, match='speech_download_busy'):
-        service.install(b)
-    with pytest.raises(speech.SpeechError, match='speech_model_missing'):
-        service.configure({'model': a})
-    release.set()
-    threads[0].join(5)
-    assert service.status()['model'] == a
-    monkeypatch.setattr(speech, '_load', lambda _: (_ for _ in ()).throw(speech.SpeechError(422, 'speech_model_incompatible')))
-    service.install(b)
-    threads[-1].join(5)
-    assert service.status()['failure'] == {'model': b, 'code': 'speech_model_incompatible'}
-    assert service.status()['model'] == a
-    monkeypatch.setattr(speech, '_load', lambda _: object())
-    service.install(b)
-    threads[-1].join(5)
-    assert service.status()['model'] == a
-    assert service.status()['failure'] is None
-    service.configure({'model': b, 'language': 'en'})
-    restarted = speech.Speech(tmp_path).status()
-    assert restarted['model'] == b and restarted['language'] == 'en'
-    assert {m['id'] for m in restarted['models'] if m['installed']} == {a, b}
 
 
 def test_audio_size_and_format_checked_before_inference(tmp_path):
@@ -105,6 +51,15 @@ def test_owner_http_transcribes_without_creating_a_record(serve, monkeypatch):
     c.get('/api/v1/session', headers=SAME).raise_for_status()
     assert c.get(route, headers=SAME).json()['model'] is None
     assert c.post(route+'/models', json={'model': '../invalid'}, headers=SAME).json()['code'] == 'speech_model_id'
+    assert c.post(route+'/models/cancel', headers=SAME).json()['download'] is None
+
+    def no_tokenizer(link):
+        raise speech.SpeechError(422, 'speech_model_file', file='tokenizer.json')
+
+    monkeypatch.setattr(speech.speech_models, 'look', no_tokenizer)
+    refused = c.post(route+'/models/check', json={'link': 'huggingface.co/other/voice'}, headers=SAME)
+    assert refused.status_code == 422
+    assert (refused.json()['code'], refused.json()['file']) == ('speech_model_file', 'tokenizer.json')
     assert c.post(route+'/transcribe', content=audio(), headers={'Content-Type': 'audio/wav'}).status_code == 403
     assert c.post(route+'/transcribe', json={}, headers=SAME).status_code == 415
     assert c.post(route+'/transcribe', content=audio(), headers=WAV).json()['code'] == 'speech_model_missing'
@@ -122,6 +77,7 @@ def test_owner_http_transcribes_without_creating_a_record(serve, monkeypatch):
 
     monkeypatch.setattr(speech, '_load', lambda _: Model())
     assert c.put(route, json={'model': model, 'language': 'ru'}, headers=SAME).json()['model'] == model
+    assert c.post(route+'/models/remove', json={'model': model}, headers=SAME).json()['code'] == 'speech_model_chosen'
     with c.app.state.pool.connection() as conn:
         before = conn.execute('select count(*) from atom').fetchone()[0]
     result = c.post(route+'/transcribe', content=audio(), headers=WAV)

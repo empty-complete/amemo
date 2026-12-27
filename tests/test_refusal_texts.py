@@ -80,7 +80,9 @@ READ_BY = (
     ("features/team/i18n", "team.error", {"connect_failed"}),
     ("features/versions/i18n", "versions.error", {"choice_missing", "template_check"}),
     ("i18n", "speech.errors", {
-        "speech_audio_invalid", "speech_model_id", "speech_model_incompatible", "speech_settings_invalid"}),
+        "speech_audio_invalid", "speech_model_closed", "speech_model_english", "speech_model_file", "speech_model_id",
+        "speech_model_incompatible", "speech_model_many", "speech_model_none", "speech_page_missing",
+        "speech_settings_invalid"}),
 )
 # no screen meets these: the pages build the parameters of a list, of the graph and of a choice themselves; lessons are
 # written by a background run; live, sync and Zotero answer their own code, not a person

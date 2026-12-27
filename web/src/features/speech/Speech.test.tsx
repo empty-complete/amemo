@@ -29,8 +29,9 @@ const initial: SpeechSettings = {
   language: "auto",
   runtime: true,
   downloading: null,
+  download: null,
   failure: null,
-  models: [{ id: model, label: "Whisper Tiny", installed: true, size_mb: 78 }],
+  models: [{ id: model, label: "Whisper Tiny", name: null, installed: true, size_mb: 78 }],
 };
 const originalMedia = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
 function device(getUserMedia: () => Promise<unknown>) {
@@ -149,10 +150,10 @@ it("says what went wrong in the row of its model, with one button to try again",
   state({
     ...initial,
     model: "tiny",
-    failure: { model: "base", code: "speech_download_failed" },
+    failure: { model: "base", label: "Base", code: "speech_download_failed" },
     models: [
-      { id: "tiny", label: "Tiny", installed: true, size_mb: 78 },
-      { id: "base", label: "Base", installed: false, size_mb: 148 },
+      { id: "tiny", label: "Tiny", name: null, installed: true, size_mb: 78 },
+      { id: "base", label: "Base", name: "fast", installed: false, size_mb: 148 },
     ],
   });
   await renderWithApp(<SpeechSection />);
@@ -166,19 +167,20 @@ it("says what went wrong in the row of its model, with one button to try again",
 it("a model named by hand that did not download keeps a row with the reason and «Retry»", async () => {
   let value: SpeechSettings = {
     ...initial,
-    failure: { model: "other/voice", code: "speech_download_failed" },
+    failure: { model: "other/voice", label: "voice", code: "speech_download_failed" },
   };
   server.use(
     http.get("/api/v1/speech", () => HttpResponse.json(value)),
     http.post("/api/v1/speech/models", async ({ request }) => {
       const { model: downloading } = (await request.json()) as { model: string };
-      value = { ...initial, downloading };
+      const under = { model: downloading, label: "voice", bytes: 0, total: null };
+      value = { ...initial, downloading, download: { ...under, phase: "checking" } };
       return HttpResponse.json(value, { status: 202 });
     }),
   );
   await renderWithApp(<SpeechSection />);
   // the person comes back after the download: «Another model» is closed, the row is in the list
-  const row = within((await screen.findByText("other/voice")).closest("li") as HTMLElement);
+  const row = within((await screen.findByText("voice")).closest("li") as HTMLElement);
   expect(row.getByRole("alert")).toHaveTextContent(en.speech.errors.speech_download_failed);
   await userEvent.click(row.getByRole("button", { name: "Retry" }));
   expect(await row.findByRole("status")).toHaveTextContent("Downloading…");

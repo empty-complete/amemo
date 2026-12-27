@@ -6,7 +6,14 @@ import { Fold } from "../../ui/Fold";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Group, Item, Row } from "../settings/Row";
-import { errorCode, installSpeech, type SpeechSettings, setSpeech, speechSettings } from "./api";
+import {
+  installSpeech,
+  refusalWords,
+  type SpeechSettings,
+  setSpeech,
+  speechSettings,
+  speechWords,
+} from "./api";
 import "./i18n/load";
 import "./speech.css";
 
@@ -27,36 +34,32 @@ export function SpeechSection() {
   if (result.isPending) return <RegionState state="loading" />;
   if (!result.data)
     return (
-      <RegionState
-        state="error"
-        message={t(`speech.errors.${errorCode(result.error)}`)}
-        retry={() => void result.refetch()}
-      />
+      <RegionState state="error" message={refusalWords(result.error)} retry={() => void result.refetch()} />
     );
   const s = result.data;
   const working = save.isPending || download.isPending;
   const blocked = working || !!s.downloading || !s.runtime;
-  /** the failure of one model: of its download, of its choice, or the one the service remembers */
+  /** the failure of one model in words: of its download, of its choice, or the one the service remembers */
   const failure = (id: string) => {
     if (s.downloading === id) return "";
-    if (download.error && download.variables === id) return errorCode(download.error);
-    if (save.error && save.variables?.model === id) return errorCode(save.error);
-    return s.failure?.model === id ? s.failure.code : "";
+    if (download.error && download.variables === id) return refusalWords(download.error);
+    if (save.error && save.variables?.model === id) return refusalWords(save.error);
+    return s.failure?.model === id ? speechWords(s.failure.code, s.failure) : "";
   };
-  const bad = (code: string) => (
+  const bad = (words: string) => (
     <span className="fielderr" role="alert">
-      {t(`speech.errors.${code}`)}
+      {words}
     </span>
   );
   // a model named by hand gets its row when it downloads or has failed: for a person who comes back the fold with
   // the field is closed
-  const named = [s.downloading, s.failure?.model].find((id) => id && !s.models.some((m) => m.id === id));
-  const models: SpeechSettings["models"] = named
-    ? [...s.models, { id: named, label: named, installed: false, size_mb: null }]
+  const named = [s.download, s.failure].find((one) => one && !s.models.some((m) => m.id === one.model));
+  const models = named
+    ? [...s.models, { id: named.model, label: named.label, installed: false, size_mb: 0 }]
     : s.models;
   // a name the service did not take has no row: the field says why
   const refused =
-    download.error && !models.some((m) => m.id === download.variables) ? errorCode(download.error) : "";
+    download.error && !models.some((m) => m.id === download.variables) ? refusalWords(download.error) : "";
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!blocked && custom.trim()) download.mutate(custom.trim());
@@ -67,7 +70,7 @@ export function SpeechSection() {
         <Row
           label={t("speech.language")}
           info={t("speech.privacy")}
-          hint={save.error && save.variables?.language ? bad(errorCode(save.error)) : undefined}
+          hint={save.error && save.variables?.language ? bad(refusalWords(save.error)) : undefined}
         >
           <Select
             label={t("speech.language")}
@@ -89,7 +92,7 @@ export function SpeechSection() {
         )}
         <ul className="setlist" aria-label={t("speech.models")}>
           {models.map((m) => {
-            const code = failure(m.id);
+            const words = failure(m.id);
             return (
               <Item
                 key={m.id}
@@ -97,11 +100,11 @@ export function SpeechSection() {
                 state={
                   s.downloading === m.id ? (
                     <span role="status">{t("speech.downloading")}</span>
-                  ) : code ? (
-                    bad(code)
-                  ) : (
-                    m.size_mb && t("speech.megabytes", { size: m.size_mb })
-                  )
+                  ) : words ? (
+                    bad(words)
+                  ) : m.size_mb ? (
+                    t("speech.megabytes", { size: m.size_mb })
+                  ) : undefined
                 }
                 action={
                   s.model === m.id ? (
@@ -118,7 +121,7 @@ export function SpeechSection() {
                       isDisabled={m.installed ? working : blocked}
                       onPress={() => (m.installed ? save.mutate({ model: m.id }) : download.mutate(m.id))}
                     >
-                      {t(m.installed ? "speech.use" : code ? "speech.again" : "speech.download")}
+                      {t(m.installed ? "speech.use" : words ? "speech.again" : "speech.download")}
                     </Button>
                   )
                 }
