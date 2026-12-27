@@ -6,7 +6,7 @@ const TEXT = [
   "[3] V. Bush, Science, the endless frontier, United States Government Printing Office, Washington.",
 ];
 
-export default ({ t, open, shot }) => ({
+export default ({ t, open, shot, deed }) => ({
   async "lit23b-list"(page) {
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/references/list"),
@@ -34,10 +34,7 @@ export default ({ t, open, shot }) => ({
     );
     await open(page, "/ui/records");
     await page.locator(".rows input[type=checkbox]").first().check();
-    await page
-      .getByRole("toolbar")
-      .getByRole("button", { name: t("refs.title"), exact: true })
-      .click();
+    await deed(page, t("refs.title"));
     const dialog = page.getByRole("dialog", { name: t("refs.title") });
     await dialog.locator(".refs__line").first().waitFor();
     await shot(page, "lit23b-list", { lines: await dialog.locator(".refs__line").count() });

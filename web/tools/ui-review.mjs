@@ -498,6 +498,16 @@ async function openPlace(page, id) {
   await page.mouse.move(3, 3);
 }
 
+/** A deed of the bar of a choice by its name: in the bar, or under «Ещё» where the bar is too narrow for it. */
+async function deed(page, name) {
+  const bar = page.getByRole("toolbar");
+  await bar.waitFor();
+  const own = bar.getByRole("button", { name, exact: true });
+  if (await own.isVisible()) return own.click();
+  await bar.getByRole("button", { name: t("record.more"), exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 /** The pointer rests on the element: only a mouse can. On the phone what opens so is opened by a press. */
 const rest = (locator) => (phone ? null : locator.hover());
 
@@ -7460,6 +7470,7 @@ const literature = await literatureScenes({
   theme,
   viewport: viewportName,
   find,
+  deed,
   // the cloud crystal of the team fakes (lit-32: the summary of a cloud crystal in its row of Settings)
   team: { fake: fakeTeam, storage: openStorage, json, crystal: V_LAB },
 });

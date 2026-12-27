@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button, Dialog, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { holdLeaving } from "../test/leaving";
 import { Leaving } from "./Leaving";
+import { Select } from "./Select";
 import { Window, WindowFoot } from "./Window";
 
 /** A window that stays mounted; its text goes together with the state that opened it. */
@@ -203,4 +204,34 @@ test("a button that is gone after its press leaves the focus in the window: Esc 
   );
   await user.keyboard("{Escape}");
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+/** The entry picked from the list draws the window anew in the moment the list closes. */
+function Where() {
+  const [to, setTo] = useState("");
+  return (
+    <Window title="Перенести">
+      <Select label="Куда" value={to} onChange={setTo}>
+        <option value="">Верхний уровень</option>
+        <option value="Архив">Архив</option>
+      </Select>
+      <input aria-label="Имя" />
+      <p>{`Будет в: ${to}`}</p>
+    </Window>
+  );
+}
+
+test("a list that closes in a window gives the focus back to its button, not to the window", async () => {
+  const user = userEvent.setup();
+  render(<Where />);
+  const button = screen.getByRole("button", { name: /Куда$/ });
+  button.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("listbox");
+  await user.keyboard("{End}{Enter}");
+  expect(await screen.findByText("Будет в: Архив")).toBeInTheDocument();
+  await waitFor(() => expect(button).toHaveFocus());
+  // and it stays there once the frames of the window are over
+  await new Promise((done) => setTimeout(done, 100));
+  expect(button).toHaveFocus();
 });

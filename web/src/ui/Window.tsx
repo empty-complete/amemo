@@ -84,12 +84,14 @@ function Focus({ box, open }: { box: RefObject<HTMLElement | null>; open: boolea
   useEffect(() => {
     if (box.current && !box.current.contains(document.activeElement)) firstField(box.current)?.focus();
   }, [box]);
-  // a button that its own press took away took the focus along: the window has it then, so Esc still closes it. A
-  // frame later: a list that closed has given the focus back to its button by then
+  // a button that its own press took away took the focus along: the window has it then, so Esc still closes it. Two
+  // frames later: a list that closes in the same moment gives the focus back to its button in the first of them
   useEffect(() => {
     if (!open) return;
-    const frame = requestAnimationFrame(() => {
-      if (document.activeElement === document.body) box.current?.focus();
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement === document.body) box.current?.focus();
+      });
     });
     return () => cancelAnimationFrame(frame);
   });
