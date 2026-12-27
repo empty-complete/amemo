@@ -9474,11 +9474,12 @@ components:
             - $ref: "#/components/schemas/CatalystPolicyMode"
     RightsAgent:
       type: object
-      required: [who, kind, name]
+      required: [who, kind, name, since]
       properties:
         who: { type: string, description: "The name for GET and PUT /rights" }
         kind: { type: string, enum: [catalyst, program, site, key, other] }
-        name: { type: [string, "null"], description: "null for catalyst and other" }
+        name: { type: [string, "null"], description: "A site by its address, or by its name if amemo knows the address; a key as the person called it; null for catalyst and other" }
+        since: { type: [string, "null"], format: date-time, description: "When a site or a key was let in" }
     RightsAgents:
       type: object
       required: [version, total, own, agents]

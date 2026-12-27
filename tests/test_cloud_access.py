@@ -280,16 +280,16 @@ def test_full_flow_and_no_token_without_the_person(svc):
 
 
 def test_the_sign_in_page_names_the_app_and_where_to_go():
-    """The place and the two rights are called as in the app; Claude and ChatGPT are apps, no page says «чат»."""
+    """The place and the two buttons are called as in the app; Claude and ChatGPT are apps, no page says «чат»."""
     from amemo.service import http_cloud
 
-    words = {"ru": ("Настройки → Приложения", "Читать и писать", "Только читать", "Вернитесь в Claude"),
-             "en": ("Settings → Apps", "Read and write", "Read only", "Go back to Claude")}
-    for language, (place, write, read, back) in words.items():
+    words = {"ru": ("Настройки → Приложения", "«Посмотреть»", "«Разрешить»", "Вернитесь в Claude"),
+             "en": ("Settings → Apps", "“Look”", "“Allow”", "Go back to Claude")}
+    for language, (place, look, allow, back) in words.items():
         pages = {kind: http_cloud._page(language, kind, client="Claude", handle="amow_x").body.decode()
                  for kind in ("waiting", "code", "refused", "done", "expired", "unknown", "error")}
         assert place in pages["waiting"] and place in pages["refused"]
-        assert write in pages["waiting"] and read in pages["waiting"] and back in pages["expired"]
+        assert look in pages["waiting"] and allow in pages["waiting"] and back in pages["expired"]
         for kind, page in pages.items():
             text = re.sub(r"<style>.*?</style>|<[^>]+>", " ", page, flags=re.S).lower()
             assert not re.search(r"\b(чат|chat)", text) and "{" not in text, (language, kind)   # not «начат»
@@ -794,6 +794,8 @@ def test_lookalike_names_are_marked_and_the_author_comes_from_the_host(svc):
     _approve(svc, page)
     grant = svc.get(f"{API}/grants").json()["grants"][0]
     assert grant["agent"].startswith("model:cloud-evil.example-") and grant["name_unverified"] is True
+    site = contract.check(svc.get(f"{V1}/rights/agents"), "/rights/agents")["agents"][-2]
+    assert (site["kind"], site["name"], site["since"]) == ("site", "evil.example", grant["created_at"])
     assert oauth.name_unverified("Notes helper", "evil.example") is False
     assert oauth.name_unverified("ChatGPT", "chatgpt.com") is False
 

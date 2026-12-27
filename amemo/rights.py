@@ -483,14 +483,18 @@ def _choose_given(conn, owner, who: str, *, sort: str | None, crystal: uuid.UUID
 
 def agents(conn, programs: Iterable[tuple[str, str]]) -> list[dict]:
     """Who can be given a right: Catalyst, these programs (id, name), every site and key that was let in, and last
-    «every other program». Catalyst and the last have no name here: the interface has its own words for them."""
-    given = conn.execute("SELECT id, kind, client_name FROM oauth_grant WHERE revoked_at IS NULL "
-                         "ORDER BY created_at DESC, id").fetchall()
-    return [{"who": CATALYST, "kind": "catalyst", "name": None},
-            *({"who": name, "kind": "program", "name": title} for name, title in programs),
-            *({"who": grant_of(gid)[0], "kind": "key" if kind == "key" else "site", "name": title}
-              for gid, kind, title in given),
-            {"who": OTHERS, "kind": "other", "name": None}]
+    «every other program». Catalyst and the last have no name here: the interface has its own words for them. A site is
+    named by its address, as at the sign-in: what it calls itself nobody has checked."""
+    from .oauth import KNOWN_HOSTS
+
+    given = conn.execute("SELECT id, kind, client_name, client_host, created_at FROM oauth_grant "
+                         "WHERE revoked_at IS NULL ORDER BY created_at DESC, id").fetchall()
+    return [{"who": CATALYST, "kind": "catalyst", "name": None, "since": None},
+            *({"who": name, "kind": "program", "name": title, "since": None} for name, title in programs),
+            *({"who": grant_of(gid)[0], "kind": "key" if kind == "key" else "site",
+               "name": name if kind == "key" else KNOWN_HOSTS.get(host) or host or name, "since": at.isoformat()}
+              for gid, kind, name, host, at in given),
+            {"who": OTHERS, "kind": "other", "name": None, "since": None}]
 
 
 def summary(conn, owner, programs: Iterable[tuple[str, str]]) -> dict:

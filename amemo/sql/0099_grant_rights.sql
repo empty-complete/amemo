@@ -1,6 +1,6 @@
 -- Rights of a site or a key, crystal by crystal, as Catalyst and the programs have them (0096). Until now an access
--- had a list of crystals and one word for all of them. The agent of a call is «grant:<id>» here; amemo_right() stays the
--- one place that answers.
+-- had a list of crystals and one word for all of them. The agent of a call is «grant:<id>» here; amemo_right() stays
+-- the one place that answers.
 
 -- crystals: what it sees; write_crystals: where it writes too; named_crystals: chosen for this crystal by name, so no
 -- choice for a group touches it; own_mode, cloud_mode: the choice for all own and for all cloud crystals. A crystal

@@ -1711,8 +1711,42 @@ export interface paths {
         };
         /** What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server */
         get: operations["getRights"];
-        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only */
+        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. For a site or a key it works from its next call, without a new sign-in or key; an access that was deleted — 404. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only */
         put: operations["setRight"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One line about every agent: how many crystals it sees and in how many it writes. Catalyst, the programs amemo knows, every site and key that was let in, last — every other program */
+        get: operations["listRightsAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights/crystals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What every agent may do in one crystal; a choice is made with PUT /rights. Of the programs only those that use amemo here or have a choice of their own */
+        get: operations["getCrystalRights"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -7342,7 +7376,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person */
+        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). The person sends the right in every crystal as the screen showed it, whatever the chat asked for: this is what is granted, and the token answer names the scope that follows from it. A request decided or expired — 404. Only the person */
         post: operations["decideCloudSignIn"];
         delete?: never;
         options?: never;
@@ -7381,8 +7415,7 @@ export interface paths {
         delete: operations["revokeCloudGrant"];
         options?: never;
         head?: never;
-        /** Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person */
-        patch: operations["changeCloudGrant"];
+        patch?: never;
         trace?: never;
     };
     "/cloud-access/keys": {
@@ -9112,7 +9145,7 @@ export interface components {
         Rights: {
             /** @description Settings version for optimistic updates */
             version: number;
-            /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+            /** @description catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own */
             who: string;
             own: {
                 mode: components["schemas"]["CatalystPolicyMode"];
@@ -9151,6 +9184,48 @@ export interface components {
              */
             crystal?: string;
             mode: null | components["schemas"]["CatalystPolicyMode"];
+        };
+        RightsAgent: {
+            /** @description The name for GET and PUT /rights */
+            who: string;
+            /** @enum {string} */
+            kind: "catalyst" | "program" | "site" | "key" | "other";
+            /** @description A site by its address, or by its name if amemo knows the address; a key as the person called it; null for catalyst and other */
+            name: string | null;
+            /**
+             * Format: date-time
+             * @description When a site or a key was let in
+             */
+            since: string | null;
+        };
+        RightsAgents: {
+            version: number;
+            /** @description Crystals there are to see: without those whose server lets nobody in */
+            total: number;
+            /** @description How many of them are own */
+            own: number;
+            agents: (components["schemas"]["RightsAgent"] & {
+                /** @description Crystals it reads, the limits of the servers counted in */
+                seen: number;
+                /** @description Crystals it writes in too */
+                writes: number;
+            })[];
+        };
+        CrystalRights: {
+            /** @description For PUT /rights */
+            version: number;
+            crystal: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                sort: "own" | "cloud";
+                server: components["schemas"]["CatalystPolicyMode"];
+            };
+            agents: (components["schemas"]["RightsAgent"] & {
+                mode: components["schemas"]["CatalystPolicyMode"];
+                effective: components["schemas"]["CatalystPolicyMode"];
+            })[];
         };
         RightsNotice: {
             /** @description There is a cloud crystal, a program has called amemo, and the person has not answered */
@@ -9218,8 +9293,9 @@ export interface components {
             name_unverified: boolean;
             /** @description model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records */
             agent: string;
+            /** @description It writes in some crystal; in which — GET /rights with who grant:{id} */
             write: boolean;
-            /** @description The crystals this app may read and write */
+            /** @description The crystals given to this app */
             crystals: string[];
             /** @description The last 4 characters of the key; null for a sign-in */
             key_tail: string | null;
@@ -9872,7 +9948,7 @@ export interface components {
              * @enum {string|null}
              */
             action: "connect" | "show" | "retry" | "repair" | "choose" | "look" | "renew" | null;
-            /** @description look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
+            /** @description crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
             menu: ("check" | "look" | "crystals" | "disconnect")[];
             /** @enum {string|null} */
             reason: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | "parts" | "old_plugin" | "twice" | "two_servers" | "no_command" | "looking" | "nothing_found" | "address_closed" | "address_wait" | "address_down" | "address_changed" | null;
@@ -17712,7 +17788,7 @@ export interface operations {
     getRights: {
         parameters: {
             query: {
-                /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+                /** @description catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own */
                 who: string;
             };
             header?: never;
@@ -17753,6 +17829,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rights"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRightsAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RightsAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalRights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalRights"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -28874,13 +28994,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         requests: components["schemas"]["CloudSignIn"][];
-                        /** @description The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records */
-                        crystals: {
-                            id: string;
-                            name: string;
-                            main: boolean;
-                            team: boolean;
-                        }[];
+                        /** @description What an app gets if the person changes nothing: own crystals — read and write, cloud ones — read; who is grant:new. The screen of a new key starts with the same */
+                        rights: components["schemas"]["Rights"];
                     };
                 };
             };
@@ -28901,9 +29016,12 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     decision: "approve" | "deny";
-                    write?: boolean;
-                    /** @description The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed */
-                    crystals?: string[];
+                    own?: components["schemas"]["CatalystPolicyMode"];
+                    cloud?: components["schemas"]["CatalystPolicyMode"];
+                    /** @description Each crystal id with its right. Approve must name them: missing, all deny, unknown or retired — 400 bad_crystals. A crystal that is not named is closed; one that differs from own or cloud, the rights of all own and of all cloud crystals (service and read without a word), is chosen by name */
+                    crystals?: {
+                        [key: string]: components["schemas"]["CatalystPolicyMode"];
+                    };
                 };
             };
         };
@@ -28921,6 +29039,7 @@ export interface operations {
                         /** @description On approve: the code to type on the sign-in page */
                         confirm?: string;
                         scope?: string;
+                        /** @description The crystals the app will see */
                         crystals?: string[];
                     };
                 };
@@ -28973,38 +29092,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    changeCloudGrant: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description true — read and write; false — read only */
-                    write?: boolean;
-                    /** @description The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals */
-                    crystals?: string[];
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudGrant"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     createAccessKey: {
         parameters: {
             query?: never;
@@ -29017,13 +29104,15 @@ export interface operations {
                 "application/json": {
                     /** @description The name the person gives the app */
                     name?: string;
-                    /** @description true (default) — read and write; false — read only */
-                    write?: boolean;
-                    /** @description The crystals the app may read (and write to), by id. A crystal made later is not added */
-                    crystals?: string[];
+                    own?: components["schemas"]["CatalystPolicyMode"];
+                    cloud?: components["schemas"]["CatalystPolicyMode"];
+                    /** @description Each crystal id with its right, as in POST /cloud-access/requests/{id}. A crystal made later is closed until the person opens it */
+                    crystals?: {
+                        [key: string]: components["schemas"]["CatalystPolicyMode"];
+                    };
                     /** @description true — the key works from the internet too; false (default) — on this computer only */
                     outside?: boolean;
-                    /** @description The id of a key from restored: what is not named is taken from it, and it leaves the list */
+                    /** @description The id of a key from restored: what is not named is taken from it — without crystals all its rights —, and it leaves the list */
                     replaces?: string;
                 };
             };
