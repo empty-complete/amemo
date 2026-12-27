@@ -295,15 +295,19 @@ class Relay:
         self.tell(reader, "hello", {"live": False})
 
     def sweep(self) -> None:
-        """Readers without a tab for TIMES["reader_after"] seconds stop, and those whose crystal is asked no more."""
-        for reader in list(self.readers.values()):
+        """Readers without a tab for TIMES["reader_after"] seconds stop, and those whose crystal is asked no more. An
+        open tab gets a new one when the connection changed: another address («Перейти»), a new token (read-21)."""
+        with self.lock:
+            open_ = {c for t in self.tabs.values() for c in t.crystals}
+        for crystal in open_ | {r.crystal for r in list(self.readers.values())}:
             try:
-                gone = self._remote(reader.crystal) is None
+                if crystal in open_:
+                    self._reader(crystal)
+                elif self._remote(crystal) is None:
+                    for reader in [r for r in list(self.readers.values()) if r.crystal == crystal]:
+                        self._drop(reader)
             except Exception as e:                        # noqa: BLE001 — the database is away: looked at again later
-                log.info("live %s: the connection is not read: %s: %s", reader.name, type(e).__name__, e)
-                continue
-            if gone:
-                self._drop(reader)
+                log.info("live %s: the connection is not read: %s: %s", crystal, type(e).__name__, e)
         now = self.clock()
         with self.lock:
             used = {c for t in self.tabs.values() for c in t.crystals}

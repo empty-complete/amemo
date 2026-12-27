@@ -96,6 +96,24 @@ def test_a_crystal_disconnected_under_an_open_tab_closes_its_stream(row):
     assert relay.readers == {} and reader.stopped.is_set() and told == [("hello", {"live": False})]
 
 
+def test_a_crystal_that_moved_under_an_open_tab_is_read_at_its_new_address(monkeypatch):
+    # read-21 brief-0: after «Перейти» or a new link the old reader asked the old address until the page was closed
+    monkeypatch.setattr(live_relay.Reader, "run", lambda self: None)
+    conn = Conn(ROW)
+    relay = _relay(conn)
+    reader, _ = _reader(relay)
+    relay.tabs["t"] = types.SimpleNamespace(id="t", crystals=[CRYSTAL], marks=set())
+    for moved in (("lab", "https://new.example", *ROW[2:]), ("lab", "https://new.example", "amt_new", *ROW[3:])):
+        conn.row = moved
+        relay.sweep()
+        now = relay.readers["lab"]
+        assert now is not reader and reader.stopped.is_set() and not now.stopped.is_set()
+        assert (now.url, now.token) == moved[1:3]
+        relay.sweep()
+        assert relay.readers["lab"] is now                          # the same connection: the same reader
+        reader = now
+
+
 def test_a_database_that_does_not_answer_stops_no_reader():
     relay = _relay(Conn(ROW))
     reader, told = _reader(relay)
