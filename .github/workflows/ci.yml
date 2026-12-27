@@ -210,7 +210,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m scale tests
+      # the test of 20 000 records takes about 9 minutes: the stacks of a hung test are printed after 20, because the
+      # print of a running program can end it (27 December: a segmentation fault in the middle of the stack)
+      - run: pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=1200 -m scale tests
       - name: Verify pinned keeper CLIs against offline providers and the local MCP server
         if: ${{ !cancelled() }}
         run: |
