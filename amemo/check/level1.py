@@ -146,7 +146,7 @@ class _Link:
     symmetric: bool
 
 
-def _link_reader(conn, crystal):
+def _link_reader(conn, crystal=None):
     """Предел чтения автора ссылки. MCP уже ограничил выдачу, в том числе выбором отдельных записей."""
     from .. import crystals, identity, team
     from ..catalyst import policy
@@ -161,9 +161,37 @@ def _link_reader(conn, crystal):
             "SELECT c.id FROM crystal c LEFT JOIN remote r ON r.crystal = c.id "
             "WHERE c.retired_at IS NULL AND amemo_catalyst_server_mode(r) <> 'deny' "
             "AND NOT EXISTS (SELECT 1 FROM catalyst_policy p WHERE p.crystal = c.id AND p.mode = 'deny')"))
-    if store.is_cloud(conn, crystal):
+    if crystal is not None and store.is_cloud(conn, crystal):
         allowed = allowed.intersection([crystal])
     return visibility.using(allowed)
+
+
+def visible_text_refs(conn, refs: Collection[str]) -> dict[str, uuid.UUID]:
+    """Записи, которые можно открыть по этим адресам, без исключения для прежних ссылок в about."""
+    ids = records.resolve_many(conn, sorted(refs))
+    if not ids:
+        return {}
+    current = {rid for rid, in conn.execute(
+        f"SELECT a.id FROM atom a JOIN {records.present_sql('a.id')} c ON true "
+        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}", (list(ids.values()),))}
+    return {ref: rid for ref, rid in ids.items() if rid in current}
+
+
+def _cloud_links(conn, crystal, refs: set[str]) -> dict[str, str]:
+    """Своя запись по UUID годится, если автору видны и она, и её версия в облачном кристалле."""
+    from .. import sync_ids
+    from ..versions import store
+    if not refs or not store.is_cloud(conn, crystal):
+        return {}
+    with _link_reader(conn):
+        own = visible_text_refs(conn, {r for r in refs if records.parse_ref(r)[1] is not None})
+        held = sync_ids.held(conn, crystal, own.values(), outside=True)
+        ids = sync_ids.Ids(conn, None, crystal)
+        there = {ref: f"atm:{local}" for ref, rid in own.items()
+                 if rid in held and (local := ids.record(held[rid])) is not None}
+        with visibility.using([crystal]):
+            visible = visible_text_refs(conn, set(there.values()))
+    return {ref: addr for ref, addr in there.items() if addr in visible}
 
 
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
@@ -490,16 +518,14 @@ class _Level1:
                 kept[ref, words] -= 1
                 if ref not in self.names:           # старый сервер мог оставить ссылку на @имя как есть
                     continue
-            if ref.startswith("@"):
-                item.text_refs.setdefault((key, slot), []).append((at, ref))
-            added.append((f"{item.label}: {key}.{slot}", ref))
+            added.append((key, slot, at, ref))
         if not added:
             return
         # Не preserving: разрешение сохранить старую ссылку в about не даёт права упомянуть её в новом тексте.
         with _link_reader(self.conn, item.crystal) as allowed:
             targets = {}
             seen = set()
-            for ref in {ref for _, ref in added}:
+            for ref in {ref for _, _, _, ref in added}:
                 if ref.startswith("@"):
                     node = self.node(ref)
                     if node is None or node.target != "atom":
@@ -522,16 +548,16 @@ class _Level1:
                 except RecordError:
                     continue
                 targets[ref] = ref
-            if targets:
-                ids = records.resolve_many(self.conn, sorted(set(targets.values())))
-                current = {rid for rid, in self.conn.execute(
-                    f"SELECT a.id FROM atom a JOIN {records.present_sql('a.id')} c ON true "
-                    f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}", (list(ids.values()),))}
-                seen.update(ref for ref, addr in targets.items() if ids.get(addr) in current)
-            for where, ref in added:
-                if ref not in seen:
-                    msg = f"No such record {ref}. Use amemo_search or leave plain words."
-                    self.add("violation", "ref_unknown", where, msg, ref=ref, skill=writing.SKILL)
+            visible = visible_text_refs(self.conn, set(targets.values()))
+            seen.update(ref for ref, addr in targets.items() if addr in visible)
+        there = _cloud_links(self.conn, item.crystal, {r for r in targets.keys() - seen if not r.startswith("@")})
+        for key, slot, at, ref in added:
+            if ref not in seen and ref not in there:
+                msg = f"No such record {ref}. Use amemo_search or leave plain words."
+                where = f"{item.label}: {key}.{slot}"
+                self.add("violation", "ref_unknown", where, msg, ref=ref, skill=writing.SKILL)
+            elif ref.startswith("@") or ref in there:
+                item.text_refs.setdefault((key, slot), []).append((at, ref, there.get(ref, ref)))
 
     def label_length(self, label: str, body: dict, said: Collection[tuple[str, str]] = ()) -> None:
         """Название — предмет записи, а не утверждение целиком: длиннее LABEL_MAX — замечание «сведения» (статус не

@@ -61,7 +61,7 @@ from .cite import citekeys
 from .ids import uuid7
 
 Target = Literal["atom"]
-TextRefs = dict[tuple[str, str], list[tuple[int, str]]]     # (поле, язык) → (начало адреса, @имя пачки)
+TextRefs = dict[tuple[str, str], list[tuple[int, str, str]]]  # (поле, язык) → (начало, адрес, @имя или облачный id)
 PREFIX = {"atom": "atm", "entity": "atm"}          # entity — устаревшее имя той же записи (до 0.3.0)
 TARGET = {"atm": "atom", "ent": "atom"}            # ent: — постоянный псевдоним atm:
 SCHEMA_VERSION = {"atom": "amem.atom/1"}
@@ -421,10 +421,10 @@ def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], 
     for (key, slot), links in (text_refs or {}).items():
         text = payload[key][slot]
         parts, last = [], 0
-        for at, ref in links:
+        for at, ref, address in links:
             if at < last or not text.startswith(ref, at):
                 raise RecordError(f"{key}.{slot}: the text changed after checking {ref}")
-            parts.extend((text[last:at], resolve_ref(conn, ref, refs, crystal)))
+            parts.extend((text[last:at], resolve_ref(conn, address, refs, crystal)))
             last = at + len(ref)
         body[key] = {**body[key], slot: "".join(parts) + text[last:]}
     return body

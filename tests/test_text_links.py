@@ -58,16 +58,24 @@ def test_an_unreadable_link_gets_the_same_refusal_as_a_missing_one(kb):
             assert any(i.code == "ref_unknown" and i.where.endswith("body.en") for i in report.violations())
 
 
-def test_a_program_on_either_side_of_a_cloud_crystal_can_only_link_inside_it(kb):
+def test_a_cloud_link_uses_the_visible_cloud_row_and_never_an_unpublished_id(kb, store, docs):
     lab = cloud_crystal(kb)
     mine = thing(kb, "North Hall")
     there = twin(kb, mine, lab)
-    for root, other, crystal in [(there, mine, lab), (mine, there, None)]:
-        if crystal is None:
-            team.init(kb)
-        for rid in (root, other):
-            report = judge(kb, note(root, f"[[{ref(rid)}]]"), crystal=crystal)
-            assert any(i.code == "ref_unknown" for i in report.violations()) == (rid == other)
+    unpublished = thing(kb, "South Hall")
+    linked = {**note(there, rf"[[{ref(mine)}\|Hall]]"), "basis": "assumed", "summary_plain": {"en": "Check."}}
+    done = check.submit(kb, store, docs, [Proposal("atom", linked)], agent=BOT, crystal=lab, outside=True)
+    assert done.state == "approved", done.report
+    row = kb.execute("SELECT payload FROM atom_revision WHERE id = %s", (done.records[0]["revision_id"],))
+    assert row.fetchone()[0]["body"]["en"] == rf"[[{ref(there)}\|Hall]]"
+    with visibility.using([lab]):
+        assert any(i.code == "ref_unknown" for i in judge(kb, linked, crystal=lab).violations())
+    report = judge(kb, note(there, f"[[{ref(unpublished)}]]"), crystal=lab)
+    assert any(i.code == "ref_unknown" for i in report.violations())
+    team.init(kb)
+    for rid in (mine, there):
+        report = judge(kb, note(mine, f"[[{ref(rid)}]]"))
+        assert any(i.code == "ref_unknown" for i in report.violations()) == (rid == there)
 
 
 def test_only_new_links_of_a_program_are_checked(kb):
@@ -139,7 +147,7 @@ def test_an_old_unresolved_link_is_repaired_when_the_batch_has_its_target(kb):
     gate = Proposal("atom", {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}})
     report = Report()
     batch = level1.check(kb, [edit, gate], [], report, agent=BOT, outside=True)
-    assert not report.has_violations() and batch.items[0].text_refs == {("body", "en"): [(2, "@gate")]}
+    assert not report.has_violations() and batch.items[0].text_refs == {("body", "en"): [(2, "@gate", "@gate")]}
 
 
 def test_batch_link_in_the_stored_text_hash_exact_copy_and_undo(kb, store, docs):
