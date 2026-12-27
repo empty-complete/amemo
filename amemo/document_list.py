@@ -21,8 +21,9 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import cards, page_text, places, visibility
+from . import cards, lang as lang_, page_text, places, visibility
 from .catalyst.dispatch import Refused
+from .search import _like_prefix
 
 PAGE, MAX_PAGE = 50, 200
 SCAN, SCAN_SECONDS = 200, 2.0       # «Не найдены»: строк за запрос и секунд на взгляды на диск за один ответ
@@ -325,6 +326,17 @@ def _lost(conn, sql: str, args: dict, n: int) -> tuple[list[dict], str | None]:
             return found, None
 
 
+def _matches(q: str, args: dict) -> str:
+    """SQL: строка x подходит под q — часть названия, имени файла, номера или фамилии первого автора без учёта
+    регистра, либо ключ карточки целиком. Регистр — lang.unicode_lower: в базе приложения, созданной без локали,
+    простой lower() кириллицу не меняет, и заглавная буква прятала название."""
+    args |= {"like": "%" + _like_prefix(q), "keys": _query_keys(q)}
+    like = lang_.unicode_lower("%(like)s")
+    fields = ("x.label", "x.name", "x.bib->>'number'", "x.bib->'author'->0->>'family'")
+    return ("(" + " OR ".join(f"{lang_.unicode_lower(field)} LIKE {like}" for field in fields)
+            + " OR x.card IN (SELECT k.atom_id FROM card_key k WHERE k.value = ANY(%(keys)s)))")
+
+
 def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None = None, limit=None) -> dict:
     """Одна страница строк «Документов» одним запросом («Не найдены» — _lost); no_card — только на первой странице."""
     from .zotero.files import LINK_FILES
@@ -351,12 +363,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
                   "not_found": "x.state IN ('not_found', 'in_place')", "copy": "x.state = 'copy'",
                   "proposals": "x.proposals > 0", "no_place": "x.state = 'no_place'", "removed": "true"}[filter_])
     if q:
-        args["like"] = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        args["keys"] = _query_keys(q)
-        where.append("(lower(x.label) LIKE %(like)s OR lower(coalesce(x.name, '')) LIKE %(like)s "
-                     "OR lower(coalesce(x.bib->>'number', '')) LIKE %(like)s "
-                     "OR lower(coalesce(x.bib->'author'->0->>'family', '')) LIKE %(like)s "
-                     "OR x.card IN (SELECT k.atom_id FROM card_key k WHERE k.value = ANY(%(keys)s)))")
+        where.append(_matches(q, args))
     sql = ROWS.format(**_sources(removed=filter_ == "removed"), cited=visibility.sql("ca"), where=" AND ".join(where))
     if lost:
         found, after = _lost(conn, sql, {**args, "limit": SCAN}, n)
