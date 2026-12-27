@@ -10,7 +10,7 @@ import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { rememberCrystal } from "../crystals/choice";
 import { Properties } from "../record/Properties";
-import { UNDO_MS } from "../write/submitQueue";
+import { flushAll, UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
 import { deviationStartFrom } from "./handoff";
 import { RecordParts, ReplacementChain, SupersededBar } from "./RecordParts";
@@ -402,6 +402,45 @@ test("два быстрых «Запомнить» ставят в очеред�
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(sent).toBe(1);
   vi.useRealTimers();
+});
+
+test("отказ проверки: открытая форма показывает отказанный текст, а набранное в ней ждёт", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.post("/api/v1/submit", () =>
+      HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Rejected by the check",
+          status: 422,
+          code: "check_rejected",
+          issues: [
+            { code: "template", severity: "violation", message: "Нужна причина", ref: "@x", path: "body" },
+          ],
+        },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const { router } = await renderWithApp(<DeviationForm />, "/new");
+  await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
+  await user.type(screen.getByLabelText("Было"), "Анкер М10");
+  await user.type(screen.getByLabelText("Не прошло"), "Не держит.");
+  await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
+  fireEvent.submit(screen.getByRole("form"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  await act(() => router.navigate({ to: "/new" }));
+  await user.type(await screen.findByLabelText("Не прошло"), "Болт коррозирует.");
+  act(flushAll);
+  expect(await screen.findByText("Нужна причина")).toBeVisible();
+  expect(screen.getByLabelText("Было")).toHaveValue("Анкер М10");
+  expect(screen.getByLabelText("Не прошло")).toHaveValue("Не держит.");
+  expect(screen.getByLabelText("Решили")).toHaveValue("Поставили М12.");
+  // the refused text is left: the next form opens with what was typed meanwhile
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(await screen.findByLabelText("Не прошло")).toHaveValue("Болт коррозирует.");
+  expect(screen.getByLabelText("Решили")).toHaveValue("");
 });
 
 test("доступность формы: поиск записи — combobox со стрелками, подпись остаётся на выбранной, «Запомнить» в Tab", async () => {
