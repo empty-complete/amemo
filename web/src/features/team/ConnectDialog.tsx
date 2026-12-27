@@ -159,8 +159,9 @@ export function ConnectDialog({
   const [page, setPage] = useState<components["schemas"]["AboutPublic"] | null>(null);
   // the rows of «Подключить» by the link of a second computer (net-10)
   const [paired, setPaired] = useState<Awaited<ReturnType<typeof remoteApi.pair>> | null>(null);
-  // «Показать визитку» is off; the card goes only after connecting and only with it on
+  // «Показать Pass Card» is off; the card goes only after connecting and only with it on
   const [card, setCard] = useState<CardChoice>({ on: false, about: "" });
+  const [hidden, setHidden] = useState(false); // it was on, and the card did not go
   const showAfter = useShowAfterConnect();
   // the number of the text in the field: an answer for an older text (a slow server, a link replaced) is dropped
   const turn = useRef(0);
@@ -316,7 +317,7 @@ export function ConnectDialog({
       setText("");
       refreshTeam(qc);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
-      void showAfter(card, done.crystal.id).catch(() => undefined);
+      void showAfter(card, done.crystal.id).catch(() => setHidden(true));
     } catch (e) {
       if (e instanceof ApiError && e.code === "connect_unfinished") setUnfinished(seen?.name ?? null);
       // a copy is here: «целиком» first, «Хранить кратко» after it (far-5)
@@ -335,7 +336,7 @@ export function ConnectDialog({
       refreshTeam(qc);
       setUnfinished(null);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
-      void showAfter(card, done.crystal.id).catch(() => undefined);
+      void showAfter(card, done.crystal.id).catch(() => setHidden(true));
     } catch (e) {
       fail(e);
     } finally {
@@ -381,6 +382,11 @@ export function ConnectDialog({
                 />
                 <span>{t(running ? "team.receiving" : "team.received", { count: made?.atoms ?? 0 })}</span>
               </p>
+              {hidden && (
+                <p className="crymerge__error" role="alert">
+                  {t("people.card.not_sent")}
+                </p>
+              )}
               {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
               {!running && (
                 <Suspense fallback={null}>
@@ -578,7 +584,9 @@ export function ConnectDialog({
                   {t("team.everywhere")}
                 </small>
               )}
-              {seen && !seen.connected && seen.people && <ConnectCard value={card} onChange={setCard} />}
+              {seen && !seen.connected && seen.people && (
+                <ConnectCard value={card} name={shownName} onChange={setCard} />
+              )}
               {seen && !seen.connected && (
                 <fieldset className="teamdlg__field">
                   <legend id={`${ids}-keep`}>{t("team.keep")}</legend>

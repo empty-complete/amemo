@@ -5,6 +5,7 @@ import main from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import people from "../people/i18n/ru.json";
 import { ConnectDialog } from "./ConnectDialog";
 import dialogs from "./i18n/ru.json";
 
@@ -80,6 +81,17 @@ test("вставленная ссылка проверяется сразу: к�
   expect(screen.getByRole("button", { name: ru.team.connect_do })).toBeEnabled();
   expect(screen.getByRole("button", { name: ru.team.cancel })).toBeInTheDocument();
   expect(screen.queryByText(ru.team.everywhere)).toBeNull();
+});
+
+test("Pass Card с включённым переключателем не дошла: окно говорит об этом, а не молчит", async () => {
+  serve({ ...SEEN, people: true });
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  await userEvent.click(await screen.findByRole("switch", { name: people.people.card.switch }));
+  expect(await screen.findByRole("article", { name: "Pass Card: anna" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  // the crystal is connected, but the service does not name it among those of the card
+  expect(await screen.findByText(people.people.card.not_sent)).toBeInTheDocument();
 });
 
 test("«Имя изменится везде.» — только при другом имени, и только тогда everywhere", async () => {
