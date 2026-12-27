@@ -122,9 +122,10 @@ export function noKey() {
   Object.assign(db.key, { state: "none", id: null, saved: null, was: [], skipped: undefined });
   peopleMock.own = own();
 }
+/** The number is that of the key here, as the service answers it. */
 const ownView = () => {
   const { signed: _, ...rest } = peopleMock.own;
-  return rest;
+  return { ...rest, id: db.key.id };
 };
 
 /** The secret is locked: without a password the service answers 409 key_needed. */

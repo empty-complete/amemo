@@ -1,6 +1,6 @@
-// «Мой id» and «Личный ключ» in Settings, Profile (net-5; spec 2026-12-24-amemo-person-keys-design, «Профиль»). They
-// replace the former «Мой id» with its «Это я на другой машине» window. Only the person of their own amemo has them;
-// the page of a server says one line: the key is entered in your own amemo.
+// «Личный ключ» in Settings, Profile (net-5; spec 2026-12-24-amemo-person-keys-design, «Профиль»): its state, one
+// button and the rest under «…». The number itself stands on the Pass Card above and is copied from «…». Only the
+// person of their own amemo has it; the page of a server says one line: the key is entered in your own amemo.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -9,17 +9,14 @@ import { api, data } from "../../../api/client";
 import { ApiError, errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import { dayText } from "../../../ui/format";
-import { IconButton } from "../../../ui/IconButton";
 import { InfoTip } from "../../../ui/InfoTip";
 import { Icon } from "../../../ui/icons";
 import { useCopy } from "../../../ui/useCopy";
 import { AddComputer } from "./AddComputer";
 import { IDENTITY, isStale, type KeyState, keyError, type Identity as Shown, withDoor } from "./api";
 import { Computers } from "./Computers";
-import { DoorCode } from "./DoorCode";
-import { EnterKey } from "./EnterKey";
+import { DoorCode, EnterKey, SaveKey } from "./KeyWindows";
 import { NewKey } from "./NewKey";
-import { SaveKey } from "./SaveKey";
 import { Words } from "./Words";
 import "./i18n/load";
 import "./identity.css";
@@ -122,10 +119,7 @@ export function Identity() {
   const was = me.data.was ?? [];
   const savedAt = me.data.key?.saved ? new Date(me.data.key.saved) : null;
   // a date that is not a date (a key file made by another tool) shows nothing rather than failing the Profile
-  const saved =
-    savedAt && !Number.isNaN(savedAt.getTime())
-      ? dayText(savedAt, i18n.language, { hour: "2-digit", minute: "2-digit" })
-      : "";
+  const saved = savedAt && !Number.isNaN(savedAt.getTime()) ? dayText(savedAt, i18n.language) : "";
   const words: Record<KeyState, string> = {
     none: t("identity.none"),
     open: t("identity.open"),
@@ -134,7 +128,18 @@ export function Identity() {
     missing: t("identity.missing"),
     no_work: t("identity.no_work"),
   };
-  const menu = state === "open" || state === "locked" || state === "absent";
+  // what is not needed every day; «Ввести» of a lost or absent key has its own button
+  const menu = [
+    ...(state === "locked"
+      ? [
+          ["words", t("identity.words")],
+          ["save", t("identity.save_again")],
+        ]
+      : []),
+    ...(shown ? [["copy", t("identity.copy_number")]] : []),
+    ...(state === "open" || state === "locked" ? [["enter", t("identity.enter_other")]] : []),
+    ["new", t("identity.new_key")],
+  ];
   // a server that names no id to say «Да» to (declined there, an older record) leaves «Ввести» and «Сделать новый»
   const named = (me.data.asks ?? []).filter((a) => a.id && a.shown);
   const asked = named.filter((a, i) => named.findIndex((b) => b.id === a.id) === i);
@@ -149,21 +154,6 @@ export function Identity() {
           {(me.data.waiting ?? []).map((w) => t("identity.waiting", { crystal: w.name ?? "" })).join(" · ")}
         </span>
       )}
-      {shown && (
-        <div className="settings__row">
-          <span>
-            <span className="settings__label">{t("identity.my_id")}</span>
-          </span>
-          <span className="settings__ctl settings__id">
-            <code>{shown}</code>
-            <IconButton
-              icon="copy"
-              label={t("identity.copy")}
-              onPress={() => void copy.copy(shown, t("identity.copied"))}
-            />
-          </span>
-        </div>
-      )}
       {was.length > 0 && (
         <span className="muted settings__note">
           {t("identity.before", { id: was.map((w) => w.shown.slice(0, 4)).join(", ") })}
@@ -173,7 +163,17 @@ export function Identity() {
         <span>
           <span className="settings__label">
             {t("identity.key")}
-            {state === "open" && <InfoTip>{t("identity.only_you")}</InfoTip>}
+            {state === "open" && (
+              <InfoTip tone="warning" label={t("identity.why_save")}>
+                {t("identity.only_here")}
+              </InfoTip>
+            )}
+            {state === "missing" && (
+              <InfoTip tone="warning" label={t("identity.missing")}>
+                {t("identity.bring_key")}
+              </InfoTip>
+            )}
+            {state === "no_work" && <InfoTip>{t("identity.cannot_sign")}</InfoTip>}
           </span>
         </span>
         <span className="settings__ctl">
@@ -210,33 +210,33 @@ export function Identity() {
           {state !== "none" && asked.length > 0 && (
             <MadeOn asks={asked} busy={take.isPending} onYes={(ask) => take.mutate(ask)} />
           )}
-          {(state === "open" || state === "locked") && (
+          {state === "open" && (
             <Button size="sm" onPress={() => setOpen("save")}>
               {t("identity.save")}
             </Button>
           )}
-          {state === "missing" && (
-            <>
-              <Button size="sm" onPress={() => setOpen("enter")}>
-                {t("identity.enter_key")}
-              </Button>
-              <Button size="sm" variant="ghost" onPress={() => setOpen("new")}>
-                {t("identity.new_key")}
-              </Button>
-            </>
+          {(state === "missing" || state === "absent") && (
+            <Button
+              size="sm"
+              variant={asked.length === 1 ? "ghost" : "primary"}
+              onPress={() => setOpen("enter")}
+            >
+              {t("identity.enter")}
+            </Button>
           )}
-          {menu && (
+          {state !== "none" && state !== "no_work" && (
             <Dropdown>
               <Button isIconOnly size="sm" variant="ghost" aria-label={t("identity.menu")}>
                 <Icon name="more" />
               </Button>
               <Dropdown.Popover>
-                <Dropdown.Menu onAction={(key) => setOpen(key as Open)}>
-                  {[
-                    ...(state === "locked" ? [["words", t("identity.words")]] : []),
-                    ["enter", t("identity.enter_key")],
-                    ["new", t("identity.new_key")],
-                  ].map(([id, name]) => (
+                <Dropdown.Menu
+                  onAction={(key) => {
+                    if (key === "copy") void copy.copy(shown, t("identity.copied"));
+                    else setOpen(key as Open);
+                  }}
+                >
+                  {menu.map(([id, name]) => (
                     <Dropdown.Item key={id} id={id} textValue={name}>
                       <Label>{name}</Label>
                     </Dropdown.Item>

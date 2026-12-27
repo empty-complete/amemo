@@ -1,5 +1,5 @@
-// «Мой id» and «Личный ключ» in Settings, Profile (net-5): every state of the two rows and every window. No «Проверить»
-// in «Ввести ключ»; the page of a server has no field for a secret.
+// «Личный ключ» in Settings, Profile (net-5): every state of the row and every window; the number stands on the Pass
+// Card above it. No «Проверить» in «Ввести ключ»; the page of a server has no field for a secret.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -50,16 +50,14 @@ const keyRow = async (region: HTMLElement) =>
     ".settings__row",
   ) as HTMLElement;
 
-test("no key: «нет» · «Сделать» · «Ввести», no «Мой id»; «Сделать» shows the id and «не сохранён»", async () => {
+test("no key: «нет» · «Сделать» · «Ввести»; «Сделать» puts the number on the card, the key is «Не сохранён»", async () => {
   const user = userEvent.setup();
   const region = await profile();
   const row = await keyRow(region);
   expect(within(row).getByText("нет")).toBeInTheDocument();
-  expect(within(region).queryByText("Мой id")).not.toBeInTheDocument();
   await user.click(within(row).getByRole("button", { name: "Сделать" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
-  expect(within(region).getByText("Мой id")).toBeInTheDocument();
-  expect(within(region).getByText(shownId(SAMPLE_IDS.made))).toBeInTheDocument();
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
+  expect(await within(region).findByText(shownId(SAMPLE_IDS.made))).toBeInTheDocument();
   expect(within(region).getByRole("button", { name: "Сохранить" })).toBeInTheDocument();
   expect(db.key.state).toBe("open");
 });
@@ -73,7 +71,7 @@ test("a server names an id of this person: «Ключ на другом комп
   expect(within(row).queryByRole("button", { name: "Сделать" })).toBeNull();
   expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
   await user.click(within(row).getByRole("button", { name: "Сделать новый" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
 });
 
 test("«Это вы?» — the name, the id and one «Да»: the id is of this computer now, its key stays there", async () => {
@@ -88,8 +86,8 @@ test("«Это вы?» — the name, the id and one «Да»: the id is of this 
   expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
   expect(db.key.state).toBe("none"); // nothing is taken before the press
   await user.click(within(row).getByRole("button", { name: "Да" }));
-  expect(await within(region).findByText("не на этом компьютере")).toBeInTheDocument();
-  expect(within(region).getByText(shown)).toBeInTheDocument();
+  expect(await within(region).findByText("На другом компьютере")).toBeInTheDocument();
+  expect(await within(region).findByText(shown)).toBeInTheDocument();
   expect(keyMock.sent).toEqual([{ path: "id", body: { crystal, id: SAMPLE_IDS.file, yes: true } }]);
 });
 
@@ -121,10 +119,10 @@ test.each(["absent", "open"] as const)("the id here is %s: «Да» takes the on
   expect(await within(row).findByText("Ваш id сделан на «Рабочий». Это вы?")).toBeInTheDocument();
   await user.click(within(row).getByRole("button", { name: "Да" }));
   await waitFor(() => expect(within(row).queryByRole("button", { name: "Да" })).toBeNull());
-  expect(within(region).getByText(shown)).toBeInTheDocument();
+  expect(await within(region).findByText(shown)).toBeInTheDocument();
 });
 
-test("«Сохранить»: short and different passwords are refused here, the file is written, then «сохранён»", async () => {
+test("«Сохранить»: short and different passwords are refused here, the file is written, then «Сохранён»", async () => {
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
   const written = picker("write");
   const user = userEvent.setup();
@@ -132,7 +130,7 @@ test("«Сохранить»: short and different passwords are refused here, th
   await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByRole("heading", { name: "Сохранить ключ" })).toBeInTheDocument();
-  expect(within(dialog).getByText("Ключ только у вас. Потеряете — сделаете новый.")).toBeInTheDocument();
+  expect(within(dialog).getByText("Ключ только у вас. Потеряете его, потеряете и имя.")).toBeInTheDocument();
   const [password, again] = within(dialog).getAllByDisplayValue("") as [HTMLElement, HTMLElement];
   await user.type(password, "липа-Кедр");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Ещё 3 знака");
@@ -147,10 +145,10 @@ test("«Сохранить»: short and different passwords are refused here, th
   expect(await within(region).findByText(`Сохранено: ${file}`)).toBeInTheDocument();
   expect(written).toEqual([file]);
   expect(db.key.state).toBe("locked");
-  expect(within(region).getByText(/^сохранён 24 декабря/)).toBeInTheDocument();
+  expect(within(region).getByText(/^Сохранён 24 декабря/)).toBeInTheDocument();
 });
 
-test("a cancelled save window changes nothing: the key stays «не сохранён»", async () => {
+test("a cancelled save window changes nothing: the key stays «Не сохранён»", async () => {
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
   picker("cancel");
   const user = userEvent.setup();
@@ -171,7 +169,8 @@ test("a saved key gives the same file again without fields", async () => {
   const written = picker("write");
   const user = userEvent.setup();
   const region = await profile();
-  await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
+  await user.click(await within(region).findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Сохранить ещё раз" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).queryByLabelText(/Пароль/)).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
@@ -206,14 +205,17 @@ test("«12 слов»: only for a saved key; the password, the words and the id,
   expect(db.key.state).toBe("locked");
 });
 
-test("the menu of an open key has no «12 слов»", async () => {
+test("the menu of an open key has no «12 слов» and copies the whole number", async () => {
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  expect(await screen.findByRole("menuitem", { name: "Ввести ключ" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Ввести другой ключ" })).toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "Новый ключ" })).toBeInTheDocument();
   expect(screen.queryByRole("menuitem", { name: "12 слов" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("menuitem", { name: "Скопировать номер" }));
+  expect(await within(region).findByText("Номер скопирован")).toBeInTheDocument();
+  expect(await navigator.clipboard.readText()).toBe(shownId(SAMPLE_IDS.made));
 });
 
 test("«Ввести ключ» by words: the own-key line, no «Проверить», «Ваш?», then «Подключить» writes", async () => {
@@ -237,7 +239,7 @@ test("«Ввести ключ» by words: the own-key line, no «Провери�
   expect(await within(dialog).findByText(`Id ${shownId(SAMPLE_IDS.entered)}. Ваш?`)).toBeInTheDocument();
   expect(db.key.state).toBe("none"); // nothing is written before «Подключить»
   await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
   expect(db.key.id).toBe(SAMPLE_IDS.entered);
 });
 
@@ -246,7 +248,7 @@ test("«Ввести ключ» by a file: the id of the file, the password, «�
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Ввести ключ" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Ввести другой ключ" }));
   const dialog = await screen.findByRole("dialog");
   const file = new File([JSON.stringify(sampleKeyFile(SAMPLE_IDS.renewed))], "amemo-key.json", {
     type: "application/json",
@@ -268,7 +270,7 @@ test("another file may be chosen after the first: its own id, no old password, n
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Ввести ключ" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Ввести другой ключ" }));
   const dialog = await screen.findByRole("dialog");
   await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile(SAMPLE_IDS.renewed));
   await user.type(await within(dialog).findByLabelText("Пароль"), "не-тот-пароль-1{Enter}");
@@ -310,9 +312,9 @@ test("«Новый ключ»: the two lines, then a new id and the former one u
 });
 
 test.each([
-  ["missing", "Ключа здесь нет", ["Ввести ключ", "Новый ключ"]],
-  ["absent", "не на этом компьютере", []],
-  ["no_work", "На этом компьютере не работает", []],
+  ["missing", "Ключа здесь нет", ["Ввести", "Ещё"]],
+  ["absent", "На другом компьютере", ["Ввести", "Ещё"]],
+  ["no_work", "Здесь не работает", []],
 ] as const)("state %s: «%s»", async (state, text, buttons) => {
   Object.assign(db.key, { state, id: state === "no_work" ? null : SAMPLE_IDS.made });
   const region = await profile();
@@ -329,7 +331,6 @@ test("the page of a server: one line in Profile, no key row, no field for a secr
   const region = screen.getByRole("region", { name: "Профиль" });
   expect(await within(region).findByText("Ключ вводят в своём amemo")).toBeInTheDocument();
   expect(within(region).queryByRole("button", { name: "Сделать" })).not.toBeInTheDocument();
-  expect(within(region).queryByText("Мой id")).not.toBeInTheDocument();
   expect(within(region).queryByLabelText(/Пароль|12 слов|Файл ключа/)).not.toBeInTheDocument();
   expect(keyMock.opened).toBe(0);
 });
@@ -531,7 +532,7 @@ test("a key made in another tab: «Сделать» reads the Profile again and 
   const row = await keyRow(region);
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made }); // the other tab
   await user.click(within(row).getByRole("button", { name: "Сделать" }));
-  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
+  expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
   expect(within(region).queryByText(/Уже решено|already/)).not.toBeInTheDocument();
 });
 
@@ -590,5 +591,5 @@ test("a saved date that is not a date shows nothing instead of failing the Profi
   Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-31T23:59:60Z" });
   const region = await profile();
   const row = await keyRow(region);
-  expect(within(row).getByText(/^сохранён\s*$/)).toBeInTheDocument();
+  expect(within(row).getByText(/^Сохранён\s*$/)).toBeInTheDocument();
 });
