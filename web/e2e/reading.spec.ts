@@ -163,6 +163,11 @@ test("record rows have one Tab stop and a layout set by the width of the page", 
   await page.keyboard.press("Escape");
   await expect(page.locator(".record-list__choose")).toBeFocused();
   const width = await page.locator(".record-list").evaluate((el) => el.clientWidth);
+  const head = page.locator(".record-list > .page-head");
+  expect(await head.evaluate((el) => el.clientWidth)).toBe(width);
+  const inset = width < 640 ? "16px" : "48px";
+  await expect(head).toHaveCSS("padding-left", inset);
+  await expect(head).toHaveCSS("padding-right", inset);
   await expect(row).toHaveCSS("min-height", width < 640 ? "56px" : "40px");
   await expect(list.locator(".rowgrid__about").first()).toHaveCSS("display", width < 944 ? "none" : "block");
 });

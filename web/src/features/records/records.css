@@ -206,9 +206,12 @@
   container-name: none;
 }
 .record-list > :not(.sr-only) {
-  margin-inline: calc(2 * var(--s-lg));
+  --list-inset: calc(2 * var(--s-lg));
+  margin-inline: var(--list-inset);
 }
 .record-list > .page-head {
+  margin-inline: 0;
+  padding-inline: var(--list-inset);
   position: sticky;
   z-index: 2;
   top: 0;
@@ -352,7 +355,7 @@
 }
 @container records (width < 40rem) {
   .record-list > :not(.sr-only) {
-    margin-inline: var(--s-md);
+    --list-inset: var(--s-md);
   }
   .record-list .record-list__choose,
   .record-list .record-filter,

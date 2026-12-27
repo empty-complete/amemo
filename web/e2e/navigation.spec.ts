@@ -198,7 +198,7 @@ test("the pages of a phone leave 16 px on both sides", async ({ page, isMobile }
   test.skip(!isMobile, "phone layout");
   for (const [path, part] of [
     ["./", ".capture-center"],
-    ["./records", ".page-head"],
+    ["./records", ".record-list > .rowgrid"],
     ["./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b", "#rec-title"],
   ] as const) {
     await page.goto(path);
