@@ -229,7 +229,7 @@ export function useAttachments(pictures: boolean, room = "") {
         if (!session.live && identity === auth.generation()) discard(staged);
         if (!session.live || identity !== auth.generation()) return;
         if (posting && recover && batch[gone]?.blob) {
-          // A refused question consumed its pictures. Restage those and any expired text before retrying once.
+          // A refusal consumes pictures. Restage them and expired text before retrying once.
           const again = batch.map((chip, i) => {
             const id = ids[i];
             if (chip.kind === "image" || !id) return chip;

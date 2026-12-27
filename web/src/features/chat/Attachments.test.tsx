@@ -35,7 +35,7 @@ afterEach(async () => {
 test("copied cells keep their text and an item-only image becomes one chip", async () => {
   await renderWithApp(<AgentChat />);
   const field = await screen.findByRole("textbox");
-  const cells = { files: [picture()], getData: (type: string) => (type === "text/html" ? "<b>42</b>" : "42") };
+  const cells = { files: [picture()], getData: (t: string) => (t === "text/html" ? "<b>42</b>" : "42") };
   expect(fireEvent.paste(field, { clipboardData: cells })).toBe(true);
   expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   const items = [{ kind: "file", getAsFile: picture }];
@@ -219,7 +219,7 @@ test("a reply lost after upload retries with the original text id", async () => 
   expect(result.current.chips).toHaveLength(0);
 });
 
-test("a refused question can recover the first expired text without uploading its neighbour twice", async () => {
+test("a refusal recovers expired text without uploading its neighbour twice", async () => {
   const { result } = renderHook(() => useAttachments(false));
   const names: string[] = [];
   vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) => {
@@ -244,6 +244,36 @@ test("a refused question can recover the first expired text without uploading it
   expect(names).toEqual(["A", "B", "A"]);
   expect(post.mock.calls).toEqual([[["1"]], [["1", "2"]], [["3", "2"]]]);
   expect(result.current.chips).toHaveLength(0);
+});
+
+test("a failed repeat shows the Russian file error and retries the same ids without the draft", async () => {
+  await i18n.changeLanguage("ru");
+  const user = userEvent.setup();
+  const talk = sampleTalk();
+  const first = talk.turns[0];
+  if (!first) throw new Error();
+  const id = crypto.randomUUID();
+  const files = [{ id, kind: "text" as const, name: "Notes.txt" }];
+  const posted: unknown[] = [];
+  server.use(...chatHandlers({ ...talk, turns: [{ ...first, files }], unanswered: [], jobs: [] }));
+  server.use(
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      posted.push(await request.json());
+      return HttpResponse.json(
+        { code: "file_gone", file_id: id, detail: "the file is not on this computer" },
+        { status: 404 },
+      );
+    }),
+  );
+  await renderWithApp(<AgentChat />);
+  await user.click(await screen.findByRole("button", { name: "Спросить снова" }));
+  expect(await screen.findByText("Файла нет на этом компьютере")).toBeVisible();
+  const retry = screen.getByRole("button", { name: "Повторить" });
+  expect(retry).toBeEnabled();
+  await user.click(retry);
+  await waitFor(() => expect(posted).toHaveLength(2));
+  expect(posted[0]).toMatchObject({ files: [id] });
+  expect(posted[1]).toEqual(posted[0]);
 });
 
 test("a sent document saves through the signed-in desktop window", async () => {

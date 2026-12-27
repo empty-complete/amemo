@@ -193,7 +193,7 @@ function Conversation({
   const qc = useQueryClient();
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
-  const [last, setLast] = useState<Ask | null>(null);
+  const [last, setLast] = useState<(Ask & { repeat?: Chip[] }) | null>(null);
   const pending = files.pending;
   const history = useQuery({
     queryKey: keyOf(thread ?? "new"),
@@ -259,7 +259,7 @@ function Conversation({
         JSON.stringify(last.files) === JSON.stringify(ids);
       const id = same && last ? last.id : crypto.randomUUID();
       const value = { id, text: message, task, thread, fromField, files: ids, repeated };
-      setLast(value);
+      setLast({ ...value, repeat });
       return send.mutateAsync(value);
     };
     // A suggested question must never send a file waiting in the field.
@@ -283,9 +283,10 @@ function Conversation({
   useEffect(() => {
     const el = log.current;
     if (!el || !(n || send.isPending || pending)) return;
-    const turn = send.isPending || pending
-      ? null
-      : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
+    const turn =
+      send.isPending || pending
+        ? null
+        : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending, pending]);
   const scrollKey = draftKey(owner, thread);
@@ -300,9 +301,11 @@ function Conversation({
   }, [scrollKey]);
   const error = send.error ?? history.error;
   const code = error instanceof ApiError ? error.code : null;
-  const onChip = !!code && files.chips.some((c) => c.problem === code);
+  const onChip = !last?.repeat && !!code && files.chips.some((c) => c.problem === code);
   const retryChanged =
-    !!last?.files?.length && JSON.stringify(last.files) !== JSON.stringify(files.chips.map((c) => c.attempted));
+    !last?.repeat &&
+    !!last?.files?.length &&
+    JSON.stringify(last.files) !== JSON.stringify(files.chips.map((c) => c.attempted));
   const lastTurn = turns.at(-1);
   const followups =
     !send.isPending && !send.error && lastTurn
@@ -368,16 +371,20 @@ function Conversation({
         <div className="chat-error" role="alert">
           <p>
             {code
-              ? t(`chat.errors.${code}`, { defaultValue: errorText(error, t("chat.offline")) })
+              ? t([`chat.file.${code}`, `chat.errors.${code}`], {
+                  size: last?.repeat?.some((file) => file.kind === "image") ? 5 : 20,
+                  defaultValue: errorText(error, t("chat.offline")),
+                })
               : errorText(error, t("chat.offline"))}
           </p>
           {send.error && last && (
             <button
               type="button"
               className="chat-textbtn"
-              disabled={busy || retryChanged || files.chips.some((c) => !!c.problem)}
+              disabled={busy || retryChanged || (!last.repeat && files.chips.some((c) => !!c.problem))}
               onClick={() => {
-                if (last.files?.length) submit(last.text, last.task, true);
+                if (last.repeat) submit(last.text, last.task, false, last.repeat);
+                else if (last.files?.length) submit(last.text, last.task, true);
                 else send.mutate(last);
               }}
             >
