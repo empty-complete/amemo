@@ -290,7 +290,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # выключено: программы этой машины и их подключение к amemo (amemo/service/http_connections.py)
     ("GET", f"{V}/connections"): DEV, ("POST", f"{V}/connections/connect"): DEV,
     ("POST", f"{V}/connections/check"): DEV, ("POST", f"{V}/connections/wizard"): DEV,
-    ("POST", f"{V}/connections/disconnect"): DEV,
+    ("POST", f"{V}/connections/disconnect"): DEV, ("POST", f"{V}/connections/look"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
     ("DELETE", f"{V}/crystals/{{id}}/files/{{digest}}"): DEV,

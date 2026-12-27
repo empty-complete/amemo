@@ -63,13 +63,13 @@ test("строка на программу: состояние одной фра
   const [code, app, codex] = rows as [HTMLElement, HTMLElement, HTMLElement];
   expect(rows.map((r) => within(r).getByText(/^(Claude|Codex|Cursor)/).textContent)).toEqual([
     "Claude Code",
-    "Claude",
+    "Claude Desktop",
     "Codex",
     "Cursor",
   ]);
   expect(within(code).getByText("Подключена.")).toBeInTheDocument();
   expect(within(code).getByRole("button", { name: "Проверить" })).toBeInTheDocument();
-  expect(within(app).getByText(/Загрузите плагин в Claude сами/)).toBeInTheDocument();
+  expect(within(app).getByRole("button", { name: "Подключить" })).toBeInTheDocument();
   expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
   expect(within(codex).getByRole("button", { name: "Исправить" })).toBeInTheDocument();
   // the English reason of the service stands behind «Подробнее»
@@ -107,10 +107,8 @@ test("«Подключить всё» подключает найденные и
   await renderWithApp(<ConnectionsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить всё" }));
   await waitFor(() => expect(screen.getAllByText("Подключена.").length).toBeGreaterThan(1));
-  // the line stands once, with the place of the file
-  const step = screen.getByText(/Загрузите плагин в Claude/);
-  expect(step).toHaveTextContent("Загрузите плагин в Claude: Customize → Plugins → Upload.");
-  expect(screen.getByText(/amemo-plugin\.zip$/)).toBeInTheDocument();
+  // the line stands once
+  expect(screen.getByText("Перезапустите программу.")).toBeInTheDocument();
 });
 
 test("старый плагин в аккаунте Claude: сказано, где его удалить, кнопки без пользы нет", async () => {
@@ -132,7 +130,8 @@ test("«Обновить плагин» говорит, что вышло: об�
     http.post("/api/v1/connections/connect", async () => {
       const now = await (await fetch(`${location.origin}/api/v1/connections`)).json();
       const nothing = { program: code.id, ok: true, changed: false, left: null, error: null, notes: [] };
-      return HttpResponse.json({ ...now, results: [{ ...nothing, ...result }] });
+      const done = { ...nothing, code: null, command: null, ...result };
+      return HttpResponse.json({ ...now, results: [done] });
     }),
   );
   const user = userEvent.setup();
@@ -192,7 +191,7 @@ test("мастер: один «Принять» на все программы, 
   expect(await screen.findByText("amemo нашёл эти программы. Подключить их к amemo?")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Принять" }));
   expect(await screen.findByText("Готово. Эти программы теперь работают с amemo.")).toBeInTheDocument();
-  expect(screen.getByText(/Загрузите плагин в Claude: Customize/)).toBeInTheDocument();
+  expect(screen.getByText("Перезапустите программу.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(closed).toHaveBeenCalled();
 });
@@ -1108,6 +1107,8 @@ for (const [name, was, cloud, now, before, after] of [
           autostart: null,
           checked_at: "2026-12-15T10:00:00+03:00",
           programs,
+          families: [],
+          connect_all: [],
         });
       }),
       http.get("/api/v1/cloud-access", async () => {

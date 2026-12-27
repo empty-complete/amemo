@@ -179,17 +179,28 @@ def test_http_replace_is_only_for_one_program(app):
     assert bad.status_code == 400
 
 
-def test_account_plugins_several_and_old_are_named(env, home):
+def test_the_claude_app_is_connected_by_its_settings_unless_its_account_plugin_works(env, home, tmp_path, monkeypatch):
+    from amemo.agents import platforms
+
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
+    config = platforms.desktop_config(env, "darwin")
+    config.parent.mkdir(parents=True)
     synced = home / ".claude" / "plugins" / "synced" / "01abc"
     plugin_dir(synced / "amemo", None, "0.1.0a11")
-    plugin_dir(synced / "amemo~g2", None)
-    plugin_dir(synced / "amemo~g3", cowork.PLUGIN_API)
+    plugin_dir(synced / "amemo~g2", cowork.PLUGIN_API)
     (synced / "other").mkdir()
-    assert len(connections.account_plugins(env)) == 3
-    row = connections.row(connections.BY_ID["claude-app"], env)
-    assert row.installed and row.state == "old_version" and row.problems == ["several_plugins"]
-    assert row.actions == [] and row.way == "upload" and row.plugin_api == cowork.PLUGIN_API    # one more zip adds one
-    assert connections.check("claude-app", env).reason == "old_version"
+    assert len(connections.account_plugins(env)) == 2
+    desktop, state = connections.BY_ID["claude-desktop"], tmp_path / "state"
+    assert connections.row(desktop, env).actions == ["connect"]                  # a copy that never called is no link
+    assert seen.record(state, "model:cowork", cowork.PLUGIN_API, client="claude-ai")
+    row = connections.row(desktop, env, seen.read(state))
+    assert (row.state, row.way, row.actions) == ("connected", "upload", ["check"])
+    assert all(r.program != "claude-desktop" for r in connections.connect_all(env, state)) and not config.exists()
+    seen.drop(state, lambda key: True)
+    results = {r.program: r for r in connections.connect_all(env, state)}
+    assert results["claude-desktop"].left == "restart" and config.exists()
+    assert not (home / cowork.FILENAME).exists()                                 # no plugin file for the person
+    assert connections.row(desktop, env).problems == ["desktop_and_app"]
 
 
 def plugin_list(home, **plugins) -> str:
@@ -207,8 +218,6 @@ def test_an_old_copy_of_the_account_is_not_a_fault_of_claude_code(env, home, cla
     assert (row.state, row.problems, row.plugin_api) == ("never_called", [], cowork.PLUGIN_API)
     assert row.plugin_version == f"amemo-{cowork.PLUGIN_API}" and "update_plugin" not in row.actions
     assert connections.check("claude-code", {**env, "AMEMO_URL": "http://127.0.0.1:9"}).reason == "service_down"
-    app = connections.row(connections.BY_ID["claude-app"], env)
-    assert (app.state, app.problems, app.actions) == ("old_version", ["old_account"], [])     # the person deletes it
 
 
 def test_an_old_own_plugin_is_updated_and_the_answer_is_what_happened(env, home, claude):
@@ -414,6 +423,34 @@ def test_http_disconnect_removes_only_what_amemo_wrote_and_keeps_the_backup(app,
     assert cloud["results"][0]["ok"] is False
 
 
+def test_http_gives_places_and_only_a_look_starts_wsl(app, home, env, monkeypatch):
+    from contract import check as contract_check
+
+    from amemo.agents import hostpath, wsl
+
+    (home / ".cursor").mkdir()
+    monkeypatch.setattr(hostpath, "wsl_distros", lambda: ["Debian", "docker-desktop"])
+    looks = []
+    monkeypatch.setattr(wsl, "look", lambda name, env, state: looks.append(name) or wsl.Look(("codex",)))
+    listed = contract_check(app.get(f"{V1}/connections", headers=PERSON), "/connections", "get")
+    places = {p["id"]: p for family in listed["families"] for p in family["places"]}
+    assert places["cursor"]["action"] == "connect" and listed["connect_all"] == ["cursor"]
+    assert places["wsl:Debian"]["state"] == "unchecked" and "wsl:docker-desktop" not in places
+    command = contract_check(app.post(f"{V1}/connections/connect", json={"program": "codex@wsl:Debian"},
+                                      headers=PERSON), "/connections/connect", "post")["results"][0]
+    assert command["left"] == "command" and "--place wsl:Debian" in command["command"] and not command["changed"]
+    assert looks == []
+    found = contract_check(app.post(f"{V1}/connections/look", json={"place": "wsl:Debian"}, headers=PERSON),
+                           "/connections/look", "post")
+    assert looks == ["Debian"] and found["found"] == ["codex@wsl:Debian"]
+    for path, body in (("look", {"place": "wsl:nowhere"}), ("connect", {"program": "codex@wsl:nowhere"}),
+                       ("connect", {"program": "cursor@wsl:Debian"}), ("check", {"program": "codex@wsl:Debian"})):
+        assert app.post(f"{V1}/connections/{path}", json=body, headers=PERSON).status_code == 400, body
+    refused = app.post(f"{V1}/connections/look", json={"place": "wsl:Debian"},
+                       headers={**PERSON, "X-Amemo-Agent": "model:helper"})
+    assert refused.status_code == 403 and looks == ["Debian"]
+
+
 def test_http_refuses_a_model_and_an_agent_header(app):
     with_agent = app.post(f"{V1}/connections/connect", json={"program": "all"},
                           headers={**PERSON, "X-Amemo-Agent": "model:helper"})
@@ -429,10 +466,10 @@ def test_one_plugin_in_claude_code_and_in_the_claude_app_has_separate_last_calls
     assert seen.record(tmp_path, "model:cowork", 2, client="claude-code")
     log = seen.read(tmp_path)
     code = connections._last_seen(connections.BY_ID["claude-code"], log)
-    app = connections._last_seen(connections.BY_ID["claude-app"], log)
+    app = connections._last_seen(connections.BY_ID["claude-desktop"], log)
     assert code[0] and code[1] == 2 and app == (None, None)
     assert seen.record(tmp_path, "model:cowork", 2, client="claude-ai")
-    assert connections._last_seen(connections.BY_ID["claude-app"], seen.read(tmp_path))[0]
+    assert connections._last_seen(connections.BY_ID["claude-desktop"], seen.read(tmp_path))[0]
 
 
 def test_check_tells_the_server_that_it_is_a_probe(env, home, tmp_path):
@@ -550,29 +587,12 @@ def test_a_working_direct_claude_code_install_is_not_switched_by_connect_all(env
     assert all(r.program != "claude-code" for r in connections.connect_all(env))
 
 
-def test_claude_desktop_and_the_claude_app_are_not_both_connected_by_one_button(env, home, monkeypatch):
-    from amemo.agents import platforms
-
-    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
-    config = platforms.desktop_config(env, "darwin")
-    config.parent.mkdir(parents=True)
-    results = {r.program: r for r in connections.connect_all(env)}
-    assert results["claude-desktop"].left == "decide" and not config.exists()
-    assert results["claude-app"].left == "upload_plugin" and (home / cowork.FILENAME).exists()
-    install.install("claude-desktop", env)                  # both set up by hand
-    plugin_dir(home / ".claude" / "plugins" / "synced" / "y" / "amemo", cowork.PLUGIN_API)
-    by = {r.id: r for r in connections.rows(env)}
-    assert "desktop_and_app" in by["claude-desktop"].problems and "desktop_and_app" in by["claude-app"].problems
-
-
 def test_a_dry_run_says_would_and_writes_nothing(env, home, capsys):
     (home / ".cursor").mkdir()
     assert cli.main(["connect", "cursor", "--dry-run"], env=env) == 0
     assert "cursor: would connect" in capsys.readouterr().out
     assert not (home / ".cursor" / "mcp.json").exists()
     assert not list(home.rglob("connections.lock"))            # a dry run leaves no lock file either
-    assert cli.main(["connect", "claude-app", "--dry-run"], env=env) == 0
-    assert "would connect" in capsys.readouterr().out and not (home / cowork.FILENAME).exists()
 
 
 def test_the_claude_code_plugin_list_is_read_once_a_minute(env, claude):
@@ -724,4 +744,4 @@ def test_disconnect_keeps_the_persons_own_amemo_catalogue(env, home, claude):
     calls = claude()
     assert ["plugin", "uninstall", "amemo@amemo", "--scope", "user"] in calls
     assert not [c for c in calls if c[:3] == ["plugin", "marketplace", "remove"]]
-    assert connections.disconnect("claude-app", env).ok is False
+    assert connections.disconnect("chatgpt", env).ok is False

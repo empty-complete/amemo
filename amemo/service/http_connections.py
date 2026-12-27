@@ -4,11 +4,14 @@
 настройки. Чтение — владелец базы (api.is_owner), действия — session.person_only (cookie приложения, без заголовка
 агента и без токена). Сервер команды и общая служба отвечают 404: подключают программы на своём компьютере.
 
-GET  /api/v1/connections                 — строки программ, версии, wizard_due;
-POST /api/v1/connections/connect         — {"program": ИМЯ | "all", "replace": false} → результаты; replace —
-                                           только для одной программы, после подтверждения человеком;
-POST /api/v1/connections/disconnect      — {"program": ИМЯ} → убрать то, что amemo записал в её настройки;
+GET  /api/v1/connections                 — места по семьям (families.py), строки программ, версии, wizard_due;
+POST /api/v1/connections/connect         — {"program": ИМЯ | МЕСТО | "all", "replace": false} → результаты; replace —
+                                           только для одной программы, после подтверждения человеком; место в WSL
+                                           («claude-code@wsl:Debian») — команда, которую человек копирует к себе;
+POST /api/v1/connections/disconnect      — {"program": ИМЯ | МЕСТО} → убрать то, что amemo записал в её настройки;
 POST /api/v1/connections/check           — {"program": ИМЯ} → reason ok | service_down | not_configured | old_version | failed;
+POST /api/v1/connections/look            — {"place": "wsl:Debian"} → посмотреть, есть ли в дистрибутиве Claude Code и
+                                           Codex; только он запускает wsl.exe и может разбудить дистрибутив;
 POST /api/v1/connections/wizard          — {"steps": {connect: accepted | skipped, cloud: …}} → мастер пройден.
 """
 from __future__ import annotations
@@ -19,7 +22,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api
-from ..agents import connections
+from ..agents import connections, seen, wsl
 from . import problems, session
 from .http_v1 import _body
 
@@ -38,29 +41,35 @@ def _reader(request: Request) -> None:
         raise problems.Problem(403, "forbidden", "only the owner of this amemo sees the programs of this computer")
 
 
-def _program(body: dict, *, allow_all: bool = False) -> str:
+def _program(body: dict, *, allow_all: bool = False, places: bool = False) -> str:
+    """Программа из тела; places — годится и место в дистрибутиве WSL, который есть на этом компьютере."""
     program = body.get("program")
-    if not isinstance(program, str) or not (program in connections.BY_ID or (allow_all and program == "all")):
+    inside = wsl.split(program) if places and isinstance(program, str) else None
+    if not isinstance(program, str) or not (program in connections.BY_ID or (allow_all and program == "all")
+                                            or (inside is not None and inside[1] in wsl.names())):
         raise problems.Problem(400, "bad_request", "program: one of " + ", ".join(connections.BY_ID)
-                               + (" or all" if allow_all else ""))
+                               + (" or all" if allow_all else "")
+                               + (", or a place of a WSL distribution of this computer" if places else ""))
     return program
 
 
 async def _summary(request: Request, env) -> dict:
-    """Строки программ для каждого ответа раздела, и после подключения или отключения тоже: строки облачных чатов —
-    по настоящему доступу из облака и выданному доступу, иначе ответ действия вернул бы им «нужен доступ»."""
+    """Места и строки программ для каждого ответа раздела, и после подключения или отключения тоже: сайты, входы и
+    ключи — по настоящему доступу из облака и выданному доступу, иначе ответ действия вернул бы им «нужен доступ»."""
     app = request.app
-    data = await run_in_threadpool(connections.summary, env, app.state.settings.state)
-    cloud = getattr(app.state, "cloud", None)
+    cloud, access = getattr(app.state, "cloud", None), None
     if cloud is not None:
-        def grants():
+        def given() -> dict:
             from .. import oauth
             with app.state.pool.connection() as conn:
-                return oauth.grants(conn)
+                return {"grants": oauth.grants(conn), "restored": oauth.switched_off(conn)}
         from . import http_cloud
-        state = http_cloud.state_of(app, cloud)["state"]          # то же состояние, что у раздела «Облачные чаты»
-        given = await run_in_threadpool(grants) if state == "on" else []
-        connections.with_cloud(data["programs"], state == "on", given, enabled=state != "off")
+        address = http_cloud.state_of(app, cloud)                 # то же состояние, что у раздела «Облачные чаты»
+        access = {"state": address["state"], "detail": address["detail"], **await run_in_threadpool(given)}
+    data = await run_in_threadpool(connections.summary, env, app.state.settings.state, access)
+    if access is not None:
+        connections.with_cloud(data["programs"], access["state"] == "on", access["grants"],
+                               enabled=access["state"] != "off")
     return data
 
 
@@ -73,9 +82,9 @@ async def post_connect(request: Request) -> JSONResponse:
     _local(request)
     session.person_only(request, "connecting programs to amemo")
     body = await _body(request)
-    program = _program(body, allow_all=True)
+    program = _program(body, allow_all=True, places=True)
     replace = body.get("replace", False)
-    if not isinstance(replace, bool) or (replace and program == "all"):
+    if not isinstance(replace, bool) or (replace and program not in connections.BY_ID):
         raise problems.Problem(400, "bad_request", "replace: true or false, and only for one program")
     shown = body.get("shown")
     if replace and not (isinstance(shown, str) and shown.startswith("sha256:")):
@@ -93,7 +102,7 @@ async def post_connect(request: Request) -> JSONResponse:
 async def post_disconnect(request: Request) -> JSONResponse:
     _local(request)
     session.person_only(request, "disconnecting a program from amemo")
-    program = _program(await _body(request))
+    program = _program(await _body(request), places=True)
     env, state_dir = connections.environment(), request.app.state.settings.state
     result = await run_in_threadpool(connections.disconnect, program, env, state_dir)
     return JSONResponse({"results": [result.to_json()], **await _summary(request, env)}, headers=NO_STORE)
@@ -106,6 +115,24 @@ async def post_check(request: Request) -> JSONResponse:
     result = await run_in_threadpool(connections.check, program, connections.environment(),
                                      request.app.state.settings.state)
     return JSONResponse(result.to_json(), headers=NO_STORE)
+
+
+async def post_look(request: Request) -> JSONResponse:
+    _local(request)
+    session.person_only(request, "looking into a WSL distribution")
+    place = (await _body(request)).get("place")
+    name = place[len(seen.WSL):] if isinstance(place, str) and place.startswith(seen.WSL) else None
+    if name is None or name not in wsl.names():
+        raise problems.Problem(400, "bad_request", "place: wsl:NAME of a WSL distribution of this computer")
+    env, state_dir = connections.environment(), request.app.state.settings.state
+
+    def look() -> wsl.Look:
+        with connections.running(state_dir, [place]):
+            return wsl.look(name, env, state_dir)
+    found = await run_in_threadpool(look)
+    return JSONResponse({"place": place, "found": [wsl.place(program, name) for program in found.found],
+                         "reason": found.reason, "detail": found.detail, **await _summary(request, env)},
+                        headers=NO_STORE)
 
 
 async def post_wizard(request: Request) -> JSONResponse:
@@ -123,4 +150,5 @@ ROUTES = [Route("/api/v1/connections", get_connections, methods=["GET"]),
           Route("/api/v1/connections/connect", post_connect, methods=["POST"]),
           Route("/api/v1/connections/disconnect", post_disconnect, methods=["POST"]),
           Route("/api/v1/connections/check", post_check, methods=["POST"]),
+          Route("/api/v1/connections/look", post_look, methods=["POST"]),
           Route("/api/v1/connections/wizard", post_wizard, methods=["POST"])]

@@ -1,48 +1,51 @@
-"""Экран «Подключения» и «Подключить всё» (спецификация 2026-12-15: части 1 и 2, изменение вечера п. 1 и 6, мастер).
+"""Экран «Приложения» и «Подключить всё» (спецификация 2026-12-15: части 1 и 2, изменение вечера п. 1 и 6, мастер).
 
 Одна строка на программу (PROGRAMS): найдена ли она на машине, чем подключена (плагин, прямая установка, команда,
 адрес), состояние, версии, когда последний раз обращалась к amemo (amemo/agents/seen.py) и что можно сделать.
 Тексты для человека строит интерфейс по кодам (state, problems, reason); здесь — только коды и пояснения ошибок.
+Страница a20 показывает не строки, а места, собранные в семьи (amemo/agents/families.py): место — программа там, где
+она работает, — на этом компьютере или в дистрибутиве WSL (amemo/agents/wsl.py).
 
 Состояния (STATES): connected — подключена; not_connected — найдена, не подключена; old_version — подключена
 плагином старой обвязки; never_called — настроена, но ни разу не обращалась; broken — настройки программы не читаются;
 not_installed — программы на машине нет; unavailable — облачный чат без доступа из облака, с причиной (needs_cloud,
-address_wait); manual_entry — файл настроек с комментариями: amemo его не правит, paste — запись, которую человек
-вставит сам. Чатов, которые свой сервер MCP не принимают, в списке нет.
+address_wait); manual_entry — человек добавляет запись сам: в файле настроек комментарии, и amemo его не правит, или у
+VS Code нет команды code; paste — эта запись. Чатов, которые свой сервер MCP не принимают, в списке нет.
 
-Особые случаи (problems): several_plugins — в аккаунте Claude несколько плагинов amemo; old_account — там один, но
-старый: удаляет его человек, amemo в аккаунт не пишет; plugin_and_direct — плагин и прямая установка сразу;
-two_servers — в config.toml Codex второе описание amemo вне блока.
+Особые случаи (problems): several_plugins — у Claude Code несколько плагинов amemo; plugin_and_direct — плагин и прямая
+установка сразу; two_servers — в config.toml Codex второе описание amemo вне блока; desktop_and_app — в приложении
+Claude amemo и в настройках, и плагином из аккаунта: плагин amemo больше не предлагает, а убирает его человек.
 
 connect(program) — подключить лучшим способом (таблица в docs/superpowers/plans/2026-12-15-amemo-connections.md):
 Claude Code — плагин amemo@amemo из каталога в репозитории amemo с автообновлением (`claude plugin marketplace add`,
 `claude plugin install`, autoUpdate в extraKnownMarketplaces), стоит старый — `claude plugin update`; прямая установка
-тогда снимается; без команды claude —
-прямая установка. Приложение Claude — zip плагина (загружает человек: один оставшийся шаг). Остальные — установщик
-amemo/agents/install.py. connect_all() — все найденные, которые не подключены или ждут исправления.
+тогда снимается; без команды claude — прямая установка. VS Code — `code --add-mcp`. Остальные — установщик
+amemo/agents/install.py. Внутри WSL amemo ничего не запускает: ответ — одна команда, которую копирует человек.
+connect_all() — все найденные, которые не подключены или ждут исправления.
 
 check(program) — настоящий вызов так, как его делает программа: её команда MCP (stdio) или адрес службы; initialize
 и один amemo_search; итог — reason: ok | service_down | not_configured | old_version | failed.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-import contextlib
 import re
-from contextlib import contextmanager
 import shutil
 import subprocess
+import threading
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from .. import __version__
 from ..portable import home as home_, try_file_lock
-from . import cowork, install, platforms, seen
+from . import cowork, hostpath, install, platforms, seen, vscode, wsl
 
 STATES = ("connected", "not_connected", "old_version", "never_called", "broken", "manual_entry", "not_installed",
           "unavailable")
@@ -62,11 +65,11 @@ class Program:
 
 PROGRAMS = (
     Program("claude-code", "Claude Code", "agent", ("claude",), (".claude",), ("model:claude-code", "model:cowork")),
-    Program("claude-app", "Claude", "agent", (), (), ("model:cowork",)),
-    Program("claude-desktop", "Claude Desktop", "agent", (), (), ("model:claude-desktop",)),
+    Program("claude-desktop", "Claude Desktop", "agent", (), (), ("model:claude-desktop", "model:cowork")),
     Program("codex", "Codex", "agent", ("codex",), (".codex",), ("model:codex",)),
     Program("gemini", "Gemini CLI", "agent", ("gemini",), (".gemini",), ("model:gemini",)),
     Program("cursor", "Cursor", "agent", ("cursor",), (".cursor",), ("model:cursor",)),
+    Program("vscode", "VS Code", "agent", ("code",), (), ("model:vscode",)),
     # by its own folder only: the older MoonshotAI kimi-cli also installs a `kimi` command and reads another file
     Program("kimi", "Kimi Code", "agent", (), (".kimi-code",), ("model:kimi",)),
     Program("opencode", "OpenCode", "agent", ("opencode",), (".config/opencode",), ("model:opencode",)),
@@ -74,7 +77,8 @@ PROGRAMS = (
     Program("claude-web", "Claude (claude.ai)", "cloud"),
 )
 BY_ID = {p.id: p for p in PROGRAMS}
-AUTO = ("claude-code", "claude-desktop", "codex", "gemini", "cursor", "kimi", "opencode")   # «Подключить всё» сам
+# «Подключить всё» сам
+AUTO = ("claude-code", "claude-desktop", "codex", "gemini", "cursor", "vscode", "kimi", "opencode")
 
 
 @dataclass
@@ -91,21 +95,24 @@ class Row:
     plugin_api: int | None = None
     amemo_version: str = __version__
     last_seen: str | None = None
-    # connect | fix | update_plugin | plugin_zip | switch_plugin | check | disconnect
+    # connect | fix | update_plugin | switch_plugin | check | disconnect
     actions: list[str] = field(default_factory=list)
     reason: str | None = None
     conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
     paste: str | None = None                     # manual_entry: the entry the person adds to the file by hand
     write: bool | None = None                    # облачный чат с доступом: и пишет (true) или только читает
+    fault: str | None = None                     # broken: код причины для места (families); в строку не идёт
 
     def to_json(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        del data["fault"]
+        return data
 
 
 # --- что стоит на машине ---
 
 def _which(name: str, env: Mapping[str, str]) -> str | None:
-    return shutil.which(name, path=env.get("PATH"))
+    return shutil.which(name, path=hostpath.own_path(env.get("PATH")))
 
 
 def _found(program: Program, env: Mapping[str, str]) -> bool:
@@ -116,9 +123,8 @@ def _found(program: Program, env: Mapping[str, str]) -> bool:
     if program.id == "kimi":                      # its folder: KIMI_CODE_HOME, else ~/.kimi-code (platforms.layout)
         folder = (env.get("KIMI_CODE_HOME") or "").strip()
         return (Path(folder).expanduser() if folder else home / ".kimi-code").is_dir()
-    if program.id == "claude-app":
-        plain, msix = platforms.desktop_configs(env)
-        return bool(msix is not None or (plain is not None and plain.parent.is_dir()) or account_plugins(env))
+    if program.id == "vscode":
+        return vscode.user_dir(env).parent.is_dir() or vscode.command(env, _which) is not None
     return any(_which(c, env) for c in program.commands) or any((home / d).is_dir() for d in program.dirs)
 
 
@@ -227,22 +233,26 @@ def _list_plugins(claude: str, env: Mapping[str, str]) -> list[dict]:
 CLAUDE_CODE_CLIENT = "claude-code"      # clientInfo.name of Claude Code (the Claude app sends another name)
 
 
-def _belongs(program: Program, entry_key: str) -> bool:
-    """Строка журнала (агент@клиент) — этой программы. Один плагин (model:cowork) в Claude Code и в приложении Claude
-    различается именем клиента MCP: claude-code — Claude Code, иное или без имени — приложение."""
-    agent, _, client = entry_key.partition("@")
-    if agent not in program.agents:
+COWORK = f"model:{cowork.MODEL}"
+
+
+def _belongs(program: Program, entry_key: str, place: str | None = None) -> bool:
+    """Строка журнала (seen.key) — этой программы в этом месте (None — на этом компьютере). Один плагин (model:cowork)
+    в Claude Code и в приложении Claude различается именем клиента MCP: claude-code — Claude Code, иное или без имени —
+    приложение."""
+    agent, client, where = seen.parts(entry_key)
+    if agent not in program.agents or where != place:
         return False
-    if agent == f"model:{cowork.MODEL}":
-        is_code = client.startswith(CLAUDE_CODE_CLIENT)
+    if agent == COWORK:
+        is_code = (client or "").startswith(CLAUDE_CODE_CLIENT)
         return is_code if program.id == "claude-code" else not is_code
     return True
 
 
-def _last_seen(program: Program, log: dict[str, dict]) -> tuple[str | None, int | None]:
+def _last_seen(program: Program, log: dict[str, dict], place: str | None = None) -> tuple[str | None, int | None]:
     best, api = None, None
     for entry_key, entry in log.items():
-        if not isinstance(entry, dict) or not _belongs(program, entry_key):
+        if not isinstance(entry, dict) or not _belongs(program, entry_key, place):
             continue
         at = entry.get("at")
         if isinstance(at, str) and (best is None or at > best):
@@ -254,20 +264,17 @@ def _last_seen(program: Program, log: dict[str, dict]) -> tuple[str | None, int 
 
 def rows(env: Mapping[str, str], state_dir: Path | None = None) -> list[Row]:
     log = seen.read(state_dir) if state_dir is not None else {}
-    out = [row(program, env, log) for program in PROGRAMS]
-    by = {r.id: r for r in out}
-    desktop, app = by.get("claude-desktop"), by.get("claude-app")
-    # Claude Desktop and the Claude app are one application on macOS and Windows: a config amemo and an account
-    # plugin amemo give the same chat two amemo servers
-    if desktop and app and desktop.way in ("command", "manual") and desktop.state not in ("not_connected", "broken") \
-            and app.plugin_version is not None:
-        for r in (desktop, app):
-            r.problems.append("desktop_and_app")
-    return out
+    return [row(program, env, log) for program in PROGRAMS]
 
 
 # облачный чат → имена, на которые он возвращает вход OAuth (адрес возврата выдачи); только для состояния строки
 CLOUD_HOSTS = {"chatgpt": ("chatgpt.com", "openai.com"), "claude-web": ("claude.ai", "claude.com")}
+
+
+def signed_in_at(grant: dict, hosts: tuple[str, ...]) -> bool:
+    """Доступ выдан приложению, которое возвращает вход на одно из имён hosts или на его поддомен."""
+    host = grant.get("redirect_host")
+    return bool(host) and any(f".{host}".endswith(f".{h}") for h in hosts)
 
 
 def with_cloud(programs: list[dict], on: bool, grants: list[dict], *, enabled: bool = False) -> list[dict]:
@@ -283,8 +290,7 @@ def with_cloud(programs: list[dict], on: bool, grants: list[dict], *, enabled: b
             p.update(reason="address_wait")
             continue
         # у ключа доступа адреса возврата нет: он не вход чата, даже если назван его именем
-        mine = [g for g in grants if g["redirect_host"] and any(f".{g['redirect_host']}".endswith(f".{h}")
-                                                                for h in hosts)]
+        mine = [g for g in grants if signed_in_at(g, hosts)]
         used = [g["last_used_at"] for g in mine if g.get("last_used_at")]
         p.update(state="connected" if mine else "not_connected", reason=None, way="address",
                  last_seen=max(used) if used else None, write=any(g["write"] for g in mine) if mine else None)
@@ -300,10 +306,12 @@ def row(program: Program, env: Mapping[str, str], log: dict[str, dict] | None = 
     out = Row(program.id, program.name, program.kind, installed, "not_installed", last_seen=last)
     if not installed:
         return out
-    if program.id == "claude-app":
-        return _account_row(out, env)
     if program.id == "claude-code":
         return _claude_code_row(out, env)
+    if program.id == "claude-desktop":
+        return _desktop_row(out, env, log)
+    if program.id == "vscode":
+        return _vscode_row(out, env)
     return _installer_row(out, program.id, env)
 
 
@@ -327,34 +335,38 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     try:
         platforms.layout(agent, env)
     except platforms.Unclear as e:              # amemo cannot tell which file the program reads: it writes nothing
-        out.state, out.detail = "broken", str(e)
+        out.state, out.detail, out.fault = "broken", str(e), "unclear"
         return out
     lay = platforms.layout(agent, env)
     if lay.servers_json is not None:
         try:
             install._load_json(lay.servers_json, install._read(lay.servers_json))
         except install.ManualEntry as e:        # a file with comments: the person adds the entry by hand
+            if isinstance(_server_of(agent, env), dict):
+                out.way = "manual"              # and has added it
+                return _settle(out, True)
             command, _ = install.amemo_command(env)
             entry = install.server_entry(lay.server_form, command, lay.model, env)
             out.state, out.detail = "manual_entry", str(e)
             out.paste = '"amemo": ' + json.dumps(entry, ensure_ascii=False, indent=2)
             return out
-        except install.InstallError:
+        except (install.InstallError, OSError):
             pass                                # inspect names it below
     try:
         found = install.inspect(agent, env)
     except (OSError, install.InstallError) as e:
-        out.state, out.detail = "broken", str(e)
+        out.state, out.detail, out.fault = "broken", str(e), "unreadable"
         out.actions.append("fix")
         return out
     manual = False
+    out.fault = "parts"
+    try:
+        current = _server_of(agent, env) if found is not None else None
+    except (install.InstallError, OSError, AttributeError):
+        current, out.fault = None, "unreadable"
     if agent == "codex":
         manual = _codex_tables(out, env)
     elif found is not None:
-        try:
-            current = _server_of(agent, env)
-        except (install.InstallError, AttributeError):
-            current = None
         manual = current is not None and not install.ours_entry(current, lay.server_form, lay.model, env)
     if found is not None and found.status == "fail":
         out.state, out.detail = "broken", found.detail
@@ -372,6 +384,40 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     return _settle(out, found is not None)
 
 
+def _desktop_row(out: Row, env: Mapping[str, str], log: dict[str, dict]) -> Row:
+    """Приложение Claude: сервер amemo в его файле настроек. Плагин из аккаунта, который человек загрузил раньше,
+    работает и без него: приложение, которое через него обращается, второй записи не получает. Плагин и запись вместе
+    дали бы чату два сервера amemo — об этом говорит desktop_and_app."""
+    copies = account_plugins(env)
+    out = _installer_row(out, "claude-desktop", env)
+    if not copies:
+        return out
+    if out.state != "not_connected":
+        if out.way in ("command", "manual") and out.state != "broken":
+            out.problems.append("desktop_and_app")
+        return out
+    newest = max(copies, key=lambda p: (p.get("api") or 1, str(p.get("version") or "")))
+    reached = any(_belongs(BY_ID[out.id], k) and seen.parts(k)[0] == COWORK for k in log)
+    if reached and not _old(newest):
+        out.state, out.way, out.actions = "connected", "upload", ["check"]
+        out.plugin_version, out.plugin_api = newest.get("version"), newest.get("api")
+    return out
+
+
+def _vscode_row(out: Row, env: Mapping[str, str]) -> Row:
+    try:
+        current = vscode.current(env)
+    except (OSError, install.InstallError) as e:
+        out.state, out.detail, out.fault = "broken", str(e), "unreadable"
+        return out
+    if current is None and vscode.command(env, _which) is None:
+        out.state, out.detail = "manual_entry", "the command code is not found: VS Code adds the server by the link"
+        out.paste = '"amemo": ' + json.dumps(vscode.entry(env), ensure_ascii=False, indent=2)
+        return out
+    out.way = "address" if current is None or vscode.ours(current, env) else "manual"
+    return _settle(out, current is not None)
+
+
 def shown_hash(text: str) -> str:
     """Отпечаток текста, который человек видел перед заменой: замена идёт, только если в файле всё ещё он."""
     import hashlib
@@ -386,7 +432,7 @@ def _codex_tables(out: Row, env: Mapping[str, str]) -> bool:
     lay = platforms.layout("codex", env)
     try:
         text = install._read(lay.mcp_toml) if lay.mcp_toml else None
-    except install.InstallError:
+    except (install.InstallError, OSError):
         return False
     spans = install.outside_tables(text)
     if not spans or text is None:
@@ -410,7 +456,7 @@ def _codex_tables(out: Row, env: Mapping[str, str]) -> bool:
 def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
     try:
         other = other_marketplace(install._load_json(_claude_settings(env), install._read(_claude_settings(env))))
-    except install.InstallError:
+    except (install.InstallError, OSError):
         other = None
     if other is not None:                         # the person's own marketplace source for amemo: kept, shown
         out.problems.append("other_marketplace")
@@ -435,7 +481,7 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
     if direct is not None:
         out.way = "direct"
         if direct.status == "fail":
-            out.state, out.detail = "broken", direct.detail
+            out.state, out.detail, out.fault = "broken", direct.detail, "parts"
             out.actions.append("fix")
         # a working direct installation is connected: moving to the plugin is the person's choice (the plugin has no
         # PreCompact hint and needs GitHub), a separate row action, never part of «Connect all»
@@ -443,27 +489,6 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
             out.actions.append("switch_plugin")
         return _settle(out, True)
     return _settle(out, False)
-
-
-def _account_row(out: Row, env: Mapping[str, str]) -> Row:
-    """Плагин в аккаунте Claude. Старый удаляет только человек: новый zip рядом с ним стал бы вторым плагином
-    (amemo~g2), поэтому собирать его предлагается, когда плагина в аккаунте нет."""
-    plugins = account_plugins(env)
-    out.way = "upload"
-    if len(plugins) > 1:
-        out.problems.append("several_plugins")
-    if not plugins:
-        out.state = "not_connected"
-        out.actions.append("plugin_zip")
-        return out
-    newest = max(plugins, key=lambda p: (p.get("api") or 1, str(p.get("version") or "")))
-    out.plugin_version, out.plugin_api = newest.get("version"), newest.get("api")
-    if any(_old(p) for p in plugins):
-        out.state = "old_version"
-        if len(plugins) == 1:
-            out.problems.append("old_account")
-        return out                               # проверка сказала бы то же самое: кнопки, которая поможет, здесь нет
-    return _settle(out, True)
 
 
 # --- мастер подключения (решение владельца 15 декабря) ---
@@ -502,15 +527,32 @@ def wizard_done(state_dir: Path, steps: Mapping[str, str] | None = None) -> None
 
 @dataclass
 class Result:
-    program: str
+    program: str                                 # id программы или места (families)
     ok: bool
     changed: bool = False
-    left: str | None = None                      # один оставшийся шаг: upload_plugin | restart | decide (решение человека)
+    left: str | None = None                      # оставшийся шаг: restart | decide (решение человека) | command | link
     error: str | None = None
     notes: list[str] = field(default_factory=list)
+    code: str | None = None                      # причина отказа для экрана (FAULTS); текст — в error
+    command: str | None = None                   # left = command или link: что человек копирует к себе или открывает
 
     def to_json(self) -> dict:
         return asdict(self)
+
+
+# причины отказа: коды install.InstallError и то, чего файлы настроек не касаются
+FAULTS = ("unreadable", "by_hand", "other_entry", "changed", "unclear",
+          "no_write",                            # файл или папку нельзя записать
+          "refused",                             # команда самой программы (claude, code) ответила отказом
+          "github",                              # каталог плагина на GitHub не ответил
+          "busy",                                # подключается другая программа
+          "not_here")                            # с этого компьютера не подключается
+
+
+def _refusal(program: str, e: Exception) -> Result:
+    code = "refused" if isinstance(e, install.AgentCommandError) else getattr(e, "code", None) \
+        if isinstance(e, install.InstallError) else "no_write"
+    return Result(program, False, error=str(e), code=code)
 
 
 def _run(argv: list[str], env: Mapping[str, str]) -> tuple[int, str]:
@@ -566,7 +608,6 @@ def release_ref(*, fresh: bool = False) -> bool:
     Экран «Подключения» не ждёт сети: ответ — из памяти сразу, устаревший (старше часа) обновляется в фоне; памяти
     нет — один вопрос не дольше REF_FIRST_TIMEOUT. fresh — перед самой установкой плагина: спросить сейчас, с
     обычным пределом REF_CHECK_TIMEOUT."""
-    import threading
     import time
 
     if fresh:
@@ -644,7 +685,7 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     if dry_run:
         return Result("claude-code", True, own is None or _old(own) or change is not None or
                       install.inspect("claude-code", env) is not None)
-    errors, changed = [], False
+    errors, changed, code = [], False, "refused"
     if own is not None and _old(own):
         errors = _run_all(env, [claude, "plugin", "marketplace", "update", cowork.MARKETPLACE],
                           [claude, "plugin", "update", cowork.MARKETPLACE_ID, "--scope", "user"])
@@ -652,10 +693,12 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
         own = _own(claude_plugins(env))
         if own is None or _old(own):
             # only the reason: that the plugin did not update the screen says itself
-            return Result("claude-code", False, error="; ".join(errors) or "Claude Code keeps the old one")
+            return Result("claude-code", False, error="; ".join(errors) or "Claude Code keeps the old one",
+                          code="refused")
         changed = True
     elif own is None and not release_ref(fresh=True):
         errors.append(f"the release branch {cowork.MARKETPLACE_REF} does not exist yet")
+        code = "github"
     elif own is None:
         if change is not None and _ours_without_ref(install._load_json(path, install._read(path))):
             install._apply(change)            # an earlier build wrote no ref: Claude Code refuses #ref until it has one
@@ -670,9 +713,9 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
         reason = "; ".join(errors) or "the plugin is not in claude plugin list"
         if install.inspect("claude-code", env) is not None:
             return Result("claude-code", False, error=f"the plugin did not install ({reason}); the direct installation "
-                                                      f"stays")
+                                                      f"stays", code=code)
         if plugins:                           # копия из аккаунта загружена: прямая рядом с ней — amemo дважды
-            return Result("claude-code", False, error=f"the plugin did not install ({reason})")
+            return Result("claude-code", False, error=f"the plugin did not install ({reason})", code=code)
         report = install.install("claude-code", env)
         return Result("claude-code", True, bool(report.changes or report.commands),
                       notes=[f"The plugin did not install ({reason}). amemo used the direct installation."])
@@ -695,6 +738,7 @@ LOCK_WAIT = 120.0                      # с: дольше другой подк�
 
 class Busy(install.InstallError):
     """Другой подключатель (кнопка, мастер, amemo connect или install) работает дольше LOCK_WAIT."""
+    code = "busy"
 
 
 @contextmanager
@@ -746,26 +790,83 @@ def _held(lock):
         lock.__exit__(None, None, None)
 
 
+# Нажатия этого процесса, ключ — (папка состояния, id места): что подключается сейчас и чем кончилась последняя
+# неудача. Экран показывает их, пока следующее нажатие не скажет иного; перезапуск службы их забывает.
+_RUNNING: dict[tuple[str, str], int] = {}
+_FAILED: dict[tuple[str, str], tuple[str | None, str | None]] = {}
+_presses = threading.Lock()
+
+
+@contextmanager
+def running(state_dir: Path | None, ids: Iterable[str]):
+    """Пока блок идёт, места ids — «Подключаем…»."""
+    keys = [(str(state_dir), i) for i in ids]
+    with _presses:
+        for key in keys:
+            _RUNNING[key] = _RUNNING.get(key, 0) + 1
+    try:
+        yield
+    finally:
+        with _presses:
+            for key in keys:
+                _RUNNING[key] -= 1
+                if not _RUNNING[key]:
+                    del _RUNNING[key]
+
+
+def pressed(state_dir: Path | None) -> tuple[set[str], dict[str, tuple[str | None, str | None]]]:
+    """Места, которые подключаются сейчас, и неудачи: id места → (код причины, пояснение)."""
+    with _presses:
+        return ({i for s, i in _RUNNING if s == str(state_dir)},
+                {i: what for (s, i), what in _FAILED.items() if s == str(state_dir)})
+
+
+def _noted(result: Result, state_dir: Path | None) -> Result:
+    if state_dir is None:
+        return result
+    with _presses:
+        if result.ok or result.left == "decide":
+            _FAILED.pop((str(state_dir), result.program), None)
+        else:
+            _FAILED[str(state_dir), result.program] = (result.code, result.error)
+    return result
+
+
 def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False,
             state_dir: Path | None = None, shown: str | None = None) -> Result:
     """connect под замком подключения (connect_lock). shown — отпечаток описания человека, которое показал экран
-    перед заменой (shown_hash): если в файле теперь другое, замена не идёт."""
+    перед заменой (shown_hash): если в файле теперь другое, замена не идёт. Место в WSL (wsl.py) — команда для
+    человека: amemo там ничего не запускает и не меняет."""
+    inside = wsl.split(program)
+    if inside is not None:
+        return Result(program, True, left="command", command=wsl.connect_command(*inside, env))
+    if dry_run:
+        return _connect_under(program, env, dry_run=True, replace=replace, state_dir=state_dir, shown=shown)
+    with running(state_dir, [program]):
+        return _noted(_connect_under(program, env, dry_run=False, replace=replace, state_dir=state_dir, shown=shown),
+                      state_dir)
+
+
+def _connect_under(program: str, env: Mapping[str, str], *, dry_run: bool, replace: bool, state_dir: Path | None,
+                   shown: str | None) -> Result:
     try:
         lock = connect_lock(env, state_dir) if not dry_run else contextlib.nullcontext()
         lock.__enter__()
     except Busy as e:
-        return Result(program, False, error=str(e))
+        return _refusal(program, e)
     except OSError as e:                      # the state folder cannot hold the lock: say so, do not fail the request
-        return Result(program, False, error=f"cannot take the connect lock: {e}")
+        return Result(program, False, error=f"cannot take the connect lock: {e}", code="no_write")
     with _held(lock):
         try:
+            now = row(BY_ID[program], env) if program in BY_ID else None
             if replace and shown is not None:
-                now = row(BY_ID[program], env) if program in BY_ID else None
                 current = (now.conflict or {}).get("hash") if now is not None else None
                 if current != shown:
                     return Result(program, False, error="the settings changed after you looked at them: nothing was "
-                                                        "replaced; look at both texts again")
+                                                        "replaced; look at both texts again", code="changed")
             result = _connect(program, env, dry_run=dry_run, replace=replace)
+            if not dry_run:
+                _fresh(now, result, state_dir)
             if program == "claude-code" and result.ok and not dry_run:
                 keep_off(env, state_dir, False)
             return result
@@ -773,45 +874,76 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
             forget_plugins()
 
 
+def _fresh(before: Row | None, result: Result, state_dir: Path | None) -> None:
+    """Программу подключили заново: прежние обращения не в счёт — «Подключено» скажет только новое."""
+    if before is not None and before.state in ("not_connected", "manual_entry") and result.ok and result.changed:
+        seen.drop(state_dir, lambda k: _belongs(BY_ID[before.id], k))
+
+
 def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False) -> Result:
     """Подключить одну программу её лучшим способом. Ошибка — Result(ok=False, error=…), а не исключение.
     replace — заменить описание amemo, которое человек написал сам (только по кнопке строки после подтверждения,
     показавшего оба текста); «Подключить всё» и мастер так не делают."""
     if program not in BY_ID or BY_ID[program].kind == "cloud":
-        return Result(program, False, error="this program cannot be connected from this computer")
+        return Result(program, False, error="this program cannot be connected from this computer", code="not_here")
     try:
         if program == "claude-code":
             return connect_claude_code(env, dry_run=dry_run)
-        if program == "claude-app":
-            report = cowork.build(env, dry_run=dry_run)
-            return Result(program, True, report.action is not None, left="upload_plugin", notes=[str(report.path)])
+        if program == "vscode":
+            return _connect_vscode(env, dry_run=dry_run)
         report = install.install(program, env, dry_run=dry_run, replace=replace)
         left = "restart" if program == "claude-desktop" else None
         return Result(program, True, bool(report.changes or report.commands), left=left)
     except (install.InstallError, install.AgentCommandError, OSError) as e:
-        return Result(program, False, error=str(e))
+        return _refusal(program, e)
+
+
+def _connect_vscode(env: Mapping[str, str], *, dry_run: bool) -> Result:
+    current = vscode.current(env)
+    if current is not None:
+        if vscode.ours(current, env):
+            return Result("vscode", True)
+        raise install.InstallError("mcp.json of VS Code already has an amemo entry that amemo did not write: remove it "
+                                   "in VS Code (Extensions view, MCP servers) and connect again", code="other_entry")
+    code = vscode.command(env, _which)
+    if code is None:                          # the page opens the link: VS Code asks the person itself
+        return Result("vscode", True, left="link", command=vscode.link(env))
+    if dry_run:
+        return Result("vscode", True, True)
+    said = vscode.add(code, env, _run)
+    return Result("vscode", said is None, said is None, error=said, code=said and "refused")
 
 
 def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = None) -> Result:
     """«Отключить» (строка «Подключений», после подтверждения): убрать у программы только то, что amemo в неё записал
     (install.uninstall: свой сервер MCP, хуки, навыки; копия .amemo-backup, сделанная при подключении, остаётся), а у
     Claude Code — ещё плагин amemo из каталога amemo и сам каталог, если его добавил amemo. Под тем же замком, что
-    подключение. Ошибка — Result(ok=False, error=…)."""
+    подключение. Место в WSL — команда для человека; его обращения забываются, и новое снова скажет «Подключено».
+    Ошибка — Result(ok=False, error=…)."""
+    inside = wsl.split(program)
+    if inside is not None:
+        name, distro = inside
+        here = [k for k in (seen.read(state_dir) if state_dir else {}) if _belongs(BY_ID[name], k, seen.WSL + distro)]
+        seen.drop(state_dir, lambda k: _belongs(BY_ID[name], k, seen.WSL + distro))
+        plugin = any(seen.parts(k)[0] == COWORK for k in here)
+        return Result(program, True, left="command", command=wsl.disconnect_command(name, plugin=plugin))
     try:
         lock = connect_lock(env, state_dir)
         lock.__enter__()
     except Busy as e:
-        return Result(program, False, error=str(e))
+        return _refusal(program, e)
     except OSError as e:
-        return Result(program, False, error=f"cannot take the connect lock: {e}")
+        return Result(program, False, error=f"cannot take the connect lock: {e}", code="no_write")
     with _held(lock):
         try:
             result = _disconnect(program, env)
+            if result.ok:
+                _noted(result, state_dir)
             if program == "claude-code" and result.ok:
                 try:
                     keep_off(env, state_dir, True)
                 except OSError as e:
-                    return Result(program, False, error=f"cannot keep the choice to disconnect: {e}")
+                    return Result(program, False, error=f"cannot keep the choice to disconnect: {e}", code="no_write")
             return result
         finally:
             forget_plugins()
@@ -839,33 +971,34 @@ def remove_plugin(env: Mapping[str, str]) -> tuple[bool, str | None, list[str]]:
 
 def _disconnect(program: str, env: Mapping[str, str]) -> Result:
     if program not in AUTO:
-        return Result(program, False, error="amemo does not write the settings of this program")
+        return Result(program, False, error="amemo does not write the settings of this program", code="not_here")
     changed, notes = False, []
     try:
+        if program == "vscode":
+            return Result(program, True, vscode.remove(env))
         if program == "claude-code":
             removed, error, more = remove_plugin(env)
             if error is not None:
-                return Result(program, False, error=error)
+                return Result(program, False, error=error, code="refused")
             changed, notes = removed, more
             if install.inspect("claude-code", env) is None:
                 return Result(program, True, changed, notes=notes)
         report = install.uninstall(program, env)
         return Result(program, True, changed or bool(report.changes or report.commands), notes=notes + report.notes)
     except (install.InstallError, install.AgentCommandError, OSError) as e:
-        return Result(program, False, error=str(e))
+        return _refusal(program, e)
 
 
 def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> list[Result]:
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена, подключена не лучшим способом или
-    ждёт «Исправить» (части amemo пропали или от другой версии), и zip плагина для приложения Claude, если плагина в
-    аккаунте нет."""
+    ждёт «Исправить» (части amemo пропали или от другой версии). Сайты и дистрибутивы WSL — отдельно, по кнопке."""
     try:
         lock = connect_lock(env, state_dir) if not dry_run else contextlib.nullcontext()
         lock.__enter__()
     except Busy as e:
-        return [Result("all", False, error=str(e))]
+        return [_refusal("all", e)]
     except OSError as e:
-        return [Result("all", False, error=f"cannot take the connect lock: {e}")]
+        return [Result("all", False, error=f"cannot take the connect lock: {e}", code="no_write")]
     with _held(lock):
         try:
             results = _connect_all(env, state_dir, dry_run=dry_run)
@@ -876,29 +1009,23 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
             forget_plugins()
 
 
-ONE_APP = "Claude Desktop and the Claude app are one program: amemo connects it once, through the plugin"
-
-
 def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: bool) -> list[Result]:
-    results = []
-    current_rows = rows(env, state_dir)
-    by = {r.id: r for r in current_rows}
-    app = by.get("claude-app")
-    app_plugin = app is not None and app.installed and (app.plugin_version is not None or "plugin_zip" in app.actions)
-    for current in current_rows:
-        if current.id == "claude-desktop" and app_plugin and current.installed and "connect" in current.actions:
-            results.append(Result(current.id, False, left="decide", error=ONE_APP))   # never both by one button
-            continue
+    results, wanted = [], []
+    for current in rows(env, state_dir):
         if not current.installed or current.kind == "cloud":
             continue
         if current.conflict is not None:          # the person's own description: never replaced by one button
             results.append(Result(current.id, False, left="decide",
                                   error="amemo is described twice in the settings: choose in Connections"))
-            continue
-        if current.id in AUTO and {"connect", "update_plugin", "fix"} & set(current.actions):
-            results.append(_connect(current.id, env, dry_run=dry_run))
-        elif current.id == "claude-app" and "plugin_zip" in current.actions:
-            results.append(_connect("claude-app", env, dry_run=dry_run))
+        elif current.id in AUTO and {"connect", "update_plugin", "fix"} & set(current.actions):
+            wanted.append(current)
+    if dry_run:
+        return results + [_connect(current.id, env, dry_run=True) for current in wanted]
+    with running(state_dir, [current.id for current in wanted]):
+        for current in wanted:
+            result = _noted(_connect(current.id, env), state_dir)
+            _fresh(current, result, state_dir)
+            results.append(result)
     return results
 
 
@@ -929,8 +1056,12 @@ def _server_of(program: str, env: Mapping[str, str]) -> dict | None:
     """Запись сервера amemo в настройках программы; None — не настроена."""
     lay = platforms.layout(program, env)
     if lay.servers_json is not None:
-        data = install._load_json(lay.servers_json, install._read(lay.servers_json))
-        return (data.get("mcpServers") or {}).get(platforms.SERVER)
+        try:
+            data = install._load_json(lay.servers_json, install._read(lay.servers_json))
+        except install.ManualEntry:
+            data = install.read_loose(lay.servers_json)
+        servers = data.get("mcpServers")
+        return servers.get(platforms.SERVER) if isinstance(servers, dict) else None
     if lay.mcp_toml is not None:
         return (install._parse_toml(lay.mcp_toml, install._read(lay.mcp_toml)).get("mcp_servers") or {}).get(
             platforms.SERVER)
@@ -1033,22 +1164,19 @@ def check(program: str, env: Mapping[str, str], state_dir: Path | None = None) -
     """«Проверить»: настоящий вызов так, как его делает программа."""
     if program not in BY_ID or BY_ID[program].kind == "cloud":
         return Check(program, "not_configured", "this program is not set up on this computer")
-    if program in ("claude-code", "claude-app"):
-        judged = [_judged(claude_plugins(env))] if program == "claude-code" else account_plugins(env)
-        plugins = [p for p in judged if p is not None]
-        if plugins:
-            if any(_old(p) for p in plugins):
-                return Check(program, "old_version", "the amemo plugin is older than this amemo")
-            reason, detail = check_url(_expand(cowork.SERVER_URL, env),
-                                       {"X-Amemo-Agent": f"model:{cowork.MODEL}",
-                                        cowork.PLUGIN_HEADER: str(cowork.PLUGIN_API)})
-            return Check(program, reason, detail)
-        if program == "claude-app":
-            return Check(program, "not_configured", "no amemo plugin in your Claude account")
+    plugin = _judged(claude_plugins(env)) if program == "claude-code" else None
     try:
-        server = _server_of(program, env)
+        server = None if plugin is not None else vscode.current(env) if program == "vscode" else \
+            _server_of(program, env)
     except (install.InstallError, ValueError) as e:
         return Check(program, "not_configured", str(e))
+    if program == "claude-desktop" and server is None:       # the app may reach amemo through the plugin of the account
+        plugin = next((p for p in account_plugins(env) if not _old(p)), None)
+    if plugin is not None:
+        if _old(plugin):
+            return Check(program, "old_version", "the amemo plugin is older than this amemo")
+        return Check(program, *check_url(_expand(cowork.SERVER_URL, env),
+                                         {"X-Amemo-Agent": COWORK, cowork.PLUGIN_HEADER: str(cowork.PLUGIN_API)}))
     if not isinstance(server, dict):
         return Check(program, "not_configured", "amemo is not in the program's settings")
     url = server.get("url") or server.get("httpUrl")
@@ -1174,11 +1302,16 @@ def autostart(home: Path | None = None, env: Mapping[str, str] | None = None) ->
     return False
 
 
-def summary(env: Mapping[str, str], state_dir: Path | None = None) -> dict:
-    """Ответ GET /connections и `amemo connect --json` без действия."""
+def summary(env: Mapping[str, str], state_dir: Path | None = None, access: Mapping | None = None) -> dict:
+    """Ответ GET /connections и `amemo connect --json` без действия; access — доступ из интернета и ключи
+    (http_connections), без него мест сайтов и ключей нет."""
+    from . import families
+
+    programs = rows(env, state_dir)
     return {"amemo_version": __version__, "plugin_api": cowork.PLUGIN_API, "min_plugin_api": cowork.MIN_PLUGIN_API,
-            "wizard_due": wizard_due(state_dir), "autostart": autostart(), "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "programs": [r.to_json() for r in rows(env, state_dir)]}
+            "wizard_due": wizard_due(state_dir), "autostart": autostart(),
+            "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "programs": [r.to_json() for r in programs], **families.build(programs, env, state_dir, access)}
 
 
 def environment() -> dict[str, str]:

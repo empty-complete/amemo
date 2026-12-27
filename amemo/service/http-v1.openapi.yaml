@@ -1508,7 +1508,7 @@ paths:
               type: object
               required: [program]
               properties:
-                program: { type: string }
+                program: { type: string, description: "a program id, \"all\", or a place in WSL (claude-code@wsl:Debian): amemo starts nothing there, the answer is one command for the person (left command)" }
                 replace: { type: boolean, default: false, description: "replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts" }
                 shown: { type: string, description: "with replace: conflict.hash of the text the person saw; a different file is not replaced" }
       responses:
@@ -1522,7 +1522,7 @@ paths:
     post:
       tags: [connections]
       operationId: disconnectProgram
-      summary: "Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect); person in the app"
+      summary: "Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect). A place in WSL: the answer is the command to run there; person in the app"
       requestBody:
         required: true
         content:
@@ -1551,6 +1551,19 @@ paths:
             schema: { type: object, required: [program], properties: { program: { type: string } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionCheck" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /connections/look:
+    post:
+      tags: [connections]
+      operationId: lookIntoDistribution
+      summary: "Look whether Claude Code or Codex is in a WSL distribution of this computer; may wake the distribution, reads only (person in the app). Nothing else starts wsl.exe"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [place], properties: { place: { type: string, description: "wsl:NAME" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionsLook" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /connections/wizard:
     post:
@@ -9281,7 +9294,7 @@ components:
               records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: [string, "null"] }, review_state: { type: string, enum: [none, pending, accepted, declined], description: "pending — the revision waits for a decision (a proposed version)" }, n: { type: [integer, "null"], description: "The number of the revision on the server" }, same: { type: string, enum: [main], description: "The proposed version equals the main one: nothing new was written, revision is the main revision" } } } }
     Connections:
       type: object
-      required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
+      required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs, families, connect_all]
       properties:
         autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key; Linux and macOS: an XDG autostart entry, an enabled systemd unit or a launchd agent that starts the service); null — cannot tell here (in a container)" }
         amemo_version: { type: string }
@@ -9290,10 +9303,12 @@ components:
         wizard_due: { type: boolean, description: "the connection wizard opens by itself: first run, or once after an update that brought it" }
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
+        families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" }, description: "The page «Приложения»: places grouped by family, only what is found; a family without places is left out" }
+        connect_all: { type: array, items: { type: string }, description: "Places of this computer that are not connected and that connect with \"all\" sets up" }
     ConnectionsDone:
       type: object
       description: "Connections after an action, with what each connection did"
-      required: [results, amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
+      required: [results, amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs, families, connect_all]
       properties:
         results: { type: array, items: { $ref: "#/components/schemas/ConnectionResult" } }
         autostart: { type: [boolean, "null"] }
@@ -9303,6 +9318,68 @@ components:
         wizard_due: { type: boolean }
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
+        families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" } }
+        connect_all: { type: array, items: { type: string } }
+    ConnectionsLook:
+      type: object
+      description: "Connections after a look into a WSL distribution"
+      required: [place, found, reason, detail, amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs, families, connect_all]
+      properties:
+        place: { type: string }
+        found: { type: array, items: { type: string }, description: "Ids of the places found there" }
+        reason: { type: [string, "null"], enum: [no_wsl, timeout, wsl_failed, null], description: "Why amemo could not look; null — it looked" }
+        detail: { type: [string, "null"] }
+        autostart: { type: [boolean, "null"] }
+        amemo_version: { type: string }
+        plugin_api: { type: integer }
+        min_plugin_api: { type: integer }
+        wizard_due: { type: boolean }
+        checked_at: { type: string }
+        programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
+        families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" } }
+        connect_all: { type: array, items: { type: string } }
+    ConnectionFamily:
+      type: object
+      description: "claude — Claude Code, the Claude app, the site; chatgpt — Codex, the site; others — other programs; access — access keys and sign-ins of apps amemo does not know; wsl — WSL distributions whose programs are not known yet"
+      required: [id, connected, total, places]
+      properties:
+        id: { type: string, enum: [claude, chatgpt, others, access, wsl] }
+        connected: { type: integer }
+        total: { type: integer }
+        places: { type: array, items: { $ref: "#/components/schemas/ConnectionPlace" } }
+    ConnectionPlace:
+      type: object
+      description: "One program where it runs: on this computer, in a WSL distribution, on a site; or one access"
+      required: [id, program, kind, name, state, where, outside, does, action, menu, reason, detail, last_seen, write, grants, conflict, step, note]
+      properties:
+        id: { type: string, description: "Stable. A program of this computer or a site — its id (claude-code, claude-web); in WSL — claude-code@wsl:Debian; a distribution — wsl:Debian; a key — key:ID; a sign-in — grant:ID" }
+        program: { type: [string, "null"], description: "The program id; null for keys, unknown sign-ins and distributions" }
+        kind: { type: string, enum: [local, wsl, site, sign_in, key] }
+        name: { type: string, description: "The name of the program, of the access or of the distribution, as it is" }
+        where: { type: [string, "null"], description: "Windows — only when the program also has a WSL place; the WSL distribution, letter by letter; the site an unknown sign-in returns to; null otherwise" }
+        outside: { type: boolean, description: "Reaches amemo through the internet address" }
+        state:
+          type: string
+          enum: [not_connected, connecting, waiting, step, connected, failed, choose, unchecked, restored]
+          description: "waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off"
+        does: { type: [string, "null"], enum: [plugin, settings, ask, link, command, address, look, null], description: "What the press does: installs the plugin, writes the settings, makes the program ask the person, gives a link or a command, opens the internet address, looks into the distribution" }
+        action: { type: [string, "null"], enum: [connect, show, retry, repair, choose, look, renew, null], description: "The button. connect, retry and repair — POST /connections/connect for local places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again" }
+        menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
+        reason: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, not_here, parts, old_plugin, twice, two_servers, no_command, looking, nothing_found, address_closed, address_wait, address_down, address_changed, null] }
+        detail: { type: [string, "null"], description: "What the system said about the reason, in English" }
+        last_seen: { type: [string, "null"] }
+        write: { type: [boolean, "null"], description: "An access: true — reads and writes, false — only reads" }
+        grants: { type: array, items: { type: string }, description: "Ids of the accesses of this place in /cloud-access/grants" }
+        conflict:
+          oneOf:
+            - { type: "null" }
+            - { type: object, required: [theirs, ours, hash], properties: { theirs: { type: string }, ours: { type: string }, hash: { type: string } } }
+        step:
+          description: "command — run it in the terminal of the distribution; paste — add the text to file; link — open it"
+          oneOf:
+            - { type: "null" }
+            - { type: object, required: [kind, text, file], properties: { kind: { type: string, enum: [command, paste, link] }, text: { type: string }, file: { type: [string, "null"] } } }
+        note: { type: [string, "null"], enum: [account_copy, several_plugins, unverified, null], description: "account_copy — the Claude app also has the amemo plugin of the account; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked" }
     ConnectionRow:
       type: object
       required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste, write]
@@ -9319,7 +9396,7 @@ components:
         plugin_api: { type: [integer, "null"] }
         amemo_version: { type: string }
         last_seen: { type: [string, "null"] }
-        actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check, disconnect] } }
+        actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check, disconnect] }, description: "plugin_zip is not sent since 0.1.0a20" }
         reason: { type: [string, "null"], enum: [needs_cloud, address_wait, null], description: "Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready" }
         paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
         write: { type: [boolean, "null"], description: "A connected cloud chat: true — reads and writes, false — only reads; null for every other row" }
@@ -9330,14 +9407,16 @@ components:
             - { type: object, required: [theirs, ours, hash], properties: { theirs: { type: string }, ours: { type: string }, hash: { type: string } } }
     ConnectionResult:
       type: object
-      required: [program, ok, changed, left, error, notes]
+      required: [program, ok, changed, left, error, notes, code, command]
       properties:
-        program: { type: string }
+        program: { type: string, description: "The id of the program or of its place in WSL" }
         ok: { type: boolean }
-        changed: { type: boolean }
-        left: { type: [string, "null"], enum: [upload_plugin, restart, decide, null] }
+        changed: { type: boolean, description: "Something was really written" }
+        left: { type: [string, "null"], enum: [upload_plugin, restart, decide, command, link, null], description: "The step left to the person; command and link — command holds the text. upload_plugin is not sent since 0.1.0a20" }
         error: { type: [string, "null"] }
         notes: { type: array, items: { type: string } }
+        code: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, not_here, null], description: "The reason of a failure" }
+        command: { type: [string, "null"], description: "left command — run it in the terminal of the distribution; left link — open it" }
     ConnectionCheck:
       type: object
       required: [program, ok, reason, detail]

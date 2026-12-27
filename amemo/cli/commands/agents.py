@@ -49,8 +49,9 @@ def register(sub, shared) -> None:
 
     p = add(sub, shared, "connect", "Show the programs on this computer and connect them to amemo.", run_connect)
     p.add_argument("program", metavar="PROGRAM", nargs="?",
-                   help="a program to connect (claude-code, claude-app, claude-desktop, codex, gemini, cursor, kimi, "
-                        "opencode), or all; without it — the list")
+                   help="a program to connect (claude-code, claude-desktop, codex, gemini, cursor, vscode, kimi, "
+                        "opencode), a place in WSL (claude-code@wsl:NAME, codex@wsl:NAME: prints the command to run "
+                        "there), or all; without it — the list")
     p.add_argument("--check", action="store_true", help="call amemo the way PROGRAM does: initialize and one search")
     p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
     p.add_argument("--replace", action="store_true",
@@ -58,14 +59,16 @@ def register(sub, shared) -> None:
 
 
 def run_connect(ctx, args) -> int:
-    from ...agents import connections
+    from ...agents import connections, wsl
 
     state = ctx.settings.state
     if args.program is None:
         data = connections.summary(ctx.env, state)
-        ctx.emit(data, lambda d: "\n".join(_connection_line(row) for row in d["programs"]))
+        ctx.emit(data, lambda d: "\n".join([*map(_connection_line, d["programs"]), *_wsl_lines(d["families"])]))
         return 0
-    if args.program != "all" and args.program not in connections.BY_ID:
+    inside = wsl.split(args.program)
+    if args.program != "all" and args.program not in connections.BY_ID and \
+            (inside is None or inside[1] not in wsl.names()):
         raise CliError(f"unknown program {args.program!r}: one of {', '.join(connections.BY_ID)} or all", exit=USAGE,
                        code="connect")
     if args.replace and args.program == "all":
@@ -92,13 +95,20 @@ def _connection_line(row: dict) -> str:
     return f"{row['id']:<15} {row['state']:<14} {', '.join(extra)}".rstrip()
 
 
+def _wsl_lines(families: list[dict]) -> list[str]:
+    places = [p for family in families for p in family["places"] if p["kind"] == "wsl"]
+    return [f"{p['id']:<15} {p['state']}" + (f"  last call {p['last_seen']}" if p["last_seen"] else "") for p in places]
+
+
 def _result_line(result: dict, dry_run: bool = False) -> str:
     if not result["ok"]:
         return f"{result['program']}: failed — {result['error']}"
     if result["left"] == "decide":
         return f"{result['program']}: needs your decision — {result['error']}"
-    left = {"upload_plugin": " — upload the plugin ZIP in the Claude app: Customize → Plugins → Upload",
-            "restart": " — restart the program"}.get(result["left"] or "", "")
+    if result["left"] in ("command", "link"):
+        step = "run this in the distribution" if result["left"] == "command" else "open this link"
+        return f"{result['program']}: one step left, {step}:\n{result['command']}"
+    left = " — restart the program" if result["left"] == "restart" else ""
     if dry_run:
         return f"{result['program']}: {'would connect' if result['changed'] else 'already connected'}{left}"
     return f"{result['program']}: {'connected' if result['changed'] else 'already connected'}{left}"

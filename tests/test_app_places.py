@@ -1,0 +1,263 @@
+"""Страница «Приложения»: места и семьи (amemo/agents/families.py), дистрибутивы WSL (wsl.py) и VS Code (vscode.py).
+Без базы, без настоящих wsl.exe, code и реестра Windows: команды — заглушки в PATH, имена дистрибутивов подменены."""
+import json
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from test_connections import claude as claude
+from test_connections import env as env
+from test_connections import home as home
+from test_connections import plugin_dir
+from test_connections import release_ref as release_ref
+
+from amemo import cli, places
+from amemo.agents import connections, families, hostpath, seen, vscode, wsl
+
+LOOK = ["wsl.exe", "--distribution", "Debian", "--exec", "/bin/sh", "-s"]
+
+# code пишет mcp.json профиля сам; wsl.exe отвечает заданным текстом или выполняет сценарий в папке «дистрибутива»
+PROGRAM = """#!{python}
+import json, os, sys
+name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps([name, *args]) + "\\n")
+if name == "code" and "STUB_FAIL" not in os.environ:
+    entry = json.loads(args[1])
+    server = entry.pop("name")
+    with open(os.environ["STUB_MCP"], "w", encoding="utf-8") as config:
+        json.dump({{"servers": {{server: entry}}}}, config)
+elif name == "code":
+    sys.exit("the profile is locked")
+elif "STUB_SAID" in os.environ:
+    sys.stdout.buffer.write(os.environ["STUB_SAID"].encode("utf-16-le"))
+    sys.exit(1)
+else:
+    os.environ["HOME"] = os.environ["STUB_HOME"]
+    os.execv("/bin/sh", ["sh", *args[4:]])
+"""
+
+
+@pytest.fixture
+def program(env):
+    """Поставить заглушку команды; ответ — список её вызовов."""
+    def put(name: str):
+        path = Path(env["PATH"]) / name
+        path.write_text(PROGRAM.format(python=sys.executable), encoding="utf-8")
+        path.chmod(0o755)
+        log = Path(env["STUB_LOG"])
+        return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return put
+
+
+@pytest.fixture
+def distros(monkeypatch):
+    names = ["Debian", "docker-desktop-data", "work"]
+    monkeypatch.setattr(hostpath, "wsl_distros", lambda: list(names))
+    return names
+
+
+def shown(env, state=None, access=None) -> dict[str, dict]:
+    """Места страницы по id."""
+    found = families.build(connections.rows(env, state), env, state, access)
+    assert all(f["places"] and f["total"] == len(f["places"]) for f in found["families"])
+    return {p["id"]: p for f in found["families"] for p in f["places"]}
+
+
+def brief(place: dict) -> tuple:
+    return place["state"], place["action"], place["reason"]
+
+
+# --- этот компьютер ---
+
+def test_only_found_programs_give_places_and_a_press_goes_through_its_states(env, home, tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    assert families.build(connections.rows(env), env, state) == {"families": [], "connect_all": []}
+    (home / ".cursor").mkdir()
+    (home / ".codex").mkdir()
+    assert brief(shown(env, state)["cursor"]) == ("not_connected", "connect", None)
+    with connections.running(state, ["cursor"]):
+        now = families.build(connections.rows(env, state), env, state)
+        assert [f["id"] for f in now["families"]] == ["chatgpt", "others"] and now["connect_all"] == ["codex"]
+        assert now["families"][1]["places"][0]["state"] == "connecting"
+    with monkeypatch.context() as broken:
+        broken.setattr(connections.install, "install", lambda *a, **k: (_ for _ in ()).throw(PermissionError("no")))
+        assert connections.connect("cursor", env, state_dir=state).code == "no_write"
+    failed = shown(env, state)["cursor"]
+    assert brief(failed) == ("failed", "retry", "no_write") and failed["detail"] == "no"
+    assert connections.connect("cursor", env, state_dir=state).changed
+    waits = shown(env, state)["cursor"]
+    assert brief(waits) == ("waiting", None, None) and waits["menu"] == ["check", "disconnect"]
+    assert seen.record(state, "model:cursor")
+    assert brief(shown(env, state)["cursor"]) == ("connected", None, None)
+
+
+def test_a_program_connected_anew_waits_for_a_new_call_and_changed_is_honest(env, home, tmp_path):
+    (home / ".codex").mkdir()
+    state = tmp_path / "state"
+    assert connections.connect("codex", env, state_dir=state).changed and seen.record(state, "model:codex")
+    assert not connections.connect("codex", env, state_dir=state).changed
+    assert shown(env, state)["codex"]["state"] == "connected"                # nothing was written: nothing is forgotten
+    assert connections.disconnect("codex", env, state).changed
+    assert connections.connect("codex", env, state_dir=state).changed
+    assert shown(env, state)["codex"]["state"] == "waiting"
+
+
+def test_a_file_with_comments_leaves_one_step_until_the_person_adds_the_entry(env, home):
+    config = home / ".cursor" / "mcp.json"
+    config.parent.mkdir()
+    config.write_text('{"mcpServers": {}} // mine\n')
+    place = shown(env)["cursor"]
+    assert brief(place) == ("step", "show", "by_hand")
+    assert place["step"]["kind"] == "paste" and place["step"]["file"] == str(config)
+    config.write_text('{"mcpServers": {' + place["step"]["text"] + '}} // mine\n')
+    place = shown(env)["cursor"]
+    assert place["state"] == "waiting" and place["menu"] == ["check"]        # the entry is the person's own
+
+
+def test_two_descriptions_wait_for_a_choice_and_an_old_plugin_for_a_repair(env, home, claude):
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir()
+    connections.connect("codex", env)
+    config.write_text(config.read_text() + '\n[mcp_servers.amemo]\ncommand = "old"\n', encoding="utf-8")
+    old = plugin_dir(home / "cache" / "amemo", None)
+    env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(old)}])}
+    found = shown(env)
+    codex, code = found["codex"], found["claude-code"]
+    assert brief(codex) == ("choose", "choose", "two_servers") and 'command = "old"' in codex["conflict"]["theirs"]
+    assert brief(code) == ("waiting", "repair", "old_plugin") and code["does"] == "plugin"
+
+
+def test_programs_of_windows_are_not_programs_of_wsl(monkeypatch):
+    monkeypatch.setattr(places, "this_side", lambda: "wsl")
+    assert hostpath.own_path("/usr/bin:/mnt/c/Program Files/x:/mnt/d/bin/:/mnt/data/bin") == "/usr/bin:/mnt/data/bin"
+    monkeypatch.setattr(places, "this_side", lambda: "posix")
+    assert hostpath.own_path("/usr/bin:/mnt/c/x") == "/usr/bin:/mnt/c/x"
+
+
+# --- VS Code ---
+
+def test_vs_code_adds_the_server_itself_and_amemo_removes_only_its_own(env, home, program):
+    user = vscode.user_dir(env)
+    user.mkdir(parents=True)
+    link = shown(env)["vscode"]                                              # no command code: the link for the person
+    assert brief(link) == ("step", "show", "no_command")
+    assert link["step"]["text"].startswith("vscode:mcp/install?%7B")
+    assert connections.connect("vscode", env).left == "link"
+    calls, config = program("code"), user / "mcp.json"
+    env["STUB_MCP"] = str(config)
+    refused = connections.connect("vscode", {**env, "STUB_FAIL": "1"})
+    assert (refused.ok, refused.code, refused.error) == (False, "refused", "the profile is locked")
+    assert shown(env)["vscode"]["does"] == "ask" and connections.connect("vscode", env).changed
+    command, flag, entry = calls()[-1]
+    assert (command, flag) == ("code", "--add-mcp") and json.loads(entry) == {
+        "name": "amemo", "type": "http", "url": "http://127.0.0.1:8767/mcp", "headers": {"X-Amemo-Agent": "model:vscode"}}
+    assert shown(env)["vscode"]["state"] == "waiting" and not connections.connect("vscode", env).changed
+    data = json.loads(config.read_text())
+    config.write_text(json.dumps({"servers": {**data["servers"], "mine": {"command": "x"}}}))
+    assert connections.disconnect("vscode", env).changed
+    assert json.loads(config.read_text()) == {"servers": {"mine": {"command": "x"}}}
+    config.write_text(json.dumps({"servers": {"amemo": {"command": "my own"}}}))
+    assert connections.disconnect("vscode", env).changed is False
+    assert connections.connect("vscode", env).code == "other_entry"
+
+
+# --- WSL ---
+
+def test_only_the_press_looks_into_a_distribution_and_only_a_call_connects(env, home, tmp_path, program, distros):
+    state, inside = tmp_path / "state", tmp_path / "inside"
+    (inside / ".claude").mkdir(parents=True)
+    (home / ".claude").mkdir()
+    env["STUB_HOME"] = str(inside)
+    calls = program("wsl.exe")
+    before = shown(env, state)
+    assert set(before) == {"claude-code", "wsl:Debian", "wsl:work"} and before["claude-code"]["where"] is None
+    assert brief(before["wsl:Debian"]) == ("unchecked", "look", None) and calls() == []
+    assert "claude-code" in wsl.look("Debian", env, state).found and calls() == [LOOK]
+
+    after = shown(env, state)
+    assert after["claude-code"]["where"] == "Windows" and "wsl:Debian" not in after
+    place = after["claude-code@wsl:Debian"]
+    assert (place["name"], place["where"], *brief(place)) == ("Claude Code", "Debian", "step", "show", None)
+    assert shlex.split(place["step"]["text"]) == [
+        "claude", "mcp", "add", "--transport", "stdio", "--scope", "user", "amemo", "--",
+        f"$(wslpath {shlex.quote(str(Path(env['PATH']) / 'amemo'))})", "mcp", "--agent", "model:claude-code", "--place", "wsl:Debian"]
+    result = connections.connect("claude-code@wsl:Debian", env, state_dir=state)
+    assert (result.ok, result.changed, result.left) == (True, False, "command")
+    assert result.command == place["step"]["text"]
+
+    assert seen.record(state, "model:cowork", 2, client="claude-code", place="wsl:Debian")
+    after = shown(env, state)
+    assert after["claude-code@wsl:Debian"]["state"] == "connected" and not after["claude-code"]["last_seen"]
+    left = connections.disconnect("claude-code@wsl:Debian", env, state)      # it came by the plugin
+    assert left.command == "claude plugin uninstall amemo@amemo --scope user"
+    assert shown(env, state)["claude-code@wsl:Debian"]["state"] == "step" and calls() == [LOOK]
+
+
+def test_a_name_is_one_argument_of_the_command(env):
+    command = wsl.connect_command("codex", "my Debian; $(x)'s", env)
+    assert shlex.split(command)[-1] == "wsl:my Debian; $(x)'s" and command.startswith("codex mcp add amemo -- ")
+    assert wsl.split("codex@wsl:my Debian") == ("codex", "my Debian")
+    assert wsl.split("cursor@wsl:Debian") is wsl.split("codex@wsl:") is wsl.split("codex") is None
+
+
+def test_a_look_that_fails_says_why_and_a_fruitless_one_is_remembered(env, tmp_path, program, distros):
+    assert wsl.look("Debian", env, tmp_path).reason == "no_wsl"
+    program("wsl.exe")
+    failed = wsl.look("Debian", {**env, "STUB_SAID": "The distribution is broken."}, tmp_path)
+    assert (failed.reason, failed.detail) == ("wsl_failed", "The distribution is broken.")
+
+    def slow(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+    assert wsl.look("Debian", env, tmp_path, run=slow).reason == "timeout" and wsl.looked(tmp_path) == {}
+    assert wsl.look("Debian", {**env, "STUB_SAID": "amemo:end\n"}, tmp_path) == wsl.Look()
+    assert brief(shown(env, tmp_path)["wsl:Debian"]) == ("unchecked", "look", "nothing_found")
+
+
+def test_the_command_line_prints_the_step_of_a_distribution(env, capsys, distros):
+    assert cli.main(["connect"], env=env) == 0 and "wsl:Debian" in capsys.readouterr().out
+    assert cli.main(["connect", "codex@wsl:work"], env=env) == 0
+    assert "codex mcp add amemo -- " in capsys.readouterr().out
+    assert cli.main(["connect", "codex@wsl:nowhere"], env=env) == 2
+
+
+# --- сайты, входы и ключи ---
+
+def grant(id_: str, **over) -> dict:
+    return {"id": id_, "kind": "sign_in", "client_name": "App", "redirect_host": None, "name_unverified": True,
+            "write": True, "last_used_at": None, "outside": False, "outdated": False, **over}
+
+
+USED = {"last_used_at": "2026-12-20T10:00:00+00:00"}
+CLAUDE = {"redirect_host": "claude.ai"}
+
+
+@pytest.mark.parametrize("address, over, expected", [
+    ("on", None, ("not_connected", "connect", None)),
+    ("starting", None, ("connecting", None, "address_wait")),
+    ("error", None, ("failed", "retry", "address_down")),
+    ("on", {}, ("waiting", None, None)),
+    ("on", USED, ("connected", None, None)),
+    ("off", USED, ("not_connected", "connect", "address_closed")),
+    ("error", USED, ("failed", "retry", "address_down")),
+    ("on", {**USED, "outdated": True}, ("failed", "renew", "address_changed")),
+])
+def test_a_site_is_connected_only_after_a_call_through_an_open_address(env, address, over, expected):
+    grants = [] if over is None else [grant("1", **CLAUDE, **over)]
+    found = shown(env, access={"state": address, "detail": "why", "grants": grants, "restored": []})
+    assert set(found) == {"claude-web", "chatgpt"} and brief(found["claude-web"]) == expected
+    assert found["claude-web"]["grants"] == [g["id"] for g in grants]
+
+
+def test_keys_and_sign_ins_without_a_site_have_places_of_their_own(env):
+    here = grant("k1", kind="key", client_name="Zed", name_unverified=False, **USED)
+    away = grant("k2", kind="key", client_name="Site", name_unverified=False, outside=True, write=False, **USED)
+    found = shown(env, access={"state": "off", "detail": None, "grants": [here, away, grant("g1")],
+                               "restored": [grant("k3", kind="key"), grant("c1", **CLAUDE)]})
+    assert brief(found["key:k1"]) == ("connected", None, None) and found["key:k1"]["menu"] == ["crystals", "disconnect"]
+    assert brief(found["key:k2"]) == ("not_connected", "connect", "address_closed") and found["key:k2"]["write"] is False
+    assert found["grant:g1"]["note"] == "unverified" and found["grant:g1"]["where"] is None
+    assert brief(found["key:k3"]) == brief(found["claude-web"]) == ("restored", "renew", None)
+    assert found["claude-web"]["grants"] == ["c1"]
