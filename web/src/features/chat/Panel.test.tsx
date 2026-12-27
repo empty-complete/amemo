@@ -51,6 +51,21 @@ test("the header shows the model in one quiet line and icon buttons with names",
     expect(p.getByRole("button", { name })).toBeInTheDocument();
 });
 
+test("Escape closes just the panel and reopening it restores the unsent question", async () => {
+  const close = vi.fn();
+  const user = userEvent.setup();
+  const first = await renderWithApp(<AgentChat onClose={close} />);
+  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
+  await user.type(field, "Keep this");
+  expect(fireEvent.keyDown(field, { key: "Escape" })).toBe(false);
+  expect(close).toHaveBeenCalledTimes(1);
+  first.unmount();
+  const reopened = await panel();
+  const question = await reopened.findByRole("textbox", { name: "Ask about your records" });
+  expect(question).toHaveValue("Keep this");
+  await user.clear(question);
+});
+
 test("Enter sends, Shift+Enter makes a new line, and the field keeps focus", async () => {
   const user = userEvent.setup();
   const p = await panel();

@@ -471,7 +471,11 @@ export function AgentChat({
         if (view !== "chat") {
           e.stopPropagation();
           setView("chat");
-        } else if (e.target instanceof Element && e.target.closest(".chat-compose")) onClose?.();
+        } else if (onClose && e.target instanceof Element && e.target.closest(".chat-compose")) {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
       }}
     >
       <header className="chat-header">
