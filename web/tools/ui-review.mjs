@@ -3409,6 +3409,12 @@ const scenes = {
     await open(page, "/ui/records");
     await page.locator(".main .rows").waitFor();
     await shot(page, "31b-records-reader");
+    // a chosen row: the bar offers only what one who reads may do
+    const tick = page.locator(".row__chk").nth(1);
+    await tick.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await tick.click({ force: true });
+    await page.locator(".choicebar").waitFor();
+    await shot(page, "31b-records-reader-chosen", { bar: await box(page.locator(".choicebar")) });
   },
   // 31c. служба обновилась, а страница открыта со старой версией: полоса с «Перезагрузить»
   async "31c-update-reload"(page) {
