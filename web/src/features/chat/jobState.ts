@@ -1,3 +1,5 @@
+import { dayText } from "../../ui/format";
+
 type T = (key: string, o?: Record<string, unknown>) => string;
 
 /** The state of a Catalyst job in words. A job in waiting_budget that waits for something other than money says
@@ -34,7 +36,7 @@ export function when(t: T, language: string, seconds: number, now = Date.now()) 
   if (days === 1) return t("dialogue.resource.when_tomorrow", { time });
   return t("dialogue.resource.when_date", {
     time,
-    date: at.toLocaleDateString(language, { day: "numeric", month: "long" }),
+    date: dayText(at, language),
   });
 }
 

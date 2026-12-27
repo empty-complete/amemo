@@ -1,8 +1,11 @@
 """«Прочитать» в разделе Zotero против поддельного Zotero (литература, lit-34a; спецификация 9.1–9.3): П9.1 (чтение),
 П9.2, П9.4, П9.7, П9.17, П9.29. Тесты с базой идут только в CI; настоящий Zotero не нужен."""
+import asyncio
 import hashlib
 import shutil
+import socket
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,6 +49,46 @@ def test_p9_1_one_line_for_each_answer_of_zotero(zotero):
     assert read.connect(base=zotero.base)["state"] == "silent"        # оборвал — не значит закрыт
     zotero.close()
     assert read.connect(base=zotero.base)["state"] == "closed"
+
+
+def test_the_line_of_the_section_does_not_wait_for_a_silent_zotero(monkeypatch):
+    monkeypatch.setattr(client, "LOOK", 0.2)
+    with socket.create_server(("127.0.0.1", 0)) as quiet:             # соединение есть, ответа нет
+        began = time.monotonic()
+        assert read.connect(base=f"http://127.0.0.1:{quiet.getsockname()[1]}/api/")["state"] == "silent"
+    assert time.monotonic() - began < 5
+
+
+def test_zotero_is_asked_while_no_connection_of_the_database_is_held(monkeypatch):
+    """The switch did not turn on: the open section asked Zotero with a connection of the pool in hand."""
+    from amemo.service import http_zotero, problems
+    held, asked = [], []
+
+    async def call(request, operation):
+        held.append(operation)
+        try:
+            return operation(None)
+        finally:
+            held.pop()
+
+    def busy(conn, *, agent):
+        raise read.ReadError("zotero_busy", "")
+    monkeypatch.setattr(http_zotero, "_call", call)
+    monkeypatch.setattr(http_zotero.session, "person_only", lambda *a: None)
+    monkeypatch.setattr(read, "settings", lambda conn: {"enabled": True})
+    for name in ("require_on", "ready"):
+        monkeypatch.setattr(read, name, lambda conn: None)
+    monkeypatch.setattr(read, "start", busy)
+    for name in ("connect", "collections", "groups", "reach"):
+        monkeypatch.setattr(read, name, lambda name=name, **at: asked.append((name, bool(held))))
+    state = SimpleNamespace(store=None, settings=SimpleNamespace(docs=None), pool=None)
+    request = SimpleNamespace(query_params={"check": "1"}, app=SimpleNamespace(state=state),
+                              state=SimpleNamespace(agent=PERSON))
+    asyncio.run(http_zotero.get_zotero(request))
+    asyncio.run(http_zotero.get_collections(request))
+    with pytest.raises(problems.Problem):
+        asyncio.run(http_zotero.read_now(request))
+    assert asked == [("connect", False), ("collections", False), ("groups", False), ("reach", False)]
 
 
 def test_an_item_in_a_third_language_gets_a_label_slot_of_ru_or_en():
@@ -103,7 +146,7 @@ def test_p9_1_switched_off_amemo_asks_zotero_nothing(kb, store, docs, zotero):
         read.read(kb, store, docs, agent=PERSON, base=zotero.base)
     assert refused.value.code == "zotero_off"
     with pytest.raises(read.ReadError):
-        read.collections(kb, base=zotero.base)
+        read.require_on(kb)
     read.set_settings(kb, {"whole": True})                    # выбор без переключателя тоже ничего не спрашивает
     assert zotero.requests == []
 

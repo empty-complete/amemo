@@ -12,6 +12,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { refreshTeam } from "../../api/queries/team";
 import type { TeamPlace } from "../../api/queries/teamSection";
 import type { components } from "../../api/schema";
+import { dayText } from "../../ui/format";
 import { Select } from "../../ui/Select";
 import { useProfileName } from "../settings/profile";
 import { Confirm } from "./Confirm";
@@ -350,8 +351,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   // «Это автор» and «Вернуть» open a window with the full id to check by voice; only its button answers
   const [sure, setSure] = useState<TeamAsk | null>(null);
   if (!list.data?.length) return null;
-  const day = (at: string) =>
-    new Date(at).toLocaleDateString(i18n.language, { day: "numeric", month: "long" });
+  const day = (at: string) => dayText(at, i18n.language);
   // a signature proves the uid, never the name typed beside it: the row then has the name the server holds
   const held = (ask: TeamAsk) => (ask.proven && ask.known_name) || ask.name;
   // the server names what it knows of the uid; without a signature of its accepted id it is only claimed

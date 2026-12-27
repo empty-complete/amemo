@@ -990,7 +990,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The highlights of a card or a file: saved in the PDF itself and, with the box «Заметки и выделения», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server */
+        /** The highlights of a card or a file: saved in the PDF itself and, with the box «Выделения из PDF», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server */
         get: operations["documentHighlights"];
         put?: never;
         post?: never;
@@ -8843,7 +8843,7 @@ export interface components {
             state: "connected" | "not_connected" | "old_version" | "never_called" | "broken" | "manual_entry" | "not_installed" | "unavailable";
             /** @enum {string|null} */
             way: "plugin" | "direct" | "command" | "address" | "upload" | "manual" | null;
-            problems: ("several_plugins" | "plugin_and_direct" | "two_servers" | "other_marketplace" | "desktop_and_app")[];
+            problems: ("several_plugins" | "old_account" | "plugin_and_direct" | "two_servers" | "other_marketplace" | "desktop_and_app")[];
             detail: string | null;
             plugin_version: string | null;
             plugin_api: number | null;
@@ -8854,7 +8854,7 @@ export interface components {
              * @description Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready
              * @enum {string|null}
              */
-            reason: "needs_cloud" | "address_wait" | "no_mcp" | null;
+            reason: "needs_cloud" | "address_wait" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
             paste: string | null;
             /** @description A connected cloud chat: true — reads and writes, false — only reads; null for every other row */
@@ -8945,6 +8945,8 @@ export interface components {
                     attachments?: number;
                     files_known?: number;
                     failed?: number;
+                    /** @description the box «Выделения из PDF» is on and Zotero did not give the highlights; the cards are whole */
+                    notes_failed?: boolean;
                     complete?: boolean;
                     error?: string;
                 };
@@ -11264,8 +11266,6 @@ export interface components {
                 state: "signed_in" | "api_key" | "signed_out" | "missing" | "unknown";
                 /** @description Account e-mail or organization when the CLI reports it */
                 label: string | null;
-                /** @description Subscription plan when the CLI reports it (Claude: max, pro, …) */
-                plan?: string | null;
                 /**
                  * @description With signed_out (Claude): a sign-in exists that the headless turn will not have — settings_key, a key from Claude Code's own settings (env or apiKeyHelper), which the turn does not load; env_key, ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN of the service, which amemo never passes on
                  * @enum {string}
@@ -15680,7 +15680,7 @@ export interface operations {
                     whole?: boolean;
                     /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
                     groups?: string[];
-                    /** @description the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
+                    /** @description the box «Выделения из PDF»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
                     notes?: boolean;
                 };
             };

@@ -17,6 +17,7 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -480,8 +481,6 @@ pub async fn install(paths: &Paths, version: &str, choices: &Choices, emit: &Emi
 
 #[tauri::command]
 pub async fn setup_install(app: AppHandle, choices: Choices) -> Result<(), String> {
-    use std::sync::atomic::Ordering;
-
     let state = app.state::<crate::App>();
     state.installing.store(true, Ordering::SeqCst);
     let paths = state.paths.clone();
@@ -489,7 +488,7 @@ pub async fn setup_install(app: AppHandle, choices: Choices) -> Result<(), Strin
     let emit: Emit = std::sync::Arc::new(move |p: Progress| {
         let _ = app.emit("setup://progress", p);
     });
-    // флаг не снимается до конца мастера: обновление не прерывает и шаги после установки
+    // флаг снимает конец мастера (wizard_done): обновление не прерывает и шаги после установки
     install(&paths, &version, &choices, &emit).await
 }
 
@@ -541,11 +540,19 @@ pub async fn setup_finish(app: AppHandle, options: Finish) -> Result<(), String>
         crate::log!("автозапуск: {e}");
     }
     let state = app.state::<crate::App>();
-    let mut saved = state.paths.state();
-    saved.setup_done = true;
-    state.paths.save_state(&saved).map_err(|e| format!("state.json: {e}"))?;
+    wizard_done(&state.paths, &state.installing)?;
     crate::tray_refresh(&app);
     crate::open_service(&app, false).await
+}
+
+/// Мастер пройден: при запуске — фон и окно amemo, и обновления мастера больше не ждут. Процесс дальше тот же
+/// (закрытие только прячет окно): без снятия флага новая версия не ставилась бы до следующего запуска приложения.
+fn wizard_done(paths: &Paths, installing: &AtomicBool) -> Result<(), String> {
+    let mut saved = paths.state();
+    saved.setup_done = true;
+    paths.save_state(&saved).map_err(|e| format!("state.json: {e}"))?;
+    installing.store(false, Ordering::SeqCst);
+    Ok(())
 }
 
 /// Куда мастер кладёт zip плагина для приложения Claude: «Загрузки» — туда первым делом смотрит выбор файла.
@@ -674,6 +681,17 @@ mod tests {
         assert_eq!(stdout_or_detail(failed(br#"{"detail":"original problem"}"#), 3), Err("original problem".into()));
         assert_eq!(stdout_or_detail(failed(br#"{"manifest":"a.json"}"#), 3), Err("second\nthird\nfourth".into()));
         assert_eq!(stdout_or_detail(failed(b"broken"), 1), Err("fourth".into()));
+    }
+
+    #[test]
+    fn a_finished_wizard_no_longer_holds_updates() {
+        let paths = Paths { root: env::temp_dir().join(format!("amemo-wizard-{}", std::process::id())) };
+        fs::create_dir_all(&paths.root).unwrap();
+        let installing = AtomicBool::new(true); // так его оставил setup_install
+        assert_eq!(wizard_done(&paths, &installing), Ok(()));
+        assert!(paths.state().setup_done);
+        assert!(!installing.load(Ordering::SeqCst));
+        let _ = fs::remove_dir_all(&paths.root);
     }
 
     #[test]

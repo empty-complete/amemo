@@ -12,6 +12,7 @@ import { resetQueue } from "../write/submitQueue";
 import { KindWidget } from "./Kind";
 import { RecordPage } from "./RecordPage";
 import { TitleProposal } from "./TitleProposal";
+import { SimilarWidget } from "./Widgets";
 
 vi.mock("../source/PdfPage", () => ({ default: () => <div>PDF</div> }));
 
@@ -271,6 +272,13 @@ test("a refused save of mine stops a proposed title: it is not taken past it", a
   expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
   expect(sent).toHaveLength(1);
   expect(taken).toBe(0);
+});
+
+test("«Похожие» names the kind of a record in words, not by its code", async () => {
+  await renderWithApp(<SimilarWidget recordRef={A3} />, `/atom/${A3}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Похожие" }));
+  expect((await screen.findAllByText("Параметр")).length).toBeGreaterThan(0);
+  expect(screen.queryByText("parameter")).toBeNull();
 });
 
 test("the owner keeps the title as it is", async () => {

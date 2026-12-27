@@ -178,7 +178,8 @@ test("провайдер: значок, имя, одна строка; акка�
     "listitem",
   ) as [HTMLElement];
   expect(first).toHaveTextContent("Вход Claude Code");
-  expect(first).toHaveTextContent("owner@example.com · Max");
+  // the address alone: no name of a plan that amemo cannot be sure of
+  expect(within(first).getByText("owner@example.com")).toBeInTheDocument();
   expect(within(first).getByText("Активен")).toBeInTheDocument();
   // OpenAI: вход Codex, ключи добавляются в тот же раздел
   const openai = screen.getByRole("region", { name: "OpenAI" });

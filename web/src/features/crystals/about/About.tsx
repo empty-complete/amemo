@@ -11,6 +11,7 @@ import { q } from "../../../api/queries";
 import { aboutApi, teamQ } from "../../../api/queries/team";
 import type { components } from "../../../api/schema";
 import { Check } from "../../../ui/Check";
+import { dayText } from "../../../ui/format";
 import { RegionState } from "../../../ui/RegionState";
 import { NeighbourAsk } from "../../team/Asks";
 import { roleName } from "../../team/words";
@@ -42,12 +43,7 @@ export function About({ crystal }: { crystal: string }) {
       <RegionState state="loading" />
     );
   const admin = page.role === "admin";
-  const date = page.fetched_at
-    ? new Date(page.fetched_at).toLocaleDateString(i18n.language, {
-        day: "numeric",
-        month: "long",
-      })
-    : null;
+  const date = page.fetched_at ? dayText(page.fetched_at, i18n.language) : null;
   const refresh = async () => {
     setBusy(true);
     try {

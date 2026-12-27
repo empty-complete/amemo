@@ -6,7 +6,7 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
-import { usd } from "../../ui/format";
+import { dayText, usd } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import "./ResourceDecision.css";
@@ -162,12 +162,7 @@ export function ResourceDecision({
     ? null
     : p?.late
       ? p.retry
-        ? t("dialogue.resource.switch_late", {
-            date: new Date(p.retry * 1000).toLocaleDateString(i18n.language, {
-              day: "numeric",
-              month: "long",
-            }),
-          })
+        ? t("dialogue.resource.switch_late", { date: dayText(p.retry * 1000, i18n.language) })
         : t("dialogue.resource.switch_late_unknown")
       : waiting === "retry"
         ? waitText("retry_soon", "retry")

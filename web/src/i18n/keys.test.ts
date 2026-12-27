@@ -1,9 +1,13 @@
+import bundlesEn from "../features/bundles/i18n/en.json";
+import bundlesRu from "../features/bundles/i18n/ru.json";
 import dialogueEn from "../features/chat/dialogue-i18n/en.json";
 import dialogueRu from "../features/chat/dialogue-i18n/ru.json";
 import chatEn from "../features/chat/i18n/en.json";
 import chatRu from "../features/chat/i18n/ru.json";
 import cloudEn from "../features/cloud/i18n/en.json";
 import cloudRu from "../features/cloud/i18n/ru.json";
+import connectionsEn from "../features/connections/i18n/en.json";
+import connectionsRu from "../features/connections/i18n/ru.json";
 import aboutEn from "../features/crystals/about/i18n/en.json";
 import aboutRu from "../features/crystals/about/i18n/ru.json";
 import crystalsEn from "../features/crystals/i18n/en.json";
@@ -22,8 +26,12 @@ import reviewEn from "../features/review/i18n/en.json";
 import reviewRu from "../features/review/i18n/ru.json";
 import settingsEn from "../features/settings/i18n/en.json";
 import settingsRu from "../features/settings/i18n/ru.json";
+import statusbarEn from "../features/statusbar/i18n/en.json";
+import statusbarRu from "../features/statusbar/i18n/ru.json";
 import stylesEn from "../features/styles/i18n/en.json";
 import stylesRu from "../features/styles/i18n/ru.json";
+import updatesEn from "../features/updates/i18n/en.json";
+import updatesRu from "../features/updates/i18n/ru.json";
 import zoteroEn from "../features/zotero/i18n/en.json";
 import zoteroRu from "../features/zotero/i18n/ru.json";
 import en from "./en.json";
@@ -48,6 +56,10 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(zoteroEn).sort()).toEqual(flat(zoteroRu).sort());
   expect(flat(liveEn).sort()).toEqual(flat(liveRu).sort());
   expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
+  expect(flat(connectionsEn).sort()).toEqual(flat(connectionsRu).sort());
+  expect(flat(bundlesEn).sort()).toEqual(flat(bundlesRu).sort());
+  expect(flat(statusbarEn).sort()).toEqual(flat(statusbarRu).sort());
+  expect(flat(updatesEn).sort()).toEqual(flat(updatesRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -63,6 +75,10 @@ test("ru и en имеют одинаковые ключи", () => {
     aboutEn,
     zoteroEn,
     refsEn,
+    connectionsEn,
+    bundlesEn,
+    statusbarEn,
+    updatesEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });

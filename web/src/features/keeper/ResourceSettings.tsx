@@ -5,7 +5,7 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Fold } from "../../ui/Fold";
-import { formatDate, usd } from "../../ui/format";
+import { dayText, formatDate, usd } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { ResourceDecision } from "../chat/ResourceDecision";
@@ -272,8 +272,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
                 (job.message && !job.message.startsWith("/") ? job.message : null) ||
                   t(`dialogue.job_kind.${job.intent}`, { defaultValue: t("dialogue.job_kind.chat") }),
                 job.created &&
-                  new Date(job.created * 1000).toLocaleString(i18n.language, {
-                    day: "numeric",
+                  dayText(job.created * 1000, i18n.language, {
                     month: "short",
                     hour: "2-digit",
                     minute: "2-digit",

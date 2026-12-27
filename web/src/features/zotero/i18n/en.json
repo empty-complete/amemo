@@ -2,6 +2,7 @@
   "zotero": {
     "title": "Zotero",
     "enable": "Turn on",
+    "looking": "Looking for Zotero…",
     "closed": "Open Zotero.",
     "allow": "Allow access in Zotero.",
     "allow_note": "Zotero will open the library to every program on this computer.",
@@ -12,9 +13,10 @@
     "whole": "Whole library",
     "groups": "Groups",
     "absent": "{{name}}: not in Zotero",
-    "notes": "Notes and highlights",
+    "notes": "PDF highlights",
     "new": "New: {{count}}",
     "failed": "Not read: {{count}}",
+    "no_highlights": "No highlights",
     "unread": "Not read.",
     "do": {
       "read": "Read",

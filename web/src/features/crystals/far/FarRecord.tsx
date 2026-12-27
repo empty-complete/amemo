@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { saveFile } from "../../../api/auth";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
+import { dayText } from "../../../ui/format";
 import { RegionState } from "../../../ui/RegionState";
 import { arriveOwn } from "../../record/arrival";
 import { Body } from "../../record/Body";
@@ -181,12 +182,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
     ) : (
       <RegionState state="loading" />
     );
-  const date = rec.opened_at
-    ? new Date(rec.opened_at).toLocaleDateString(i18n.language, {
-        day: "numeric",
-        month: "long",
-      })
-    : null;
+  const date = rec.opened_at ? dayText(rec.opened_at, i18n.language) : null;
   const strip = farStrip(rec);
   const body = text(rec.page as Record<string, unknown> | null, i18n.language.slice(0, 2));
   const take = async (sure: boolean) => {

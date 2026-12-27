@@ -5,6 +5,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { connectTeam, ME, TEAM, TEAM_NAME, team } from "../../mocks/team";
+import { dayOf } from "../../test/day";
 import { renderWithApp } from "../../test/render";
 import { shownId } from "../settings/identity/api";
 import { settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
@@ -13,6 +14,7 @@ import PersonPage from "./PersonPage";
 import { personPage } from "./store";
 
 const SECOND = "0193b000-0000-7000-8000-0000000000b2";
+const MARCH = dayOf("2026-03-03T00:00:00");
 
 beforeEach(() => {
   peopleMock.reset();
@@ -27,7 +29,7 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
   expect(await screen.findByRole("heading", { name: "Анна Петрова (2)" })).toBeInTheDocument();
   expect(screen.getByText("Знакомы: Кухня")).toBeInTheDocument();
   expect(screen.getByText("С подписью: 40 из 52")).toBeInTheDocument();
-  expect(screen.getByText(/^Похожее имя: Анна Петрова · Лаборатория · с 3 марта$/)).toBeInTheDocument();
+  expect(screen.getByText(`Похожее имя: Анна Петрова · Лаборатория · с ${MARCH}`)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: ru.people.different })).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: ru.people.my_name });
   await user.type(field, "Аня с кухни{Enter}");
@@ -95,7 +97,7 @@ test("«Id» stands in the form of the Profile and is copied so; a former id is 
   expect(shownId(NOW)).toMatch(/^([2-9A-Z]{4}-){4}[2-9A-Z]{4}$/);
   expect(await screen.findByText(`Id: ${shownId(NOW)}`)).toBeInTheDocument();
   expect(screen.queryByText(NOW, { exact: false })).toBeNull();
-  expect(screen.getByText(`раньше: ${shownId(WAS).slice(0, 4)} · до 3 марта`)).toBeInTheDocument();
+  expect(screen.getByText(`раньше: ${shownId(WAS).slice(0, 4)} · до ${MARCH}`)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Скопировать" }));
   expect(write).toHaveBeenCalledWith(shownId(NOW));
   expect(await screen.findByText("Скопировано")).toBeInTheDocument();

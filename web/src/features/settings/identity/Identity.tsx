@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError, errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
+import { dayText } from "../../../ui/format";
 import { IconButton } from "../../../ui/IconButton";
 import { InfoTip } from "../../../ui/InfoTip";
 import { Icon } from "../../../ui/icons";
@@ -123,12 +124,7 @@ export function Identity() {
   // a date that is not a date (a key file made by another tool) shows nothing rather than failing the Profile
   const saved =
     savedAt && !Number.isNaN(savedAt.getTime())
-      ? new Intl.DateTimeFormat(i18n.language, {
-          day: "numeric",
-          month: "long",
-          hour: "2-digit",
-          minute: "2-digit",
-        }).format(savedAt)
+      ? dayText(savedAt, i18n.language, { hour: "2-digit", minute: "2-digit" })
       : "";
   const words: Record<KeyState, string> = {
     none: t("identity.none"),

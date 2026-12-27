@@ -343,7 +343,7 @@ async function keeperMocks(page, { failPut = false, linker = null } = {}) {
       "claude",
       "Claude",
       "claude-code",
-      { state: "signed_in", label: "owner@example.com", plan: "max" },
+      { state: "signed_in", label: "owner@example.com" },
       {
         api_keys: true,
         login: "claude /login",
@@ -1428,7 +1428,7 @@ function connectionRows() {
       plugin_api: 1,
       problems: ["several_plugins"],
       last_seen: ago(60 * 26),
-      actions: ["plugin_zip", "check"],
+      actions: [], // as the service: only the person removes a plugin from the Claude account
     },
     {
       ...base,
@@ -1471,24 +1471,6 @@ function connectionRows() {
       state: "unavailable",
       reason: "needs_cloud",
     },
-    {
-      ...base,
-      id: "alice",
-      name: "Алиса AI",
-      kind: "cloud",
-      installed: true,
-      state: "unavailable",
-      reason: "needs_cloud",
-    },
-    {
-      ...base,
-      id: "gigachat",
-      name: "GigaChat",
-      kind: "cloud",
-      installed: true,
-      state: "unavailable",
-      reason: "no_mcp",
-    },
   ];
 }
 
@@ -1497,7 +1479,6 @@ function connectionRows() {
 const CLOUD_HOSTS = {
   chatgpt: ["chatgpt.com", "openai.com"],
   "claude-web": ["claude.ai", "claude.com"],
-  alice: ["yandex.ru", "yandex.com", "yandex.net", "ya.ru"],
 };
 function withCloud(programs, cloud, grants) {
   if (!cloud?.enabled) return programs;

@@ -122,6 +122,14 @@ export function formatDate(at: string, lang = "ru", withTime = false) {
   }).format(new Date(at));
 }
 
+/** A day in words, with the year only when it is not this year: «12 мая», «12 мая 2025 г.»; `parts` — a short month,
+ * the time. */
+export function dayText(at: Date | string | number, lang: string, parts: Intl.DateTimeFormatOptions = {}) {
+  const d = new Date(at);
+  const year = d.getFullYear() === new Date().getFullYear() ? {} : ({ year: "numeric" } as const);
+  return d.toLocaleString(lang, { day: "numeric", month: "long", ...year, ...parts });
+}
+
 export function formatTime(at: string, lang = "ru") {
   return new Intl.DateTimeFormat(lang.startsWith("en") ? "en" : "ru", {
     hour: "2-digit",

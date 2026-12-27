@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { useState } from "react";
 import { q } from "../../api/queries";
+import { changeLocale } from "../../app/i18n";
 import en from "../../i18n/en.json";
 import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
@@ -13,7 +14,8 @@ import { claudeLink } from "../cloud/api";
 import { CLOUD_CHATS, settingsWindow, useSettingsWindow } from "../settings/store";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard } from "./ConnectionWizard";
-import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
+import { type ConnectionResult, type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
+import { Refusal } from "./Outcome";
 import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
@@ -67,14 +69,12 @@ test("строка на программу: состояние одной фра
   ]);
   expect(within(code).getByText("Подключена.")).toBeInTheDocument();
   expect(within(code).getByRole("button", { name: "Проверить" })).toBeInTheDocument();
-  expect(within(app).getByText(/несколько плагинов amemo/)).toBeInTheDocument();
   expect(within(app).getByText(/Загрузите плагин в Claude сами/)).toBeInTheDocument();
   expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
   expect(within(codex).getByRole("button", { name: "Исправить" })).toBeInTheDocument();
   // the English reason of the service stands behind «Подробнее»
   expect(within(codex).getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Не найдены (2)" })).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByText("Пока не подключается.")).toBeInTheDocument();
   expect(screen.getByText("Нужен доступ из облака.")).toBeInTheDocument();
 });
 
@@ -107,7 +107,81 @@ test("«Подключить всё» подключает найденные и
   await renderWithApp(<ConnectionsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить всё" }));
   await waitFor(() => expect(screen.getAllByText("Подключена.").length).toBeGreaterThan(1));
-  expect(screen.getByText(/Загрузите плагин в Claude: Customize/)).toBeInTheDocument();
+  // the line stands once, with the place of the file
+  const step = screen.getByText(/Загрузите плагин в Claude/);
+  expect(step).toHaveTextContent("Загрузите плагин в Claude: Customize → Plugins → Upload.");
+  expect(screen.getByText(/amemo-plugin\.zip$/)).toBeInTheDocument();
+});
+
+test("старый плагин в аккаунте Claude: сказано, где его удалить, кнопки без пользы нет", async () => {
+  const app = agentRow({ id: "claude-app", name: "Claude", way: "upload", problems: ["old_account"] });
+  resetConnections({ programs: [app] });
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("Плагин старый.")).toBeInTheDocument();
+  expect(screen.getByText("Удалите его в Claude: Customize → Plugins.")).toBeInTheDocument();
+  const row = screen.getByText("Claude").closest("li") as HTMLElement;
+  expect(within(row).queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Подключить всё" })).toBeNull();
+});
+
+test("«Обновить плагин» говорит, что вышло: обновлён, уже новый или не обновился", async () => {
+  const code = agentRow({ way: "plugin", actions: ["update_plugin", "check"] });
+  resetConnections({ programs: [code] });
+  let result: Partial<ConnectionResult> = { ok: false, error: "Claude Code keeps the old one" };
+  server.use(
+    http.post("/api/v1/connections/connect", async () => {
+      const now = await (await fetch(`${location.origin}/api/v1/connections`)).json();
+      const nothing = { program: code.id, ok: true, changed: false, left: null, error: null, notes: [] };
+      return HttpResponse.json({ ...now, results: [{ ...nothing, ...result }] });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionsSection />);
+  const press = async () => user.click(await screen.findByRole("button", { name: "Обновить плагин" }));
+  await press();
+  // the English reason stands behind «Подробнее»
+  expect(await screen.findByText("Плагин не обновился.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
+  result = {};
+  await press();
+  expect(await screen.findByText("Плагин уже новый.")).toBeInTheDocument();
+  result = { changed: true };
+  await press();
+  expect(await screen.findByText("Плагин обновлён.")).toBeInTheDocument();
+  // a press the service refused is not silent either
+  server.use(http.post("/api/v1/connections/connect", () => HttpResponse.error()));
+  await press();
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+});
+
+test("части amemo пропали или старые: причина словами, «Подключить всё» ставит их заново", async () => {
+  resetConnections({ programs: [halfCodex()] });
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("Настройки amemo здесь неполные или старые.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Исправить" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Подключить всё" }));
+  await waitFor(() => expect(screen.queryByText(/неполные или старые/)).toBeNull());
+  expect(screen.queryByRole("button", { name: "Исправить" })).toBeNull();
+});
+
+test("мастер: неполные настройки будут исправлены, а не «уже подключена»", async () => {
+  resetConnections({ programs: [halfCodex()] });
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  expect(await screen.findByText("настройки будут исправлены")).toBeInTheDocument();
+});
+
+test("по-английски причина стоит в самой фразе, без «Подробнее»", async () => {
+  await changeLocale("en");
+  try {
+    await renderWithApp(<Refusal said="not_updated" reason="Claude Code keeps the old one." />);
+    const said = "The plugin did not update: Claude Code keeps the old one.";
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  } finally {
+    await changeLocale("ru");
+  }
 });
 
 test("мастер: один «Принять» на все программы, затем итог; без доступа из облака шага нет", async () => {
@@ -926,6 +1000,31 @@ const chatRow = (over: Partial<ConnectionRow> = {}): ConnectionRow => ({
   ...over,
 });
 
+/** A program of this computer whose plugin is older than amemo. */
+const agentRow = (over: Partial<ConnectionRow>) =>
+  chatRow({
+    id: "claude-code",
+    name: "Claude Code",
+    kind: "agent",
+    state: "old_version",
+    plugin_version: "0.1.0a11",
+    plugin_api: 1,
+    ...over,
+  });
+
+/** Codex that calls amemo, but a part of amemo is missing in its settings. */
+const halfCodex = () =>
+  agentRow({
+    id: "codex",
+    name: "Codex",
+    state: "never_called",
+    way: "command",
+    detail: "MCP, hooks (2); missing: AGENTS.md block — rerun amemo install codex",
+    plugin_version: null,
+    plugin_api: null,
+    actions: ["fix", "check", "disconnect"],
+  });
+
 test("строка облачного чата при открытом доступе: «Доступ открыт»", async () => {
   resetConnections({ programs: [chatRow()] });
   server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
@@ -940,7 +1039,7 @@ test("строки облачных чатов: что чат может; без
     programs: [
       chatRow(),
       chatRow({ id: "claude-web", name: "Claude (claude.ai)", state: "connected", write: true }),
-      chatRow({ id: "alice", name: "Алиса AI", state: "connected", write: false }),
+      chatRow({ id: "other", name: "Чат", state: "connected", write: false }),
     ],
   });
   server.use(
@@ -959,7 +1058,7 @@ test("строки облачных чатов: что чат может; без
   const list = await screen.findByRole("list", { name: "Облачные чаты" });
   const row = (name: string) => within(list).getByText(name).closest("li") as HTMLElement;
   expect(within(row("Claude (claude.ai)")).getByText("Подключено: читает и пишет.")).toBeInTheDocument();
-  expect(within(row("Алиса AI")).getByText("Подключено: только читает.")).toBeInTheDocument();
+  expect(within(row("Чат")).getByText("Подключено: только читает.")).toBeInTheDocument();
   // only the chat without an access offers to connect it
   const go = within(list).getByRole("button", { name: "Подключить чат" });
   expect(row("ChatGPT")).toContainElement(go);

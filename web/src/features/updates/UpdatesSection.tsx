@@ -4,9 +4,11 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { desktop, updateNow } from "../../ui/desktop";
+import { Fold } from "../../ui/Fold";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Row, Switch } from "../settings/Row";
 import { canInstall, readMessage, useUpdateActions, useUpdates } from "./updates";
+import "./i18n/load";
 import "./updates.css";
 
 function ServiceDetails({ message }: { message: string }) {
@@ -76,12 +78,7 @@ export function UpdatesSection() {
             )}
           </p>
           {app && !stuck && s.state === "available" && write && (
-            <Button
-              className="pillbtn"
-              isPending={appUpdate.isPending}
-              isDisabled={appUpdate.isSuccess && !!appUpdate.data}
-              onPress={() => appUpdate.mutate()}
-            >
+            <Button className="pillbtn" isPending={appUpdate.isPending} onPress={() => appUpdate.mutate()}>
               {t("updates.install")}
             </Button>
           )}
@@ -120,15 +117,28 @@ export function UpdatesSection() {
           )}
         </div>
       )}
-      {appUpdate.isSuccess && (
+      {/* the app closes before its installer starts, so this is what the person reads until then */}
+      {(appUpdate.isPending || appUpdate.data) && (
         <p className="muted" role="status">
-          {appUpdate.data ? t("updates.app_restarting") : t("updates.msg.none")}
+          {t("updates.app_restarting")}
+        </p>
+      )}
+      {/* the service saw the release, the app's own list has none: not «Обновлений нет», which denies it */}
+      {appUpdate.isSuccess && !appUpdate.data && s.latest && (
+        <p className="muted" role="status">
+          {t("updates.app_none")}
         </p>
       )}
       {appUpdate.isError && (
-        <p className="fielderr" role="alert">
-          {t("updates.app_failed", { reason: String(appUpdate.error) })}
-        </p>
+        <>
+          <p className="fielderr" role="alert">
+            {t("updates.state_failed")}
+          </p>
+          {/* the app's reason: one language for everybody, with addresses in it */}
+          <Fold className="upd__raw" level={4} summary={t("team.details")}>
+            <span>{String(appUpdate.error)}</span>
+          </Fold>
+        </>
       )}
       {msg.known.map((m) => (
         <p key={m.key} className="muted">

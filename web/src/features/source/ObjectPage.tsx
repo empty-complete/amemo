@@ -14,6 +14,7 @@ import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
+import { useKindVocab } from "../crystals/kindVocab";
 import { FileBlock } from "../documents/FileBlock";
 import { fileVersion } from "../documents/fileVersion";
 import { Highlights } from "../documents/Highlights";
@@ -21,7 +22,7 @@ import { useLook } from "../documents/useLook";
 import { Body } from "../record/Body";
 import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
-import { recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordList";
 import { FileState } from "./FileState";
 import { MarkdownView, SlidesView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
@@ -128,6 +129,7 @@ function ObjectView_({ o }: { o: Obj }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const session = useQuery(q.session());
+  const kinds = useKindVocab();
   const own = !!session.data?.owner && !session.data?.role;
   const { copy, message } = useCopy(t("record.copy_failed"));
   const navigate = useNavigate();
@@ -305,7 +307,9 @@ function ObjectView_({ o }: { o: Obj }) {
               {cited.map((c) => (
                 <li key={`${c.record.ref}-${JSON.stringify(c.selectors)}`}>
                   <Link {...recordPath(c.record.ref)} className="cite">
-                    {c.record.kind && <KindChip kind={c.record.kind} />}
+                    {c.record.kind && (
+                      <KindChip kind={c.record.kind} label={kindLabel(kinds.data, c.record.kind, lang)} />
+                    )}
                     <span className="cite__main">
                       <span>{c.record.label}</span>
                       <span className="muted">

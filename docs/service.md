@@ -274,7 +274,7 @@ names `amemo/<version>` and carries no e-mail.
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
 
-Zotero is asked at `localhost:23119` only while Settings → Zotero is on. A server that this amemo asks without a
+Zotero is asked at `127.0.0.1:23119` only while Settings → Zotero is on. A server that this amemo asks without a
 connection must be `https` with a public address; `AMEMO_OUTSIDE_PRIVATE` (key `outside_private`) names the servers in
 a private network that are allowed anyway ([team-server.md](team-server.md)).
 

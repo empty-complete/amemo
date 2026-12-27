@@ -3,7 +3,7 @@
 // ничего не делается без нажатия. Шаги: (а) подключить найденные программы одним «Принять»; (б) доступ облачным
 // чатам — только если служба его умеет (GET /cloud-access не 404); (в) итог: что подключено и что осталось.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -24,6 +24,7 @@ import { ProfileConsent } from "../keeper/ProfileConsent";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import {
   type ConnectionResult,
+  type ConnectionRow,
   cloudStep,
   markOf,
   toConnect,
@@ -36,7 +37,9 @@ import {
   useConnections,
   useRowsFollowCloud,
 } from "./connections";
+import { Refusal } from "./Outcome";
 import "../cloud/i18n/load";
+import "./i18n/load";
 import "../write/write.css";
 import "./connections.css";
 // the team builder at the last step shows Catalyst refusals (team_changed, remote_refused) by their texts
@@ -44,6 +47,14 @@ import "../chat/dialogue-i18n/CatalystTexts";
 
 type Step = "connect" | "cloud" | "done";
 type Answer = "accepted" | "skipped";
+
+/** What «Принять» does with a found program: its settings are fixed, its old plugin is updated, or it is connected. */
+const willBe = (p: ConnectionRow) =>
+  p.actions.includes("update_plugin")
+    ? "will_update"
+    : p.actions.includes("fix")
+      ? "will_fix"
+      : "will_connect";
 
 export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -74,6 +85,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const [opened, setOpened] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [results, setResults] = useState<ConnectionResult[]>([]);
+  /** Programs whose plugin was old at «Принять»: their failure is about the update. */
+  const [old, setOld] = useState<string[]>([]);
   const current = step ?? first;
 
   const next = (from: Step, answer: Answer) => {
@@ -81,6 +94,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     setStep(from === "connect" && hasCloud ? "cloud" : "done");
   };
   const acceptConnect = () => {
+    setOld(programs.filter((p) => p.actions.includes("update_plugin")).map((p) => p.id));
     act.connect.mutate("all", {
       onSuccess: (done) => {
         setResults(done.results);
@@ -129,6 +143,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const left = results.filter((r) => r.ok && r.left);
   const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
+  const nameOf = (id: string) => list.data?.programs.find((p) => p.id === id)?.name ?? id;
   // access for cloud chats is on (opened here or before): the summary says so, never «nothing was changed»
   const cloudOpened = !!s?.enabled;
   const claude = list.data?.programs.find((p) => p.id === "claude-web");
@@ -154,11 +169,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                       <span>{p.name}</span>
                       {will ? (
                         <span className="connwiz__note connwiz__will">
-                          {t(
-                            p.state === "broken"
-                              ? "connections.wizard.will_fix"
-                              : "connections.wizard.will_connect",
-                          )}
+                          {t(`connections.wizard.${willBe(p)}`)}
                         </span>
                       ) : ready ? (
                         <span className="connwiz__note muted">
@@ -364,7 +375,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   {connected.map((r) => (
                     <li key={r.program} className="connwiz__mark">
                       <Icon name="check" size={13} />
-                      {list.data?.programs.find((p) => p.id === r.program)?.name ?? r.program}
+                      {nameOf(r.program)}
                     </li>
                   ))}
                 </ul>
@@ -373,10 +384,16 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                 <p>{t("connections.wizard.done_cloud")}</p>
               )}
               {left.map((r) => (
-                <p key={r.program} className="conn__problem">
-                  <Icon name="info" size={13} />
-                  <span>{t(`connections.left.${r.left}`)}</span>
-                </p>
+                <Fragment key={r.program}>
+                  <p className="conn__problem">
+                    <Icon name="info" size={13} />
+                    <span>{t(`connections.left.${r.left}`)}</span>
+                  </p>
+                  {/* the plugin file the person uploads: where it lies */}
+                  {r.left === "upload_plugin" && r.notes[0] && (
+                    <p className="conn__detail muted">{r.notes[0]}</p>
+                  )}
+                </Fragment>
               ))}
               {results
                 .filter((r) => r.left === "decide" && r.program === "claude-desktop")
@@ -393,10 +410,13 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                 </p>
               ))}
               {failed.map((r) => (
-                <p key={r.program} className="conn__error">
-                  {list.data?.programs.find((p) => p.id === r.program)?.name ?? r.program}:{" "}
-                  {t("connections.failed", { detail: r.error ?? "" })}
-                </p>
+                <Fragment key={r.program}>
+                  <p className="conn__error">{nameOf(r.program)}</p>
+                  <Refusal
+                    said={old.includes(r.program) ? "not_updated" : "not_connected"}
+                    reason={r.error}
+                  />
+                </Fragment>
               ))}
               {chat.error && (
                 <p className="conn__error" role="alert">

@@ -1,0 +1,22 @@
+{
+  "connections": {
+    "updated": "Плагин обновлён.",
+    "newest": "Плагин уже новый.",
+    "not_updated": "Плагин не обновился{{why}}.",
+    "not_connected": "Не подключилась{{why}}.",
+    "not_disconnected": "Не отключилась{{why}}.",
+    "check_failed": "Ошибка{{why}}.",
+    "parts": "Настройки amemo здесь неполные или старые.",
+    "way": {
+      "manual": "Вручную"
+    },
+    "problem": {
+      "desktop_and_app": "Claude подключён дважды. Отключите Desktop или удалите плагин: Customize → Plugins.",
+      "old_account": "Удалите его в Claude: Customize → Plugins.",
+      "several_code": "В Claude Code несколько плагинов amemo. Удалите лишний: /plugin."
+    },
+    "wizard": {
+      "will_update": "плагин будет обновлён"
+    }
+  }
+}

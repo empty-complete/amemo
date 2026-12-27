@@ -11,9 +11,10 @@ import { FileLink } from "../../ui/FileLink";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { RegionState } from "../../ui/RegionState";
+import { useKindVocab } from "../crystals/kindVocab";
 import { LinkEvidence } from "../linkreview/LinkEvidence";
 import { WithdrawLink, WithdrawnLinks } from "../linkreview/OwnerActions";
-import { recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordList";
 import { fileType, placeText, VerdictText } from "../source/SourcePanel";
 
 type Source = components["schemas"]["SourceView"];
@@ -175,8 +176,9 @@ function Lazy({ title, children }: { title: string; children: (open: boolean) =>
 }
 
 function SimilarList({ recordRef }: { recordRef: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const s = useQuery(q.similar(recordRef));
+  const kinds = useKindVocab();
   if (s.isPending) return <RegionState state="loading" />;
   if (s.isError) return <RegionState state="error" message={errorText(s.error, t("region.offline"))} />;
   const items = s.data.items.filter((i) => i.ref !== recordRef);
@@ -186,7 +188,7 @@ function SimilarList({ recordRef }: { recordRef: string }) {
       {items.map((i) => (
         <li key={i.ref}>
           <Link {...recordPath(i.ref)}>
-            {i.kind && <KindChip kind={i.kind} />}
+            {i.kind && <KindChip kind={i.kind} label={kindLabel(kinds.data, i.kind, i18n.language)} />}
             <span>{i.label ?? i.snippet}</span>
           </Link>
         </li>

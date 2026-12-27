@@ -8,13 +8,14 @@ at once, then reads in the background as the work «zotero» (doc_job), answered
 
 Zotero is off by default and every request to it comes from a press or from the open section with the switch on:
 nothing at start, nothing on a schedule. The calls go from the service only, never from the page (Zotero drops a
-request with Origin). A person's actions of their own amemo (session.person_only); on a team server these routes are
-off (access.OWN).
+request with Origin), and the section holds no connection of the database while it waits for Zotero (_ask). A
+person's actions of their own amemo (session.person_only); on a team server these routes are off (access.OWN).
 """
 from __future__ import annotations
 
 import threading
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -64,19 +65,22 @@ def _guard(operation):
     return run
 
 
+async def _ask(operation):
+    """operation(base=…) asks Zotero in the thread pool without a connection of the database: Zotero may be silent for
+    seconds, and the pool is small — a few such waits would stop every page of amemo, the switch itself too."""
+    return await run_in_threadpool(_guard(lambda _conn: operation(**_base())), None)
+
+
 async def get_zotero(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     from ..zotero import read
 
-    check = request.query_params.get("check") == "1"
-
-    def operation(conn):
-        out = read.settings(conn)
-        # the line of 9.1 only when the page asks (the section is open) and the switch is on: switched off, amemo
-        # sends Zotero nothing
-        out["zotero"] = read.connect(**_base()) if out["enabled"] and check else None
-        return out
-    return JSONResponse(await _call(request, _guard(operation)))
+    out = await _call(request, read.settings)
+    # the line of 9.1 only when the page asks (the section is open) and the switch is on: switched off, amemo sends
+    # Zotero nothing
+    asked = out["enabled"] and request.query_params.get("check") == "1"
+    out["zotero"] = await _ask(read.connect) if asked else None
+    return JSONResponse(out)
 
 
 async def put_zotero(request: Request) -> JSONResponse:
@@ -103,8 +107,8 @@ async def pick(request: Request) -> JSONResponse:
 async def get_collections(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     from ..zotero import read
-    return JSONResponse(await _call(request, _guard(lambda conn: {
-        "collections": read.collections(conn, **_base()), "groups": read.groups(conn, **_base())})))
+    await _call(request, _guard(read.require_on))
+    return JSONResponse(await _ask(lambda **at: {"collections": read.collections(**at), "groups": read.groups(**at)}))
 
 
 async def read_now(request: Request) -> JSONResponse:
@@ -113,7 +117,9 @@ async def read_now(request: Request) -> JSONResponse:
     state = request.app.state
     agent, store, docs, pool = request.state.agent, state.store, state.settings.docs, state.pool
     base = _base()
-    job = await _call(request, _guard(lambda conn: read.start(conn, agent=agent, **base)))
+    await _call(request, _guard(read.ready))
+    await _ask(read.reach)
+    job = await _call(request, _guard(lambda conn: read.start(conn, agent=agent)))
 
     def work():
         try:

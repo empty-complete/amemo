@@ -161,10 +161,9 @@ def _account(p: Provider, env) -> dict:
             return {"state": "signed_out", "label": None, **({"note": note} if note else {})}
         if data.get("authMethod") in ("api_key", "api_key_helper"):
             return {"state": "api_key", "label": None}
+        # subscriptionType is not read: no documented field tells the plans apart, and a wrong name is worse than none
         label = data.get("email") or data.get("orgName")
-        plan = data.get("subscriptionType")
-        return {"state": "signed_in", "label": label if isinstance(label, str) else None,
-                "plan": plan if isinstance(plan, str) and plan else None}
+        return {"state": "signed_in", "label": label if isinstance(label, str) else None}
     if p.client == "codex":
         code, _, text = _probe(p, ["login", "status"], env)
         if code == 0 and "Logged in using ChatGPT" in text:

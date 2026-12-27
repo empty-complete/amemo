@@ -27,7 +27,9 @@ import {
   useConnectionActions,
   useConnections,
 } from "./connections";
+import { Outcome, Refusal } from "./Outcome";
 import { openWizard } from "./wizardStore";
+import "./i18n/load";
 import "../write/write.css";
 import "./connections.css";
 
@@ -43,23 +45,33 @@ const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "q
 };
 
 function statePhrase(row: ConnectionRow, t: (k: string) => string): string {
-  if (row.state === "unavailable") return t(`connections.reason.${row.reason ?? "no_mcp"}`);
+  if (row.state === "unavailable" && row.reason) return t(`connections.reason.${row.reason}`);
   // cloud access is open: the chat connects on its own side, by the block above the rows
   if (row.kind === "cloud" && row.state === "not_connected") return t("connections.cloud_ready");
   if (row.kind === "cloud" && row.state === "connected")
     return t(row.write ? "connections.cloud_writes" : "connections.cloud_reads");
+  // «Обновите его» only where amemo can: the plugin of a Claude account is the person's
+  if (row.state === "old_version" && !row.actions.includes("update_plugin"))
+    return t("connections.check.old_version");
   return t(`connections.state.${row.state}`);
 }
+
+/** Two plugins of Claude Code go away in Claude Code, those of the account in the account. */
+const problemKey = (id: string, problem: ConnectionRow["problems"][number]) =>
+  id === "claude-code" && problem === "several_plugins"
+    ? "connections.problem.several_code"
+    : `connections.problem.${problem}`;
 
 function ProgramRow({
   row,
   checked,
-  result,
+  all,
   onChat,
 }: {
   row: ConnectionRow;
   checked?: ConnectionCheck;
-  result?: ConnectionResult;
+  /** The answer of «Подключить всё» about this row, whether its plugin was old then, and when it was pressed. */
+  all?: { result: ConnectionResult; update: boolean; at: number };
   /** «Подключить чат» of a cloud chat: go to the block that connects it. */
   onChat?: (id: string) => void;
 }) {
@@ -69,21 +81,35 @@ function ProgramRow({
   const open = row.kind === "cloud" && row.state === "not_connected";
   const [icon, tone]: (typeof LOOK)[ConnectionRow["state"]] = open ? ["check", "quiet"] : LOOK[row.state];
   const action = row.kind === "agent" && row.installed ? mainAction(row) : null;
+  // «Исправить» on a program that works: a part of amemo is missing or from another version
+  const parts = row.actions.includes("fix") && row.state !== "broken" && !row.problems.length;
   const busy =
     (act.connect.isPending && act.connect.variables === row.id) ||
     (act.check.isPending && act.check.variables === row.id);
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [update, setUpdate] = useState(false);
   const left = act.disconnect.data?.results.find((r) => r.program === row.id);
   const run = () => {
     if (!action) return;
     if (action === "check") act.check.mutate(row.id);
     else if (row.conflict)
       setConfirm(true); // the person's own entry: show both texts before replacing it
-    else act.connect.mutate(row.id);
+    else {
+      setUpdate(action === "update_plugin");
+      act.connect.mutate(row.id);
+    }
   };
   const check = checked ?? (act.check.data?.program === row.id ? act.check.data : undefined);
-  const done = result ?? act.connect.data?.results.find((r) => r.program === row.id);
+  const press = act.replace.submittedAt > act.connect.submittedAt ? act.replace : act.connect;
+  const own = press.data?.results.find((r) => r.program === row.id);
+  // the later press answers: the one of this row or «Подключить всё»
+  const mine = own && press.submittedAt > (all?.at ?? 0) ? { result: own, update } : all;
+  const done = mine?.result;
+  // the last press did not reach the service or was refused: said in the row it was pressed in
+  const refused = [act.connect, act.check, act.disconnect, act.replace].reduce((a, b) =>
+    b.submittedAt > a.submittedAt ? b : a,
+  ).error;
   return (
     <li className="conn__row" data-state={row.state}>
       <ProviderMark id={markOf(row.id)} size={32} />
@@ -113,10 +139,16 @@ function ProgramRow({
         {row.problems.map((p) => (
           <p key={p} className="conn__problem" role="note">
             <Icon name="warn" size={13} />
-            <span>{t(`connections.problem.${p}`)}</span>
+            <span>{t(problemKey(row.id, p))}</span>
           </p>
         ))}
-        {row.state === "broken" &&
+        {parts && (
+          <p className="conn__problem" role="note">
+            <Icon name="warn" size={13} />
+            <span>{t("connections.parts")}</span>
+          </p>
+        )}
+        {(parts || row.state === "broken") &&
           row.detail &&
           (readable(row.detail) ? (
             <p className="conn__detail muted">{row.detail}</p>
@@ -124,7 +156,10 @@ function ProgramRow({
             <RawDetails text={row.detail} />
           ))}
         {row.state === "manual_entry" && row.paste && <PasteEntry text={row.paste} />}
-        {action === "plugin_zip" && <p className="conn__meta muted">{t("connections.upload_self")}</p>}
+        {/* once the file is made, the answer below says the same with its place */}
+        {action === "plugin_zip" && done?.left !== "upload_plugin" && (
+          <p className="conn__meta muted">{t("connections.upload_self")}</p>
+        )}
         {row.actions.includes("switch_plugin") && (
           <div className="conn__switch">
             <p className="conn__meta muted">{t("connections.switch_note")}</p>
@@ -132,31 +167,35 @@ function ProgramRow({
               size="sm"
               variant="ghost"
               isPending={act.connect.isPending && act.connect.variables === row.id}
-              onPress={() => act.connect.mutate(row.id)}
+              onPress={() => {
+                setUpdate(false);
+                act.connect.mutate(row.id);
+              }}
             >
               {t("connections.action.switch_plugin")}
             </Button>
           </div>
         )}
-        {check && (
-          <p className="conn__check" role="status" data-ok={check.ok}>
-            {t(`connections.check.${check.reason}`, { detail: check.detail ?? "" })}
-          </p>
-        )}
-        {left && (
-          <p className="conn__check" role="status" data-ok={left.ok}>
-            {left.ok
-              ? t("connections.disconnect.done")
-              : t("connections.failed", { detail: left.error ?? "" })}
-          </p>
-        )}
-        {done && (
-          <p className="conn__check" role="status" data-ok={done.ok}>
-            {done.ok
-              ? done.left
-                ? t(`connections.left.${done.left}`)
-                : t(done.changed ? "connections.done" : "connections.already")
-              : t("connections.failed", { detail: done.error ?? "" })}
+        {check &&
+          (check.reason === "failed" ? (
+            <Refusal said="check_failed" reason={check.detail} />
+          ) : (
+            <p className="conn__check" role="status" data-ok={check.ok}>
+              {t(`connections.check.${check.reason}`)}
+            </p>
+          ))}
+        {left &&
+          (left.ok ? (
+            <p className="conn__check" role="status" data-ok>
+              {t("connections.disconnect.done")}
+            </p>
+          ) : (
+            <Refusal said="not_disconnected" reason={left.error} />
+          ))}
+        {mine && <Outcome done={mine.result} update={mine.update} />}
+        {refused && (
+          <p className="conn__error" role="alert">
+            {errorText(refused, t("region.offline"))}
           </p>
         )}
       </div>
@@ -328,6 +367,8 @@ export function ConnectionsSection() {
   const list = useConnections();
   const act = useConnectionActions();
   const [folded, setFolded] = useState(true);
+  /** Rows whose plugin was old when «Подключить всё» was pressed. */
+  const [old, setOld] = useState<string[]>([]);
   // opened from the status-bar cloud icon: the block «Облачные чаты» is at the end of a long list — show it once
   const target = useSettingsWindow();
   const scrolled = useRef(false);
@@ -358,17 +399,21 @@ export function ConnectionsSection() {
   const found = rows.filter((r) => r.kind === "agent" && r.installed);
   const missing = rows.filter((r) => r.kind === "agent" && !r.installed);
   const cloud = rows.filter((r) => r.kind === "cloud");
-  const results = act.connect.variables === "all" ? act.connect.data?.results : undefined;
+  const connectAll = () => {
+    setOld(rows.filter((r) => r.actions.includes("update_plugin")).map((r) => r.id));
+    act.connect.mutate("all");
+  };
+  const answerOf = (id: string) => {
+    const result = act.connect.data?.results.find((r) => r.program === id);
+    return result && { result, update: old.includes(id), at: act.connect.submittedAt };
+  };
   return (
     <div className="conn">
       <CloudAsks />
       <div className="conn__top">
         {/* nothing to connect — no primary button that would do nothing */}
         {toConnect(rows).length > 0 && (
-          <Button
-            isPending={act.connect.isPending && act.connect.variables === "all"}
-            onPress={() => act.connect.mutate("all")}
-          >
+          <Button isPending={act.connect.isPending && act.connect.variables === "all"} onPress={connectAll}>
             <Icon name="link" />
             {t("connections.connect_all")}
           </Button>
@@ -390,7 +435,7 @@ export function ConnectionsSection() {
       )}
       <ul className="conn__list" aria-label={t("connections.found")}>
         {found.map((r) => (
-          <ProgramRow key={r.id} row={r} result={results?.find((x) => x.program === r.id)} />
+          <ProgramRow key={r.id} row={r} all={answerOf(r.id)} />
         ))}
         {!found.length && <li className="muted">{t("connections.none_found")}</li>}
       </ul>

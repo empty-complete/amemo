@@ -1,0 +1,22 @@
+{
+  "connections": {
+    "updated": "Plugin updated.",
+    "newest": "The plugin is up to date.",
+    "not_updated": "The plugin did not update{{why}}.",
+    "not_connected": "Did not connect{{why}}.",
+    "not_disconnected": "Did not disconnect{{why}}.",
+    "check_failed": "Error{{why}}.",
+    "parts": "The amemo settings here are incomplete or old.",
+    "way": {
+      "manual": "By hand"
+    },
+    "problem": {
+      "desktop_and_app": "Claude is connected twice. Disconnect Desktop or remove the plugin: Customize → Plugins.",
+      "old_account": "Remove it in Claude: Customize → Plugins.",
+      "several_code": "Claude Code has several amemo plugins. Remove the extra one: /plugin."
+    },
+    "wizard": {
+      "will_update": "the plugin will be updated"
+    }
+  }
+}

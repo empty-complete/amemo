@@ -41,7 +41,10 @@ test("источник-таблица: свойства, превью листа
   expect(cited).toHaveLength(12);
   expect(cited[0]).toHaveTextContent("99");
   expect(screen.getByText(/B4:C9 цитирует «В-2 завышает влажность при обмерзании»/)).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Ссылаются на этот файл" })).toHaveTextContent("лист В-2, B4:C9");
+  const citing = screen.getByRole("region", { name: "Ссылаются на этот файл" });
+  expect(citing).toHaveTextContent("лист В-2, B4:C9");
+  // the kind in words, not its code
+  expect(await within(citing).findByText("Урок")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Не разобрано" })).toHaveTextContent("Т-1");
 });
 

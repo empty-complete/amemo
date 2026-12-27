@@ -21,6 +21,7 @@ import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
 import { useKindVocab } from "../crystals/kindVocab";
 import "../documents/i18n/load";
+import "./i18n/load";
 import { bundleWarnings } from "./warnings";
 
 type Status = components["schemas"]["Status"];
@@ -142,7 +143,8 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
                 project: project || null,
                 kinds: kindSel,
                 statuses: anthology ? ["verified"] : statuses,
-                since: since ? new Date(since).toISOString() : null,
+                // the person means the day here, not in UTC
+                since: since ? new Date(`${since}T00:00:00`).toISOString() : null,
               },
           with_files: withFiles,
           // антология пакеты не копирует (служба отвечает 400): у получателя нужны те же пакеты
@@ -267,6 +269,12 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
                 {t(`status.${s}`)}
               </Check>
             ))}
+            {/* no status ticked is no filter for the service: say what goes in */}
+            {!anthology && !statuses.length && (
+              <span className="muted" role="status">
+                {t("bundles.any_status")}
+              </span>
+            )}
           </fieldset>
           <label className="fl">
             {t("bundles.since")}

@@ -14,7 +14,7 @@ import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../
 import { aboutApi } from "../../api/queries/team";
 import type { TeamInvitesApi } from "../../api/queries/teamInvites";
 import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSection";
-import { formatDate } from "../../ui/format";
+import { dayText, formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
@@ -216,7 +216,7 @@ function Members({
       setNewOwner(
         t("about.new_owner", {
           name: m.name ?? m.agent,
-          date: new Date().toLocaleDateString(i18n.language, { day: "numeric", month: "long" }),
+          date: dayText(new Date(), i18n.language),
         }),
       );
     } catch (e) {

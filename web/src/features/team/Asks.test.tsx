@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import common from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
+import { dayOf } from "../../test/day";
 import { renderWithApp } from "../../test/render";
 import { chooseValue } from "../../test/select";
 import { AskForm, MyAsks, TeamAsks } from "./Asks";
@@ -14,6 +15,7 @@ import ru from "./i18n/ru.json";
 const A = ru.team.ask;
 const S = ru.team.asks;
 const LINK = "https://team.example.org/about#abc";
+const REMOVED = dayOf("2026-12-03T10:00:00Z");
 const asked = (id: string, state: string) => ({
   id,
   url: "https://team.example.org",
@@ -229,8 +231,8 @@ test("a refused join of a known id: «по приглашению от …», «
   connectTeam({ role: "admin" });
   await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
   expect(await screen.findByText("Называет себя автором 128 записей")).toBeInTheDocument();
-  expect(screen.getAllByText("по приглашению от 21 декабря")).toHaveLength(2);
-  expect(screen.getByText("Называет себя: Ольга · доступ закрыт 3 декабря")).toBeInTheDocument();
+  expect(screen.getAllByText(`по приглашению от ${dayOf("2026-12-21T10:00:00Z")}`)).toHaveLength(2);
+  expect(screen.getByText(`Называет себя: Ольга · доступ закрыт ${REMOVED}`)).toBeInTheDocument();
   // no «Принять» and no role for a known id: only the separate answers
   expect(screen.queryByRole("button", { name: S.accept })).not.toBeInTheDocument();
   // the first press sends nothing: a window shows the full id to check by voice, and only its button answers
@@ -295,7 +297,7 @@ test("a signed request: «Анна · автор 128 записей» is accepte
   connectTeam({ role: "admin" });
   await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
   const author = (await screen.findByText("Анна · автор 128 записей")).closest("li") as HTMLElement;
-  const removed = screen.getByText("Ольга · доступ закрыт 3 декабря").closest("li") as HTMLElement;
+  const removed = screen.getByText(`Ольга · доступ закрыт ${REMOVED}`).closest("li") as HTMLElement;
   expect(within(author).queryByText(/Называет себя/)).not.toBeInTheDocument();
   // the signature proves the uid, not the name typed beside it
   expect(within(removed).getByText("Называет себя: Анна")).toBeInTheDocument();
@@ -310,7 +312,7 @@ test("a signed request: «Анна · автор 128 записей» is accepte
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   await user.click(within(removed).getByRole("button", { name: S.readmit }));
   const dialog = await screen.findByRole("alertdialog");
-  expect(within(dialog).getByText("Ольга · доступ закрыт 3 декабря · читатель")).toBeInTheDocument();
+  expect(within(dialog).getByText(`Ольга · доступ закрыт ${REMOVED} · читатель`)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: S.readmit }));
   await waitFor(() => expect(answered).toHaveLength(2));
   expect(answered[1]).toEqual([

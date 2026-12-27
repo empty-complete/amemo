@@ -126,12 +126,12 @@ switches off every key and every sign-in; make a key again from the same row.
 | OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
 | Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
-| ChatGPT, claude.ai chat, Alice AI | a public address: Settings → Connections → Cloud chats |
+| ChatGPT, claude.ai chat | a public address: Settings → Connections → Cloud chats |
 | Any other app | an access key: Settings → Apps → Another app |
-| Kimi, GigaChat | cannot connect: the chat does not add your own MCP servers |
 
-**Connect all** connects the programs found. Claude Desktop and the Claude app are one program, so for it the button
-only makes the plugin file. The **Check** button or `amemo connect codex --check` makes a real call.
+**Connect all** connects the programs found and puts back the parts of amemo that are missing or old in their
+settings. An amemo entry you wrote yourself stays. Claude Desktop and the Claude app are one program, so for it the
+button only makes the plugin file. The **Check** button or `amemo connect codex --check` makes a real call.
 
 **Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code) call
 `127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same computer
@@ -162,9 +162,11 @@ computers, and an old plugin keeps working with a new amemo.
   `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
   removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. The
   amemo app for Windows does this by itself.
-- **Updates and removal.** Moving amemo does not need a new plugin. If Connections says "The plugin is old. Update
-  it.", press **Make the plugin file** (or run `amemo install cowork`) and upload the new file.
-  `amemo uninstall cowork` deletes only the zip; remove the plugin itself in **Customize → Plugins**.
+- **Updates and removal.** Moving amemo does not need a new plugin. If Connections says that the plugin in your Claude
+  account is old, delete it in **Customize → Plugins**: amemo cannot change your account, and a new file beside the old
+  one makes two plugins. Then press **Make the plugin file** (or run `amemo install cowork`) and upload it.
+  `amemo uninstall cowork` deletes only the zip. An old copy of the account does not disturb Claude Code when
+  `amemo@amemo` is there: Claude Code does not load it. **Update the plugin** updates `amemo@amemo`.
 
 ## Direct installation
 

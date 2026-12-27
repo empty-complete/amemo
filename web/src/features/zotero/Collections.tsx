@@ -1,7 +1,7 @@
 // «Коллекции» and «Группы» of the Zotero section (literature design 9.2): the whole library or ticked collections, and
 // one tick for each group library, read whole: other people's data comes only by that tick. The lists are asked from
 // Zotero by the service only while the section is open and the switch is on. What is ticked and no longer in Zotero
-// stays in the list by its key, so that the tick can be removed. «Заметки и выделения» (lit-36): «Прочитать» also
+// stays in the list by its key, so that the tick can be removed. «Выделения из PDF» (lit-36): «Прочитать» also
 // takes the highlights of the attachments.
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";

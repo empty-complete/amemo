@@ -1567,11 +1567,14 @@ amemo, и отдаёт строки списка с разметкой. Архи
 
 ### 9.1. Подключение
 
-В настройках переключатель «Zotero» выключен. Включили — amemo спрашивает `http://localhost:23119/api/`.
+В настройках переключатель «Zotero» выключен. Включили — переключатель отвечает сразу, а amemo спрашивает
+`http://127.0.0.1:23119/api/`: Zotero слушает только этот адрес, `localhost` в Windows сначала пробует `::1`. Пока ответа
+нет, стоит «Ищем Zotero…»; закрытый и молчащий Zotero спрашивается снова сам, раз в пять секунд, пока раздел открыт.
+Соединения с базой служба на это время не держит, ждёт не дольше трёх секунд.
 
 | Ответ | Что видит человек | Что делает amemo |
 |---|---|---|
-| соединения нет | «Zotero закрыт.» | ничего |
+| соединения нет | «Откройте Zotero.» | ничего |
 | соединение есть, ответ оборвался | «Zotero не ответил.» | ничего; закрытым Zotero не считает |
 | 403 | «Включите доступ в Zotero.» и строка «Zotero откроет библиотеку всем программам этого компьютера.» | ничего |
 | нет `Zotero-API-Version: 3` | «Эта версия Zotero не поддержана.» | ничего не читает |
@@ -1589,7 +1592,7 @@ Zotero из WSL достижим в зеркальном режиме сети �
 
 ### 9.2. Чтение
 
-- Человек отмечает коллекции или «Вся библиотека». «Заметки и выделения» — отдельная галочка, одна на все
+- Человек отмечает коллекции или «Вся библиотека». «Выделения из PDF» — отдельная галочка, одна на все
   библиотеки.
 - **«Группы».** Групповая библиотека — отдельная галочка с именем группы, снятая заранее: в ней чужие данные.
   Отмеченная читается целиком, выбора коллекций внутри нет. К неотмеченной amemo не шлёт ни одного запроса; карточки
@@ -1703,7 +1706,7 @@ Zotero из WSL достижим в зеркальном режиме сети �
 
 - **Из PDF** amemo читает их PyMuPDF (`Page.annots`, `Annot.type`, `Annot.vertices`, `Page.get_textbox`). Эта дорога
   работает для любого PDF, с Zotero и без.
-- **Из Zotero** — при галочке «Заметки и выделения», запросом `itemType=annotation`. Живая проверка подтвердила поля:
+- **Из Zotero** — при галочке «Выделения из PDF», запросом `itemType=annotation`. Живая проверка подтвердила поля:
   `annotationType`, `annotationText`, `annotationComment`, `annotationColor`, `annotationPageLabel`,
   `annotationSortIndex`, `annotationPosition`, `annotationAuthorName`, `parentItem`. У всех 14 выделений были текст и
   подпись страницы.
@@ -2323,10 +2326,10 @@ https, с открытым именем узла, без имени пользо
 | Настройки, «Стили» | тихая строка | «Стили проекта CSL, CC BY-SA 3.0» / "Styles by the CSL project, CC BY-SA 3.0" — ссылка на citationstyles.org |
 | «Ещё стили» | поиск и строка до нажатия | «Поиск» / "Search"; «Стиль скачается с GitHub.» / "The style comes from GitHub."; «Скачать» / "Download" |
 | «Ещё стили» | итоги | «Ничего не нашлось.» / "Nothing found."; «Нет связи.» / "No connection."; «Стиль не подошёл.» / "The style did not work." |
-| Настройки, Zotero | переключатель и строки | «Zotero»; «Zotero закрыт.» / "Zotero is closed."; «Включите доступ в Zotero.» / "Allow access in Zotero."; «Zotero откроет библиотеку всем программам этого компьютера.» / "Zotero will open the library to every program on this computer."; «Эта версия Zotero не поддержана.» / "This Zotero version is not supported."; «Недоступен из WSL.» / "Not reachable from WSL."; «Zotero не ответил.» / "Zotero did not answer."; «Обновите Zotero.» / "Update Zotero." |
-| Настройки, Zotero | выбор | «Коллекции» / "Collections"; «Вся библиотека» / "Whole library"; «Группы» / "Groups"; «Заметки и выделения» / "Notes and highlights"; «57: нет в Zotero» / "57: not in Zotero" |
+| Настройки, Zotero | переключатель и строки | «Zotero»; «Ищем Zotero…» / "Looking for Zotero…"; «Откройте Zotero.» / "Open Zotero."; «Включите доступ в Zotero.» / "Allow access in Zotero."; «Zotero откроет библиотеку всем программам этого компьютера.» / "Zotero will open the library to every program on this computer."; «Эта версия Zotero не поддержана.» / "This Zotero version is not supported."; «Недоступен из WSL.» / "Not reachable from WSL."; «Zotero не ответил.» / "Zotero did not answer."; «Обновите Zotero.» / "Update Zotero." |
+| Настройки, Zotero | выбор | «Коллекции» / "Collections"; «Вся библиотека» / "Whole library"; «Группы» / "Groups"; «Выделения из PDF» / "PDF highlights"; «57: нет в Zotero» / "57: not in Zotero" |
 | Настройки, Zotero | кнопки | «Прочитать» / "Read"; «Прочитать файлы» / "Read files"; «Обновить» / "Refresh"; «Отправить» / "Send" |
-| Настройки, Zotero | итоги | «Новых: 12 · Изменено: 3 · Ушло: 2» / "New: 12 · Changed: 3 · Gone: 2"; «Не прочитано: 1» / "Not read: 1"; «Не прочитано.» / "Not read." |
+| Настройки, Zotero | итоги | «Новых: 12 · Изменено: 3 · Ушло: 2» / "New: 12 · Changed: 3 · Gone: 2"; «Не прочитано: 1» / "Not read: 1"; «Без выделений» / "No highlights"; «Не прочитано.» / "Not read." |
 | «Отправить» в Zotero | заголовок и счёт | «Отправить в Zotero» / "Send to Zotero"; «Уже есть: 12» / "Already there: 12"; кнопка «Создать 28» / "Create 28" |
 | «Отправить» в Zotero | выбор «Файлы» / "Files" | «С файлами» / "With files"; «Ссылками» / "As links"; «Без файлов» / "No files" |
 | «Отправить» в Zotero | строки до нажатия | «28 файлов, 140 МБ, лягут в Zotero.» / "28 files, 140 MB, will go into Zotero."; «Zotero может выгрузить их на свой сервер.» / "Zotero may upload them to its server."; «Файлы останутся на месте.» / "Files stay in place."; «Файлы увидят участники группы.» / "Group members will see the files." |

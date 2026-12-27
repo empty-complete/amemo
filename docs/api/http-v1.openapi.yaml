@@ -776,7 +776,7 @@ paths:
     get:
       tags: [maintenance]
       operationId: documentHighlights
-      summary: "The highlights of a card or a file: saved in the PDF itself and, with the box «Заметки и выделения», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server"
+      summary: "The highlights of a card or a file: saved in the PDF itself and, with the box «Выделения из PDF», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server"
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Highlights" } } } }
@@ -1359,7 +1359,7 @@ paths:
                 picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
                 whole: { type: boolean }
                 groups: { type: array, maxItems: 1000, items: { type: string, pattern: "^group:[0-9]+$" }, description: "All the ticked group libraries; a group left out is unticked, its cards stay" }
-                notes: { type: boolean, description: "the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation)" }
+                notes: { type: boolean, description: "the box «Выделения из PDF»: «Прочитать» also takes the highlights of the attachments (itemType=annotation)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -9274,14 +9274,14 @@ components:
         installed: { type: boolean }
         state: { type: string, enum: [connected, not_connected, old_version, never_called, broken, manual_entry, not_installed, unavailable] }
         way: { type: [string, "null"], enum: [plugin, direct, command, address, upload, manual, null] }
-        problems: { type: array, items: { type: string, enum: [several_plugins, plugin_and_direct, two_servers, other_marketplace, desktop_and_app] } }
+        problems: { type: array, items: { type: string, enum: [several_plugins, old_account, plugin_and_direct, two_servers, other_marketplace, desktop_and_app] } }
         detail: { type: [string, "null"] }
         plugin_version: { type: [string, "null"] }
         plugin_api: { type: [integer, "null"] }
         amemo_version: { type: string }
         last_seen: { type: [string, "null"] }
         actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check, disconnect] } }
-        reason: { type: [string, "null"], enum: [needs_cloud, address_wait, no_mcp, null], description: "Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready" }
+        reason: { type: [string, "null"], enum: [needs_cloud, address_wait, null], description: "Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready" }
         paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
         write: { type: [boolean, "null"], description: "A connected cloud chat: true — reads and writes, false — only reads; null for every other row" }
         conflict:
@@ -9384,6 +9384,7 @@ components:
                         attachments: { type: integer }
                         files_known: { type: integer }
                         failed: { type: integer }
+                        notes_failed: { type: boolean, description: "the box «Выделения из PDF» is on and Zotero did not give the highlights; the cards are whole" }
                         complete: { type: boolean }
                         error: { type: string }
                 started_at: { type: string, format: date-time }
@@ -11508,7 +11509,6 @@ components:
           properties:
             state: { type: string, enum: [signed_in, api_key, signed_out, missing, unknown] }
             label: { type: [string, "null"], description: "Account e-mail or organization when the CLI reports it" }
-            plan: { type: [string, "null"], description: "Subscription plan when the CLI reports it (Claude: max, pro, …)" }
             note: { type: string, enum: [settings_key, env_key], description: "With signed_out (Claude): a sign-in exists that the headless turn will not have — settings_key, a key from Claude Code's own settings (env or apiKeyHelper), which the turn does not load; env_key, ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN of the service, which amemo never passes on" }
         accounts: { type: array, items: { $ref: "#/components/schemas/KeeperAccount" }, description: "The system login first, then the API-key accounts the owner added" }
         api_keys: { type: boolean, description: "Whether API-key accounts can be added for this provider" }
