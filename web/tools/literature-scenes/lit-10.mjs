@@ -1,7 +1,7 @@
 // lit-10a. «Хранить копию» beside «Только в файле» on the source panel: every source of the record reads as a file
 // without text (a scan), so the button stands at the first one.
 // lit-10b. «Копии: …» and «Убрать копии» with its count in the settings; the backup with «С файлами» and the notice.
-export default ({ t, open, shot, find }) => ({
+export default ({ t, open, openPlace, shot, find }) => ({
   async "lit10-only-in-file"(page) {
     await page.route(
       // the record alone: a session asked through the test gets no cookie of the person, and the button is hers
@@ -31,24 +31,9 @@ export default ({ t, open, shot, find }) => ({
       (url) => url.pathname.endsWith("/api/v1/documents/copies/preview"),
       (route) => route.fulfill({ json: { will: 180, nowhere: 34, drives: ["C:", "D:"] } }),
     );
-    await open(page, "/ui/records");
-    // on the phone the sections, the profile among them, stand behind «Меню»
-    const menu = page.getByRole("button", { name: /^(Меню|Menu)$/ });
-    if (await menu.isVisible()) await menu.click();
-    await page
-      .getByRole("navigation", { name: t("nav.sections") })
-      .getByRole("button", { name: /(Профиль|Profile)$/ })
-      .click()
-      .catch(() => {});
-    const settings = page.getByRole("dialog");
-    await settings
-      .getByRole("button", { name: t("docset.title"), exact: true })
-      .press("Enter")
-      .catch(() => {});
-    await settings
-      .getByRole("button", { name: t("docs.copies.do.remove") })
-      .click()
-      .catch(() => {});
+    await openPlace(page, "documents");
+    const settings = page.locator(".setwin");
+    await settings.getByRole("button", { name: t("docs.copies.do.remove") }).click();
     await settings
       .getByText(t("docs.copies.will", { count: 180 }))
       .waitFor({ timeout: 5000 })

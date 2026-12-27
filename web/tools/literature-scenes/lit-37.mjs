@@ -16,7 +16,7 @@ const read = {
 /** ui-review's t() gives the text as written: the count goes in here. */
 const fill = (text, count) => text.replace("{{count}}", String(count));
 
-export default ({ t, open, shot }) => ({
+export default ({ t, openPlace, shot }) => ({
   async "lit37-send"(page) {
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/zotero/send/preview"),
@@ -25,7 +25,7 @@ export default ({ t, open, shot }) => ({
           json: { create: 28, there: 12, files: 28, bytes: 146_800_640, linkable: 3, group: false },
         }),
     );
-    await zoteroSection(page, open, () => view({ state: "ready", version: "10.0.11" }, read));
+    await zoteroSection(page, openPlace, () => view({ state: "ready", version: "10.0.11" }, read));
     await page.getByRole("button", { name: t("zotero.do.send"), exact: true }).click();
     const dialog = page.locator(".zsend");
     await dialog.getByText(fill(t("zotero.send.there"), 12), { exact: true }).waitFor();

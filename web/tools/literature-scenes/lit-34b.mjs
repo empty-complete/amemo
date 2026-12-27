@@ -23,9 +23,9 @@ const done = {
   finished_at: "2026-12-26T09:00:04Z",
 };
 
-export default ({ open, shot }) => ({
+export default ({ openPlace, shot }) => ({
   async "lit34b-zotero-result"(page) {
-    await zoteroSection(page, open, () => view({ state: "ready", version: "10.0.11" }, done));
+    await zoteroSection(page, openPlace, () => view({ state: "ready", version: "10.0.11" }, done));
     await page.locator(".zotero__result").waitFor();
     await shot(page, "lit34b-zotero-result");
   },
