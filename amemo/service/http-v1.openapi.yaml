@@ -3385,7 +3385,10 @@ paths:
       tags: [objects]
       operationId: getObjectContent
       summary: Файл версии; поддерживает Range
-      parameters: [{ $ref: "#/components/parameters/ObjectId" }, { $ref: "#/components/parameters/VersionN" }]
+      parameters:
+        - { $ref: "#/components/parameters/ObjectId" }
+        - { $ref: "#/components/parameters/VersionN" }
+        - { name: now, in: query, schema: { type: string, enum: ["1"] }, description: "An attachment of a note, not a quote: when the bytes of this version are nowhere, the last version of the same file" }
       responses:
         "200": { description: Файл, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         "206": { description: Часть файла, content: { application/octet-stream: { schema: { type: string, format: binary } } } }

@@ -72,6 +72,9 @@ def test_xlsx_formula_without_cached_value_and_hidden_sheet(tmp_path):
 def test_xlsx_broken(tmp_path):
     (tmp_path / "битая.xlsx").write_bytes(b"PK\x03\x04 not a workbook")
     assert extract.xlsx_pages(tmp_path / "битая.xlsx") is None
+    # held bytes are read under a name without an extension
+    held = make_xlsx(tmp_path / "held.xlsx", {"Лист": [["мачта"]]}).rename(tmp_path / "sha256-abc")
+    assert extract.xlsx_pages(held) == ["Лист\nмачта"]
     (tmp_path / "текст.xlsx").write_text("просто текст")
     assert extract.xlsx_pages(tmp_path / "текст.xlsx") is None
     assert extract.xlsx_pages(make_xlsx(tmp_path / "пустая.xlsx", {"Лист": []})) is None

@@ -180,6 +180,12 @@ def test_p6_22_an_embedded_pdf_stays_in_the_vault_and_a_picture_is_copied(kb, st
     assert again["counts"]["same"] == 7 and again["counts"]["in_place"] == 1
     tables = (*KEPT, "object_place", "object_copy", "object_text")
     assert {t: after[t] for t in tables} == {t: rows_before[t] for t in tables}
+    # a highlight saved into the PDF in the vault: the attachment opens the file as it is now, a quote would not
+    file.write_bytes(before + b"% highlighted")
+    assert objects.add_file(kb, store, file, agent=PERSON).version.n == 2
+    with pytest.raises(api.CopyMissing):
+        api.object_content(kb, store, str(pdf[0]), pdf[1])
+    assert api.object_content(kb, store, str(pdf[0]), pdf[1], now=True).path.read_bytes() == file.read_bytes()
 
 
 def test_an_unpacked_archive_and_a_temporary_folder_keep_a_copy(kb, store, docs, vault, monkeypatch, own_folder):

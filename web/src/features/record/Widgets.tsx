@@ -5,7 +5,7 @@ import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { contentUrl, q } from "../../api/queries";
+import { attachmentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FileLink } from "../../ui/FileLink";
 import { Icon } from "../../ui/icons";
@@ -80,7 +80,7 @@ export function AttachmentsWidget({
           <li key={`${file.object}-${file.object_version}-${i}`}>
             <FileLink
               className="src attached-file"
-              href={contentUrl(file.object.replace(/^obj:/, ""), file.object_version)}
+              href={attachmentUrl(file.object.replace(/^obj:/, ""), file.object_version)}
               target="_blank"
               rel="noreferrer"
             >

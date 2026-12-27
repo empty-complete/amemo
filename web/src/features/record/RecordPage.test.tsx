@@ -93,11 +93,11 @@ test("источник и вложение открывают свои закр�
   expect(files).not.toHaveTextContent("Руководство_МС-1.pdf");
   expect(within(files).getByRole("link", { name: "Полевые заметки.txt версия файла 3" })).toHaveAttribute(
     "href",
-    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content`,
+    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content?now=1`,
   );
   expect(within(files).getByRole("link", { name: "Замеры.txt версия файла 3" })).toHaveAttribute(
     "href",
-    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content`,
+    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content?now=1`,
   );
   const panel = screen.getByRole("complementary", { name: "Источник" });
   expect(within(panel).getByRole("link", { name: "Открыть файл" })).toHaveAttribute(

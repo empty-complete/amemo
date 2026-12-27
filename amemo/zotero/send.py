@@ -405,7 +405,10 @@ def _create_items(conn, writer: _Writer, jobs: list, mode: str, library: str, re
 
 def _upload_files(conn, store, writer: _Writer, jobs: list, library: str, result: dict) -> None:
     """Файлы созданных вложений (только с запомненным разрешением): три шага, потом md5 вложения у Zotero; сошёлся —
-    у документа место Zotero, а придержанные байты (6.3) отпущены. Файл на прежнем месте не трогается."""
+    у документа место Zotero. Придержанные байты (6.3) отпускаются, только когда amemo сам прочитал файл там и
+    запомнил, где он: картинку или текст из Zotero amemo не читает, и её байты остаются. Файл на прежнем месте не
+    трогается."""
+    from . import read
     for job in jobs:
         object_id, n, digest, size, name = job["own"]
         status = "failed"
@@ -422,9 +425,15 @@ def _upload_files(conn, store, writer: _Writer, jobs: list, library: str, result
                           library=zfiles.api_library(library), base=writer.base)
             theirs = client.item(job["attachment"], library=zfiles.api_library(library), base=writer.base)
             if (theirs.get("data") or {}).get("md5") == md5:
-                places.note_zotero(conn, object_id, n, library, job["attachment"], at=_now())
+                at = _now()
+                places.note_zotero(conn, object_id, n, library, job["attachment"], at=at)
                 status = "stored"
-                held.release(conn, digest)                      # П9.24: the bytes held «Без места» have a place now
+                # the row keeps the path Zotero names, so the file is found while Zotero is closed, too
+                read._item_row(conn, library, job["key"], job["attachment"], job["atom"], (object_id, n),
+                               theirs.get("version"), md5, "imported_file", at)
+                if held.file_of(digest) is not None and zfiles.reach(
+                        conn, digest, among=[object_id], forbidden=(store.root,), base=writer.base) is not None:
+                    held.release(conn, digest)                  # П9.24: the bytes held «Без места» have a place now
         except WriteError as e:
             if e.kind in ("other_zotero", "wait"):
                 raise

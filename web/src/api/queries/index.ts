@@ -491,3 +491,6 @@ export const q = {
 /** Адрес файла версии — для pdf.js и «Открыть файл». */
 export const contentUrl = (id: string, n: number) =>
   `${globalThis.location?.origin ?? ""}/api/v1/objects/${encodeURIComponent(id)}/versions/${n}/content`;
+
+/** Адрес вложения заметки: документ, изменённый на своём месте после записи, открывается таким, какой он сейчас. */
+export const attachmentUrl = (id: string, n: number) => `${contentUrl(id, n)}?now=1`;

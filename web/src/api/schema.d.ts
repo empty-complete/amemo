@@ -19194,7 +19194,10 @@ export interface operations {
     };
     getObjectContent: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An attachment of a note, not a quote: when the bytes of this version are nowhere, the last version of the same file */
+                now?: "1";
+            };
             header?: never;
             path: {
                 id: components["parameters"]["ObjectId"];

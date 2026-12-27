@@ -1353,9 +1353,12 @@ def _check_object_version(conn, oid, version):
         raise objects.ObjectError("no such document version", code="not_found")
 
 
-def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, online: bool = False) -> Content:
-    """Файл версии n: копия в хранилище или файл на месте (objects.locate). Нет объекта, версии или копии (сайт, переписка) — ObjectError not_found;
-    копии нет в хранилище — CopyMissing (404) или StoreUnavailable (503). online — как у _copy."""
+def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, online: bool = False,
+                   now: bool = False) -> Content:
+    """Файл версии n: копия в хранилище или файл на месте (objects.locate). Нет объекта, версии или копии (сайт,
+    переписка) — ObjectError not_found; копии нет в хранилище — CopyMissing (404) или StoreUnavailable (503).
+    online — как у _copy. now — вложение заметки, а не цитата: документ лежит на месте и мог измениться там после
+    записи; байтов версии n нет нигде — открывается последняя версия того же файла."""
     oid = _object_id(object_id)
     n = _int(n, "n", low=1, high=VERSION_MAX)
     _check_object_version(conn, oid, n)
@@ -1367,7 +1370,14 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *
     if digest is None:
         raise objects.ObjectError(f"obj:{oid}: version {n} has no file (a web page or a message)",
                                   code="not_found")
-    path = _copy(conn, store, oid, n, online=online)
+    try:
+        path = _copy(conn, store, oid, n, online=online)
+    except CopyMissing:
+        last = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s AND digest IS NOT NULL",
+                            (oid,)).fetchone()[0] if now else None
+        if last is None or last == n:
+            raise
+        return object_content(conn, store, object_id, last, online=online)
     media = (media_type or "").partition(";")[0].strip().lower()
     inline = media in INLINE_TYPES
     return Content(path, media if inline else "application/octet-stream", name, inline)
