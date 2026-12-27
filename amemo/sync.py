@@ -27,6 +27,7 @@ import logging
 import re
 import threading
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -3622,15 +3623,15 @@ _HELD_ELSEWHERE = ("EXISTS (SELECT 1 FROM atom a2 JOIN remote o ON o.crystal = a
                    "a.id) AND coalesce(r2.origin_hash, r2.content_hash) = coalesce(r.origin_hash, r.content_hash))")
 
 
-def only_here(conn: psycopg.Connection, remote: Remote) -> int:
+def only_here(conn: psycopg.Connection, remote: Remote) -> set[uuid.UUID]:
     """Records a server knew whose copy here has a text no server has confirmed and no other connected crystal holds:
-    turning the copy off keeps them (purge). After a server was made again from a bundle (remote.rebuild) these are the texts the new
-    server lacks."""
-    return conn.execute(
-        "SELECT count(DISTINCT a.id) FROM atom a JOIN atom_revision r ON r.atom_id = a.id WHERE a.crystal = %(c)s "
+    turning the copy off keeps them (purge). After a server was made again from a bundle (remote.rebuild) these are the
+    texts the new server lacks."""
+    return {r[0] for r in conn.execute(
+        "SELECT DISTINCT a.id FROM atom a JOIN atom_revision r ON r.atom_id = a.id WHERE a.crystal = %(c)s "
         "AND EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id) "
         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
-        f"AND NOT {_HELD_ELSEWHERE}", {"r": remote.id, "c": remote.crystal}).fetchone()[0]
+        f"AND NOT {_HELD_ELSEWHERE}", {"r": remote.id, "c": remote.crystal}).fetchall()}
 
 
 PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "folder_log", "atom_about",
@@ -4201,7 +4202,9 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     """Что сделает выключение синхронизации (disable) или отключение (disconnect), без изменений — ответ службы для
     окна подтверждения: сколько записей в копии, какие записи не отправлены (поимённо, до PLAN_LIST), нужен ли личный
     кристалл для них, и что мешает сделать это сейчас (blocked: in_flight — ушедшее ждёт ответа, unsent_links — связи
-    записей сервера не отправлены). Считает то же, что disable и remote.remove, теми же запросами."""
+    записей сервера не отправлены). Для выключения — ещё сколько записей уйдёт отсюда (removed; из них останутся те, на
+    которые ссылаются личные: их находит только само удаление) и сколько вернётся в каждый личный кристалл (homes).
+    Считает то же, что disable и remote.remove, теми же запросами."""
     remote = get(conn, name)
     if action not in ("disable", "disconnect"):
         raise SyncError("action: disable or disconnect", code="bad_request", status=400)
@@ -4229,10 +4232,16 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     # a record going home whose home crystal holds an imported copy of it: both texts stay there (fixes-storage-1)
     twins = sum(1 for atom_id, target in going_home.items()
                 if conn.execute(_TWIN_AT_HOME, {"a": atom_id, "t": target}).fetchone())
+    stays = only_here(conn, remote) if action == "disable" and remote.crystal else set()
+    counts = Counter(going_home.values())
+    homes_ = [{"crystal": str(c), "name": title, "count": counts[c]} for c, title in conn.execute(
+        "SELECT id, name FROM crystal WHERE id = ANY(%s) ORDER BY name", (list(counts),)).fetchall()]
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
             "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(own),
-            "twins": twins, "only_here": only_here(conn, remote) if action == "disable" and remote.crystal else 0}
+            "homes": homes_, "twins": twins, "only_here": len(stays),
+            "removed": records_ - len(going_home) - len(atoms) - len(stays - set(going_home))
+            if action == "disable" else 0}
 
 
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:

@@ -10764,6 +10764,8 @@ components:
         home: { type: integer, description: "Records published from a personal crystal. disable: they go back there with their history (to the crystal it was merged into, else the main one) and need no move_to; disconnect: they stay in the read-only copy unless disable is done first" }
         twins: { type: integer, description: "disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records" }
         only_here: { type: integer, description: "disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here" }
+        removed: { type: integer, description: "disable: records of the copy that leave this computer. Those that personal records refer to stay: only the removal itself finds them" }
+        homes: { type: array, items: { type: object, required: [crystal, name, count], properties: { crystal: { type: string, format: uuid }, name: { type: string }, count: { type: integer } } }, description: "disable: how many records go back to each personal crystal (home, by crystal)" }
 
     SyncRecordState:
       type: object

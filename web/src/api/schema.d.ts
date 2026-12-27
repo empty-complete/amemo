@@ -10638,6 +10638,15 @@ export interface components {
             twins?: number;
             /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here */
             only_here?: number;
+            /** @description disable: records of the copy that leave this computer. Those that personal records refer to stay: only the removal itself finds them */
+            removed?: number;
+            /** @description disable: how many records go back to each personal crystal (home, by crystal) */
+            homes?: {
+                /** Format: uuid */
+                crystal: string;
+                name: string;
+                count: number;
+            }[];
         };
         SyncRecordState: {
             ref: string;
