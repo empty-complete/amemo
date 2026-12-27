@@ -80,10 +80,10 @@ test("«Общие»: three groups — the look, the search and the voice, the p
 
 test("«Атомы»: the tags and the kinds behind «›» with their numbers, the folder and «@» in place", async () => {
   const { container } = await renderWithApp(<SettingsView initial="files" />);
-  const page = within(screen.getByRole("region", { name: "Атомы" }));
-  expect(await page.findByRole("button", { name: /^Теги\s*\d+$/ })).toBeInTheDocument();
-  expect(await page.findByRole("button", { name: /^Виды\s*\d+$/ })).toBeInTheDocument();
-  expect(page.getByRole("combobox", { name: "Папка для новых" })).toHaveAttribute("placeholder", "Без папки");
+  const place = within(screen.getByRole("region", { name: "Атомы" }));
+  expect(await place.findByRole("button", { name: /^Теги\s*\d+$/ })).toBeInTheDocument();
+  expect(await place.findByRole("button", { name: /^Виды\s*\d+$/ })).toBeInTheDocument();
+  expect(place.getByRole("combobox", { name: "Папка для новых" })).toHaveAttribute("placeholder", "Без папки");
   expect(selectTrigger("@ отмечает")).toBeInTheDocument();
   // the rows say it all: no line under them
   expect(container.querySelector(".settings__row small")).toBeNull();

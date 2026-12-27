@@ -40,7 +40,9 @@ const focused = () => {
 function openerOf(el: HTMLElement | null): HTMLElement | null {
   const menu = el?.closest('[role="menu"]');
   if (!menu) return el;
-  const named = (menu.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id));
+  const named = (menu.getAttribute("aria-labelledby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id));
   return openerOf(named.find((x) => x && !menu.contains(x)) ?? null);
 }
 

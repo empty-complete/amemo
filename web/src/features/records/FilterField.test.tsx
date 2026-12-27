@@ -14,23 +14,23 @@ const field = () => screen.getByRole("combobox", { name: "Фильтры" });
 const chips = () => [...document.querySelectorAll(".chipfield__text")].map((c) => c.textContent);
 
 type Given = Partial<Parameters<typeof FilterField>[0]> & { start?: FilterValue };
-function serve({ start = {}, ...rest }: Given) {
+function Screen({ start = {}, seen, ...rest }: Given & { seen: (v: FilterValue) => void }) {
+  const [value, setValue] = useState(start);
+  return (
+    <FilterField
+      fields={FILTERS}
+      value={value}
+      onChange={(v) => {
+        seen(v);
+        setValue(v);
+      }}
+      {...rest}
+    />
+  );
+}
+function serve(given: Given) {
   const seen = vi.fn();
-  function Screen() {
-    const [value, setValue] = useState(start);
-    return (
-      <FilterField
-        fields={FILTERS}
-        value={value}
-        onChange={(v) => {
-          seen(v);
-          setValue(v);
-        }}
-        {...rest}
-      />
-    );
-  }
-  return { seen, shown: renderWithApp(<Screen />) };
+  return { seen, shown: renderWithApp(<Screen {...given} seen={seen} />) };
 }
 
 const form = { family: "object", form: [], body: "wanted", widgets: [], editable: false, target: "atom" };

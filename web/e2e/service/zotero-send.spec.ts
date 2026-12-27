@@ -5,6 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { addByPath, chooseRow, filesFolder } from "./documents";
 import { fakeZotero } from "./fake-zotero";
 

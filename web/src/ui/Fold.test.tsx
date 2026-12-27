@@ -58,18 +58,19 @@ test("a block opens by its height after a press, not when it was open or the pag
   expect(grown).toBe(0);
 });
 
+function Details() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Fold summary="Сведения" open={open} onOpenChange={setOpen}>
+      {open && <p>Ключ</p>}
+    </Fold>
+  );
+}
+
 test("a fold whose caller drops the content on closing closes over it", async () => {
   // the panel of React Aria says that it is closed by aria-hidden
   const leave = holdLeaving((el) => el.getAttribute("aria-hidden") === "true");
   const user = userEvent.setup();
-  function Details() {
-    const [open, setOpen] = useState(false);
-    return (
-      <Fold summary="Сведения" open={open} onOpenChange={setOpen}>
-        {open && <p>Ключ</p>}
-      </Fold>
-    );
-  }
   render(<Details />);
   const button = screen.getByRole("button", { name: "Сведения" });
   await user.click(button);

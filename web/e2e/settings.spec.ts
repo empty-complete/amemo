@@ -142,7 +142,10 @@ for (const theme of ["light", "dark"] as const) {
       await loaded(place);
       const r = await new AxeBuilder({ page }).include(".setwin").analyze();
       const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-      expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), id).toEqual([]);
+      expect(
+        bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
+        id,
+      ).toEqual([]);
     }
   });
 }

@@ -1,8 +1,8 @@
 // Строки настроек на одной сетке (rows.css): подпись слева, значение справа, одна ширина кнопок и один правый край.
 // Row — настройка, PageRow — вход на страницу, Item — строка списка, Group — строки под общим заголовком.
 import { type ReactNode, type Ref, useId } from "react";
-import { Icon } from "../../ui/icons";
 import { InfoTip, type InfoTone } from "../../ui/InfoTip";
+import { Icon } from "../../ui/icons";
 import "./rows.css";
 import "./switch.css";
 

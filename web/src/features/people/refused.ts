@@ -17,6 +17,6 @@ const WORDS: Record<string, string> = {
 
 /** given — a password was sent: a refusal without words of its own is about it. */
 export function cardRefusal(e: unknown, t: TFunction, given: boolean): string {
-  const code = e instanceof ApiError ? e.code : "";
-  return t(WORDS[code] ?? (given ? "people.card.wrong_password" : "people.failed"));
+  const code = e instanceof ApiError ? e.code : undefined;
+  return t((code && WORDS[code]) || (given ? "people.card.wrong_password" : "people.failed"));
 }

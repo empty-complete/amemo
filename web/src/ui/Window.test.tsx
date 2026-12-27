@@ -73,26 +73,27 @@ test("a window comes from the place of the press, within its limit; without a pl
   expect(from()).toEqual(["", ""]);
 });
 
+function Page() {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <MenuTrigger>
+        <Button>Ещё</Button>
+        <Popover>
+          <Menu>
+            <MenuItem onAction={() => setAsking(true)}>Открыть</MenuItem>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
+      <Window isOpen={asking} onOpenChange={setAsking}>
+        <Dialog aria-label="Вопрос">Точно?</Dialog>
+      </Window>
+    </>
+  );
+}
+
 test("a window opened from a menu gives the focus back to the button of the menu", async () => {
   const user = userEvent.setup();
-  function Page() {
-    const [asking, setAsking] = useState(false);
-    return (
-      <>
-        <MenuTrigger>
-          <Button>Ещё</Button>
-          <Popover>
-            <Menu>
-              <MenuItem onAction={() => setAsking(true)}>Открыть</MenuItem>
-            </Menu>
-          </Popover>
-        </MenuTrigger>
-        <Window isOpen={asking} onOpenChange={setAsking}>
-          <Dialog aria-label="Вопрос">Точно?</Dialog>
-        </Window>
-      </>
-    );
-  }
   render(<Page />);
   await user.click(screen.getByRole("button", { name: "Ещё" }));
   await user.click(screen.getByRole("menuitem", { name: "Открыть" }));

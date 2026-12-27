@@ -177,7 +177,7 @@ export function ChipField({
   const key = [width, ...value.flatMap((id) => [id, nameOf(id)])].join("\n");
   const hidden = !full && fold.key === key ? value.length - fold.fit : 0;
   const shown = hidden ? value.slice(0, fold.fit) : value;
-  const measure = useRef(() => false);
+  const measure = useRef<() => boolean>(() => false);
   measure.current = () => {
     const chips = Array.from(list.current?.children ?? []) as HTMLElement[];
     const lines = [...new Set(chips.map((c) => c.offsetTop))].sort((a, b) => a - b);
