@@ -223,7 +223,8 @@ function Quote({ s }: { s: Source }) {
 
 /** The file of a source as it is now (6.5); the verdict of the source is what its last check saw. A file changed in its
  * place is not lost: only when neither the cited version nor the last one is found. Asking for its bytes makes the
- * service look for it nearby first, so «Файл не найден» is said after that. `last` is the version the search is for.
+ * service look for it nearby first, so «Файл не найден» is said after that; `partly`: a limit stopped that search (the
+ * header, for HEAD has no body). `last` is the version the search is for.
  * `here`: the bytes can be shown; a check made before the file came («no_file») does not hide a file that is here now. */
 function useFile(s: Source | undefined, own: boolean) {
   const client = useQueryClient();
@@ -239,18 +240,21 @@ function useFile(s: Source | undefined, own: boolean) {
     queryKey: ["object", id, "look", n],
     enabled: lost,
     queryFn: async () => {
-      const here = (await apiFetch(contentUrl(id, n), { method: "HEAD" })).ok;
-      if (here) void client.invalidateQueries({ queryKey: ["object", id], exact: true });
-      return here;
+      const { ok, headers } = await apiFetch(contentUrl(id, n), { method: "HEAD" });
+      if (ok) void client.invalidateQueries({ queryKey: ["object", id], exact: true });
+      return { here: ok, partly: headers.has("X-Amemo-Cut") };
     },
   });
   const came = cited?.state === "copy" || cited?.state === "in_place" || cited?.state === "no_place";
-  return { last, here: file && (!unseen || came), gone: lost && look.data === false };
+  const gone = lost && look.data?.here === false;
+  return { last, here: file && (!unseen || came), gone, partly: gone && !!look.data?.partly };
 }
 
-/** «Файл не найден» with «Указать» and «Найти» (6.5). The buttons stay once shown: the file they bind is in its place
- * at once, and their answer («Найдено 1 из 3») must still be read. */
-function LostFile({ id, version, gone }: { id: string; version: number; gone: boolean }) {
+/** «Файл не найден» with «Указать» and «Найти» (6.5), and «Искали не везде.» when a limit stopped the search. The
+ * buttons stay once shown: the file they bind is in its place at once, and their answer («Найдено 1 из 3») must still
+ * be read. */
+function LostFile(props: { id: string; version: number; gone: boolean; partly: boolean }) {
+  const { id, version, gone, partly } = props;
   const { t } = useTranslation();
   const [finding, setFinding] = useState(false);
   if (gone && !finding) setFinding(true);
@@ -263,6 +267,7 @@ function LostFile({ id, version, gone }: { id: string; version: number; gone: bo
           {t("source.check.file_not_found")}
         </span>
       )}
+      {partly && <span className="muted">{t("error.partly")}</span>}
       <Suspense fallback={null}>
         <FindFiles id={id} version={version} />
       </Suspense>
@@ -286,7 +291,7 @@ export function SourcePanel({
   const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
-  const { last, here, gone } = useFile(sources[Math.min(active, sources.length - 1)], own);
+  const { last, here, gone, partly } = useFile(sources[Math.min(active, sources.length - 1)], own);
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -348,7 +353,7 @@ export function SourcePanel({
             </span>
           </span>
         </div>
-        {last && <LostFile key={s.object} id={s.object} version={last.n} gone={gone} />}
+        {last && <LostFile key={s.object} id={s.object} version={last.n} gone={gone} partly={partly} />}
         {/* «Файла здесь нет» was true at the check; the page below shows the file came since */}
         {!(here && s.verdict === "no_file") && <VerdictText verdict={s.verdict} />}
         {own && s.verdict === "no_text" && (

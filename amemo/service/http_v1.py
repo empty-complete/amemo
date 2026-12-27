@@ -425,10 +425,28 @@ CLOUD_LINES = {"taken": {"ru": "Автор забрал файл.", "en": "The a
                "not_sent": {"ru": "Файла нет в облачном кристалле.", "en": "The file is not in the cloud crystal."},
                "away": {"ru": "Файл в облачном кристалле. Нажмите «Открыть».",
                         "en": "The file is in the cloud crystal. Press Open."}}
+LOST_LINE = {"ru": "Файл не найден.", "en": "File not found."}
+CUT_LINE = {"ru": "Искали не везде.", "en": "Not every folder was searched."}
 
 
-def _cloud_line(request: Request, conn, error: Exception) -> Response | None:
-    from .. import cloud_file, lang
+def _line(request: Request, words: dict[str, str], cut: bool) -> Response:
+    """Строка вместо файла; cut — предел остановил поиск переехавшего файла на этом компьютере."""
+    from .. import lang
+    language = lang.current() or ("ru" if request.headers.get("accept-language", "").startswith("ru") else "en")
+    text = f"{words[language]} {CUT_LINE[language]}" if cut else words[language]
+    return Response(text, status_code=404, media_type="text/plain; charset=utf-8",
+                    headers={**FILE_HEADERS, **(problems.CUT if cut else {})})
+
+
+def _lost_line(request: Request, error: Exception) -> Response | None:
+    """Потерянный файл во вкладке браузера — тоже строка; программам и странице — problem+json."""
+    if not isinstance(error, api.CopyMissing) or "text/html" not in request.headers.get("accept", ""):
+        return None
+    return _line(request, LOST_LINE, error.cut)
+
+
+def _cloud_line(request: Request, conn, error: Exception | None) -> Response | None:
+    from .. import cloud_file
     try:
         oid = objects.object_uuid(request.path_params["id"])
         n = int(request.path_params["n"])
@@ -438,9 +456,10 @@ def _cloud_line(request: Request, conn, error: Exception) -> Response | None:
     cloud = cloud_file.view(conn, oid, row[0]) if row and row[0] else None
     if cloud is None:
         return None
-    language = lang.current() or ("ru" if request.headers.get("accept-language", "").startswith("ru") else "en")
-    text = CLOUD_LINES["away" if cloud["stored"] else cloud_file.absence(conn, oid, n)]["ru" if language == "ru" else "en"]
-    return Response(text, status_code=404, media_type="text/plain; charset=utf-8", headers=FILE_HEADERS)
+    if cloud["stored"]:
+        return _line(request, CLOUD_LINES["away"], False)
+    return _line(request, CLOUD_LINES[cloud_file.absence(conn, oid, n)],
+                 isinstance(error, api.CopyMissing) and error.cut)
 
 
 def get_object_content(request: Request) -> FileResponse | Response:
@@ -453,6 +472,8 @@ def get_object_content(request: Request) -> FileResponse | Response:
                                          request.path_params["n"], online=person, now=_q(request, "now") == "1")
         except (api.CopyMissing, api.StoreUnavailable) as e:
             line = None if request.app.state.team else _cloud_line(request, conn, e)
+            if line is None and person:
+                line = _lost_line(request, e)
             if line is None:
                 raise
             return line

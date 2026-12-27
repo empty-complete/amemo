@@ -19264,6 +19264,18 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
+            /** @description The file is not here. A plain line for a tab of the browser and for a file of a cloud crystal */
+            404: {
+                headers: {
+                    /** @description A limit stopped the search for the moved file, as the extension cut of the problem says: HEAD has no body */
+                    "X-Amemo-Cut"?: "1";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                    "text/plain": string;
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

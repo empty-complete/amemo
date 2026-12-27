@@ -4,6 +4,7 @@ import shutil
 
 import pytest
 
+import contract
 from amemo import api, copies, held, moved, objects, places
 from amemo.ids import uuid7
 from amemo.service import tickets
@@ -81,11 +82,19 @@ def test_opening_a_lost_file_says_that_not_every_folder_was_searched(serve, pg, 
     added = client.post("/api/v1/documents/add", json={"paths": [str(file)]}).json()["added"][0]
     shutil.move(file, deep / "отчёт.pdf")
     url, body = f"/api/v1/documents/{added['id']}/open", {"version": added["version"]}
+    content = f"/api/v1/objects/{added['id']}/versions/{added['version']}/content"
+    tab = {"Accept": "text/html,*/*;q=0.8", "Accept-Language": "ru"}
     with monkeypatch.context() as m:
         m.setattr(held, "SEARCH_MAX", 0)
         lost = client.post(url, json=body)
+        look, asked, line = client.head(content), client.get(content), client.get(content, headers=tab)
     assert lost.status_code == 404 and lost.json()["cut"] is True, lost.text
+    # the panel of a source asks by HEAD: no body, so the header says it; a tab of the browser gets the words
+    assert look.status_code == 404 and look.headers["x-amemo-cut"] == "1"
+    assert contract.check(asked, "/objects/{id}/versions/{n}/content")["cut"] is True
+    assert (line.status_code, line.text) == (404, "Файл не найден. Искали не везде.")
     assert client.post(url, json=body).status_code == 200
+    assert "x-amemo-cut" not in client.head(content).headers
 
 
 def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):

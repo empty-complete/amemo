@@ -146,11 +146,13 @@ class StoreUnavailable(RuntimeError):
 
 class CopyMissing(objects.ObjectError):
     """Корень хранилища на месте, а копии версии нет (файл удалён вручную, инвентарь не сходится). У службы — 404
-    not_found и предупреждение в журнал: это порча хранилища, а не ошибка запроса; where — только для журнала."""
+    not_found и предупреждение в журнал: это порча хранилища, а не ошибка запроса; where — только для журнала. cut —
+    предел остановил поиск переехавшего файла (moved.relocate): искали не везде."""
 
-    def __init__(self, message: str, *, where: str):
+    def __init__(self, message: str, *, where: str, cut: bool = False):
         super().__init__(message, code="not_found")
         self.where = where
+        self.cut = cut
 
 
 # --- разбор параметров ---
@@ -1311,7 +1313,7 @@ class Content:
     inline: bool          # тип из белого списка — как есть; иначе application/octet-stream на скачивание
 
 
-def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> Exception:
+def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error, *, cut: bool = False) -> Exception:
     """Почему файла нет: у базы были копии, а корня хранилища нет — StoreUnavailable (503); иначе — CopyMissing
     (404): ни копии, ни файла с этим содержимым в папке документов."""
     root = Path(store.root)
@@ -1319,7 +1321,7 @@ def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> E
         return StoreUnavailable("the file store is not connected: AMEMO_DATA has no OCFL root — check that the data "
                                 "volume is mounted", where=f"{root}: no {STORE_MARK}")
     return CopyMissing(f"obj:{oid}: version {n} is not here — no copy in the store and no file with its content in "
-                       f"the documents folder", where=str(error))
+                       f"the documents folder", where=str(error), cut=cut)
 
 
 def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int, *, online: bool = False) -> Path:
@@ -1329,6 +1331,7 @@ def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int, *, online: bool = Fa
     человек: файл, который облачный диск держит только в сети, тоже читается."""
     from . import same_text
 
+    cut: list = []
     try:
         others = same_text.kin(conn, oid, n)
         if others:
@@ -1336,9 +1339,9 @@ def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int, *, online: bool = Fa
                 found, how = objects._find(conn, store, oid, m, ask_zotero=True, online=online)
                 if found is not None and (online or how != "not_downloaded"):
                     return found
-        return objects.locate(conn, store, oid, n, online=online)
+        return objects.locate(conn, store, oid, n, online=online, cut=cut)
     except (StoreError, OSError) as e:
-        raise _store_failure(conn, store, oid, n, e) from e
+        raise _store_failure(conn, store, oid, n, e, cut=bool(cut)) from e
 
 
 def _check_object_version(conn, oid, version):

@@ -3393,6 +3393,13 @@ paths:
       responses:
         "200": { description: Файл, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         "206": { description: Часть файла, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404":
+          description: "The file is not here. A plain line for a tab of the browser and for a file of a cloud crystal"
+          headers:
+            X-Amemo-Cut: { schema: { type: string, const: "1" }, description: "A limit stopped the search for the moved file, as the extension cut of the problem says: HEAD has no body" }
+          content:
+            application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } }
+            text/plain: { schema: { type: string } }
         default: { $ref: "#/components/responses/Problem" }
 
   /objects/{id}/versions/{n}/text:

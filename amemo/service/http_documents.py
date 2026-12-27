@@ -180,9 +180,8 @@ async def endpoint(request):
         away = {"cut": True} if cut and exc.code == "edition_not_in_documents" else {}
         raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " "), **away) from None
     except api.CopyMissing as exc:
-        if not cut:
-            raise
-        raise problems.Problem(404, exc.code, str(exc), cut=True) from None
+        exc.cut = bool(cut)
+        raise
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
