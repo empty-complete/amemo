@@ -53,6 +53,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "catalyst_role_state": (LOCAL, None), "catalyst_team_preview": (LOCAL, None),
     "catalyst_policy": (LOCAL, None), "catalyst_policy_epoch": (LOCAL, None),
     "crystal_right": (LOCAL, None),                       # what agents may do here: of this computer, never sent
+    "note_read": (LOCAL, None), "note_mark": (LOCAL, None), "name_word": (LOCAL, None),     # his reading of the notes
     "catalyst_run_scope": (LOCAL, None),
     "catalyst_app_lease": (LOCAL, None),
     "catalyst_report": (LOCAL, None), "catalyst_snapshot_item": (LOCAL, None),

@@ -100,7 +100,9 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  # «Новое»: what the person put off must not ask again after a restore, and an answer can still go back
                  "0094_needs.sql": ("need_mark", "need_answer"),
                  # what agents may do in a crystal: a restore must not open to them what the person has closed
-                 "0096_crystal_rights.sql": ("crystal_right",)}
+                 "0096_crystal_rights.sql": ("crystal_right",),
+                 # requests in notes: without them he would read the same notes again and ask what was answered
+                 "0097_notes.sql": ("note_read", "note_mark", "name_word")}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),

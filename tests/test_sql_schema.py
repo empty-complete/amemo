@@ -33,6 +33,8 @@ NOT_ENUM = {
     ("catalyst_policy", "priority"),
     # what an agent may do in a crystal of this computer, and the notice of the update (0096): amemo/rights.py
     ("crystal_right", "mode"), ("crystal_right", "sort"), ("catalyst_policy_epoch", "right_notice"),
+    # marks at a record (0097): amemo/catalyst/marks.py
+    ("note_mark", "kind"), ("note_mark", "by"), ("note_mark", "answer"),
     ("catalyst_report", "mode"), ("catalyst_revision_unit", "outcome"),
     ("catalyst_research_offer", "status"), ("document_attachment", "receipt_action"),
     ("catalyst_job", "state"), ("catalyst_job", "switch"), ("catalyst_step", "status"),
