@@ -16,6 +16,8 @@ const clone = <T>(x: T): T => structuredClone(x);
 
 /** The main crystal has the id of the base (fixtures/base.json). */
 export const MAIN_CRYSTAL = "0193b000-0000-7000-8000-000000000001";
+/** The id of the key made on this computer. */
+export const MADE_ID = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
 
 type Grant = components["schemas"]["CloudGrant"];
 type Summary = (typeof recordsFx.items)[number];
@@ -90,12 +92,15 @@ function fresh() {
     }[],
     /** The person of this service (GET /identity): the display name signs their records. */
     person: { uid: "0193b000-0000-7000-8000-0000000000a0", name: "anna", agent: "person:anna" },
-    /** The private key of the person (net-5): its state and id; the secret is never in a mock either. */
-    key: { state: "none", id: null, saved: null, was: [] } as {
+    /** The private key of the person (net-5): its state and id; the secret is never in a mock either. It is
+     * here already, as after the first step; a test of a new amemo begins with noKey() of mocks/people. */
+    key: { state: "open", id: MADE_ID, saved: null, was: [] } as {
       state: "none" | "open" | "locked" | "absent" | "missing" | "no_work";
       id: string | null;
       saved: string | null;
       was: string[];
+      /** The person went on from the first step without a key (POST /people/me/step). */
+      skipped?: boolean;
     },
     /** Apps with access (GET /cloud-access/grants): in force, and switched off by a restore of a copy. */
     access: { grants: [], restored: [] } as { grants: Grant[]; restored: Grant[] },

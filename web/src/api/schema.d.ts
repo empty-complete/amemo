@@ -1858,7 +1858,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Every POST /identity/* that touches the private key also wants X-Amemo-Door: the value of the file door in the keys folder, readable only by the system user of this service (the desktop app reads it); without it 403 door — a cookie of a shared computer alone does not open a key. Off on a team server */
+        /** A one-time value for one action of a key window (save, words, enter, new, card): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Every POST /identity/* that touches the private key also wants X-Amemo-Door: the value of the file door in the keys folder, readable only by the system user of this service (the desktop app reads it); without it 403 door — a cookie of a shared computer alone does not open a key. Off on a team server */
         post: operations["openKeyWindow"];
         delete?: never;
         options?: never;
@@ -1892,7 +1892,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now, or another crystal names another id — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** «Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now, or another crystal names another id — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. A key made here that no crystal knows and whose card was shown to nobody gives way: the text of the card stays in the draft. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["takeId"];
         delete?: never;
         options?: never;
@@ -1977,7 +1977,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Enter key»: a key file with its password or the 12 words. Without yes — what was found, nothing is written; with yes — written (and the window spent). own opens your own accepted key when the entered one becomes «before»; without puts the id of a file whose password did not fit into «before»; quiet — a check while the person still types, not counted as wrong. Refusals: wrong_password, word_wrong (n), words_wrong, not_file, update, same_key, own_needed. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** «Enter key»: a key file with its password or the 12 words. Without yes — what was found, nothing is written; with yes — written (and the window spent). own opens your own accepted key when the entered one becomes «before», and a key made here that nobody knows yet gives way to the entered one; without puts the id of a file whose password did not fit into «before»; quiet — a check while the person still types, not counted as wrong. Refusals: wrong_password, word_wrong (n), words_wrong, not_file, update, same_key, own_needed. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["enterKey"];
         delete?: never;
         options?: never;
@@ -2121,7 +2121,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server */
+        /** «It's not me»: the own card is signed again with not: true and with the text it has: what waits in the draft stays there. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server */
         post: operations["denyClaims"];
         delete?: never;
         options?: never;
@@ -2227,9 +2227,43 @@ export interface paths {
         };
         /** The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server */
         get: operations["getOwnCard"];
-        /** The draft of the own card {about, where, was}: nothing is signed or sent. Only the person of the app; off on a team server */
+        /** The draft of the own card {about, site, link, where, was}: nothing is signed or sent; site, link and was stay when the body does not carry them. Only the person of the app; off on a team server */
         put: operations["keepCardDraft"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/me/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that is shown already — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server */
+        post: operations["signOwnCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/me/step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The person goes on from the first step without a card: the key cannot be made here (no signatures on this computer, a failed service). The step then stays passed until a key can be made; when it already can, it is asked once more after an update of amemo. With a key there is nothing to mark. 503 no_work — the state folder cannot be written: the step comes at the next start. Only the person of the app; off on a team server */
+        post: operations["goOnWithoutCard"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2245,7 +2279,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. A crystal kept in brief gets the card with this request, the others with the exchange. no-store. Only the person of the app; off on a team server */
+        /** «Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal, the key is on another computer (also while a server names another id of this person and nobody knows the key made here) — 409 key_elsewhere. A crystal kept in brief gets the card with this request, the others with the exchange. no-store. Only the person of the app; off on a team server */
         post: operations["showOwnCard"];
         delete?: never;
         options?: never;
@@ -5839,7 +5873,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; a computer without a key takes the id of the link too (key absent, waits for the first computer); other_id — a connected crystal knows this computer under another id, the invitation is not spent; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server */
+        /** «Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; a computer without a key, or with one that nobody knows yet, takes the id of the link too (key absent, waits for the first computer); other_id — a connected crystal knows this computer under another id, the invitation is not spent; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server */
         post: operations["pairRemotes"];
         delete?: never;
         options?: never;
@@ -5856,7 +5890,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected; 409 key_elsewhere — the key is on another computer, and neither its words nor its file came. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["computersLink"];
         delete?: never;
         options?: never;
@@ -9326,6 +9360,10 @@ export interface components {
         };
         CardDraft: {
             about?: string;
+            /** @description Not there — the one of the card stays */
+            site?: string;
+            /** @description Not there — the one of the card stays */
+            link?: string;
             where?: string[];
             was?: string[];
         };
@@ -9335,9 +9373,15 @@ export interface components {
             card: null | {
                 name: string | null;
                 about: string | null;
+                site?: string | null;
+                link?: string | null;
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
+                /** @description The signature of this card (base64url): the pattern on the card is drawn from it */
+                sig?: string;
+                /** @description The signature was checked on this computer for this answer and is right */
+                verified?: boolean;
             };
             crystals: {
                 /** Format: uuid */
@@ -9450,7 +9494,7 @@ export interface components {
                 num: number | null;
                 crystal: string | null;
                 /**
-                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)
+                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)
                  * @enum {string}
                  */
                 why: "name" | "address";
@@ -9473,17 +9517,28 @@ export interface components {
             } | null;
             /** @description The business card of this person held here (net-12); gone — revoked: «Card not shown» */
             card: null | {
+                /** @description The id whose key signed this card */
+                id?: string;
                 name: string | null;
                 about: string | null;
+                site?: string | null;
+                link?: string | null;
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
+                /** @description The signature of this card (base64url): the pattern on the card is drawn from it */
+                sig?: string;
+                /** @description The signature was checked on this computer for this answer and is right */
+                verified?: boolean;
                 /** @description The crystal that named the id of this card («по словам: …») */
                 by?: string | null;
                 /** @description signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date */
                 others?: {
+                    id?: string;
                     name: string | null;
                     about: string | null;
+                    site?: string | null;
+                    link?: string | null;
                     /** Format: date */
                     at: string | null;
                     gone: boolean;
@@ -9505,6 +9560,8 @@ export interface components {
                 before: null | {
                     name: string | null;
                     about: string | null;
+                    site?: string | null;
+                    link?: string | null;
                     /** Format: date */
                     at: string;
                 };
@@ -9566,7 +9623,7 @@ export interface components {
                 revoked?: string | null;
                 waiting?: string[];
             }[];
-            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself */
+            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name), and nobody knows a key made here; id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself */
             asks?: {
                 /** @enum {string} */
                 kind: "made_on";
@@ -9578,6 +9635,11 @@ export interface components {
             }[];
             /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
             personal?: number;
+            /**
+             * @description The first step «Your Pass Card» on this computer (GET only): due — there is no key yet; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it
+             * @enum {string}
+             */
+            card_step?: "due" | "cannot" | "passed";
         };
         /** @description What opens a key: the password of the saved key, the 12 words, or a key file with its password */
         KeyOpener: {
@@ -16234,7 +16296,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved" | "link";
+                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved" | "link" | "card";
                 };
             };
         };
@@ -17022,6 +17084,8 @@ export interface operations {
             content: {
                 "application/json": {
                     about?: string;
+                    site?: string;
+                    link?: string;
                     where?: string[];
                     was?: string[];
                 };
@@ -17039,6 +17103,66 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    signOwnCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCard"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    goOnWithoutCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        card_step: "due" | "cannot" | "passed";
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

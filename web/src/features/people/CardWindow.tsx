@@ -10,6 +10,7 @@ import { ApiError } from "../../api/errors";
 import { Check } from "../../ui/Check";
 import { InfoTip } from "../../ui/InfoTip";
 import { keepDraft, type OwnCard, PEOPLE, showCard } from "./api";
+import { cardRefusal } from "./refused";
 import "./i18n/load";
 import "./people.css";
 
@@ -20,6 +21,8 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
   const qc = useQueryClient();
   const clouds = own.crystals;
   const shownWhere = clouds.filter((c) => c.want).map((c) => c.remote);
+  // signed at the first step and shown nowhere yet: the press is still «Показать»
+  const shown = !!own.card && !own.card.gone && shownWhere.length > 0;
   const only = clouds.length === 1 ? clouds[0] : undefined;
   const [about, setAbout] = useState(own.draft.about ?? own.card?.about ?? "");
   const [where, setWhere] = useState<string[]>(
@@ -44,22 +47,8 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
       await qc.invalidateQueries({ queryKey: PEOPLE });
       onClose();
     } catch (e) {
-      const code = e instanceof ApiError ? e.code : "";
-      if (code === "key_needed") setPassword("");
-      else
-        setError(
-          code === "hidden_character"
-            ? t("people.card.hidden")
-            : code === "name_too_long"
-              ? t("people.card.name_long")
-              : code === "later"
-                ? t("people.card.tomorrow")
-                : code === "key_elsewhere"
-                  ? t("people.card.elsewhere")
-                  : password !== null
-                    ? t("people.card.wrong_password")
-                    : t("people.failed"),
-        );
+      if (e instanceof ApiError && e.code === "key_needed") setPassword("");
+      else setError(cardRefusal(e, t, password !== null));
     } finally {
       setBusy(false);
     }
@@ -146,7 +135,7 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
               isDisabled={!clouds.length || !where.length || long || password === ""}
               onPress={() => void show()}
             >
-              {own.card && !own.card.gone ? t("people.card.done") : t("people.card.show")}
+              {shown ? t("people.card.done") : t("people.card.show")}
             </Button>
           </div>
         </Dialog>

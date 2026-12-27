@@ -21,6 +21,7 @@ import {
   shortId,
 } from "./api";
 import { CardWindow } from "./CardWindow";
+import { cardRefusal } from "./refused";
 import "./i18n/load";
 import "./people.css";
 
@@ -125,13 +126,7 @@ export default function Card({ name }: { name: string }) {
     } catch (e) {
       // the window stays open and says why: the card is still where it was
       const code = e instanceof ApiError ? e.code : "";
-      setFailed(
-        code === "later"
-          ? t("people.card.tomorrow")
-          : held || code === "wrong_password" || code === "not_own"
-            ? t("people.card.wrong_password")
-            : t("people.failed"),
-      );
+      setFailed(cardRefusal(e, t, held || code === "wrong_password" || code === "not_own"));
     } finally {
       setBusy(false);
     }
@@ -160,7 +155,7 @@ export default function Card({ name }: { name: string }) {
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "";
       if (code === "key_needed" && denyPass === null) setDenyPass("");
-      else setDenyError(denyPass !== null ? t("people.card.wrong_password") : t("people.failed"));
+      else setDenyError(cardRefusal(e, t, denyPass !== null));
     }
   };
   const was = own.data.draft.was ?? [];

@@ -1632,7 +1632,7 @@ paths:
     post:
       tags: [session]
       operationId: openKeyWindow
-      summary: "A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Every POST /identity/* that touches the private key also wants X-Amemo-Door: the value of the file door in the keys folder, readable only by the system user of this service (the desktop app reads it); without it 403 door — a cookie of a shared computer alone does not open a key. Off on a team server"
+      summary: "A one-time value for one action of a key window (save, words, enter, new, card): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Every POST /identity/* that touches the private key also wants X-Amemo-Door: the value of the file door in the keys folder, readable only by the system user of this service (the desktop app reads it); without it 403 door — a cookie of a shared computer alone does not open a key. Off on a team server"
       requestBody:
         required: true
         content:
@@ -1641,7 +1641,7 @@ paths:
               type: object
               required: [for]
               properties:
-                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved, link] }
+                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved, link, card] }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -1672,7 +1672,7 @@ paths:
     post:
       tags: [session]
       operationId: takeId
-      summary: "«Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now, or another crystal names another id — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now, or another crystal names another id — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. A key made here that no crystal knows and whose card was shown to nobody gives way: the text of the card stays in the draft. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
       requestBody:
         required: true
         content:
@@ -1793,7 +1793,7 @@ paths:
     post:
       tags: [session]
       operationId: enterKey
-      summary: "«Enter key»: a key file with its password or the 12 words. Without yes — what was found, nothing is written; with yes — written (and the window spent). own opens your own accepted key when the entered one becomes «before»; without puts the id of a file whose password did not fit into «before»; quiet — a check while the person still types, not counted as wrong. Refusals: wrong_password, word_wrong (n), words_wrong, not_file, update, same_key, own_needed. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Enter key»: a key file with its password or the 12 words. Without yes — what was found, nothing is written; with yes — written (and the window spent). own opens your own accepted key when the entered one becomes «before», and a key made here that nobody knows yet gives way to the entered one; without puts the id of a file whose password did not fit into «before»; quiet — a check while the person still types, not counted as wrong. Refusals: wrong_password, word_wrong (n), words_wrong, not_file, update, same_key, own_needed. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
       requestBody:
         required: true
         content:
@@ -2000,7 +2000,7 @@ paths:
     post:
       tags: [session]
       operationId: denyClaims
-      summary: "«It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server"
+      summary: "«It's not me»: the own card is signed again with not: true and with the text it has: what waits in the draft stays there. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server"
       requestBody:
         content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
       responses:
@@ -2095,7 +2095,7 @@ paths:
     put:
       tags: [session]
       operationId: keepCardDraft
-      summary: "The draft of the own card {about, where, was}: nothing is signed or sent. Only the person of the app; off on a team server"
+      summary: "The draft of the own card {about, site, link, where, was}: nothing is signed or sent; site, link and was stay when the body does not carry them. Only the person of the app; off on a team server"
       requestBody:
         required: true
         content:
@@ -2104,6 +2104,8 @@ paths:
               type: object
               properties:
                 about: { type: string }
+                site: { type: string }
+                link: { type: string }
                 where: { type: array, items: { type: string, format: uuid } }
                 was: { type: array, items: { type: string }, maxItems: 3 }
       responses:
@@ -2112,11 +2114,46 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /people/me/sign:
+    post:
+      tags: [session]
+      operationId: signOwnCard
+      summary: "«Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that is shown already — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/step:
+    post:
+      tags: [session]
+      operationId: goOnWithoutCard
+      summary: "The person goes on from the first step without a card: the key cannot be made here (no signatures on this computer, a failed service). The step then stays passed until a key can be made; when it already can, it is asked once more after an update of amemo. With a key there is nothing to mark. 503 no_work — the state folder cannot be written: the step comes at the next start. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [card_step], properties: { card_step: { type: string, enum: [due, cannot, passed] } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /people/me/show:
     post:
       tags: [session]
       operationId: showOwnCard
-      summary: "«Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. A crystal kept in brief gets the card with this request, the others with the exchange. no-store. Only the person of the app; off on a team server"
+      summary: "«Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal, the key is on another computer (also while a server names another id of this person and nobody knows the key made here) — 409 key_elsewhere. A crystal kept in brief gets the card with this request, the others with the exchange. no-store. Only the person of the app; off on a team server"
       requestBody:
         content:
           application/json:
@@ -6089,7 +6126,7 @@ paths:
     post:
       tags: [sync]
       operationId: pairRemotes
-      summary: "«Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; a computer without a key takes the id of the link too (key absent, waits for the first computer); other_id — a connected crystal knows this computer under another id, the invitation is not spent; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server"
+      summary: "«Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; a computer without a key, or with one that nobody knows yet, takes the id of the link too (key absent, waits for the first computer); other_id — a connected crystal knows this computer under another id, the invitation is not spent; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [link], properties: { link: { type: string, maxLength: 9000 } } } } }
@@ -6120,7 +6157,7 @@ paths:
     post:
       tags: [session]
       operationId: computersLink
-      summary: "«Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected; 409 key_elsewhere — the key is on another computer, and neither its words nor its file came. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
       requestBody:
         required: true
         content:
@@ -9738,6 +9775,8 @@ components:
       type: object
       properties:
         about: { type: string }
+        site: { type: string, description: "Not there — the one of the card stays" }
+        link: { type: string, description: "Not there — the one of the card stays" }
         where: { type: array, items: { type: string } }
         was: { type: array, items: { type: string } }
 
@@ -9755,8 +9794,12 @@ components:
               properties:
                 name: { type: [string, "null"] }
                 about: { type: [string, "null"] }
+                site: { type: [string, "null"] }
+                link: { type: [string, "null"] }
                 at: { type: [string, "null"], format: date }
                 gone: { type: boolean }
+                sig: { type: string, description: "The signature of this card (base64url): the pattern on the card is drawn from it" }
+                verified: { type: boolean, description: "The signature was checked on this computer for this answer and is right" }
         crystals:
           type: array
           items:
@@ -9883,7 +9926,7 @@ components:
                     name: { type: [string, "null"] }
                     num: { type: [integer, "null"] }
                     crystal: { type: [string, "null"] }
-                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)" }
+                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)" }
                     since: { type: [string, "null"], format: date }
             same_id:
               description: "Only to an administrator of the crystal: another member of it holds the same id («Same id: Anna (2)»); otherwise null"
@@ -9909,10 +9952,15 @@ components:
                 - type: object
                   required: [name, about, at, gone]
                   properties:
+                    id: { type: string, description: "The id whose key signed this card" }
                     name: { type: [string, "null"] }
                     about: { type: [string, "null"] }
+                    site: { type: [string, "null"] }
+                    link: { type: [string, "null"] }
                     at: { type: [string, "null"], format: date }
                     gone: { type: boolean }
+                    sig: { type: string, description: "The signature of this card (base64url): the pattern on the card is drawn from it" }
+                    verified: { type: boolean, description: "The signature was checked on this computer for this answer and is right" }
                     by: { type: [string, "null"], description: "The crystal that named the id of this card («по словам: …»)" }
                     others:
                       type: array
@@ -9921,8 +9969,11 @@ components:
                         type: object
                         required: [name, about, at, gone, by]
                         properties:
+                          id: { type: string }
                           name: { type: [string, "null"] }
                           about: { type: [string, "null"] }
+                          site: { type: [string, "null"] }
+                          link: { type: [string, "null"] }
                           at: { type: [string, "null"], format: date }
                           gone: { type: boolean }
                           by: { type: [string, "null"] }
@@ -9949,6 +10000,8 @@ components:
                           properties:
                             name: { type: [string, "null"] }
                             about: { type: [string, "null"] }
+                            site: { type: [string, "null"] }
+                            link: { type: [string, "null"] }
                             at: { type: string, format: date }
                     denied: { type: [string, "null"], format: date }
                     writes: { type: [string, "null"], format: date }
@@ -9997,9 +10050,10 @@ components:
               waiting: { type: array, items: { type: string } }
         asks:
           type: array
-          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself"
+          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name), and nobody knows a key made here; id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there); crystal_name — the crystal that says it. Crystals that name different ids: no «Yes», only the key itself"
           items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, crystal_name: { type: [string, "null"] }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, shown: { type: [string, "null"] } } }
         personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
+        card_step: { type: string, enum: [due, cannot, passed], description: "The first step «Your Pass Card» on this computer (GET only): due — there is no key yet; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it" }
 
     KeyOpener:
       type: object

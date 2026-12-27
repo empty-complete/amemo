@@ -934,8 +934,9 @@ def vouch_this(conn, uid: uuid.UUID, secret: bytes, computer) -> dict:
 def send(conn, remote, transport, server_state: dict) -> dict | None:
     """Обмен с сервером с отметкой keys: свой расклад сверен с keys_mark сервера; не совпал — GET /sync/keys, затем
     PUT того, чего там нет. Своего ключа нет: сервер уже знает id этого uid — не делаем (вопрос «Ваш id сделан …»),
-    иначе — и когда заверить этот компьютер больше некому (_lost) — ключ человека делается сам. Сбой обмен не
-    останавливает: ключи уйдут следующим."""
+    иначе — и когда заверить этот компьютер больше некому (_lost) — ключ человека делается сам. Ключ, о котором ещё
+    никто не знает (keyfile.loose), ждёт того же вопроса: второго id сервер не получает. Все id там отклонены —
+    спросить не о чем, и такой ключ уходит ждать администратора. Сбой обмен не останавливает: ключи уйдут следующим."""
     from . import keyfile
 
     state = HOME[0]
@@ -975,22 +976,29 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
 
     crystal = remote.crystal
     sent_key = f"keys_sent:{crystal}"
-    if keyfile._own(conn) is None:
+    own, got = keyfile._own(conn), None
+    if own is None or keyfile.loose(conn) is not None:
         got = _call(transport, "GET", "/api/v1/sync/keys")
         if got is None:
             return None
-        if got.get("ids") and not _lost(conn, state, uid, crystal, got):
-            id_, label = _asked(got)
+        named = [i.get("id") for i in got.get("ids") or []]
+        id_, label = _asked(got)
+        # only declined ids there: with a key here there is nothing to say «Да» to, it goes and waits for the
+        # administrator
+        if named and (own is None or (id_ is not None and own[0] not in named)) \
+                and not _lost(conn, state, uid, crystal, got):
             with conn.transaction():
                 _take_mine(conn, uid, crystal, got)
-                _put_meta(conn, f"keys_ask:{crystal}", {"ids": [i.get("id") for i in got["ids"]], "id": id_,
-                                                         "computers": [label]})
+                _put_meta(conn, f"keys_ask:{crystal}", {"ids": named, "id": id_, "computers": [label]})
             return {"made": False, "ask": True}
-        # the server knows no id yet, but another one asks about an id, or the link of the first computer named one
-        # (pair._take_id): the question waits, no second key is made by itself (read-21 keys-2)
-        if not got.get("ids") and asked_by(conn):
+        # the server names no id to ask about, but another one does, or the link of the first computer did
+        # (pair._take_id): the question waits, no second key is made or shown by itself (read-21 keys-2). To a key
+        # here a question without an id is none, and so is the one about an id this server has declined since
+        if id_ is None and any(own is None or (q.get("id") and (c != str(crystal) or q["id"] not in named))
+                               for c, q in asked_by(conn).items()):
             return {"made": False, "ask": True}
-        keyfile.make(conn, state, uid)
+        if own is None:
+            keyfile.make(conn, state, uid)
     with conn.transaction():
         items, pub = own_statements(conn, state, uid)
     if not items:
@@ -1003,7 +1011,7 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
     if held.get("local") == local and held.get("server") == server_state.get("keys_mark") \
             and held.get("token") == token:
         return {"sent": 0}
-    got = _call(transport, "GET", "/api/v1/sync/keys")
+    got = got or _call(transport, "GET", "/api/v1/sync/keys")
     if got is None:
         return None
     # an id without its secret here (absent) and a new key on the computer that held it: the question comes again
@@ -1051,7 +1059,7 @@ def moved_on(ids, own: str) -> str | None:
 def _asked(got: dict) -> tuple[str | None, str | None]:
     """О каком id спросить «Это вы?» и как назвать компьютер, где он сделан: принятый сервером id, иначе ждущий
     (отклонённый и заменённый не называются). Компьютер — первый заверенный этим id, иначе первый с именем."""
-    ids = [i for i in got["ids"] if isinstance(i, dict) and keys.valid_id(i.get("id"))]
+    ids = [i for i in got.get("ids") or [] if isinstance(i, dict) and keys.valid_id(i.get("id"))]
     id_ = next((i["id"] for state in ("bound", "waiting") for i in ids if i.get("state") == state), None)
     named = [c for c in got.get("computers") or [] if isinstance(c, dict) and isinstance(c.get("label"), str)]
     first = [c for c in named if c.get("id") == id_ and c.get("signed") and not c.get("cancelled")]
@@ -1066,7 +1074,8 @@ def _lost(conn, state, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> bool:
     if got.get("live") != 0 or isinstance(got.get("live"), bool) \
             or not any(isinstance(i, dict) and i.get("state") == "bound" for i in got["ids"]):
         return False
-    return not (asked_by(conn).keys() - {str(crystal)}) and keyfile.settle(conn, state, uid)["state"] == "none"
+    return not (asked_by(conn).keys() - {str(crystal)}) \
+        and (keyfile.settle(conn, state, uid)["state"] == "none" or keyfile.loose(conn) is not None)
 
 
 def _take_mine(conn, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> None:
@@ -1169,11 +1178,14 @@ def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
         first = next((r["label"] for r in rows if r["state"] == "other" and r["key"] in signed_by and r["label"]), None)
         if first is not None:                        # открытый секрет подпишет себя сам, а этот ждёт «Ноутбук ваш?»
             rows[0]["waits_for"] = first
-    # есть свой id — вопрос «Это вы?» уже отвечен; id без секрета (absent) — сервер принял другой вместо него (_send)
+    # есть свой id — вопрос «Это вы?» уже отвечен; id без секрета (absent) — сервер принял другой вместо него (_send);
+    # о своём ключе ещё никто не знает (keyfile.loose) — «Да» его сменит
     asks = []
     called = {str(crystal): name for crystal, name in names.items()}
     against = {}                                     # they name the present id: with them «Да» is not offered
-    for crystal, value in asked_by(conn).items() if own_id is None or kept == "absent" else []:
+    asked = asked_by(conn)
+    open_ = own_id is None or kept == "absent" or (asked and keyfile.loose(conn) == own_id)
+    for crystal, value in asked.items() if open_ else []:
         id_ = value.get("id") if keys.valid_id(value.get("id")) else None
         # an id from a pasted link was named by no crystal: none stands beside it (read-21 keys-4)
         asks.append({"kind": "made_on", "crystal": crystal,

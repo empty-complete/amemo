@@ -433,8 +433,10 @@ def reads(answer: dict) -> bool:
 def proof_by_code(conn: psycopg.Connection, agent: str, *, server: str, crystal, code: str,
                   link: str | None = None) -> dict | None:
     """Доказательство рядом с кодом приглашения или в заявке — серверу, который его прочтёт (reads). None — ключа
-    здесь нет или он не работает: вход и заявка идут без него, как прежде. Нового ключа не делает."""
-    from . import identity, keyfile, person_keys
+    здесь нет или он не работает: вход и заявка идут без него, как прежде; о здешнем ключе ещё никто не знает, а
+    ключ этого человека — на другом компьютере (keyfile.loose): второй id серверу не называется. Нового ключа не
+    делает."""
+    from . import identity, keyfile, people, person_keys
 
     state = person_keys.HOME[0]
     if state is None or not crystal or not keyfile.works():
@@ -442,6 +444,8 @@ def proof_by_code(conn: psycopg.Connection, agent: str, *, server: str, crystal,
     try:
         uid = uuid.UUID(identity.show(conn, agent)["uid"])
         with conn.transaction():
+            if keyfile.loose(conn) is not None and people.key_elsewhere(conn, str(uid)):
+                return None
             return proof(conn, state, uid, server=server, crystal=crystal, code=code, link=link)
     except (ValueError, keyfile.KeyfileError, OSError) as e:     # RemoteError и KeysRefused — тоже ValueError
         log.info("no proof beside the code: %s", type(e).__name__)

@@ -8,6 +8,7 @@ import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
 import { keyMock, SAMPLE_IDS, SAMPLE_PASSWORD, SAMPLE_WORDS, sampleKeyFile } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
+import { noKey } from "../../../mocks/people";
 import { renderWithApp } from "../../../test/render";
 import { SettingsView } from "../SettingsView";
 import { shownId } from "./api";
@@ -31,6 +32,8 @@ function picker(answer: "write" | "cancel") {
   return written;
 }
 
+// every test names the key it begins with; without a word — there is none yet
+beforeEach(noKey);
 afterEach(() => {
   localStorage.clear();
   delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
@@ -107,9 +110,10 @@ test("crystals that name different ids: each with its crystal, no «Да», «В
   expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
 });
 
-test("a new key on the first computer: the id without its key here asks again, «Да» takes the new one", async () => {
+// absent: a new key was made on the first computer; open: the key made here is known to nobody yet (loose)
+test.each(["absent", "open"] as const)("the id here is %s: «Да» takes the one asked about", async (state) => {
   const user = userEvent.setup();
-  Object.assign(db.key, { state: "absent", id: SAMPLE_IDS.made });
+  Object.assign(db.key, { state, id: SAMPLE_IDS.made });
   const shown = shownId(SAMPLE_IDS.file);
   keyMock.asks = [{ kind: "made_on", crystal: "c1", name: "Рабочий", id: SAMPLE_IDS.file, shown }];
   const region = await profile();

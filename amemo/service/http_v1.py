@@ -204,11 +204,16 @@ def get_identity(request: Request) -> JSONResponse:
     человек в своей сессии приложения; на сервере команды выключено (access.HTTP)."""
     session.person_only(request, "showing the identity of the crystal")
     owner = request.app.state.settings.agent
-    from .http_identity import fields         # личный ключ (net-5): id, key, was — рядом с именем и uid
+    from .. import card_step
+    from .http_identity import fields, step_key         # личный ключ (net-5): id, key, was — рядом с именем и uid
 
     state = request.app.state.settings.state
-    return JSONResponse(_identity(request, lambda conn, identity: {**identity.show(conn, owner),
-                                                                   **fields(conn, owner, state)}))
+
+    def whole(conn, identity) -> dict:
+        key = fields(conn, owner, state)
+        step = card_step.now(state, step_key(request, key["key"]["state"]))
+        return {**identity.show(conn, owner), **key, "card_step": step}
+    return JSONResponse(_identity(request, whole))
 
 
 async def rename_identity(request: Request) -> JSONResponse:

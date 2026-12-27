@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import db, identity, keyfile, keys, pair, person_keys, remote, sync, team, text_signatures
+from amemo import db, identity, key_join, keyfile, keys, pair, people, person_keys, remote, sync, team, text_signatures
 from sync_support import connect, doc
 
 pytest_plugins = ["test_team_service", "sync_support"]
@@ -44,6 +44,14 @@ class Home:
         db.prepare(self.other)
         identity.adopt(self.other, AGENT, self.uid)
         return self._computer(self.other, "laptop", "Ноутбук", code)
+
+    def second_with_a_card(self, **invited):
+        """The first launch of «Ноутбук» came before the link: it has a key of its own and a signed card nobody saw."""
+        db.prepare(self.other)
+        uid = str(identity.ensure(self.other, AGENT))
+        people.save_draft(self.other, uid, {"about": "Лаборатория", "site": "", "link": "@alex"})
+        made = people.sign(self.other, self.tmp / "laptop" / "state", uid, "Алексей")["id"]
+        return made, self.second(**invited)
 
     def at(self, member):
         """The service of this computer is the one that works now."""
@@ -325,9 +333,7 @@ def test_the_texts_of_both_computers_carry_no_mark(home):
 def test_a_pasted_own_link_is_the_press(home, monkeypatch):
     """The link carries the id (never the secret); «Подключить» takes it for a computer connected before too."""
     laptop = home.second()
-    monkeypatch.setattr(remote, "_request", lambda *a, **k: {"code": "a-code"})
-    state = home.at(home.work)
-    link = pair.make(home.work.conn, agent=AGENT)["link"]
+    link, state = _link(home, monkeypatch), home.at(home.work)
     assert pair.decode(link)["id"] == home.id
     assert keyfile.read(state)["person"]["secret"] not in json.dumps(pair.decode(link))
     home.at(laptop)
@@ -339,13 +345,93 @@ def test_a_pasted_own_link_is_the_press(home, monkeypatch):
     assert home.on_the_server()[1][key] is False                          # presented, and only «Да» there vouches
 
 
-def test_after_every_earlier_computer_was_closed_the_new_one_makes_its_key_itself(home):
+def _link(home, monkeypatch) -> str:
+    """«Добавить компьютер» on «Рабочий»."""
+    monkeypatch.setattr(remote, "_request", lambda *a, **k: {"code": "a-code"})
+    home.at(home.work)
+    return pair.make(home.work.conn, agent=AGENT)["link"]
+
+
+def test_a_card_made_at_the_first_launch_does_not_bar_the_link_of_the_first_computer(home, monkeypatch):
+    """a20: the step of the card makes a key on every new computer. Nobody knows it yet, so «Подключить» puts the id of
+    the first computer in its place; the text of the card waits in the draft, and «Раньше» never names the lost id."""
+    made, laptop = home.second_with_a_card()
+    link = _link(home, monkeypatch)
+    home.at(laptop)
+    assert [c["state"] for c in pair.connect(laptop.conn, link, agent=AGENT)["crystals"]] == ["connected"]
+    shown = home.view(laptop)
+    assert (shown["id"], shown["key"]["state"], shown["was"], shown["asks"]) == (home.id, "absent", [], [])
+    page = people.mine(laptop.conn, str(home.uid), "Алексей")
+    assert (page["card"], page["before"]) == (None, [])
+    # no «Сайт»: left empty here, it would empty the one of the card shown on the first computer
+    assert page["draft"] == {"about": "Лаборатория", "link": "@alex", "where": [], "was": []}
+    key = shown["computers"][0]["key"]
+    home.exchange(home.work)
+    home.vouch(key)
+    ids_, computers = home.on_the_server()
+    assert ids_ == {home.id: "bound"} and computers[key] is True          # the server never heard of the other id
+    for table in ("person_key", "people_card", "computer_key"):
+        assert laptop.conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (made,)).fetchone() is None
+    assert people.hidden(laptop.conn) == []
+
+
+def test_a_key_nobody_knows_waits_for_the_answer_and_no_card_is_shown_under_it(home):
+    """Joined without a link: the exchange asks «Это вы?» and keeps the key of this computer to itself, an invitation of
+    another crystal is not signed with it, «Показать» is refused, and «Да» takes the id of the first computer."""
+    made, laptop = home.second_with_a_card()
+    home.exchange(laptop)
+    shown = home.view(laptop)
+    assert (shown["id"], shown["key"]["state"], [a["id"] for a in shown["asks"]]) == (made, "open", [home.id])
+    assert home.on_the_server()[0] == {home.id: "bound"}
+    other = {"server": "https://b.example", "crystal": uuid.uuid4(), "code": "c"}
+    assert key_join.proof_by_code(laptop.conn, AGENT, **other) is None
+    remote_ = str(laptop.conn.execute("SELECT id FROM remote").fetchone()[0])
+    people.save_draft(laptop.conn, str(home.uid), {"about": "Лаборатория", "where": [remote_]})
+    with pytest.raises(people.PeopleError) as refused:
+        people.show(laptop.conn, home.at(laptop), str(home.uid), "Алексей")
+    assert (refused.value.code, refused.value.status) == ("key_elsewhere", 409)
+    home.yes(laptop)
+    assert home.view(laptop)["id"] == home.id
+
+
+def test_a_new_key_in_place_of_the_asked_id_is_a_decision(home):
+    """«Новый ключ» while the question waits: the person keeps a key of this computer, and the server hears of it."""
+    _, laptop = home.second_with_a_card()
+    home.exchange(laptop)
+    new = keyfile.renew(laptop.conn, home.at(laptop), home.uid)["id"]
+    home.exchange(laptop)
+    assert home.on_the_server()[0] == {home.id: "bound", new: "waiting"} and home.view(laptop)["asks"] == []
+
+
+def test_a_key_nobody_knows_goes_where_every_id_is_declined(home):
+    """Nothing is left to say «Да» to: the question goes away, and the key of this computer waits for the administrator.
+    While another crystal still asks about that id, the key waits here."""
+    made, laptop = home.second_with_a_card()
+    home.exchange(laptop)
+    assert [a["id"] for a in home.view(laptop)["asks"]] == [home.id]
+    home.server.execute("UPDATE person_key SET state = 'barred' WHERE id = %s AND crystal IS NOT NULL", (home.id,))
+    other = f"keys_ask:{uuid.uuid4()}"
+    laptop.conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (other, Jsonb(
+        {"ids": [home.id], "id": home.id, "computers": ["Рабочий"]})))
+    home.exchange(laptop)
+    assert home.on_the_server()[0] == {home.id: "barred"}
+    laptop.conn.execute("DELETE FROM meta WHERE key = %s", (other,))
+    home.exchange(laptop)
+    shown = home.view(laptop)
+    assert (shown["id"], shown["asks"], len(shown["waiting"])) == (made, [], 1)
+    assert home.on_the_server()[0] == {home.id: "barred", made: "waiting"}
+
+
+@pytest.mark.parametrize("card", [False, True])
+def test_after_every_earlier_computer_was_closed_the_new_one_makes_its_key_itself(home, card):
     """«Потеряно всё»: the administrator closed the earlier computers with the device invitation (live 0), so nobody
-    can vouch and there is nothing to ask."""
-    laptop = home.second(actor=uuid.UUID(home.world["admin"]["uid"]), close=[home.work.extra["token_id"]])
+    can vouch and there is nothing to ask. The key made with the card at the first launch goes in at once."""
+    closed = {"actor": uuid.UUID(home.world["admin"]["uid"]), "close": [home.work.extra["token_id"]]}
+    made, laptop = home.second_with_a_card(**closed) if card else (None, home.second(**closed))
     home.exchange(laptop)
     shown = home.view(laptop)
     assert shown["key"]["state"] == "open" and shown["id"] not in (None, home.id) and shown["asks"] == []
+    assert made in (None, shown["id"])
     assert home.on_the_server()[0] == {home.id: "barred", shown["id"]: "bound"}
 
 

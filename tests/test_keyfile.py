@@ -1101,7 +1101,7 @@ def test_make_refuses_while_a_server_names_an_id_of_this_person_unless_anyway(st
     problem(person.post(f"{V1}/identity/make"), 409, "key_elsewhere", "/identity/make", "post")
     assert kb.execute("SELECT count(*) FROM person_key WHERE person = %s AND state = 'own'", (uid,)).fetchone()[0] == 0
     made = contract.check(person.post(f"{V1}/identity/make", json={"anyway": True}), "/identity/make", "post")
-    assert made["key"]["state"] == "open"
+    assert made["key"]["state"] == "open" and keyfile.loose(kb) is None     # chosen: it gives way to nothing
 
 
 # --- второй компьютер: id без секрета («Ваш id сделан на «Ноутбуке». Это вы?» — «Да») ---
@@ -1114,8 +1114,8 @@ def asked(kb, id_, name="Ноутбук") -> str:
     return crystal
 
 
-def test_take_gives_the_id_without_the_secret_and_never_over_an_own_key(kb, state, me):
-    """net-6: id другого компьютера — свой, секрета здесь нет (absent); свой другой id не меняется никогда."""
+def test_take_gives_the_id_without_the_secret(kb, state, me):
+    """net-6: id другого компьютера — свой, секрета здесь нет (absent)."""
     asked(kb, other_id())
     assert keyfile.take(kb, state, me, other_id()) is True
     shown = keyfile.view(kb, state, me)
@@ -1133,9 +1133,54 @@ def test_take_gives_the_id_without_the_secret_and_never_over_an_own_key(kb, stat
     assert (shown["id"], shown["key"]["state"], [w["id"] for w in shown["was"]]) == (other_id(8), "absent", [other_id()])
 
 
-def test_take_never_replaces_a_key_that_is_here(kb, state, me):
-    keyfile.make(kb, state, me)
-    own = doc(state)["person"]["id"]
+# a20: «Готово» визитки в первом запуске делает ключ на каждом новом компьютере; пока о нём никто не знает, он уступает
+
+def _signed(kb, state, me) -> str:
+    """Первый запуск: ключ и подписанная, никому не показанная визитка."""
+    from amemo import people
+    people.save_draft(kb, str(me), {"about": "Лаборатория"})
+    return people.sign(kb, state, str(me), "Анна")["id"]
+
+
+@pytest.mark.parametrize("road", ["yes", "words", "file"])
+def test_a_key_nobody_knows_gives_way_without_a_trace(kb, state, me, road):
+    from amemo import people
+    _signed(kb, state, me)
+    if road == "yes":
+        assert keyfile.take(kb, state, me, other_id()) is True
+    else:
+        opener = {"words": keyfile.to_words(bytes([7]) * 16)} if road == "words" \
+            else {"file": sealed(bytes([7]) * 16, PASSWORD, me, "Анна"), "password": PASSWORD}
+        assert keyfile.enter(kb, state, PERSON, me, opener, yes=True)["case"] in ("yours", "connect")
+    shown = keyfile.view(kb, state, me)
+    assert (shown["id"], shown["was"]) == (other_id(), []) and own_rows(kb) == [(other_id(), "own")]
+    assert kb.execute("SELECT count(*) FROM people_card").fetchone()[0] == 0 and people.hidden(kb) == []
+    page = people.mine(kb, str(me), "Анна")
+    assert (page["draft"]["about"], page["card"], page["before"]) == ("Лаборатория", None, [])
+    assert keyfile.loose(kb) is None                                 # принесённый ключ другому уже не уступает
+
+
+@pytest.mark.parametrize("known", ["server", "former", "shown", "anyway", "entered"])
+def test_a_key_somebody_knows_or_the_person_chose_never_gives_way(kb, state, me, known):
+    from amemo import ids, people
+    own = _signed(kb, state, me)
+    if known == "former":                                            # «Новый ключ», а прежний id знает кристалл
+        first, own = own, keyfile.renew(kb, state, me)["id"]
+    if known in ("server", "former"):
+        kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'waiting', 'server')",
+                   (me, uuid.uuid4(), first if known == "former" else own))
+    elif known == "shown":
+        remote = ids.uuid7()
+        kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', "
+                   "'https://lab.example.org', 'amt_x', 'Лаборатория')", (remote,))
+        people.save_draft(kb, str(me), {"about": "Лаборатория", "where": [str(remote)]})
+        people.show(kb, state, str(me), "Анна")
+    elif known == "anyway":                                          # «Сделать новый», «Новый ключ» при вопросе
+        asked(kb, other_id())
+        own = keyfile.renew(kb, state, me)["id"]
+    else:
+        keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes([3]) * 16)}, yes=True)
+        own = other_id(3)
     with pytest.raises(keyfile.KeyfileError) as refused:
         keyfile.take(kb, state, me, other_id())
     assert refused.value.code == "key_exists" and doc(state)["person"]["id"] == own
@@ -1144,7 +1189,13 @@ def test_take_never_replaces_a_key_that_is_here(kb, state, me):
 def test_the_words_open_the_key_of_a_taken_id(kb, state, me):
     """absent — не тупик: слова или файл того же id кладут секрет и сюда."""
     keyfile.take(kb, state, me, other_id())
-    keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes([7]) * 16)}, yes=True)
+    words = {"words": keyfile.to_words(bytes([7]) * 16)}
+    for opener in (None, {}, {"password": PASSWORD}):                # a20: пароля к чужому компьютеру здесь нет
+        with pytest.raises(keyfile.KeyfileError) as refused:
+            keyfile.opened(state, opener)
+        assert (refused.value.code, refused.value.status) == ("key_elsewhere", 409)
+    assert keyfile.opened(state, words) == bytes([7]) * 16           # на одно действие
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)
     shown = keyfile.view(kb, state, me)
     assert shown["id"] == other_id() and shown["key"]["state"] == "open"
 

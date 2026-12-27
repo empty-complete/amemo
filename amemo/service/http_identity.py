@@ -15,15 +15,16 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import identity, keyfile
+from .. import card_step, identity, keyfile
 from . import problems, session
 from .app import API, connection
 from .http_v1 import _body
 from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-# moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link)
-PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link")
+# moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link); card — «Готово»
+# своей визитки (a20, http_people.sign)
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link", "card")
 
 
 def _windows(request: Request) -> keyfile.Windows:
@@ -107,6 +108,12 @@ def fields(conn, agent: str, state) -> dict:
                 "computers": [], "asks": [], "personal": 0}
 
 
+def step_key(request: Request, key: str) -> str:
+    """Состояние ключа для первого шага (card_step): в службе, открытой в сеть без входа, ключ не сделать (_person)."""
+    settings = request.app.state.settings
+    return card_step.NO_KEY if key == "none" and settings.tokens is None and not loopback(settings.host) else key
+
+
 async def open_window(request: Request) -> JSONResponse:
     # окно «Отозвать» открывается и без двери: закрыть доступ можно без секрета (keys-4, браузер)
     _person(request, "opening a key window", door=False)
@@ -130,9 +137,10 @@ async def make(request: Request) -> JSONResponse:
     anyway = body.get("anyway") is True
 
     def run(c, s, a, u, n):
-        if not anyway and people.key_elsewhere(c, str(u)):
+        elsewhere = people.key_elsewhere(c, str(u))
+        if not anyway and elsewhere:
             raise problems.Problem(409, "key_elsewhere", "the key of this person is on another computer: enter it")
-        return _whole(c, a, keyfile.make(c, s, u))
+        return _whole(c, a, keyfile.make(c, s, u, by="replace" if elsewhere else "here"))
     result = await _run(request, "making a private key", run)
     return JSONResponse(result, headers=NO_STORE)
 

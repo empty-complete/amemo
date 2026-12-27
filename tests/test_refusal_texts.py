@@ -74,6 +74,7 @@ READ_BY = (
         "note_rules", "remote_unavailable", "source_step_unavailable", "unsupported_document", "use_save_copy",
         "write_validation_failed"}),
     ("features/chat/i18n", "chat.errors", {"no_grouping", "no_thread", "private_message"}),
+    ("features/people/i18n", "people.card", {"about_too_long", "site_too_long", "link_too_long", "shown"}),
     ("features/settings/identity/i18n", "identity", {
         "not_file", "update", "word_wrong", "words_wrong", "wrong_password"}),
     ("features/team/i18n", "team.error", {"connect_failed"}),
