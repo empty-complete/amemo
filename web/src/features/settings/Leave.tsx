@@ -1,11 +1,12 @@
 // «Выйти». On a team server the browser holds the only copy of its token (the join page never shows it): a question
-// first, then the server closes that token (GET /team/tokens marks it current), then this browser forgets it.
-// Elsewhere — the service's own tokens file — it only forgets, as before.
+// first, then the server closes that token (GET /team/tokens marks it current), then this browser forgets it and
+// the way through its pages. Elsewhere — the service's own tokens file — it only forgets.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { apiFetch, auth } from "../../api/auth";
+import { tabs } from "../../app/tabs/store";
 import { Window } from "../../ui/Window";
 
 /** Close the token of this browser on the team server; true when it is closed or already gone. */
@@ -20,6 +21,11 @@ async function closeOwnToken(): Promise<boolean> {
   return gone.ok || gone.status === 401;
 }
 
+function forget() {
+  tabs.forget();
+  auth.clear();
+}
+
 export function Leave({ onServer }: { onServer: boolean }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
@@ -29,7 +35,7 @@ export function Leave({ onServer }: { onServer: boolean }) {
     setBusy(true);
     setFailed(false);
     try {
-      if (await closeOwnToken()) auth.clear();
+      if (await closeOwnToken()) forget();
       else setFailed(true);
     } catch {
       setFailed(true);
@@ -39,7 +45,7 @@ export function Leave({ onServer }: { onServer: boolean }) {
   };
   return (
     <div className="settings__leave">
-      <Button variant="outline" onPress={() => (onServer ? setAsking(true) : auth.clear())}>
+      <Button variant="outline" onPress={() => (onServer ? setAsking(true) : forget())}>
         {t("signin.leave")}
       </Button>
       <Window isOpen={asking} onOpenChange={(o) => !o && !busy && setAsking(false)} isDismissable>
