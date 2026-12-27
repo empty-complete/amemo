@@ -355,23 +355,30 @@ def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collecti
     return out
 
 
+def _cited(quotes: list[str]) -> set[Decimal]:
+    """Числа всех цитат."""
+    return {n for quote in quotes for n in _numbers(quote)}
+
+
 def _quoted(payload: dict, old: dict) -> list[Finding]:
     """Стоят ли числа текста в цитатах. Судится запись, у каждого источника которой есть цитата; вычисленное (role
-    derived) и принятое без документа (basis) в цитатах стоять не обязано. Цитаты прежние — судятся только числа,
-    которые принесла правка."""
+    derived) и принятое без документа (basis) в цитатах стоять не обязано. У правки судятся числа, которые она принесла;
+    убрала число из цитат — судятся все."""
     sources = [s for _, s in _sources(payload)]
     quotes = _quotes(payload)
     if not sources or len(quotes) < len(sources) or payload.get("basis") \
             or any(s.get("role") == "derived" for s in sources):
         return []
     values = _values(payload, "label", "summary_plain", "body")
-    if sorted(quotes) == sorted(_quotes(old)):
-        known = _values(old, "label", "summary_plain", "body", "description")
+    known = _values(old, "label", "summary_plain", "body", "description")
+    cited, was = _cited(quotes), _cited(_quotes(old))
+    lost = [key for key, written in values.items()
+            if key in known and _numbers(written) & was and not _numbers(written) & cited]
+    if not lost:
         values = {key: written for key, written in values.items() if key not in known}
     if len(values) < QUOTED_VALUES:
         return []
-    pool = set().union(*map(_numbers, quotes))
-    absent = [written for written in values.values() if not _numbers(written) & pool]
+    absent = [written for written in values.values() if not _numbers(written) & cited]
     if len(absent) == len(values):
         return [Finding("numbers_unquoted", "violation", "sources",
                         "No number of the text is in the quotes. Quote the place, use role derived for what you "

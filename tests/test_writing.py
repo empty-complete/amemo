@@ -159,6 +159,15 @@ def test_an_old_record_can_be_corrected_in_one_place():
     assert judged({**OLD, "label": {"en": "E" * 90}}, OLD) == {"label_long": "violation"}
 
 
+def test_quotes_of_an_old_record_can_be_corrected():
+    old = claim(body={"en": SIZES}, sources=[quoted("The deck is described overleaf")])
+    more = [quoted("The deck is described overleaf."), quoted("Boards of larch")]
+    assert judged({**old, "sources": more}, old) == {}                            # чисел в цитатах не было и прежде
+    held = claim(body={"en": SIZES}, sources=[quoted(SIZES)])
+    assert judged({**held, "sources": more}, held) == {"numbers_unquoted": "violation"}       # правка их убрала
+    assert judged({**held, "sources": [quoted("The deck is 42 m long")]}, held) == {"numbers_partly": "info"}
+
+
 def test_an_old_thing_takes_no_new_facts():
     old = {"kind": "artifact", "label": {"en": "Pump"}, "summary_plain": {"en": "A pump."},
            "body": {"en": "It weighs 12 kg, is 3 m high and 220 mm wide."}}
