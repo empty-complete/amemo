@@ -98,6 +98,43 @@ def test_texts_that_part_show_both_rows_and_meet_again(kb):
     assert len(listed(kb)) == 1
 
 
+def marks(kb, items) -> dict[str, tuple[str, str]]:
+    """The row → (the crystal its mark names, the state): what the list and the search answer with the rows."""
+    return {i["ref"]: (i["other_version"]["crystal"]["name"], i["other_version"]["state"]) for i in items
+            if i.get("other_version")}
+
+
+def test_rows_of_one_record_with_different_texts_name_the_other_crystal(kb, monkeypatch):
+    # «Есть и в кристалле «b»» at both rows; «В кристалле «b» другой текст» at the one row after «Одна запись»
+    from amemo import visibility
+    from amemo.versions import view
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    common = uuid7()
+    ra = row(kb, a, note("Насос"), common)
+    rb = row(kb, b, note("Насос"), common)
+    alone = row(kb, a, note("Насос сам по себе"))
+    family.settle(kb, [ra, rb])
+    assert marks(kb, api.record_list(kb)["items"]) == {}                     # equal texts: one row and no mark
+    cloud_edit(kb, rb, {"summary_plain": {"ru": "Насос другой"}})
+    family.settle(kb, [rb])
+    both = {f"atm:{ra}": ("b", "also"), f"atm:{rb}": ("a", "also")}
+    assert marks(kb, api.record_list(kb)["items"]) == both
+    assert marks(kb, api.record_list(kb, crystal=str(b))["items"]) == {f"atm:{rb}": ("a", "also")}
+    assert marks(kb, api.search(kb, "насос", agent=PERSON, limit=20)["items"]) == both
+    with visibility.using([a]):                                              # a call that may not read b learns nothing
+        assert view.other_versions(kb, [f"atm:{ra}"]) == {}
+    asked, plain = [], kb.execute
+    with monkeypatch.context() as watched:
+        watched.setattr(kb, "execute", lambda q, *args, **kw: (asked.append(str(q)), plain(q, *args, **kw))[1])
+        assert len(view.other_versions(kb, [f"atm:{ra}", f"atm:{rb}", f"atm:{alone}"])) == 2
+    assert sum("FROM atom_family" in q for q in asked) == 1                  # one query for the rows of a page
+    family.one(kb, ra, rb)
+    listed_now = api.record_list(kb)["items"]
+    assert marks(kb, listed_now) == {f"atm:{ra}": ("b", "other_text")} and len(listed_now) == 2
+    family.different(kb, ra, rb)
+    assert marks(kb, api.record_list(kb)["items"]) == {}                     # «Разные записи»: two records
+
+
 def test_a_false_claim_does_not_hide_the_text_of_another_crystal(kb):
     a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
     ra = row(kb, a, note("Правильный текст"))

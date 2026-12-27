@@ -512,7 +512,8 @@ def _in_its_place(conn, atom: uuid.UUID) -> dict | None:
 
 def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, dict]:
     """OtherVersion of each ref that has a version this call may read in state newer, mine_newer, apart or retired
-    (not after «Оставить мою»): ref → {ref, crystal, state}."""
+    (not after «Оставить мою»), else of each cloud row that stands in another cloud crystal with another text (also,
+    other_text: _other_rows): ref → {ref, crystal, state}."""
     ids = {}
     for ref in refs:
         if isinstance(ref, str) and ref.startswith(("atm:", "ent:")):
@@ -525,8 +526,6 @@ def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, d
     pairs = [store._pair(r) for r in conn.execute(
         f"SELECT {store.PAIR_COLUMNS} FROM version_pair WHERE different IS NULL AND (mine = ANY(%(ids)s::uuid[]) "
         "OR cloud = ANY(%(ids)s::uuid[]))", {"ids": list(ids)})]
-    if not pairs:
-        return {}
     items = store.facts(conn, pairs)
     seen = _visible(conn, [f.own.atom for f in items] + [f.cloud.atom for f in items if f.cloud])
     out: dict[str, dict] = {}
@@ -545,6 +544,34 @@ def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, d
                 if here == f.cloud.atom and mark == "newer":
                     continue
                 out[ids[here]] = {"ref": f"atm:{there}", "crystal": _crystal(conn, crystal), "state": mark}
+    for here, mark in _other_rows(conn, list(ids)).items():
+        out.setdefault(ids[here], mark)                      # the mark of the own version comes first
+    return out
+
+
+def _other_rows(conn, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, dict]:
+    """Of the given records, the cloud rows that are one record with a row of another cloud crystal (atom_family) this
+    call may read, with another text: other_text — the person joined the two («Одна запись»), one row stands; also —
+    both stand. The words of the versions icon (versionsTip) say the same. One query for all of them; the texts are
+    read only of the rows it finds, and it leaves out the rows folded by proof: their texts are equal (family._fold)."""
+    rows = conn.execute(
+        "SELECT x.here, vpo.id, cr.id, cr.name, x.folded FROM ("
+        "SELECT f.atom AS here, f.head AS other, f.folded_at IS NOT NULL AS folded, f.found, f.created_at, f.id "
+        "FROM atom_family f WHERE f.atom = ANY(%(ids)s::uuid[]) AND f.apart IS NULL "
+        "UNION ALL SELECT f.head, f.atom, f.folded_at IS NOT NULL, f.found, f.created_at, f.id "
+        "FROM atom_family f WHERE f.head = ANY(%(ids)s::uuid[]) AND f.apart IS NULL) x "
+        "JOIN atom vpo ON vpo.id = x.other JOIN crystal cr ON cr.id = vpo.crystal "
+        f"WHERE (NOT x.folded OR x.found = ANY(%(clicked)s::text[])) AND {visibility.sql('vpo')} "
+        "ORDER BY x.folded DESC, x.created_at, x.id", {"ids": list(ids), "clicked": list(fam.CLICKED)}).fetchall()
+    if not rows:
+        return {}
+    keys = fam._keys(conn, list({r[0] for r in rows} | {r[1] for r in rows}))
+    out: dict[uuid.UUID, dict] = {}
+    for here, other, crystal, name, folded in rows:
+        mine, theirs = keys.get(here, (None, True))[0], keys.get(other, (None, True))[0]
+        if mine is not None and theirs is not None and mine != theirs:
+            out.setdefault(here, {"ref": f"atm:{other}", "crystal": {"id": str(crystal), "name": name or ""},
+                                  "state": "other_text" if folded else "also"})
     return out
 
 

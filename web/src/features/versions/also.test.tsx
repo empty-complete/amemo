@@ -9,8 +9,10 @@ import { server } from "../../mocks/node";
 import { LAB } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { versionsTip } from "../record/versionsTip";
+import { RecordList } from "../records/RecordList";
 import { thereOf } from "../team/PublishThere";
 import { CrystalSummary } from "./CrystalSummary";
+import { MapVersionLine } from "./marks";
 
 const STORE = { id: "0193b7c2-0000-7000-8000-0000000000c2", name: "Склад" };
 const ROW = "atm:0193b7c2-5e1a-7d40-9f2e-0000000000a7";
@@ -64,4 +66,49 @@ test("also in another crystal: a line per crystal, «Текст другой» w
   const there = [{ ref: ROW, label: "Насос" }];
   expect(thereOf({ there }, null)).toEqual(there);
   expect(thereOf(undefined, { code: "version_there", extra: { there } })).toEqual(there);
+});
+
+const CAN = { update: false, merge: false, keep: false, send: false, own: false, compare: true };
+
+test("a row of the list names the other crystal of the record; a dot — the person joined the two", async () => {
+  const row = (n: number, label: string, state: "also" | "other_text") => ({
+    ref: `atm:0193b7c2-5e1a-7d40-9f2e-0000000000b${n}`,
+    target: "atom",
+    label,
+    kind_or_class: "note",
+    status: "verified",
+    recorded_at: "2026-12-20T10:00:00Z",
+    agent: "person:sample",
+    about: [],
+    tags: [],
+    other_version: { ref: ROW, crystal: STORE, state },
+  });
+  server.use(
+    http.get("/api/v1/records", () =>
+      HttpResponse.json({ items: [row(1, "Насос", "also"), row(2, "Клапан", "other_text")], total: 2 }),
+    ),
+  );
+  await renderWithApp(<RecordList folder={null} title="Все записи" />);
+  const also = await screen.findByRole("img", { name: "Есть и в кристалле «Склад»" });
+  expect(also).not.toHaveAttribute("data-dot");
+  expect(screen.getByRole("img", { name: "В кристалле «Склад» другой текст" })).toHaveAttribute("data-dot");
+});
+
+test("the map card says that another crystal holds the record with another text", async () => {
+  const member = {
+    record: ROW,
+    crystal: STORE.id,
+    crystal_name: STORE.name,
+    same: false,
+    folded: false,
+    apart: false,
+    found: "id" as const,
+  };
+  await renderWithApp(
+    <MapVersionLine
+      recordRef={ROW}
+      versions={{ total: 2, other: null, dot: false, family: [member], can: CAN }}
+    />,
+  );
+  expect(screen.getByRole("link", { name: "Есть и в кристалле «Склад»" })).toBeInTheDocument();
 });

@@ -89,6 +89,20 @@
 .recmark[data-tone="bad"] {
   color: var(--danger);
 }
+/* another cloud crystal holds another text of this joined row: the dot of the versions icon (record.css) */
+.recmark[data-dot] {
+  position: relative;
+}
+.recmark[data-dot]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+}
 .recsync {
   display: grid;
   gap: var(--s-2xs);

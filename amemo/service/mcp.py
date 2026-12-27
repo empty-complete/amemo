@@ -514,7 +514,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     def short(result: dict) -> dict:
         """Шаг 1: {ref, label, kind, status, snippet} и retrieval_id — без ранжирования и каналов."""
-        # other_version: a newer, apart or retired version in a cloud crystal this login may read (amemo/versions)
+        # other_version: a newer, apart or retired version in a cloud crystal this login may read, or a row of the same
+        # record with another text in another cloud crystal (also, other_text) (amemo/versions)
         items = [{"ref": item["ref"], "label": item["label"], "kind": item.get("kind"),
                   "status": item["status"], "snippet": item["snippet"], "author": item.get("author", "unknown"),
                   **({"other_version": item["other_version"]} if item.get("other_version") else {})}
