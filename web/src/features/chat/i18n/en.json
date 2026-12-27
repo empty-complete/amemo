@@ -4,6 +4,7 @@
       "attach": "Attach a file",
       "drop": "Drop the file",
       "picture": "Picture",
+      "pictures_too_large": "Use smaller pictures (7 MB total)",
       "too_large": "Over {{size}} MB",
       "unsupported_file": "This file cannot be read",
       "no_text": "No text",

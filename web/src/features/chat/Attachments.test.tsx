@@ -109,6 +109,44 @@ test("drop, pick and paste stay in the page until Send, then only ids travel wit
   expect(URL.revokeObjectURL).toHaveBeenCalled();
 }, 15_000);
 
+test("the combined picture limit clears when a picture is removed", async () => {
+  const { result } = renderHook(() => useAttachments(true));
+  const large = new File([picture(), new Uint8Array(4_000_000)], "large.png");
+  act(() => result.current.add([large, large]));
+  await waitFor(() => expect(result.current.chips[1]?.problem).toBe("pictures_too_large"));
+  const first = result.current.chips[0];
+  if (!first) throw new Error();
+  act(() => result.current.remove(first.id));
+  expect(result.current.chips[0]?.problem).toBeUndefined();
+});
+
+test("pictures reach the minimum edge before reducing quality", async () => {
+  const bitmap = { width: 2576, height: 1288, close: vi.fn() };
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(bitmap));
+  const drawImage = vi.fn();
+  const context = { drawImage } as unknown as CanvasRenderingContext2D;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+  const sizes: number[][] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
+    this: HTMLCanvasElement,
+    callback,
+    type,
+    quality,
+  ) {
+    sizes.push([this.width, quality]);
+    callback(new Blob([new Uint8Array(quality < 0.9 ? 100 : 1_500_000)], { type }));
+  });
+  const { result } = renderHook(() => useAttachments(true));
+  const large = new File([picture(), new Uint8Array(2_000_000)], "large.png");
+  act(() => result.current.add([large]));
+  await waitFor(() => expect(result.current.chips[0]?.size).toBe(100));
+  expect(sizes.slice(-2)).toEqual([
+    [1568, 0.9],
+    [1568, 0.8],
+  ]);
+  expect(bitmap.close).toHaveBeenCalled();
+});
+
 test("a reply lost after upload retries with the original text id", async () => {
   const id = crypto.randomUUID();
   const meta = { id, name: "test.txt", kind: "text", type: "text/plain", pages: 1, size: 4 };

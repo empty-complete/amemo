@@ -2985,11 +2985,11 @@ const scenes = {
       return canvas.toDataURL().split(",")[1];
     });
     const png = Buffer.from(graph, "base64");
-    const large = Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)]);
+    const large = Buffer.alloc(20 * 1024 * 1024 + 1);
     await panel.locator(".chat-compose input[type=file]").setInputFiles([
       { name: "Замеры.txt", mimeType: "text/plain", buffer: Buffer.from("12, 15, 11") },
       { name: "График.png", mimeType: "image/png", buffer: png },
-      { name: "Архив.png", mimeType: "image/png", buffer: large },
+      { name: "Архив.txt", mimeType: "text/plain", buffer: large },
     ]);
     await field.fill("Как менялась влажность?");
     await panel.locator(".chat-file img").waitFor();

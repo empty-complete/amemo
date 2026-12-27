@@ -17,6 +17,8 @@ export type Chip = Receipt & {
 
 const MB = 1024 * 1024;
 const MAX = 5;
+const PICTURES = 7_000_000;
+const TARGET = PICTURES / MAX;
 const path = "/api/v1/chat/files";
 
 async function pictureType(file: File) {
@@ -32,19 +34,23 @@ async function pictureType(file: File) {
 async function shrink(file: File) {
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 2576 / Math.max(bitmap.width, bitmap.height));
-    const webp = file.size > 3 * MB;
-    if (scale === 1 && !webp) return file;
+    const edge = Math.max(bitmap.width, bitmap.height);
+    if (edge <= 2576 && file.size <= TARGET) return file;
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
     if (!context) return file;
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((done) =>
-      canvas.toBlob(done, webp ? "image/webp" : "image/png", 0.9),
-    );
-    return blob ? new File([blob], "picture", { type: blob.type }) : file;
+    let length = Math.min(edge, 2576);
+    let quality = 90;
+    while (true) {
+      canvas.width = Math.max(1, Math.round((bitmap.width * length) / edge));
+      canvas.height = Math.max(1, Math.round((bitmap.height * length) / edge));
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", quality / 100));
+      if (!blob) return file;
+      if (blob.size <= TARGET || quality <= 30) return new File([blob], "picture", { type: blob.type });
+      if (length > 1568) length = Math.max(1568, Math.floor(length * 0.8));
+      else quality -= 10;
+    }
   } finally {
     bitmap.close();
   }
@@ -56,7 +62,7 @@ async function prepare(file: File, pasted: boolean): Promise<Partial<Chip>> {
     return { kind: type ? "image" : "text", pasted: pasted && !!type, problem: "too_large" };
   }
   if (!type) return {};
-  const blob = pasted && typeof createImageBitmap === "function" ? await shrink(file) : file;
+  const blob = typeof createImageBitmap === "function" ? await shrink(file) : file;
   return {
     blob,
     kind: "image",
@@ -81,6 +87,7 @@ function discard(ids: string[]) {
 
 const errors = new Set([
   "too_large",
+  "pictures_too_large",
   "unsupported_file",
   "private_only",
   "no_text",
@@ -145,6 +152,18 @@ export function useAttachments(pictures: boolean) {
     }
   }
 
+  function checked(batch: Chip[]) {
+    let bytes = 0;
+    return batch.map((chip, i) => {
+      if (i >= MAX) return { ...chip, problem: "too_many_files" };
+      if (chip.kind === "image" && !chip.checking && !chip.problem) {
+        bytes += chip.size ?? 0;
+        if (bytes > PICTURES) return { ...chip, problem: "pictures_too_large" };
+      }
+      return chip;
+    });
+  }
+
   function show(files?: Receipt[]): Chip[] | undefined {
     return files?.map((file) => previews.current.get(file.id) ?? file);
   }
@@ -153,7 +172,7 @@ export function useAttachments(pictures: boolean) {
     if (sending.current) return;
     const selected = repeat ?? chips;
     const implicit = !repeat && !selected.length && !scoped && pictures;
-    const chosen = implicit ? last.current : selected;
+    const chosen = checked(implicit ? last.current : selected);
     if (!chosen.length) return request([]).catch(() => undefined);
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
     sending.current = true;
@@ -214,7 +233,8 @@ export function useAttachments(pictures: boolean) {
           return attempt(again, false);
         }
         if (!repeat && live.current) {
-          const image = reason === "file_scoped" || reason === "file_no_images";
+          const image =
+            reason === "file_scoped" || reason === "file_no_images" || reason === "pictures_too_large";
           const failed = image
             ? batch.findIndex((c) => c.kind === "image")
             : gone >= 0
@@ -244,7 +264,7 @@ export function useAttachments(pictures: boolean) {
   }
 
   return {
-    chips: chips.map((chip, i) => (i < MAX ? chip : { ...chip, problem: "too_many_files" })),
+    chips: checked(chips),
     pictures,
     pending,
     add,

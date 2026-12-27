@@ -181,6 +181,16 @@ def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connecte
     assert not (root / key).exists()
 
 
+def test_combined_picture_limit_precedes_the_client_and_consumes_both(connected, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(providers, "pictures", lambda *_: True)
+    monkeypatch.setattr(chat, "completion", lambda *_a, **_kw: pytest.fail("oversized input reached the client"))
+    keys = [upload(connected, PNG.ljust(5 << 20, b"\0")).json()["id"] for _ in range(2)]
+    body = {"profile": PROFILE, "message": "Read both", "client_key": str(uuid.uuid4()), "files": keys}
+    response = connected.post(SLOT, json=body)
+    assert response.status_code == 413 and response.json()["code"] == "pictures_too_large"
+    assert all(connected.get(FILES + "/" + key).status_code == 404 for key in keys)
+
+
 @pytest.mark.parametrize("outcome", ["answer", "timeout", "refused"])
 def test_picture_is_consumed_even_on_failure_or_refusal(connected, monkeypatch, outcome):  # noqa: F811
     key = upload(connected, PNG, "secret.png").json()["id"]

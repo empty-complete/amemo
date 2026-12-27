@@ -777,7 +777,10 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
                 for media, raw in pictures:
                     content.append({"type": "image", "source": {"type": "base64", "media_type": media,
                                                                  "data": base64.b64encode(raw).decode("ascii")}})
-                prompt = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+                message = {"role": "user", "content": content}
+                prompt = json.dumps({"type": "user", "message": message}, ensure_ascii=False) + "\n"
+                if len(prompt.encode("utf-8")) > 10_000_000:
+                    raise ChatError(413, "pictures_too_large", "pictures and text exceed the client limit")
         started = spending.now()
         result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, cancel=cancel, input_text=prompt)
         spending.note(client, model, started, result, effort=effort, key=spending.key_of(client, child_env))

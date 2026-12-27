@@ -14,6 +14,7 @@ from . import chat
 
 LIMIT = 20 << 20
 PICTURE = 5 << 20
+PICTURES = 7_000_000
 COUNT = 5
 TEXT = 40_000
 DAY = 86400
@@ -275,13 +276,18 @@ def mark_sent(conn, root, receipts):
 
 
 def _load(root, login, keys, pictures, scoped, result):
+    picture_bytes = 0
     for key in keys:
         folder = root / key
         meta = _meta(folder, login)
         if meta["kind"] == "image":
             if not pictures:
                 raise chat.ChatError(422, "file_scoped" if scoped else "file_no_images", "cannot send a picture")
-            result.pictures.append((meta["type"], (folder / "data").read_bytes()))
+            data = (folder / "data").read_bytes()
+            picture_bytes += len(data)
+            if picture_bytes > PICTURES:
+                raise chat.ChatError(413, "pictures_too_large", "pictures exceed 7 MB together")
+            result.pictures.append((meta["type"], data))
             shutil.rmtree(folder)
             # No name, size, path or bytes in history, including on failure.
             result.receipts.append({"id": key, "kind": "image"})

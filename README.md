@@ -281,6 +281,7 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
 
 - **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Type a question and press
   **Send**. Until then the files stay in the page. Attach up to five files, 20 MB each, or 5 MB per picture.
+  The page shrinks pictures before sending. All pictures together can take up to 7 MB.
   Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX locally. It removes `<private>…</private>` spans
   before sending up to 40,000 characters in whole pages to the agent. The original stays on this computer with
   the conversation. Delete the conversation to remove its copies. The files are outside sync and backups.
