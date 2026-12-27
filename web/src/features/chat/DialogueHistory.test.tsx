@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
@@ -170,4 +170,35 @@ test.each([
   await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
   expect(await screen.findAllByText("О чём эта запись?")).toHaveLength(2);
   expect(screen.queryAllByRole("button", CHECK)).toHaveLength(n);
+});
+
+test("обзор литературы без ответа повторяется обзором: с его записями, словами и адресом", async () => {
+  const sent: unknown[] = [];
+  const research = {
+    action: "literature_review" as const,
+    words: "mast height",
+    url: "https://example.org/a",
+  };
+  const job = { ...asked(FIRST, "completed").job, intent: "research" };
+  saved([{ message: "Как меняли высоту мачты?", research, job }]);
+  server.use(
+    http.get("*/api/v1/catalyst/research/browser", () =>
+      HttpResponse.json({ enabled: true, allowed: [], denied: [], generation: 0, dynamic: false }),
+    ),
+    http.post("*/api/v1/catalyst/research/offers", async ({ request }) => {
+      sent.push(await request.json());
+      return new HttpResponse(null, { status: 503 });
+    }),
+  );
+  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Повторить" }));
+  const card = within(await screen.findByRole("region", { name: "Обзор литературы" }));
+  // everything that will leave stands in sight, the address too
+  expect(card.getByLabelText("Слова, которые уйдут в Europe PMC")).toHaveValue(research.words);
+  expect(card.getByLabelText("Адрес страницы")).toBeVisible();
+  await user.click(card.getByRole("button", { name: "Найти" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ ...research, topic: "Как меняли высоту мачты?", again: FIRST });
+  expect(sent[0]).not.toHaveProperty("context");
 });

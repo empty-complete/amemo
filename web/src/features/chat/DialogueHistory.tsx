@@ -19,7 +19,7 @@ import { draft, draftKey, launchContext, previewEntries, type Source, updateDraf
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
-import { ResearchFinding } from "./ResearchOffer";
+import { type Researched, ResearchFinding } from "./ResearchOffer";
 import { asks, ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
 
@@ -379,6 +379,7 @@ export function Result({
   job,
   thread,
   message = "",
+  research,
   asked = false,
   refresh,
   onEdit,
@@ -387,6 +388,8 @@ export function Result({
   thread: string;
   /** The words of the question. */
   message?: string;
+  /** What a research was: it is asked again the same. */
+  research?: Researched;
   /** This question stands below once more: it is not asked again from here. */
   asked?: boolean;
   refresh: () => void;
@@ -482,7 +485,12 @@ export function Result({
         !asked &&
         (job.intent === "research" ? (
           <Acts>
-            <ResearchFinding thread={thread} claim={message} onStart={refresh} />
+            <ResearchFinding
+              thread={thread}
+              claim={message}
+              again={research && { ...research, job: job.id }}
+              onStart={refresh}
+            />
           </Acts>
         ) : (
           <Again job={job.id} refresh={refresh} />
@@ -599,6 +607,7 @@ export function DialogueHistory({
                     job={item.job}
                     thread={thread ?? ""}
                     message={item.message}
+                    research={item.research}
                     asked={items
                       .slice(i + 1)
                       .some((later) => later.again?.includes(item.job.id) && !dropped(later.job))}

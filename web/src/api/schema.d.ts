@@ -7884,6 +7884,11 @@ export interface components {
                 report: string;
                 topic: string;
             };
+            /**
+             * Format: uuid
+             * @description A finished research asked once more: its finding goes along, or its records and files as they are now (instead of context and finding)
+             */
+            again?: string;
             topic: string;
             words: string;
             cost: number;
@@ -8498,6 +8503,13 @@ export interface components {
                 followups_pending?: boolean;
                 /** @description Finished jobs of this list whose question this one asks once more; absent for a question of its own */
                 again?: string[];
+                /** @description For a research: what it was, and the words and the address that left the computer */
+                research?: {
+                    /** @enum {string} */
+                    action: "develop" | "literature_review";
+                    words: string;
+                    url: string;
+                };
             }[];
         };
         DialogueOffer: {

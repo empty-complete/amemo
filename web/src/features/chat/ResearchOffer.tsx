@@ -19,6 +19,8 @@ import { useCatalystSession } from "./session";
 
 type S = components["schemas"];
 export type ResearchHandle = { find: () => void };
+/** What a research was, as the talk keeps it. */
+export type Researched = NonNullable<S["DialogueHistory"]["items"][number]["research"]>;
 
 // what the service takes: a question of 5–500 characters and up to 160 characters of words for the search
 const QUESTION = { min: 5, max: 500 };
@@ -34,6 +36,7 @@ export function ResearchOffer({
   thread,
   read = [],
   finding,
+  again,
   onStart,
   onCancel,
   ref,
@@ -45,6 +48,8 @@ export function ResearchOffer({
   /** What goes along with the question; a finding brings its own. */
   read?: readonly Entry[];
   finding?: S["ResearchRequest"]["finding"];
+  /** A finished research asked once more: what went along with it goes again, its words and address stand here. */
+  again?: Researched & { job: string };
   /** What was asked comes back with it: the field may hold something else by then. */
   onStart: (thread: string, topic: string) => void;
   onCancel?: () => void;
@@ -56,12 +61,12 @@ export function ResearchOffer({
   const session = useCatalystSession();
   const question = topic.trim();
   // the words follow the question until the person writes their own
-  const [own, setOwn] = useState<string | null>(null);
+  const [own, setOwn] = useState(again && again.words !== wordsOf(topic) ? again.words : null);
   const words = own ?? wordsOf(topic);
   // everything that leaves is in sight: the field is as tall as its words
   const field = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(field, words);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(again?.url ?? "");
   const [dynamic, setDynamic] = useState(false);
   // the limit as it is typed («0.» is on its way to «0.75»); cents in the request
   const [limit, setLimit] = useState("0");
@@ -87,7 +92,11 @@ export function ResearchOffer({
           body: {
             topic: asked.trim(),
             thread,
-            ...(finding ? { finding } : { context: contextPayload(asked, await renewed(read, language)) }),
+            ...(again
+              ? { again: again.job }
+              : finding
+                ? { finding }
+                : { context: contextPayload(asked, await renewed(read, language)) }),
             words: words.trim(),
             cost,
             action,
@@ -115,7 +124,7 @@ export function ResearchOffer({
       : question.length > QUESTION.max
         ? t("dialogue.codes.too_long")
         : null;
-  const inside = !!finding || read.length > 0;
+  const inside = !!finding || !!again || read.length > 0;
   const nowhere = !words.trim() && !url.trim() && !inside ? t("research.what") : null;
   const go = () => {
     setPressed(true);
@@ -167,7 +176,7 @@ export function ResearchOffer({
           />
         </label>
         {pressed && !unasked && nowhere && <p role="alert">{nowhere}</p>}
-        <Fold summary={t("research.more")} level={4}>
+        <Fold summary={t("research.more")} level={4} defaultOpen={!!again?.url}>
           <label>
             {t("research.url")}
             <input value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
@@ -216,16 +225,18 @@ export function ResearchOffer({
 }
 
 /** Under a finding: a quiet button, and in its place the card with the words of the finding. Without one the question
- *  itself is asked again, and the button says so. */
+ *  itself is asked again as it was, and the button says so. */
 export function ResearchFinding({
   claim,
   thread,
   finding,
+  again,
   onStart,
 }: {
   claim: string;
   thread: string | null;
   finding?: S["ResearchRequest"]["finding"];
+  again?: Researched & { job: string };
   onStart: (thread: string) => void;
 }) {
   const { t } = useTranslation();
@@ -242,10 +253,12 @@ export function ResearchFinding({
     );
   return (
     <ResearchOffer
+      action={again?.action}
       topic={topic}
       onTopic={setTopic}
       thread={thread}
       finding={finding}
+      again={again}
       onStart={(id) => {
         setTopic(null);
         onStart(id);

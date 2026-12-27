@@ -64,8 +64,29 @@ def resolve_finding(conn, registry, owner, login, origin):
     raise Refused("invalid_finding")
 
 
+def asked(conn, registry, owner, login, job):
+    """What went along with the question of a finished research: (its finding, None) or (None, its context with the
+    records as they are now)."""
+    row = jobs._row(conn, owner, job)
+    if row["intent"] != "research" or row["state"] not in jobs.TERMINAL:
+        raise Refused("invalid_transition", 409)
+    found = conn.execute(
+        "SELECT spec FROM catalyst_research_offer WHERE id=%s AND owner=%s AND login=%s",
+        (row["context"]["offer"], owner, login),
+    ).fetchone()
+    if not found:
+        raise Refused("not_found", 404)
+    origin, context = found[0]["origin"], found[0]["context"]
+    if origin:
+        return {k: v for k, v in origin.items() if k != "fingerprint"}, None
+    if not context["sources"] and context.get("documents"):
+        # the records that show the files are found again (prepare)
+        return None, {**context, "scope": {"atoms": [], "crystals": []}}
+    return None, jobs.renewed(conn, registry, owner, context) or context
+
+
 def prepare(conn, registry, owner, login, body):
-    if set(body) - {"thread", "context", "finding", "topic", "words", "cost", "action", "url", "dynamic"}:
+    if set(body) - {"thread", "context", "finding", "again", "topic", "words", "cost", "action", "url", "dynamic"}:
         raise Refused("invalid_research")
     topic, words, cost = (body.get(k) for k in ("topic", "words", "cost"))
     if (
@@ -85,10 +106,13 @@ def prepare(conn, registry, owner, login, body):
         thread = body.get("thread")
         if thread:
             chat._own_thread(conn, login, "linker", orchestrator.atom_ids([thread])[0])
-        origin = body.get("finding")
+        origin, given, again = body.get("finding"), body.get("context"), body.get("again")
+        if sum(v is not None for v in (origin, given, again)) > 1:
+            raise Refused("invalid_finding")
+        if again is not None:
+            again = orchestrator.atom_ids([again])[0]
+            origin, given = asked(conn, registry, owner, login, again)
         if origin is not None:
-            if "context" in body:
-                raise Refused("invalid_finding")
             selected = resolve_finding(conn, registry, owner, login, origin)
             src = selected["finding"]["evidence"]
             if not src:
@@ -100,7 +124,7 @@ def prepare(conn, registry, owner, login, body):
             }
             origin = {**origin, "fingerprint": selected["fingerprint"]}
         else:
-            context = jobs.normalized(body.get("context"))
+            context = jobs.normalized(given)
             context["message"] = topic
         if (
             not isinstance(context.get("sources"), list)
@@ -158,6 +182,7 @@ def prepare(conn, registry, owner, login, body):
             url=url,
             dynamic=dynamic,
             browser_generation=settings["generation"] if words or url else None,
+            **({"again": again} if again else {}),
         )
         grounds = jobs.digest(origin or [topic, context["scope"], spec["sources"]])
         spec["grounds"] = grounds
@@ -351,7 +376,7 @@ def decide(conn, registry, owner, login, body):
             login,
             {
                 "intent": "research",
-                "client_key": client,
+                "client_key": dialogue.linked(spec["again"], client) if spec.get("again") else client,
                 "thread": spec["thread"],
                 "context": {**spec["context"], "offer": offer},
             },

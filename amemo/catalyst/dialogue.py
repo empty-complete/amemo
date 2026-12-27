@@ -128,16 +128,21 @@ def history(conn, registry, owner, login, thread, *, seen=False):
         # the times stand on the clock of the exchanges (agent_chat_turn); the answer came with its last settled step
         rows = conn.execute("SELECT t.job,j.context,t.followups,j.created_at,CASE WHEN j.state IN ('completed',"
                             "'partial') THEN (SELECT max(u.recorded_at) FROM catalyst_step s JOIN catalyst_usage u "
-                            "USING (attempt_id) WHERE s.job=j.id AND u.billing_event='settled') END "
+                            "USING (attempt_id) WHERE s.job=j.id AND u.billing_event='settled') END,"
+                            "CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('action',o.spec->'action',"
+                            "'words',o.spec->'words','url',o.spec->'url') END "
                             "FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
+                            "LEFT JOIN catalyst_research_offer o ON o.id=CASE WHEN j.intent='research' "
+                            "THEN (j.context->>'offer')::uuid END "
                             "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 40",
                             (thread, owner)).fetchall()
         repeats = _asked_again(conn, owner, [row[0] for row in rows])
-        for job, context, followups, created, answered in reversed(rows):
+        for job, context, followups, created, answered, research in reversed(rows):
             common = {"message": context["message"], "created_at": created.isoformat(),
                       "answered_at": answered.isoformat() if answered else None,
                       "followups": followups or [] if asks else [], "followups_pending": False,
-                      **({"again": repeats[job]} if job in repeats else {})}
+                      **({"again": repeats[job]} if job in repeats else {}),
+                      **({"research": research} if research else {})}
             try:
                 item = jobs.inspect(conn, registry, owner, job)
             except Refused as exc:
