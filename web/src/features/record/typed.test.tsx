@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { onTestFinished, vi } from "vitest";
 import { auth } from "../../api/auth";
+import { SignIn } from "../../app/shell/SignIn";
 import { MAIN_CRYSTAL } from "../../mocks/db";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
@@ -38,7 +39,7 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
-/** The page of N1, its versions, or another page of the app; beside them a talk and the toasts. */
+/** The page of N1, its versions, or another page of the app; beside them a talk, the toasts and the sign-in. */
 function Site() {
   const { pathname, searchStr } = useLocation();
   const versions = searchStr.includes("view=versions");
@@ -51,6 +52,7 @@ function Site() {
       )}
       <input aria-label="Разговор" />
       <UndoToasts />
+      <SignIn />
     </>
   );
 }
@@ -144,14 +146,14 @@ test("the sign-in is lost: the line leads to it, and it covers no text that wait
   await screen.findByText("Сохранено");
   flushAll();
   const left = await line("Ждёт входа");
-  expect(heading()).toHaveTextContent(TYPED);
+  // the first heading is of the page, the second of the sign-in
+  expect(screen.getAllByRole("heading", { level: 1 })[0]).toHaveTextContent(TYPED);
   expect(editorUnsaved()).toBe(true);
-  const field = document.createElement("input"); // of the sign-in (SignIn)
-  field.id = "signin-token";
-  document.body.append(field);
+  // the sign-in stands in the corner and has not taken the focus by itself
+  expect(document.querySelector(".signin--aside")).not.toBeNull();
+  expect(document.querySelector(".signin input")).not.toHaveFocus();
   await press(user, "Войти", left);
-  expect(field).toHaveFocus();
-  field.remove();
+  expect(document.querySelector(".signin input")).toHaveFocus();
 });
 
 test("a full browser: the open editor says so, and the button of the line saves the text", async () => {

@@ -39,7 +39,7 @@ export function SessionLine({
   const deeds: Record<Act, (() => void) | undefined> = {
     go: can ? (onGo ?? go) : undefined,
     open: can ? onOpen : undefined,
-    signin: () => document.getElementById("signin-token")?.focus(),
+    signin: () => document.querySelector<HTMLInputElement>(".signin input")?.focus(),
     own: onOwn,
     copy: () => void copy(draftText(mark ?? "").text, t("record.copied")),
   };
