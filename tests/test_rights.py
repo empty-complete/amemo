@@ -257,7 +257,6 @@ def test_the_database_refuses_a_write_that_forgot_to_ask(kb, monkeypatch, way):
     lab = own_crystal(kb, "lab")
     a, b = write(kb, note("Первая"), crystal=lab), write(kb, note("Вторая"), crystal=lab)
     records.commit(kb, [], [{"src": f"atm:{a}", "dst": f"atm:{b}", "rel": "depends_on"}], agent=OWNER)
-    folders.create(kb, "Архив", agent=OWNER)
     waiting = _pending(kb, a)
     choose(kb, "codex", "read", crystal=lab)
     monkeypatch.setattr(rights, "require", lambda *_args, **_kw: None)

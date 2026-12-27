@@ -738,6 +738,8 @@ def test_model_resolves_only_semantic_with_confidence(start, queue, kb):
             "/review/items/{id}/resolve", "post")
     problem(resolve(model, queue["edit"], outcome="confirmed", confidence=0.9), 403, "review_forbidden",
             "/review/items/{id}/resolve", "post")
+    # пока человек сам спрашивает об этой записи, статус ставит он: его вопрос здесь закрыт
+    kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = %s", (queue["audit"],))
     body = contract.check(resolve(model, queue["semantic"], outcome="confirmed", confidence=0.95),
                           "/review/items/{id}/resolve", "post")
     assert body["status"] == "auto_verified"
