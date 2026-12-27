@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-const rows = (page: Page) => page.locator(".search-results .rows a");
+const rows = (page: Page) => page.locator(".search-results .rowgrid a");
 const searchBox = (page: Page) => page.getByRole("search").getByRole("combobox");
 
 async function search(page: Page, query = "датчик") {

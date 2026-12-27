@@ -11,6 +11,7 @@ import uuid
 
 import pytest
 
+import contract
 from amemo import oauth
 from amemo.service import access
 
@@ -84,15 +85,20 @@ def _type_code(client, handle, code):
                        headers=FORM, follow_redirects=False)
 
 
-def _approve(client, page, *, write=False, extra=None) -> str:
-    """«Пустить» in the app (it answers with the code), then the code on the sign-in page. Without extra the person
-    leaves only the main crystal ticked."""
-    body = client.get(f"{API}/requests").json()
-    waiting = body["requests"]
+def _given(client, crystals=None, *, write=False) -> dict:
+    """What the person gives an app: reading, or reading and writing, in these crystals (else in the main one)."""
+    mode = "service" if write else "read"
+    if crystals is None:
+        crystals = [client.get(f"{V1}/crystals").json()["crystals"][0]["id"]]
+    return {"own": mode, "cloud": mode, "crystals": {str(c): mode for c in crystals}}
+
+
+def _approve(client, page, *, write=False, crystals=None) -> str:
+    """«Разрешить» in the app (it answers with the code), then the code on the sign-in page."""
+    waiting = client.get(f"{API}/requests").json()["requests"]
     assert len(waiting) == 1
     done = client.post(f"{API}/requests/{waiting[0]['id']}",
-                       json={"decision": "approve", "write": write, "crystals": [body["crystals"][0]["id"]],
-                             **(extra or {})})
+                       json={"decision": "approve", **_given(client, crystals, write=write)})
     assert done.status_code == 200, done.text
     code = done.json()["confirm"]
     typed = _type_code(client, _handle(page), code)
@@ -100,10 +106,16 @@ def _approve(client, page, *, write=False, extra=None) -> str:
     return code
 
 
+def _shown(rights) -> dict:
+    """The rights on the screen of a sign-in, as the app sends them back."""
+    return {"own": rights["own"]["mode"], "cloud": rights["cloud"]["mode"],
+            "crystals": {c["id"]: c["mode"] for c in rights["crystals"]}}
+
+
 def _yes(client, rid):
-    """«Пустить» in the app with every crystal ticked, as the screen starts."""
-    everything = [c["id"] for c in client.get(f"{API}/requests").json()["crystals"]]
-    return client.post(f"{API}/requests/{rid}", json={"decision": "approve", "crystals": everything})
+    """«Разрешить» in the app at once, with the rights the screen starts with."""
+    shown = _shown(client.get(f"{API}/requests").json()["rights"])
+    return client.post(f"{API}/requests/{rid}", json={"decision": "approve", **shown})
 
 
 def _code(client, handle) -> str:
@@ -124,7 +136,7 @@ def _sign_in(client, *, write=False, scope="amemo.read amemo.write", crystals=No
     client_id = _register(client)
     page = _authorize(client, client_id, scope=scope)
     handle = _handle(page)
-    _approve(client, page, write=write, extra={"crystals": crystals} if crystals is not None else None)
+    _approve(client, page, write=write, crystals=crystals)
     code = _code(client, handle)
     issued = _token(client, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
                     code_verifier=VERIFIER, resource=RESOURCE)
@@ -268,16 +280,16 @@ def test_full_flow_and_no_token_without_the_person(svc):
 
 
 def test_the_sign_in_page_names_the_app_and_where_to_go():
-    """The place and the two rights are called as in the app; Claude and ChatGPT are apps, no page says «чат»."""
+    """The place and the two buttons are called as in the app; Claude and ChatGPT are apps, no page says «чат»."""
     from amemo.service import http_cloud
 
-    words = {"ru": ("Настройки → Приложения", "Читать и писать", "Только читать", "Вернитесь в Claude"),
-             "en": ("Settings → Apps", "Read and write", "Read only", "Go back to Claude")}
-    for language, (place, write, read, back) in words.items():
+    words = {"ru": ("Настройки → Приложения", "«Посмотреть»", "«Разрешить»", "Вернитесь в Claude"),
+             "en": ("Settings → Apps", "“Look”", "“Allow”", "Go back to Claude")}
+    for language, (place, look, allow, back) in words.items():
         pages = {kind: http_cloud._page(language, kind, client="Claude", handle="amow_x").body.decode()
                  for kind in ("waiting", "code", "refused", "done", "expired", "unknown", "error")}
         assert place in pages["waiting"] and place in pages["refused"]
-        assert write in pages["waiting"] and read in pages["waiting"] and back in pages["expired"]
+        assert look in pages["waiting"] and allow in pages["waiting"] and back in pages["expired"]
         for kind, page in pages.items():
             text = re.sub(r"<style>.*?</style>|<[^>]+>", " ", page, flags=re.S).lower()
             assert not re.search(r"\b(чат|chat)", text) and "{" not in text, (language, kind)   # not «начат»
@@ -388,7 +400,8 @@ def test_read_only_cannot_write_and_never_gets_maintenance_tools(svc):
     refused = _tool(svc, token, sid, "amemo_helpful", {"retrieval_id": "x", "refs": []})
     assert refused["isError"] and refused["structuredContent"]["code"] == "insufficient_scope"
     # the app tells the person where the right is, by its name on the screen
-    for name in ("Settings → Apps", "«Read and write»", "«Настройки → Приложения»", "«Читать и писать»"):
+    for name in ("Settings → Apps → this app → Crystals", "«Read and write»",
+                 "Настройки → Приложения → это приложение → Кристаллы", "«Читать и писать»"):
         assert name in refused["structuredContent"]["detail"]
     hook = _tool(svc, token, sid, "amemo_hook", {"event": "SessionStart"})
     assert hook["isError"] and hook["structuredContent"]["code"] == "off_for_cloud"
@@ -418,9 +431,19 @@ def test_the_person_decides_the_scope_not_the_chat_and_every_token_answer_names_
             signed = {**signed, **fresh.json()}
 
 
+def _choose(client, grant, mode, *, crystal=None, sort=None) -> dict:
+    """The page «Crystals» of an app: one choice of the person (PUT /rights)."""
+    who = f"grant:{grant}"
+    page = client.get(f"{V1}/rights", params={"who": who}).json()
+    where = {"sort": sort} if crystal is None else {"crystal": str(crystal)}
+    changed = client.put(f"{V1}/rights", json={"version": page["version"], "who": who, "mode": mode, **where})
+    assert changed.status_code == 200, changed.text
+    return contract.check(changed, "/rights", "put")
+
+
 def test_the_person_changes_the_rights_of_a_connected_chat_in_place(svc, kb):
-    """A chat let in by 0.1.0a19 only reads the main crystal: one change repairs it, with the same token and in the
-    session already open; back to less works the same way."""
+    """A chat that only reads the main crystal: one change repairs it, with the same token and in the session already
+    open; back to less works the same way."""
     from amemo import crystals
 
     svc.open_()
@@ -429,7 +452,7 @@ def test_the_person_changes_the_rights_of_a_connected_chat_in_place(svc, kb):
     signed = _sign_in(svc)
     token, sid = signed["access_token"], _open_mcp(svc, signed["access_token"])
     grant = svc.get(f"{API}/grants").json()["grants"][0]
-    one, main = f"{API}/grants/{grant['id']}", grant["crystals"][0]
+    one, main, rights_ = grant["id"], grant["crystals"][0], f"{V1}/rights"
 
     def seen() -> set:
         found = _tool(svc, token, sid, "amemo_search", {"query": "copper valve", "limit": 50})
@@ -439,31 +462,34 @@ def test_the_person_changes_the_rights_of_a_connected_chat_in_place(svc, kb):
         return _tool(svc, token, sid, "amemo_submit", {"proposals": BOILER, "crystal": main})
 
     assert theirs not in seen() and _refused(write()) == "insufficient_scope"
-    # only the person, only from this computer, only what the sign-in would take; a refused change changes nothing
-    assert svc.patch(one, json={"write": True},
-                     headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
-    assert svc.patch(f"{CLOUD}{one}", json={"write": True}).status_code == 404
-    for named in (["0190a000-0000-7000-8000-000000000000"], ["nope"], []):
-        refused = svc.patch(one, json={"write": True, "crystals": named})
-        assert refused.status_code == 400 and refused.json()["code"] == "bad_crystals", named
-    for body in ({}, {"write": "yes"}, {"crystals": main}, {"crystals": None}, {"scope": "amemo.write"}):
-        assert svc.patch(one, json=body).json()["code"] == "bad_request", body
+    # only the person, only from this computer, only an access there is
+    change = {"version": svc.get(rights_, params={"who": f"grant:{one}"}).json()["version"], "who": f"grant:{one}",
+              "crystal": main, "mode": "service"}
+    assert svc.put(rights_, json=change, headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
+    assert svc.put(f"{CLOUD}{rights_}", json=change).status_code == 404
+    assert svc.put(rights_, json={**change, "who": f"grant:{uuid.uuid4()}"}).status_code == 404
+    assert svc.put(rights_, json={**change, "who": "grant:mine"}).status_code == 400
     assert theirs not in seen() and _refused(write()) == "insufficient_scope"
 
-    wider = svc.patch(one, json={"write": True, "crystals": [main, team]})
-    assert wider.status_code == 200 and wider.json()["write"] is True and wider.json()["crystals"] == [main, team]
+    assert svc.put(rights_, json=change).status_code == 200
+    _choose(svc, one, "read", crystal=team)
+    changed = svc.get(f"{API}/grants").json()["grants"][0]
+    assert changed["write"] is True and set(changed["crystals"]) == {main, team}
     assert theirs in seen() and not write().get("isError")
+    into = _tool(svc, token, sid, "amemo_submit", {"proposals": BOILER, "crystal": team})
+    assert _refused(into) == "crystal_read_only"                     # reading in one, writing in the other
+    assert "Settings → Apps → this app → Crystals" in into["structuredContent"]["detail"]
     fresh = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
                    client_id=signed["client_id"], scope="amemo.read")
     assert fresh.json()["scope"] == "amemo.read amemo.write"
     token = fresh.json()["access_token"]                             # the refreshed token goes on in the same session
 
-    assert svc.patch(one, json={"write": False}).json()["crystals"] == [main, team]      # what is not named stays
+    _choose(svc, one, "read", crystal=main)
     assert theirs in seen() and _refused(write()) == "insufficient_scope"
-    assert svc.patch(one, json={"crystals": [main]}).json()["write"] is False
+    _choose(svc, one, "deny", crystal=team)
     assert theirs not in seen()
-    assert svc.delete(one).status_code == 204
-    assert svc.patch(one, json={"write": True}).status_code == 404
+    assert svc.delete(f"{API}/grants/{one}").status_code == 204
+    assert svc.get(rights_, params={"who": f"grant:{one}"}).status_code == 404
 
 
 def test_cloud_tool_table_is_an_explicit_allow_list():
@@ -617,7 +643,7 @@ def _granted(conn) -> dict:
     oauth.open_window(conn)
     started = oauth.authorize(conn, {"response_type": "code", "client_id": client_id, "redirect_uri": CALLBACK,
                                      "code_challenge": CHALLENGE, "code_challenge_method": "S256"}, cloud)
-    approved = oauth.decide(conn, started["id"], approve=True, crystals=[_main(conn)])
+    approved = oauth.decide(conn, started["id"], approve=True, crystals={str(_main(conn)): "service"})
     assert oauth.confirm(conn, started["handle"], approved["confirm"])["state"] == "granted"
     location = oauth.wait(conn, started["handle"], cloud)["location"]
     code = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))["code"]
@@ -641,7 +667,7 @@ def test_backup_leaves_out_tokens_and_restore_turns_access_off(pgdb, tmp_path):
         records.commit(conn, [Item("atom", {"kind": "fact", "label": {"ru": "Заметка"}})], agent="person:ann")
         granted = _granted(conn)
         assert oauth.authenticate(conn, granted["access_token"], granted["cloud"]) is not None
-        _, key = oauth.create_key(conn, name="Cursor", crystals=[str(_main(conn))])
+        _, key = oauth.create_key(conn, name="Cursor", crystals={str(_main(conn)): "service"})
         assert oauth.authenticate_key(conn, key, outside=False) is not None
     made = backup.create(src, tmp_path / "bk", now=NOW)
     assert made["counts"].get("oauth_token", 0) == 0 and made["counts"].get("oauth_request", 0) == 0
@@ -768,6 +794,8 @@ def test_lookalike_names_are_marked_and_the_author_comes_from_the_host(svc):
     _approve(svc, page)
     grant = svc.get(f"{API}/grants").json()["grants"][0]
     assert grant["agent"].startswith("model:cloud-evil.example-") and grant["name_unverified"] is True
+    site = contract.check(svc.get(f"{V1}/rights/agents"), "/rights/agents")["agents"][-2]
+    assert (site["kind"], site["name"], site["since"]) == ("site", "evil.example", grant["created_at"])
     assert oauth.name_unverified("Notes helper", "evil.example") is False
     assert oauth.name_unverified("ChatGPT", "chatgpt.com") is False
 
@@ -849,8 +877,8 @@ def test_a_grant_with_two_crystals_sees_both_and_writes_only_where_allowed(svc, 
     assert _refused(nowhere) == "forbidden" and "name another one" in nowhere["structuredContent"]["detail"]
     assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal, "crystal": other})) == \
         "not_found"
-    bad = svc.post(f"{API}/requests/x", json={"decision": "approve", "confirm": "AAA-AAA", "crystals": ["nope"]})
-    assert bad.status_code in (400, 404)
+    bad = svc.post(f"{API}/requests/x", json={"decision": "approve", "crystals": {"nope": "read"}})
+    assert bad.status_code == 404
 
 
 def test_unaddressed_cloud_write_uses_the_granted_agent_inbox(svc, kb):
@@ -864,19 +892,46 @@ def test_unaddressed_cloud_write_uses_the_granted_agent_inbox(svc, kb):
     assert kb.execute("SELECT crystal FROM atom WHERE id=%s", (record,)).fetchone() == (inbox,)
 
 
-def test_consent_lists_crystals_with_the_main_one_first_and_team_marked(svc, kb):
+def test_the_screen_of_a_sign_in_shows_exactly_what_is_granted(svc, kb):
+    """The owner's fault: «Разрешить», the code — and the app only read. What stands on the screen before the press is
+    letter by letter what the app has after the code."""
+    from amemo import crystals
+    from test_rights import server_crystal
+    from versions_support import cloud_crystal
+
     svc.open_()
-    _authorize(svc, _register(svc))
-    body = svc.get(f"{API}/requests").json()
-    assert body["crystals"][0]["main"] is True and body["crystals"][0]["team"] is False
-    _authorize(svc, _register(svc))
-    rid = [r for r in svc.get(f"{API}/requests").json()["requests"]][-1]["id"]
-    # nothing is granted unnamed: no list, an empty one and an unknown crystal are refused, the request goes on waiting
-    for named in ({}, {"crystals": []}, {"crystals": ["0190a000-0000-7000-8000-000000000000"]}):
-        wrong = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", **named})
+    diary = str(crystals.create(kb, "Дневник", agent="person:ann")["id"])
+    lab, news = str(cloud_crystal(kb, "lab")), str(server_crystal(kb, "news", role="reader"))
+    page = _authorize(svc, _register(svc))
+    asked = contract.check(svc.get(f"{API}/requests"), "/cloud-access/requests")
+    rid, shown = asked["requests"][0]["id"], asked["rights"]
+    of = {c["id"]: c for c in shown["crystals"]}
+    assert set(of) == {str(r[0]) for r in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
+    assert shown["own"]["mode"] == of[diary]["effective"] == of[str(_main(kb))]["effective"] == "service"
+    assert shown["cloud"]["mode"] == of[lab]["effective"] == of[news]["effective"] == "read"
+
+    # nothing is granted unnamed: no list, everything closed and an unknown crystal are refused, the request waits on
+    path = f"{API}/requests/{rid}"
+    for named in ({}, {"crystals": {}}, {"crystals": {diary: "deny"}}, {"crystals": {str(uuid.uuid4()): "read"}}):
+        wrong = svc.post(path, json={"decision": "approve", **named})
         assert wrong.status_code == 400 and wrong.json()["code"] == "bad_crystals", named
-    every = _yes(svc, rid).json()["crystals"]
-    assert set(every) == {str(r[0]) for r in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
+    for body in ({"crystals": [diary]}, {"crystals": {diary: "read"}, "own": "write"},
+                 {"crystals": {diary: "read"}, "write": True}):
+        assert svc.post(path, json={"decision": "approve", **body}).json()["code"] == "bad_request", body
+
+    # the person closes the diary and opens one cloud crystal for writing; a crystal made in that second stays closed
+    sent = _shown(shown)
+    sent["crystals"].update({diary: "deny", lab: "service"})
+    late = str(crystals.create(kb, "В ту же секунду", agent="person:ann")["id"])
+    contract.check_request({"decision": "approve", **sent}, "/cloud-access/requests/{id}", "post")
+    done = contract.check(svc.post(path, json={"decision": "approve", **sent}), "/cloud-access/requests/{id}", "post")
+    assert done["scope"] == "amemo.read amemo.write"
+    assert _type_code(svc, _handle(page), done["confirm"]).status_code == 303
+    grant = svc.get(f"{API}/grants").json()["grants"][0]["id"]
+    given = contract.check(svc.get(f"{V1}/rights", params={"who": f"grant:{grant}"}), "/rights")
+    assert _shown(given) == {**sent, "crystals": {**sent["crystals"], late: "deny"}}
+    assert {c["id"] for c in given["crystals"] if c["named"]} == {diary, lab}
+    assert {c["id"]: c["effective"] for c in given["crystals"]}[news] == "read"          # its server says so
 
 
 def _main(kb):
@@ -1192,7 +1247,7 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
     if grant == "two":                                  # a grant of two crystals: nothing is injected for news
         granted = [str(_main(kb)), str(crystals.create(kb, "Second", agent="person:ann")["id"])]
     if grant == "key":
-        token, url = oauth.create_key(kb, name="Cursor", crystals=[str(_main(kb))])[1], LOCAL_MCP
+        token, url = oauth.create_key(kb, name="Cursor", crystals={str(_main(kb)): "service"})[1], LOCAL_MCP
     else:
         token, url = _sign_in(svc, write=True, crystals=granted)["access_token"], CLOUD_MCP
     sid = _open_mcp(svc, token, url)
@@ -1566,6 +1621,80 @@ def test_a_news_event_stays_when_its_related_record_is_hidden(svc, kb):
     assert entry["unread"] == len(entry["events"]), entry
 
 
+@pytest.mark.parametrize("target", ["missing", "private", "outside", "denied"])
+def test_submit_reports_the_location_of_an_unreadable_text_link(svc, kb, target):
+    from amemo import crystals, rights
+    from amemo.ids import uuid7
+
+    svc.open_()
+    main = str(_main(kb))
+    if target == "missing":
+        ref = f"atm:{uuid7()}"
+    elif target == "private":
+        ref = _note(kb, "Unlisted station", scope={"visibility": "private"})
+    else:
+        other = crystals.create(kb, "Other", agent="person:ann")["id"]
+        ref = _note(kb, "Unlisted station", crystal=other)
+    token = _sign_in(svc, write=True, crystals=[main, other] if target == "denied" else [main])["access_token"]
+    sid = _open_mcp(svc, token)
+    if target == "denied":
+        owner = svc.app.state.settings.agent
+        rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="deny")
+    seen = _note(kb, "Visible station")
+    payload = {**BOILER[0]["payload"], "description": {"ru": rf"[[{seen}|Станция]]: [[{ref}\|Г-4]]"}}
+    args = {"crystal": main, "proposals": [*BOILER, {"target": "atom", "payload": payload}]}
+    answer = _tool(svc, token, sid, "amemo_submit", args)
+    assert _refused(answer) == "check_rejected"
+    assert answer["structuredContent"]["issues"] == [{
+        "code": "ref_unknown", "severity": "violation", "ref": "proposals[1]", "path": "description.ru",
+        "message": "No such record: link 2 in this text. Use amemo_search or leave plain words."}]
+    assert ref[4:] not in json.dumps(answer) and "Unlisted station" not in json.dumps(answer)
+    payload["aliases"] = [ref]
+    assert _refused(_tool(svc, token, sid, "amemo_submit", args)) == "not_found"
+
+
+def test_submit_can_keep_a_private_link_but_cannot_copy_or_erase_it(svc, kb):
+    svc.open_()
+    hidden = _note(kb, "Unlisted station", scope={"visibility": "private"})
+    link = f"[[{hidden}|G-4]]"
+    source = _note(kb, "Inspection", body=link)
+    token = _sign_in(svc, write=True, crystals=[str(_main(kb))])["access_token"]
+    sid = _open_mcp(svc, token)
+
+    def submit(text):
+        payload = {**BOILER[0]["payload"], "body": {"en": text}}
+        return _tool(svc, token, sid, "amemo_submit", {"proposals": [{
+            "target": "atom", "record_id": source[4:], "base_revision": 1, "payload": payload}]})
+
+    assert _refused(submit(f"{link} and {link}")) == "check_rejected"
+    assert _refused(submit("Edited with no link.")) == "hidden_references"
+    answer = submit(f"Inspect {link}.")
+    assert not answer.get("isError"), answer
+    assert hidden not in json.dumps(answer)
+    stored = kb.execute("SELECT payload FROM atom_revision WHERE atom_id=%s ORDER BY n DESC LIMIT 1",
+                        (source[4:],)).fetchone()[0]
+    assert stored["body"]["en"] == f"Inspect {link}."
+
+
+def test_submit_can_link_to_a_read_only_record_but_cannot_edit_it(svc, kb):
+    from amemo import crystals, rights
+
+    svc.open_()
+    main = str(_main(kb))
+    other = crystals.create(kb, "Library", agent="person:ann")["id"]
+    ref = _note(kb, "Station", crystal=other)
+    token = _sign_in(svc, write=True, crystals=[main, other])["access_token"]
+    sid = _open_mcp(svc, token)
+    owner = svc.app.state.settings.agent
+    rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="read")
+    payload = {**BOILER[0]["payload"], "body": {"en": f"Inspect [[{ref}|G-4]]."}}
+    args = {"crystal": main, "proposals": [{"target": "atom", "payload": payload}]}
+    answer = _tool(svc, token, sid, "amemo_submit", args)
+    assert not answer.get("isError"), answer
+    args["proposals"][0].update(record_id=ref[4:], base_revision=1)
+    assert _refused(_tool(svc, token, sid, "amemo_submit", args)) == "crystal_read_only"
+
+
 def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     """NEW-8: the chat sees a record without its references to hidden records; its edit keeps them in the stored
     record. Where a hidden reference cannot be kept safely (the body text), the edit is refused and nothing changes."""
@@ -1604,7 +1733,7 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     assert _rows(kb, mention) == before
 
 
-def test_a_crystal_closed_to_programs_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
+def test_a_crystal_closed_to_a_chat_is_gone_before_ranking_and_one_closed_to_programs_is_not(svc, kb):
     from amemo import crystals, rights
 
     svc.open_()
@@ -1613,19 +1742,21 @@ def test_a_crystal_closed_to_programs_narrows_an_existing_cloud_grant_before_ran
     visible = _note(kb, "raven")
     hidden = _note(kb, "raven raven raven", crystal=other)
     # Give the cloud client every active crystal, including the three system destinations.
-    # Only the choice for all programs that names the crystal should remove the hidden note from this graph.
     granted = [str(c[0]) for c in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")]
     assert {main, other} <= set(granted)
     token = _sign_in(svc, write=True, crystals=granted)["access_token"]
     sid = _open_mcp(svc, token)
     owner = svc.app.state.settings.agent
+    # what is chosen for the programs of this computer says nothing about a chat: it has rights of its own
     rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="deny")
+    assert not _tool(svc, token, sid, "amemo_get", {"refs": [hidden]}).get("isError")
+    assert not _tool(svc, token, sid, "amemo_graph_roles", {}).get("isError")
+    _choose(svc, svc.get(f"{API}/grants").json()["grants"][0]["id"], "deny", crystal=other)
     got = _tool(svc, token, sid, "amemo_search", {"query": "raven", "limit": 1})
     assert [item["ref"] for item in got["structuredContent"]["items"]] == [visible]
     assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [hidden]})) == "not_found"
-    graph = _tool(svc, token, sid, "amemo_graph_roles", {})
-    assert not graph.get("isError") and hidden not in json.dumps(graph)
-    # writing was given as well: the crystal closed to AI takes nothing from the chat, the open one does
+    assert _refused(_tool(svc, token, sid, "amemo_graph_roles", {})) == "off_for_cloud"    # needs every crystal
+    # writing was given as well: the closed crystal takes nothing from the chat, the open one does
     assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": BOILER, "crystal": str(other)})) == \
         "not_found"
     assert kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (other,)).fetchone()[0] == 1
@@ -1633,6 +1764,7 @@ def test_a_crystal_closed_to_programs_narrows_an_existing_cloud_grant_before_ran
     assert not wrote.get("isError"), wrote
     empty = _sign_in(svc, crystals=[other])["access_token"]
     empty_sid = _open_mcp(svc, empty)
+    _choose(svc, svc.get(f"{API}/grants").json()["grants"][0]["id"], "deny", sort="own")       # sees nothing at all
     assert _tool(svc, empty, empty_sid, "amemo_search", {"query": "raven"})["structuredContent"]["items"] == []
     assert _tool(svc, empty, empty_sid, "amemo_news", {})["structuredContent"]["crystals"] == []
 

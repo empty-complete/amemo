@@ -278,13 +278,11 @@ test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", a
   const region = screen.getByRole("region", { name: "Клавиши" });
   expect(region.textContent).not.toContain("++");
   const capture = within(region).getByRole("group", { name: "Запись" });
-  expect(within(capture).getAllByRole("img").map((el) => el.getAttribute("aria-label"))).toEqual([
-    "Enter",
-    "Shift+Enter",
-    "@",
-    "#",
-    "[[",
-  ]);
+  expect(
+    within(capture)
+      .getAllByRole("img")
+      .map((el) => el.getAttribute("aria-label")),
+  ).toEqual(["Enter", "Shift+Enter", "@", "#", "[["]);
   const save = within(region).getByText("Сохранить запись").closest("tr");
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
 });

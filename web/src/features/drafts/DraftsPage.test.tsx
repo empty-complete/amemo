@@ -1,8 +1,9 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { Library } from "../../app/shell/Library";
 import { db } from "../../mocks/db";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
@@ -62,15 +63,15 @@ function held() {
   return deleted;
 }
 
-/** The deeds under ⋯ of the row. */
-async function menuOf(text: string) {
+async function menu(text: string) {
   await userEvent.click(within(await draftRow(text)).getByRole("button", { name: "Ещё" }));
-  return screen.findAllByRole("menuitem");
+  return within(await screen.findByRole("menu"));
 }
+
 /** «Удалить» stands under ⋯ of the row and opens the question. */
 async function askDelete(text: string) {
-  await menuOf(text);
-  await userEvent.click(screen.getByRole("menuitem", { name: "Удалить" }));
+  const actions = await menu(text);
+  await userEvent.click(actions.getByRole("menuitem", { name: "Удалить" }));
   return within(await screen.findByRole("dialog", { name: /^Удалить/ }));
 }
 const deleteDraft = async (text: string) =>
@@ -114,18 +115,18 @@ test("the list shows the first line, the time and the reason; another vault's dr
   expect(await screen.findByRole("heading", { name: "Черновики", level: 1 })).toBeVisible();
   const first = await draftRow("Сравнить с психрометром");
   expect(first.querySelector("time")).not.toBeNull();
-  // one named button; the rest stands under ⋯
+  // Only the menu trigger stands beside the title.
   const deeds = (row: HTMLElement) =>
     within(row)
       .getAllByRole("button")
       .slice(1)
       .map((b) => b.getAttribute("aria-label") ?? b.textContent);
-  expect(deeds(first)).toEqual(["Запомнить", "Ещё"]);
-  // a failure starts with its word in the warning colour, and the button says what to do
+  expect(deeds(first)).toEqual(["Ещё"]);
+  // A failure is in the title cell even where the optional columns are hidden.
   const lost = await draftRow("Нет ответа");
-  expect(lost).toHaveTextContent("Не сохранено: служба не ответила");
+  expect(lost.querySelector(".rowgrid__need")).toHaveTextContent("Не сохранено: служба не ответила");
   expect(within(lost).getByText("Не сохранено")).toHaveClass("drafts__failed");
-  expect(deeds(lost)).toEqual(["Сохранить ещё раз", "Ещё"]);
+  expect(deeds(lost)).toEqual(["Ещё"]);
   const taken = await draftRow("Мачта после ветра");
   expect(taken).toHaveTextContent("Не сохранено: такая запись уже есть");
   const hidden = await draftRow("Скрыто");
@@ -160,8 +161,9 @@ test("the words a crash took from the browser come back from the device", async 
   ];
   server.use(http.get("*/api/v1/drafts", () => HttpResponse.json({ drafts })));
   await renderWithApp(<DraftsOrHome />, "/drafts");
-  const lost = await draftRow("Последние слова перед сбоем");
-  expect(within(lost).getByRole("button", { name: "Запомнить" })).toBeVisible();
+  const lost = await menu("Последние слова перед сбоем");
+  expect(lost.getByRole("menuitem", { name: "Запомнить" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   expect(screen.getByText("2 черновика")).toBeVisible();
   await userEvent.click(within(await draftRow("Мачта стоит ровно")).getByText("Мачта стоит ровно"));
   expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue("Мачта стоит ровно");
@@ -237,9 +239,8 @@ test("remember sends the draft; after the last one the list is empty and the ent
   );
   const library = await screen.findByRole("region", { name: "Библиотека" });
   await within(library).findByRole("link", { name: "Черновики 1" });
-  await userEvent.click(
-    within(await draftRow("Ставим мачту на 2 м #мачта")).getByRole("button", { name: "Запомнить" }),
-  );
+  const actions = await menu("Ставим мачту на 2 м #мачта");
+  await userEvent.click(actions.getByRole("menuitem", { name: "Запомнить" }));
   await screen.findByText("Мысль сохранена.");
   expect(sent).toHaveLength(1);
   expect(sent[0]?.proposals[0]?.payload.body).toEqual({ ru: "Ставим мачту на 2 м #мачта" });
@@ -250,20 +251,12 @@ test("remember sends the draft; after the last one the list is empty and the ent
 });
 
 test("a refused send keeps the draft as it was and says why", async () => {
-  server.use(
-    http.post("*/api/v1/submit", () =>
-      HttpResponse.json(
-        { type: "about:blank", title: "Unprocessable", status: 422, detail: "Запись отклонена службой" },
-        { status: 422, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
-  );
+  server.use(http.post("*/api/v1/submit", () => problem(422, "check_rejected")));
   const d = draft("Нужен ли обогрев В-2 зимой?");
   await renderWithApp(<DraftsOrHome />, "/drafts");
-  await userEvent.click(
-    within(await draftRow("Нужен ли обогрев В-2 зимой?")).getByRole("button", { name: "Запомнить" }),
-  );
-  expect(await screen.findByRole("alert")).toHaveTextContent(/отклонена/);
+  const actions = await menu("Нужен ли обогрев В-2 зимой?");
+  await userEvent.click(actions.getByRole("menuitem", { name: "Запомнить" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Отклонено проверкой.");
   expect(readQuickDrafts()).toMatchObject([{ id: d.id, text: d.text }]);
   expect(readQuickDrafts()[0]?.delivery).toBeUndefined();
 });
@@ -301,32 +294,114 @@ test("several drafts are selected and deleted at once", async () => {
   expect(screen.queryByRole("toolbar")).toBeNull();
 });
 
-test("every action is reachable from the keyboard and named", async () => {
+test("right click and Shift+F10 open the draft menu without submitting it", async () => {
+  const user = userEvent.setup();
+  const submit = vi.fn();
+  server.use(
+    http.post("*/api/v1/submit", () => {
+      submit();
+      return HttpResponse.json(accepted);
+    }),
+  );
+  draft("Проверить крепление");
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  const row = await draftRow("Проверить крепление");
+  const opener = within(row).getByRole("button", { name: /^Проверить крепление/ });
+  await user.pointer({ target: opener, keys: "[MouseRight]" });
+  expect(await screen.findByRole("menuitem", { name: "Удалить" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  opener.focus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  expect(await screen.findByRole("menuitem", { name: "Удалить" })).toBeVisible();
+  expect(submit).not.toHaveBeenCalled();
+  expect(readQuickDrafts()).toHaveLength(1);
+});
+
+test("the keyboard menu offers Remember first and Delete second", async () => {
   draft("Клавиатура");
   await renderWithApp(<DraftsOrHome />, "/drafts");
   const row = await draftRow("Клавиатура");
-  within(row).getByRole("checkbox").focus();
-  await userEvent.tab();
-  expect(within(row).getByRole("button", { name: /^Клавиатура/ })).toHaveFocus();
-  await userEvent.tab();
-  expect(within(row).getByRole("button", { name: "Запомнить" })).toHaveFocus();
-  await userEvent.tab();
-  expect(within(row).getByRole("button", { name: "Ещё" })).toHaveFocus();
-  await userEvent.keyboard("{Enter}");
-  expect(await screen.findByRole("menuitem", { name: "Удалить" })).toHaveFocus();
+  const opener = within(row).getByRole("button", { name: /^Клавиатура/ });
+  fireEvent.keyDown(opener, { key: "ContextMenu" });
+  const items = await screen.findAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual(["Запомнить", "Удалить"]);
 });
 
-test("a phone has no room for the button: its deed stands under ⋯", async () => {
-  const real = window.matchMedia;
-  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
-    Object.assign(real(query), { matches: query === "(max-width: 40rem)" }),
-  );
+test("a refused draft offers Save again first while queued thoughts stay out of the list", async () => {
   server.use(http.post("*/api/v1/submit", () => HttpResponse.json(accepted)));
-  draft("Нет ответа", { delivery: "unconfirmed" });
+  const queued = draft("Ждёт связи", { delivery: "queued" });
+  draft("Не принято", { refused: true });
   await renderWithApp(<DraftsOrHome />, "/drafts");
-  await userEvent.click(within(await draftRow("Нет ответа")).getByRole("button", { name: "Ещё" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Сохранить ещё раз" }));
-  await waitFor(() => expect(readQuickDrafts()).toEqual([]));
+  const row = await draftRow("Не принято");
+  expect(row.querySelector(".rowgrid__need")).toHaveTextContent("Не сохранено: служба отклонила запись");
+  expect(screen.queryByText("Ждёт связи")).toBeNull();
+  const actions = await menu("Не принято");
+  const retry = actions.getByRole("menuitem", { name: "Сохранить ещё раз" });
+  expect(actions.getAllByRole("menuitem")[0]).toBe(retry);
+  await userEvent.click(retry);
+  await waitFor(() => expect(readQuickDrafts().map((d) => d.id)).toEqual([queued.id]));
+});
+
+test("a long press selects, then Remember saves in order and keeps refusals selected", async () => {
+  const user = userEvent.setup();
+  const sent: string[] = [];
+  let release = () => {};
+  const firstReply = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: [{ payload: { body: { ru: string } } }] };
+      const text = proposals[0].payload.body.ru;
+      sent.push(text);
+      if (sent.length === 1) await firstReply;
+      return text === "Спорный" ? problem(409, "version_conflict") : HttpResponse.json(accepted);
+    }),
+  );
+  draft("Первый");
+  draft("Спорный");
+  draft("Третий");
+  draft("Только здесь <private>скрыто</private>");
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  const first = within(await draftRow("Первый")).getByText("Первый");
+  await user.pointer({ target: first, keys: "[TouchA>]" });
+  const bar = within(await screen.findByRole("toolbar", { name: "Выбранные черновики" }));
+  await user.pointer("[/TouchA]");
+  expect(sent).toEqual([]);
+  for (const title of ["Спорный", "Третий", "Только здесь"]) await user.click(await screen.findByText(title));
+  const order = screen.getAllByText(/^(Первый|Спорный|Третий)$/).map((el) => el.textContent);
+  expect(bar.getByText("Выбрано 4")).toBeVisible();
+  await user.click(bar.getByRole("button", { name: "Запомнить" }));
+  try {
+    await waitFor(() => expect(sent).toEqual(order.slice(0, 1)));
+    expect(bar.getByRole("button", { name: "Запомнить" })).toBeDisabled();
+    expect(bar.getByRole("button", { name: "Удалить" })).toBeDisabled();
+  } finally {
+    release();
+  }
+  expect(await screen.findByText("Сохранено: 2")).toBeVisible();
+  expect(sent).toEqual(order);
+  const refused = await draftRow("Спорный");
+  expect(within(refused).getByRole("checkbox")).toBeChecked();
+  expect(within(refused).getByRole("alert")).toHaveTextContent("Изменилось. Откройте снова.");
+  expect(bar.getByText("Выбрано 2")).toBeVisible();
+  await user.click(within(refused).getByRole("checkbox"));
+  expect(bar.queryByRole("button", { name: "Запомнить" })).toBeNull();
+  expect(bar.getByRole("button", { name: "Удалить" })).toBeVisible();
+});
+
+test("an unconfirmed retry of a held thought keeps its tick and reason on the local copy", async () => {
+  held();
+  server.use(http.post("*/api/v1/submit", () => problem(503, "unavailable")));
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  await userEvent.click(within(await draftRow("Мачта после ветра")).getByRole("checkbox"));
+  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await screen.findByText("Сохранено: 0");
+  const row = await draftRow("Мачта после ветра");
+  expect(within(row).getByRole("checkbox")).toBeChecked();
+  expect(within(row).getByRole("alert")).toBeVisible();
+  expect(readQuickDrafts()).toMatchObject([{ recover: heldFile, delivery: "unconfirmed" }]);
 });
 
 test("the crystal the drafts go to is named once, and only when there are two", async () => {
@@ -352,7 +427,7 @@ test("the empty list says so", async () => {
   expect(await screen.findByText("Черновиков нет.")).toBeVisible();
 });
 
-test("an unsaved shared text is in the list: it opens on its record and is deleted from the own amemo", async () => {
+test("an unsaved shared text opens on its record and is deleted from the own amemo", async () => {
   const deleted: string[] = [];
   server.use(
     http.get("*/api/v1/live/drafts", () =>
@@ -370,7 +445,10 @@ test("an unsaved shared text is in the list: it opens on its record and is delet
   await renderWithApp(<DraftsOrHome />, "/drafts");
   const row = await draftRow("Мачта вместе");
   expect(row).toHaveTextContent("Не сохранено: общий текст");
-  expect(within(row).queryByRole("button", { name: "Сохранить ещё раз" })).toBeNull();
+  await userEvent.click(within(row).getByRole("checkbox"));
+  const bar = screen.getByRole("toolbar", { name: "Выбранные черновики" });
+  expect(within(bar).queryByRole("button", { name: "Запомнить" })).toBeNull();
+  await userEvent.click(within(row).getByRole("checkbox"));
   await deleteDraft("Мачта вместе");
   await waitFor(() => expect(deleted).toEqual(["atm:r1"]));
   await waitFor(() => expect(screen.queryByText("Мачта вместе")).toBeNull());
@@ -416,7 +494,7 @@ test("a press on a text put aside lays it over its record again; ⋯ copies and 
   // the row itself opens it: no button beside ⋯
   const row = await draftRow("Убранное");
   expect(within(row).getAllByRole("button")).toHaveLength(2);
-  const [copy, ...rest] = await menuOf("Убранное");
+  const [copy, ...rest] = (await menu("Убранное")).getAllByRole("menuitem");
   expect(copy).toHaveTextContent("Скопировать");
   expect(rest.map((x) => x.textContent)).toEqual(["Удалить"]);
   await user.click(copy as HTMLElement);

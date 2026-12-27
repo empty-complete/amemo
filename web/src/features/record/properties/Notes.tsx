@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../../api/queries";
 import { useKindVocab } from "../../crystals/kindVocab";
-import { RecordRow } from "../../records/RecordList";
+import { SummaryRows } from "../../records/RecordList";
 import { draftKey, draftsBeside, loadDraft, saveBeside, saveDraft } from "../../write/drafts";
 import { infer } from "../../write/infer";
 import { emptyDraft } from "../../write/proposal";
@@ -47,10 +47,8 @@ export function Notes({ recordRef }: { recordRef: string }) {
   return (
     <section className="notes" aria-labelledby="notes-title">
       <h2 id="notes-title">{t("card.notes")}</h2>
+      <SummaryRows items={items} vocab={vocab.data} />
       <ul className="rows">
-        {items.map((r) => (
-          <RecordRow key={r.ref} r={r} vocab={vocab.data} />
-        ))}
         {drafts.map(({ id, draft, name }) => (
           <li key={id ?? "plain"} className="row row--pending">
             <Link

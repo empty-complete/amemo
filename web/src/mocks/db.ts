@@ -20,7 +20,9 @@ export const MAIN_CRYSTAL = "0193b000-0000-7000-8000-000000000001";
 export const MADE_ID = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
 
 type Grant = components["schemas"]["CloudGrant"];
-type Summary = (typeof recordsFx.items)[number];
+// each shape of a row by itself: a record of any shape may lie outside a folder
+type Row<T> = T extends unknown ? Omit<T, "folder"> & { folder: string | null } : never;
+type Summary = Row<(typeof recordsFx.items)[number]> & { merged?: boolean };
 type View = (typeof viewsFx)[keyof typeof viewsFx];
 type Card = typeof cardFx;
 type Obj = (typeof objectsFx)[keyof typeof objectsFx];
@@ -55,6 +57,8 @@ function folderPaths(): string[] {
 function fresh() {
   return {
     records: clone(recordsFx.items) as Summary[],
+    away: {} as Record<string, { before: string; at: string }>,
+    busy: [] as string[],
     views: clone(viewsFx) as Record<string, View>,
     card: clone(cardFx) as Card,
     objects: clone(objectsFx) as Record<string, Obj>,
@@ -107,7 +111,7 @@ function fresh() {
     /** Apps with access (GET /cloud-access/grants): in force, and switched off by a restore of a copy. */
     access: { grants: [], restored: [] } as { grants: Grant[]; restored: Grant[] },
     /** Fields over the session fixture (an e2e run seeds { local: true } for the person of the local app). */
-    session: {} as { local?: boolean },
+    session: {} as { local?: boolean; role?: components["schemas"]["Session"]["role"] },
   };
 }
 
@@ -150,7 +154,9 @@ export function folderTree(
   /** Folders of the tree (one crystal's tree); the parents of a kept folder stay. */
   kept: (path: string) => boolean = () => true,
 ) {
-  const records = db.records.filter(counted);
+  const records = db.records.filter(
+    (r) => counted(r) && !["superseded", "deprecated", "rejected"].includes(r.status),
+  );
   const count = (p: string) => records.filter((r) => r.folder === p || r.folder?.startsWith(`${p}/`)).length;
   type F = { path: string; name: string; count: number; children: F[] };
   const roots: F[] = [];

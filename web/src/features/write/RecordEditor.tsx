@@ -55,6 +55,13 @@ const BodyEditor = lazy(() => import("./BodyEditor"));
 /** Kinds of a person's thought: their title reads best as a claim one can agree or argue with. */
 const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
 
+/** Why a shared text was not written, in the words beside its buttons. */
+const NOT_WRITTEN = {
+  moved: "live.new_edit_any",
+  old_server: "error.code.card_home_old",
+  failed: "live.not_saved",
+} as const;
+
 /** How the text of a stored record ends: a press, leaving its editor in any way, or another deed that has taken it.
  * compared: it does not end, the comparison is to take the place of the editor. */
 export type Ending = "press" | "leave" | "taken" | "compared";
@@ -641,7 +648,7 @@ export function RecordEditor(p: RecordEditorProps) {
         settleDraft(text, false, mark);
         setSharedNote(null);
         if (inText) requestAnimationFrame(() => editor.current?.focus());
-      } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
+      } else setSharedNote(t(NOT_WRITTEN[done]));
       return;
     }
     const mark = draftMark(p.draftKey);
@@ -936,6 +943,7 @@ export function RecordEditor(p: RecordEditorProps) {
                     shared={shared}
                     ref={editor}
                     value={d.body}
+                    textStyle={tpl?.style}
                     onSelection={p.onBodySelection}
                     onReady={ready}
                     onChange={(v) =>
@@ -985,6 +993,7 @@ export function RecordEditor(p: RecordEditorProps) {
                   <AsideText
                     name={t(decided ? "teamwork.deviation.decided" : "review.field.description")}
                     text={aside}
+                    textStyle={tpl?.style}
                   />
                 )}
               </div>

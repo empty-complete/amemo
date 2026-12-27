@@ -169,6 +169,14 @@ def person_only(request: Request, what: str) -> None:
                                "a request without the app's session, with an agent header or with a token cannot")
 
 
+def from_copy(request: Request) -> bool:
+    """Сервер команды: запрос прислала служба участника (sync.forward), а не страница в браузере. Вход у обеих один —
+    токен участника; различие в том, что браузер ставит Origin у каждой записи (и Sec-Fetch-Site), а служба не шлёт
+    ни того, ни другого. Программа без браузера считается копией: поле, о котором она промолчала, остаётся."""
+    return getattr(request.state, "team", None) is not None and "origin" not in request.headers \
+        and "sec-fetch-site" not in request.headers
+
+
 def owner(request: Request) -> str:
     """Чьи подборки и загрузки (AMEMO_STATE): в общей службе и на сервере команды — токена (у двух токенов одного
     агента — свои), в локальной — агента запроса (человек с cookie и модель без неё не видят чужого)."""

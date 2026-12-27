@@ -1,5 +1,7 @@
+import { act, renderHook } from "@testing-library/react";
 import { writeLog } from "../../mocks/handlers-d";
 import {
+  BRIEF_MS,
   enqueue,
   flushAll,
   hush,
@@ -8,11 +10,13 @@ import {
   lands,
   noAnswer,
   packetOf,
+  remark,
   resetQueue,
   say,
   takeBack,
   UNDO_MS,
   undo,
+  usePending,
   wayOf,
 } from "./submitQueue";
 
@@ -88,7 +92,6 @@ test("отказ проверки — замечания с путями", async
 
 test("an action without onIssues that fails leaves a line with the reason (audit moves-fail-silently)", async () => {
   const { ApiError } = await import("../../api/errors");
-  const { renderHook } = await import("@testing-library/react");
   const { useFailures } = await import("./submitQueue");
   const failures = renderHook(() => useFailures());
   enqueue({
@@ -130,7 +133,6 @@ test("a refused move says what did not happen; without a connection it can be tr
 
 test("a caller's onIssues still gets the refusal, and no line is added", async () => {
   const { ApiError } = await import("../../api/errors");
-  const { renderHook } = await import("@testing-library/react");
   const { useFailures } = await import("./submitQueue");
   const failures = renderHook(() => useFailures());
   const issues = vi.fn();
@@ -240,8 +242,6 @@ test("«Отменить» tells the one who sent, and the line with «Верн�
   undo(enqueue({ ...meta, label: "Раз", body: body("Раз"), onUndo: undone }));
   expect(undone).toHaveBeenCalledTimes(1);
   const back = vi.fn();
-  const { renderHook } = await import("@testing-library/react");
-  const { usePending } = await import("./submitQueue");
   const lines = renderHook(() => usePending());
   say("atm:1", "Отменено", "Вернуть", back);
   lines.rerender();
@@ -311,4 +311,17 @@ test("a typed text goes out under its own key, and is told what went", async () 
   const sent = JSON.parse(String(spy.mock.calls[0]?.[1]?.body)) as object;
   expect(sent).toEqual({ ...onSend.mock.calls[0]?.[0], client_key: "edit:0123456789abcdef:7" });
   spy.mockRestore();
+});
+
+test("a line that is only read goes after 2.4 s, one with a button after eight", () => {
+  vi.useFakeTimers();
+  const lines = renderHook(() => usePending());
+  act(() => {
+    say("one", "Moved", "Undo", vi.fn());
+    remark("Copied");
+  });
+  act(() => void vi.advanceTimersByTime(BRIEF_MS));
+  expect(lines.result.current.map((p) => p.toast)).toEqual(["Moved"]);
+  act(() => void vi.advanceTimersByTime(UNDO_MS - BRIEF_MS));
+  expect(lines.result.current).toEqual([]);
 });

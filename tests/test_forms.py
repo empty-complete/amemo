@@ -10,6 +10,7 @@ import yaml
 
 from amemo import db, forms, packs, records
 from amemo.records import Item
+from v1_support import json_errors
 
 PACKS = Path(__file__).with_name("packs")
 FORMS = PACKS / "forms"
@@ -82,6 +83,19 @@ def test_ui_values_are_closed(tmp_path):
 
 # --- форма вида ---
 
+def test_last_template_wins_for_each_style_key(tmp_path):
+    root = _pack(tmp_path / "p", {"extends": ["base"], "ui": {"style": {"font": "text", "width": "wide"}}})
+    base = {"code": "base", "version": "1.0.0", "target": "atom", "abstract": True,
+            "ui": {"style": {"font": "mono", "size": "small"}}}
+    (root / "templates" / "base.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    active = {t.code: t.model_dump(mode="json", exclude_none=True) for p in _load(root) for t in p.templates}
+    assert not json_errors("Template", active["base"])
+    assert not json_errors("Template", active["idea"])
+    ctx = forms._Vocab(active, {}, {}, {})
+    assert forms._form(ctx, "atom", "idea")[-1] == {"font": "text", "size": "small", "width": "wide"}
+    assert forms._form(ctx, "atom", "note")[-1] == {}
+
+
 @pytest.fixture
 def kb(pg, monkeypatch):
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join(
@@ -138,6 +152,7 @@ def test_ui_type_and_label_override(kb):
 
 def test_body_and_widgets(kb):
     reading, memo, plain = (_view(kb, c) for c in ("reading", "memo", "plain"))
+    assert all("style" not in v for v in (reading, memo, plain))
     assert (reading["body"], reading["widgets"]) == ("none", ["sources", "values_table"])
     assert (memo["body"], memo["widgets"]) == ("wanted", ["sources", "links"])
     assert (plain["body"], plain["widgets"]) == ("wanted", ["sources", "links"])

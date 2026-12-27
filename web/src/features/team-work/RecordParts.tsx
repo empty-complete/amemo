@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { NamedText } from "../record/RecordText";
 import { recordPath } from "../records/RecordList";
+import { type TextStyle, textAttributes } from "../text/textStyle";
 import { AnswerQuestion } from "./AnswerQuestion";
 import "./parts.css";
 import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
@@ -23,9 +24,9 @@ const Ref = ({ r }: { r: { ref: string; label: string } }) => (
 );
 
 /** Слова из description под редактором текста: правка их не держит, но видно, что они у записи есть. */
-export function AsideText({ name, text }: { name: string; text: string }) {
+export function AsideText({ name, text, textStyle }: { name: string; text: string; textStyle?: TextStyle }) {
   return (
-    <section className="prose" aria-label={name}>
+    <section className="prose" {...textAttributes(textStyle)} aria-label={name}>
       <NamedText name={name} text={text} />
     </section>
   );

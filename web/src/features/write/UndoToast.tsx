@@ -29,6 +29,29 @@ export function UndoToasts() {
       free();
     };
   }, []);
+  const button = useRef<HTMLButtonElement>(null);
+  const latest = pending.at(-1);
+  const next = latest?.apply && !latest.brief ? latest.id : undefined;
+  useEffect(() => {
+    if (!next) return;
+    let from: HTMLElement | null = null;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || e.defaultPrevented || !button.current) return;
+      const active = document.activeElement;
+      if (active?.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if (active === button.current) {
+        // Resume the normal Tab order where the person left it.
+        from?.focus({ preventScroll: true });
+        document.removeEventListener("keydown", key);
+      } else if (!e.shiftKey && active instanceof HTMLElement) {
+        e.preventDefault();
+        from = active;
+        button.current.focus();
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [next]);
   return (
     <div className="undo-stack" role="status" aria-live="polite" ref={stack}>
       {failures.map(({ id, text, go, calm, stays }) => (
@@ -53,9 +76,11 @@ export function UndoToasts() {
       {pending.map((p) => (
         <div key={p.id} className="undo">
           <span>{p.toast ?? t("write.saved", { what: p.what })}</span>
-          <button type="button" onClick={() => undo(p.id)}>
-            {p.button ?? t("write.undo")}
-          </button>
+          {!p.brief && (
+            <button type="button" ref={next === p.id ? button : undefined} onClick={() => undo(p.id)}>
+              {p.button ?? t("write.undo")}
+            </button>
+          )}
         </div>
       ))}
     </div>

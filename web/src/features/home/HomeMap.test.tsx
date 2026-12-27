@@ -41,7 +41,7 @@ afterEach(() => vi.restoreAllMocks());
 test("итог словами, карточка выбранного атома", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<HomeMap />, "/");
-  expect(await screen.findByText("31 запись · 35 связей")).toBeInTheDocument();
+  expect(await screen.findByText("30 записей · 35 связей")).toBeInTheDocument();
   // over the map stand the choice of a crystal and the filters, nothing else
   const head = within(screen.getByRole("banner"));
   expect(head.getAllByRole("button").map((b) => b.textContent)).toEqual(["Все кристаллы", "Фильтры"]);
@@ -80,7 +80,7 @@ test("the map names the number of records the library names, also of one it does
   if (!first) throw new Error("нет образцов");
   db.records.push({ ...first, ref: newId("atm"), kind_or_class: "document" });
   await renderWithApp(<HomeMap />, "/");
-  expect(await screen.findByText("32 записи · 35 связей")).toBeVisible();
+  expect(await screen.findByText("31 запись · 35 связей")).toBeVisible();
 });
 
 test("a bounded map says how much it shows and names no other number", async () => {

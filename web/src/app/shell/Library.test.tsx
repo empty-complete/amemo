@@ -149,7 +149,7 @@ test("новая вложенная папка раскрывает родите
 test("новая папка — правой кнопкой по пустому месту; такая уже есть — словами", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Library />);
-  await within(nav()).findByRole("link", { name: "Архив 2" });
+  await within(nav()).findByRole("link", { name: "Архив 1" });
   rootMenu();
   await user.click(await screen.findByRole("menuitem", { name: "Новая папка" }));
   await user.type(screen.getByRole("textbox", { name: "Имя новой папки" }), "Обходы{Enter}");
@@ -163,14 +163,14 @@ test("новая папка — правой кнопкой по пустому 
 test("переименование переносит записи; непустую не удалить — правой кнопкой по папке", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Library />);
-  const archive = await within(nav()).findByRole("link", { name: "Архив 2" });
-  expect(archive).toHaveAccessibleDescription("2 записи");
+  const archive = await within(nav()).findByRole("link", { name: "Архив 1" });
+  expect(archive).toHaveAccessibleDescription("1 запись");
   await user.pointer({ keys: "[MouseRight]", target: archive });
   await user.click(await screen.findByRole("menuitem", { name: "Переименовать" }));
   const input = screen.getByRole("textbox", { name: "Переименовать" });
   await user.clear(input);
   await user.type(input, "Старое{Enter}");
-  const old = await within(nav()).findByRole("link", { name: "Старое 2" });
+  const old = await within(nav()).findByRole("link", { name: "Старое 1" });
   expect(db.records.filter((r) => r.folder?.startsWith("Старое")).length).toBe(2);
   await user.pointer({ keys: "[MouseRight]", target: old });
   await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
@@ -192,7 +192,7 @@ test.each([
     setNewNoteFolder(dest);
     try {
       await renderWithApp(<Library />);
-      const archive = await within(nav()).findByRole("link", { name: "Архив 2" });
+      const archive = await within(nav()).findByRole("link", { name: "Архив 1" });
       await user.pointer({ keys: "[MouseRight]", target: archive });
       await user.click(await screen.findByRole("menuitem", { name: "Переименовать" }));
       const input = screen.getByRole("textbox", { name: "Переименовать" });
@@ -203,7 +203,7 @@ test.each([
       expect(newNoteFolder()).toBe(dest);
       await user.clear(input);
       await user.type(input, "Старое{Enter}");
-      await within(nav()).findByRole("link", { name: "Старое 2" });
+      await within(nav()).findByRole("link", { name: "Старое 1" });
       expect(savedScope()).toEqual({ ...scope, folder: nextFolder });
       expect(newNoteFolder()).toBe(nextDest);
       expect(JSON.parse(localStorage.getItem("amemo.folders.new") ?? "null")).toBe(nextDest);
@@ -228,7 +228,7 @@ test("«Перенести в папку» уходит сразу; «Отмен
 test("папка раскрывается в панели: внутри её записи и вложенные; записи без папки — в корне под папками", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Library />);
-  const inside = db.records.filter((r) => r.folder === "Архив/Станция 2024");
+  const inside = db.records.filter((r) => r.folder === "Архив/Станция 2024" && r.status !== "superseded");
   expect(inside.length).toBeGreaterThan(0);
   // без папки — сразу в корне, без раздела «Без папки» и без «Показать ещё»
   const loose = db.records.filter((r) => !r.folder);
@@ -251,7 +251,13 @@ test("папка раскрывается в панели: внутри её з�
     expect(within(nav()).queryByRole("link", { name: r.label })).not.toBeInTheDocument();
 });
 
+function secondLiveRow() {
+  const other = db.records.find((r) => r.status === "superseded");
+  if (other) other.status = "verified";
+}
+
 test("заметки в дереве: Ctrl добавляет к выбору, правая кнопка — «Поделиться» с исходными файлами", async () => {
+  secondLiveRow();
   const user = userEvent.setup();
   await renderWithApp(<Library />);
   await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
@@ -276,6 +282,7 @@ test("заметки в дереве: Ctrl добавляет к выбору, �
 });
 
 test("Shift выбирает диапазон от прошлой выбранной, без Ctrl — заменяет выбор", async () => {
+  secondLiveRow();
   const user = userEvent.setup();
   await renderWithApp(<Library />);
   await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
@@ -311,10 +318,10 @@ test("«Все записи» и папка ведут в список; папк
     "href",
     expect.stringMatching(/\/records$/),
   );
-  const archive = await lib.findByRole("link", { name: "Архив 2" });
+  const archive = await lib.findByRole("link", { name: "Архив 1" });
   expect(decodeURIComponent(archive.getAttribute("href") ?? "")).toContain("/records?folder=Архив");
   await user.click(lib.getByRole("button", { name: "Раскрыть «Архив»" }));
-  expect(await lib.findByRole("link", { name: "Станция 2024 2" })).toBeVisible();
+  expect(await lib.findByRole("link", { name: "Станция 2024 1" })).toBeVisible();
   expect(document.getElementById("folders")).toBeNull();
   expect(screen.queryByRole("navigation", { name: "Папки" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Папки" })).toBeNull();

@@ -53,6 +53,7 @@ def judged(payload: dict, before: dict | None = None, fields=()) -> dict[str, st
     ("Отметка +8,360 и R ≥ 0.9", {(Decimal("8.36"),), (Decimal("0.9"),)}),
     ("$R \\geq 5{,}2$ МПа", {(Decimal("5.2"),)}),
     ("Снова 42 м и ещё раз 42 м", {(42,)}),
+    (r"[[atm:42mm\|Балка]] весит [[atm:weight|12 кг]]", {(12,)}),
     # даты, нормы, марки, счёт, код и адреса — не величины
     ("По СП 20.13330.2016, п. 5.3, с 2019 г. болт M10 ставят 3 раза; `42 мм`; https://a.example/42", set()),
     # номера мест: «5 ч» здесь — не часы, а «8 ч 30 мин» и «в т.ч. 5 кг» — величины
@@ -254,7 +255,15 @@ def test_every_good_example_of_the_skill_passes():
 
 def test_the_good_text_of_the_skill_needs_no_tidying():
     text = re.search(r"~~~markdown\n(.*?)\n~~~", SKILL, re.S).group(1)
+    assert "[[atm:<id>|G-4]]" in SKILL and "[[@gate|G-4]]" in SKILL
+    assert r"[[atm:…\|S-3]]" in text
     assert textform.tidy(text) == text
+
+
+def test_both_agent_guides_show_the_batch_link_in_a_table():
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    for guide in ("agents.md", "agents.ru.md"):
+        assert r"[[@span\|S-3]]" in (docs / guide).read_text(encoding="utf-8")
 
 
 LETTER = "please renew the offer"

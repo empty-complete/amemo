@@ -16,6 +16,7 @@ type Submitted = components["schemas"]["Submitted"];
 type CheckIssue = components["schemas"]["CheckIssue"];
 
 export const UNDO_MS = 8000;
+export const BRIEF_MS = 2400;
 /** How often a line looks whether its time runs or stands. */
 const STEP_MS = 250;
 /** Lines of the queue on the screen at once: an older one goes early, and its packet is sent. */
@@ -55,6 +56,8 @@ export interface Pending {
   stop: () => void;
   /** It goes out now: from here on the service may have it. */
   onSend?: (body: Batch) => void;
+  /** Only to be read («Скопировано»): a short time, and nothing to undo. */
+  brief?: boolean;
   onDone?: (r: Submitted) => void;
   onIssues?: (issues: CheckIssue[], message: string, error: unknown) => void;
   /** «Отменить»: the packet did not go out. */
@@ -268,7 +271,7 @@ export function enqueue(p: Omit<Pending, "id" | "stop">, node?: Omit<MapNode, "i
   if (item.apply) {
     const deed = { not: i18n.t("write.not_moved"), again: () => enqueue(p) };
     item.applying = act(item, item.apply, p.kind === "move" ? deed : undefined);
-    item.stop = clock(UNDO_MS, () => over(item));
+    item.stop = clock(item.brief ? BRIEF_MS : UNDO_MS, () => over(item));
     items.push(item);
     early();
     emit();
@@ -303,6 +306,20 @@ export function say(ref: string, toast: string, button: string, press: () => voi
     button,
     apply: async () => {},
     revert: async () => press(),
+  });
+}
+
+/** A line that only says what was done. */
+export function remark(toast: string) {
+  enqueue({
+    label: toast,
+    what: toast,
+    kind: "",
+    about: [],
+    body: { proposals: [], links: [] },
+    toast,
+    brief: true,
+    apply: async () => {},
   });
 }
 

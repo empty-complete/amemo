@@ -482,9 +482,16 @@ test("после обрыва платного вызова можно оста�
 test("«Кристаллы»: строка говорит, сколько он видит, страница закрывает, после перезагрузки так и есть", async () => {
   const user = userEvent.setup();
   serve();
-  db.crystals.push({ id: DIARY, name: "Дневник", main: false, created_at: "2026-01-10T09:00:00Z" });
+  const made = { main: false, created_at: "2026-01-10T09:00:00Z" };
+  db.crystals.push(
+    { id: DIARY, name: "Дневник", ...made },
+    // the first read of the destinations makes these three: they are there from the start, so the count stands still
+    { id: DIARY.replace(/1$/, "2"), name: "Входящие", purpose: "inbox", ...made },
+    { id: DIARY.replace(/1$/, "3"), name: "От агентов", purpose: "agent_inbox", ...made },
+    { id: DIARY.replace(/1$/, "4"), name: "Каталист", purpose: "catalyst", ...made },
+  );
   const first = await renderWithApp(<SettingsView initial="keeper" />);
-  await user.click(await screen.findByRole("button", { name: /^Кристаллы\s*Все 2$/ }));
+  await user.click(await screen.findByRole("button", { name: /^Кристаллы\s*Все 5$/ }));
   const page = within(await screen.findByRole("region", { name: "Кристаллы" }));
   await page.findByRole("button", { name: /Свои$/ });
   await choose(user, "Ещё кристалл", "Дневник");
@@ -492,5 +499,5 @@ test("«Кристаллы»: строка говорит, сколько он �
   await waitFor(() => expect(rightsMock.state.version).toBe(1));
   first.unmount();
   await renderWithApp(<SettingsView initial="keeper" />);
-  expect(await screen.findByRole("button", { name: /^Кристаллы\s*1 из 2$/ })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /^Кристаллы\s*4 из 5$/ })).toBeInTheDocument();
 });

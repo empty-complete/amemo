@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { renderedRange } from "../chat/context";
+import { type TextStyle, textAttributes } from "../text/textStyle";
 import { renderMarkdown } from "./markdown";
 import type { PicturePlace } from "./Pictures";
 import { reachWide } from "./wide";
@@ -17,11 +18,13 @@ export type WikiTarget =
  * Картинки по адресу рисует только страница записи (pictures), в остальных местах на их месте слова. */
 export function Body({
   text,
+  textStyle,
   target,
   onSelection,
   pictures,
 }: {
   text: string;
+  textStyle?: TextStyle;
   target: (to: string) => WikiTarget;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
   pictures?: PicturePlace;
@@ -72,7 +75,7 @@ export function Body({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: клик ловится делегированием от настоящих ссылок <a> внутри тела
     // biome-ignore lint/a11y/useKeyWithClickEvents: ссылки внутри — обычные <a href>, клавиатура работает по ним
-    <div ref={ref} className="prose" onClick={onClick}>
+    <div ref={ref} className="prose" {...textAttributes(textStyle)} onClick={onClick}>
       {pictures && spots.length > 0 && (
         <Suspense fallback={null}>
           <Pictures spots={spots} place={pictures} />

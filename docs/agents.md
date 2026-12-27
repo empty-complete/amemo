@@ -43,8 +43,9 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
 - **Rights per crystal.** An agent on this computer reads and writes in your own crystals and only reads cloud ones.
   A folder bound to a cloud crystal (`.amemo.toml`) and trusted in the app opens that crystal for writing, unless you
   chose another right for it. A write into a crystal it only reads answers `crystal_read_only`; a crystal closed to it
-  is not shown at all, and nothing says that it exists. A key and a cloud chat keep the crystals you ticked for them.
-  Your own windows and commands are never held by these rights.
+  is not shown at all, and nothing says that it exists. A key and a cloud chat have a right of their own in every
+  crystal: the one the window showed when you allowed them, changed only by you, and none in a crystal made later. Your
+  own windows and commands are never held by these rights.
 - **Shared service.** With `AMEMO_TOKENS`, `/mcp` needs `Authorization: Bearer <token>` like the API; a read-only token
   can search, and write tools answer `read_only`. A header that disagrees with the token's model agent is refused.
 - **Usefulness.** `amemo_helpful` marks records only from a search of the same session (or, for clients without
@@ -122,8 +123,8 @@ VS Code names the group `servers` instead of `mcpServers`. In Claude Code the sa
 claude mcp add --transport http --scope user amemo http://127.0.0.1:8767/mcp --header "Authorization: Bearer amk_…"
 ```
 
-amemo shows the key once, with these texts filled in. A **Read only** key gets search and reading; writing tools
-answer `insufficient_scope`. With a key the app has the same tools as a cloud chat: no tasks, no review queue, no
+amemo shows the key once, with these texts filled in. A key that writes in no crystal gets search and reading; writing
+tools answer `insufficient_scope`. With a key the app has the same tools as a cloud chat: no tasks, no review queue, no
 documents. Its records are signed `model:cloud-key-<name>-…`: leave out `X-Amemo-Agent`, another name there is
 refused. A wrong key answers `401`. A key works on this computer only, unless it was made for the internet: then the
 address is the public one. Restoring a backup switches off every key and every sign-in; make a key again from the same
@@ -244,14 +245,15 @@ What the direct installation writes:
 - **How a text is written.** One thought is one paragraph, things of one sort are a list, numbers that changed are a
   table. A paragraph over 400 characters with six sentences or six values goes back to the agent. amemo tidies the
   layout of an agent's text by itself, the words stay; yours only when you press "Tidy the layout" in "⋯" of the
-  record. For example:
+  record. The agent links each thing it names at the first mention. If there is no record for it, the agent
+  creates one in the same batch.
 
   ```markdown
   The north span is raised by 200 mm, the rest of the bridge stays.
 
   | What | Was | Now |
   |---|---|---|
-  | Top of the span | 3.526 m | 3.726 m |
+  | Top of [[@span\|S-3]] | 3.526 m | 3.726 m |
   | Slope | 5 % | 6 % |
 
   The boat hire asked for more room under the deck.
