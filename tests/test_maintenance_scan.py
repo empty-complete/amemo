@@ -99,6 +99,8 @@ def test_a_record_of_a_connected_crystal_is_in_no_window(kb):
     theirs = write(kb, "theirs")
     cloud(kb, theirs)
     assert not scan.waiting(kb, None, now(kb))
+    kb.execute("UPDATE remote SET token = '', sync_state = 'detached', state = 'removed'")
+    assert not scan.waiting(kb, None, now(kb))                  # disconnected (remote.remove): the copy is guarded
     own = write(kb, "own")
     assert scan.waiting(kb, None, now(kb))
     _run, p = linker(kb)

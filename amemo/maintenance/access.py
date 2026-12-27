@@ -42,9 +42,10 @@ def revision_sql(revision: str, atom: str | None = None) -> str:
 
 
 def writable_sql(alias: str) -> str:
-    """The one place that says which records Catalyst may change: own crystals and copies that were left. A record of
-    a connected cloud crystal is read, compared and linked to, and changed only by the exchange. alias — a row with
-    the column crystal."""
+    """The one place that says which records Catalyst may change: those of own crystals. A record of a connected
+    cloud crystal is read, compared and linked to, and changed only by the exchange. A copy the person disconnected
+    from keeps its row in remote (detached) and stays guarded (0059): it is not own again. alias — a row with the
+    column crystal."""
     return f"NOT EXISTS (SELECT 1 FROM remote wr WHERE wr.crystal = {alias}.crystal)"
 
 
