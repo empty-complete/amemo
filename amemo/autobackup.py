@@ -446,13 +446,16 @@ def taken(folder: Path, settings) -> bool:
     return any(here.is_relative_to(_plain(root)) for root in roots if root is not None)
 
 
-def choose(text: str, settings, disk: Disk, *, side: str | None = None) -> tuple[Path, str]:
-    """The path and the mount point of a folder that can hold the backup, or Refused. A full disk is not a refusal:
-    the first copy says it."""
+def choose(text: str, settings, disk: Disk, *, side: str | None = None) -> tuple[str, Path, str]:
+    """A folder that can hold the backup: its name for the person, its path and mount point; or Refused. A full disk is
+    not a refusal: the first copy says it. An own folder, picked because the copies are seen there, stands for the one
+    it lies in: a restore would find its old lists before the new ones one level deeper (backup.auto)."""
     folder = path_here(text, side=side)
     mount = disk.mount(folder)
     if mount is None:
         raise Refused("no_folder")
+    if places.in_backup(folder.name) and disk.mount(folder / "files") is not None:
+        return choose(str(folder.parent), settings, disk, side=side)
     if taken(folder, settings):
         raise Refused("folder_taken")
     trial = folder / f"amemo-{secrets.token_hex(4)}.tmp"
@@ -470,7 +473,7 @@ def choose(text: str, settings, disk: Disk, *, side: str | None = None) -> tuple
             raise Refused("away") from e
         if reason(e) != "full":
             raise Refused("no_right") from e
-    return folder, mount
+    return text.strip(), folder, mount
 
 
 # A run
@@ -1204,7 +1207,7 @@ class Autobackup:
             if on is not None or found is not None:
                 d.update(begun={**d["begun"], "runs": 0}, fail=None)
             if found is not None:
-                d.update(folder=folder.strip(), path=str(found[0]), mount=found[1])
+                d.update(folder=found[0], path=str(found[1]), mount=found[2])
             if on is not None:
                 d["on"] = on
             if every is not None:
@@ -1229,7 +1232,7 @@ class Autobackup:
             self.wake.set()
         return self.view()
 
-    def _try(self, folder: str) -> tuple[Path, str]:
+    def _try(self, folder: str) -> tuple[str, Path, str]:
         got: list = []
 
         def go() -> None:

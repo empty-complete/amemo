@@ -11892,7 +11892,7 @@ export interface components {
         };
         Autobackup: {
             on: boolean;
-            /** @description As the person typed it */
+            /** @description As the person typed it; for a folder amemo-… of a backup the one it lies in */
             folder: string | null;
             /** @enum {string} */
             every: "day" | "week" | "month";

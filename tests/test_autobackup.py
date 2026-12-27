@@ -562,6 +562,12 @@ def test_off_until_turned_on_and_a_choice_that_is_refused_changes_nothing(bed, t
     assert bed.later(days=1)["last"] is None and bed.source.runs == 0
     view = bed.press()                                                   # a press makes one with the switch off too
     assert view["last"] and not view["on"] and numbers(bed.place) == [1]
+    [own] = bed.place.iterdir()                                          # picked because the copies are seen there
+    bed.clock.on(seconds=1)
+    assert bed.choose(folder=f"{own}/")["folder"] == str(bed.place) and numbers(bed.place) == [1, 2]
+    plain = tmp_path / "amemo-notes-20261227"                            # a folder of the person with such a name
+    plain.mkdir()
+    assert bed.choose(folder=str(plain))["folder"] == str(plain) and numbers(plain) == [3]
     assert path_here("D:\\Бэкапы", side="wsl") == Path("/mnt/d/Бэкапы")
 
 
