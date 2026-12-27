@@ -16,6 +16,7 @@ GitHub theme with `<picture>`.
 | `record` | `/atom/:ref` | A record with its value and body; the PDF page with the quote highlighted |
 | `review` | `/review/:itemId` | The queue on the left; the claim, the quote and the records around it; the decision |
 | `card` | `/atom/:ref` | The page of an object: completeness and properties (known, missing, conflict) |
+| `documents` | `/documents` | Documents with the state of their file, some of them chosen, the List and Export buttons |
 | `crystals` | `/settings`, section Crystals | The list of crystals, Connect a crystal, moving from another app, projects |
 | `agent` | — | A real MCP session against `amemo mcp`: `amemo_search` → `amemo_get` → `amemo_helpful`, drawn as a terminal |
 
