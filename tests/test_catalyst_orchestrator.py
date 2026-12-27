@@ -304,6 +304,10 @@ def test_a_finished_question_is_asked_once_more_and_the_answer_of_one_model_goes
     assert repeated.json()["thread"] == checked["thread"] == asked["thread"]
     assert jobs[repeated.json()["id"]] == ["chat", message, context["mentions"], "Evening, corrected"]
     assert jobs[checked["id"]] == ["compare", message, [], "Evening, corrected"]
+    # the talk says which question stands below once more: not by its words, they may be asked about other records
+    listed = client.get(URL + "/threads/" + asked["thread"]).json()["items"]
+    assert [(i["job"]["id"], i.get("again")) for i in listed] == [
+        (asked["id"], None), (repeated.json()["id"], [asked["id"]]), (checked["id"], [asked["id"]])]
 
 
 def test_a_renewed_plan_asks_again_and_resumes_with_the_known_version(dialogue_run, pg):

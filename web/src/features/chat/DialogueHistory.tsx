@@ -342,6 +342,39 @@ function Again({ job, check = false, refresh }: { job: string; check?: boolean; 
 // only these jobs have an answer
 const ANSWERED = ["completed", "partial"];
 
+type Answer = {
+  findings?: Finding[];
+  sources?: Source[];
+  read?: { name: string; pages: number; total: number; cut?: boolean }[];
+  cut?: number;
+};
+
+/** What a job answered: the answer its reviewer checked or the opened records (`reviewed`), else the last one there is.
+ *  `single`: one model answered by itself, with its own checked quotes; it is not saved. */
+function answerOf(job: DialogueJob) {
+  const reviewed = job.steps.find(
+    (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
+  );
+  const last =
+    reviewed ??
+    job.steps.find(
+      (s) =>
+        s.state === "completed" &&
+        (s.role === "dialectician" || s.step === "specialist" || s.step === "answer"),
+    );
+  const single = !reviewed && (last?.step === "answer" || last?.step === "specialist");
+  return { reviewed: !!reviewed, single, result: last?.result as Answer | undefined };
+}
+
+/** Stopped before its answer was checked: such a job gives neither what was asked for nor a button to ask again. */
+function dropped(job: DialogueJob) {
+  const { reviewed, single, result } = answerOf(job);
+  return (
+    job.state === "cancelled" ||
+    (job.state === "partial" && !reviewed && !single && !!result?.findings?.length)
+  );
+}
+
 export function Result({
   job,
   thread,
@@ -354,36 +387,17 @@ export function Result({
   thread: string;
   /** The words of the question. */
   message?: string;
-  /** The same question stands below once more: it is not asked again from here. */
+  /** This question stands below once more: it is not asked again from here. */
   asked?: boolean;
   refresh: () => void;
   /** The description of a schema that did not come out goes back into the field, for this crystal. */
   onEdit?: (crystal: string) => void;
 }) {
   const { t } = useTranslation();
-  const reviewed = job.steps.find(
-    (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
-  );
-  const last =
-    reviewed ??
-    job.steps.find(
-      (s) =>
-        s.state === "completed" &&
-        (s.role === "dialectician" || s.step === "specialist" || s.step === "answer"),
-    );
-  // one model answered by itself (a single step or one specialist): its own checked quotes, no saving
-  const single = !reviewed && (last?.step === "answer" || last?.step === "specialist");
+  const { reviewed, single, result } = answerOf(job);
   // /ontology in plain words: the ontologist's proposal in the wizard's preview
   const proposal = job.steps.find((s) => s.step === "ontologist" && s.state === "completed")?.result as
     | OntologyAnswer
-    | undefined;
-  const result = last?.result as
-    | {
-        findings?: Finding[];
-        sources?: Source[];
-        read?: { name: string; pages: number; total: number; cut?: boolean }[];
-        cut?: number;
-      }
     | undefined;
   const cited = result?.findings?.some((f) => f.citations?.length);
   const over = ANSWERED.includes(job.state);
@@ -585,7 +599,9 @@ export function DialogueHistory({
                     job={item.job}
                     thread={thread ?? ""}
                     message={item.message}
-                    asked={items.slice(i + 1).some((later) => later.message === item.message)}
+                    asked={items
+                      .slice(i + 1)
+                      .some((later) => later.again?.includes(item.job.id) && !dropped(later.job))}
                     refresh={() => void history.refetch()}
                     onEdit={(crystal) => void editSchema(crystal, item.message)}
                   />

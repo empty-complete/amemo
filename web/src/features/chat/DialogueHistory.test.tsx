@@ -106,16 +106,68 @@ test("схема не получилась: её слова снова в пол
   expect(draft(key).text).toBe(text);
 });
 
+const FIRST = "0193b000-0000-7000-8000-0000000000c4";
+const SECOND = "0193b000-0000-7000-8000-0000000000c5";
+type Job = Items[number]["job"];
+
+/** One question: its state and the steps that answered it. */
+const asked = (id: string, state: Job["state"], steps: Job["steps"] = []): Items[number] => ({
+  message: "О чём эта запись?",
+  job: { id, version: 2, state, proposal: null, steps },
+});
+const answered = (step: string, role: string): Job["steps"][number] => ({
+  step,
+  role,
+  attempt_id: "0193b000-0000-7000-8000-0000000000d2",
+  attempt: 1,
+  state: "completed",
+  reason: null,
+  connection: { id: "signin", client: "claude-code", model: "m", effort: null },
+  observed_model: "m",
+  usage: { cost: 0, tokens: null, calls: 1 },
+  result: {
+    findings: [
+      {
+        kind: "hypothesis",
+        claim: "Мачту переставили",
+        status: "supported",
+        alternative: "",
+        limitations: "",
+        action: "",
+        evidence: [],
+        unverified: false,
+      },
+    ],
+  },
+});
+
 test("вопрос задан ещё раз ниже: «Повторить» есть только у последнего", async () => {
-  const unanswered = (id: string) => ({
-    message: "Что говорит запись?",
-    job: { id, version: 2, state: "completed" as const, proposal: null, steps: [] },
-  });
-  saved([
-    unanswered("0193b000-0000-7000-8000-0000000000c4"),
-    unanswered("0193b000-0000-7000-8000-0000000000c5"),
-  ]);
+  saved([asked(FIRST, "completed"), { ...asked(SECOND, "completed"), again: [FIRST] }]);
   await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
   expect(await screen.findAllByText("Ответа нет")).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: "Повторить" })).toHaveLength(1);
+});
+
+const CHECK = { name: "Проверить и сохранить" };
+
+test("те же слова о другой записи: «Проверить и сохранить» есть у обоих ответов", async () => {
+  const one = [answered("answer", "catalyst")];
+  saved([asked(FIRST, "completed", one), asked(SECOND, "completed", one)]);
+  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
+  expect(await screen.findAllByRole("button", CHECK)).toHaveLength(2);
+});
+
+test.each([
+  ["идёт", "running", [], 0],
+  ["остановлена", "cancelled", [], 1],
+  ["остановлена до рецензента", "partial", [answered("dialectician", "dialectician")], 1],
+  ["готова", "completed", [answered("reviewer", "reviewer")], 0],
+] as const)("проверка ответа %s: кнопка возвращается, если её нет ниже", async (_, state, steps, n) => {
+  saved([
+    asked(FIRST, "completed", [answered("answer", "catalyst")]),
+    { ...asked(SECOND, state, [...steps]), again: [FIRST] },
+  ]);
+  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
+  expect(await screen.findAllByText("О чём эта запись?")).toHaveLength(2);
+  expect(screen.queryAllByRole("button", CHECK)).toHaveLength(n);
 });

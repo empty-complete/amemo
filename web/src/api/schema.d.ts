@@ -8496,6 +8496,8 @@ export interface components {
                 followups?: string[];
                 /** @description This answer has no questions yet and can get them (that call, while the job is the last of its chat) */
                 followups_pending?: boolean;
+                /** @description Finished jobs of this list whose question this one asks once more; absent for a question of its own */
+                again?: string[];
             }[];
         };
         DialogueOffer: {

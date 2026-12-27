@@ -52,6 +52,22 @@ def start(conn, registry, owner, login, body, *, limits=None):
         return {**result, "thread": thread}
 
 
+def linked(job, key):
+    """The key of a request that asks the question of a finished job once more. It names that job, so history() can
+    say which question stands in the talk again."""
+    return f"{job}/{jobs.digest(jobs.key(key))}"
+
+
+def _asked_again(conn, owner, listed):
+    """job → the jobs of the same list whose question it asks once more (their requests, see linked)."""
+    known, out = {str(job) for job in listed}, {}
+    for job, source in conn.execute("SELECT job,split_part(client_key,'/',1) FROM catalyst_request WHERE owner=%s "
+                                    "AND job=ANY(%s::uuid[]) AND position('/' in client_key)=37", (owner, listed)):
+        if source in known:
+            out.setdefault(job, []).append(source)
+    return out
+
+
 def again(conn, registry, owner, login, job, body):
     """The question of a finished job asked once more, its whole records read as they are now. check: the answer of one
     model goes to the two roles whose answer can be saved."""
@@ -59,7 +75,7 @@ def again(conn, registry, owner, login, job, body):
         raise Refused("invalid_dialogue")
     with conn.transaction():
         row = jobs._row(conn, owner, job)
-        intent, context = row["intent"], jobs._renewed(conn, registry, row) or row["context"]
+        intent, context = row["intent"], jobs.renewed(conn, registry, owner, row["context"]) or row["context"]
         # research and a check of the base are offered with their own words and price
         if row["state"] not in jobs.TERMINAL or intent in ("research", "deep_revision"):
             raise Refused("invalid_transition", 409)
@@ -68,8 +84,8 @@ def again(conn, registry, owner, login, job, body):
                 raise Refused("invalid_transition", 409)
             intent = "compare"
             context = {**context, "mentions": [m for m in context.get("mentions", []) if m["kind"] != "role"]}
-        return start(conn, registry, owner, login, {"thread": str(row["thread"]), "client_key": body["client_key"],
-                                                    "intent": intent, "context": context})
+        return start(conn, registry, owner, login, {"thread": str(row["thread"]), "intent": intent,
+                                                    "client_key": linked(job, body["client_key"]), "context": context})
 
 
 def _stale(conn, registry, owner, job):
@@ -114,11 +130,14 @@ def history(conn, registry, owner, login, thread, *, seen=False):
                             "'partial') THEN (SELECT max(u.recorded_at) FROM catalyst_step s JOIN catalyst_usage u "
                             "USING (attempt_id) WHERE s.job=j.id AND u.billing_event='settled') END "
                             "FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
-                            "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 40", (thread, owner))
-        for job, context, followups, created, answered in reversed(rows.fetchall()):
+                            "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 40",
+                            (thread, owner)).fetchall()
+        repeats = _asked_again(conn, owner, [row[0] for row in rows])
+        for job, context, followups, created, answered in reversed(rows):
             common = {"message": context["message"], "created_at": created.isoformat(),
                       "answered_at": answered.isoformat() if answered else None,
-                      "followups": followups or [] if asks else [], "followups_pending": False}
+                      "followups": followups or [] if asks else [], "followups_pending": False,
+                      **({"again": repeats[job]} if job in repeats else {})}
             try:
                 item = jobs.inspect(conn, registry, owner, job)
             except Refused as exc:
