@@ -227,6 +227,27 @@ test("the last thing Catalyst did can belong to the smaller group", async () => 
   await within(await screen.findByRole("dialog")).findByText(/corrected 1 typo/);
 });
 
+test("a refused pass cannot take the place of a finished pass", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("idle"), http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [] })));
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  const win = within(await screen.findByRole("dialog"));
+  await win.findByText(/pass finished/);
+  const setResult = (result: string) => {
+    act(() => {
+      client.setQueryData(["maintenance"], {
+        ...synthetic.idle,
+        last_run: { ...synthetic.idle.last_run, result },
+      });
+    });
+  };
+  setResult("refused");
+  await waitFor(() => expect(win.queryByText(/pass finished/)).toBeNull());
+  setResult("partial");
+  await win.findByText(/pass finished/);
+});
+
 test("the figure opens a window first, even when the agent is not connected", async () => {
   const user = userEvent.setup();
   const { bar: footer } = await bar();

@@ -132,7 +132,9 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const near = back ? t("statusbar.back", { day: back }) : t("statusbar.near");
   const busy = ["thinking", "answering", "listening"].includes(crystal.state);
   const working = running || (busy && (!paused || crystal.state !== "thinking"));
-  const last = useLastPass(person, open && owner && !working && !problem, pass.m?.last_run?.finished_at);
+  const run = pass.m?.last_run;
+  const finished = run?.result === "done" || run?.result === "partial" ? run.finished_at : null;
+  const last = useLastPass(person, open && owner && !working && !problem, finished);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [finish, setFinish] = useState("");
