@@ -274,6 +274,7 @@ def test_unknown_agent_is_refused(run, tmp_path):
     code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--agents", "claude-code,cowork", "--json")
     problem = json.loads(out)
     assert code == 2 and problem["code"] == "bad_agents", err
+    _, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--agents", "claude-code,cowork")
     assert "amemo install cowork" in out + err                       # the plugin file is made there, on request
 
 

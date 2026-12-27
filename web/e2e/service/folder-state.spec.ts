@@ -30,7 +30,12 @@ const test = base.extend<{ branch: Branch }>({
 });
 // the address of playwright.service.config.ts
 const SERVICE = `http://127.0.0.1:${process.env.AMEMO_E2E_PORT ?? 8768}`;
-test.use({ locale: "en-US", storageState: stillProfile(SERVICE) });
+// the whole tree is in sight, as in folder-move.spec.ts: nothing scrolls while a branch is dragged
+test.use({
+  locale: "en-US",
+  storageState: stillProfile(SERVICE),
+  viewport: { width: 1280, height: 1400 },
+});
 
 const row = (page: Page, name: string) =>
   page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });

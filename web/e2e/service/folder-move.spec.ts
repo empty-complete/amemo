@@ -2,6 +2,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openSampleCrystal } from "./sample-crystal";
 
+// The whole tree is in sight: a list that scrolls between the press and the first move gives the browser another row
+// to drag, the one that came under the pressed point.
+test.use({ viewport: { width: 1280, height: 1400 } });
+
 test("перенос ветки мышью и с клавиатуры сохраняет ссылки и раскрытие после перезагрузки", async ({
   page,
 }) => {

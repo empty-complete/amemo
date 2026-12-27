@@ -24922,6 +24922,36 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    putCrystalAboutOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    uid: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     signCrystalAboutOwner: {
         parameters: {
             query?: never;
@@ -24939,36 +24969,6 @@ export interface operations {
                     to: string;
                     window: string;
                     opener?: components["schemas"]["KeyOpener"];
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AboutPage"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    putCrystalAboutOwner: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: uuid */
-                    uid: string;
                 };
             };
         };

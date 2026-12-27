@@ -58,7 +58,9 @@ test("a page begins at its top and is found again where it was left", async ({ p
   // the last row whose record the sample holds in full
   const rows = page.getByRole("main").locator(".rows a");
   await expect(rows.first()).toBeVisible();
-  const hrefs = await rows.evaluateAll((all) => all.map((a) => decodeURIComponent(a.getAttribute("href") ?? "")));
+  const hrefs = await rows.evaluateAll((all) =>
+    all.map((a) => decodeURIComponent(a.getAttribute("href") ?? "")),
+  );
   const full = Object.keys(views);
   await rows.nth(hrefs.findLastIndex((href) => full.some((ref) => href.includes(ref)))).focus();
   const left = await top();
