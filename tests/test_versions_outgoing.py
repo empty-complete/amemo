@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from amemo import outgoing, records, sync
+from amemo import link_review, outgoing, records, sync
 from amemo.ids import uuid7
 from sync_support import doc, publish, upload
 from sync_support import outgoing as traffic
@@ -161,6 +161,28 @@ def test_publishing_keeps_the_links_and_sends_them_as_shown(two, monkeypatch):
     assert {k: link[k] for k in ("rel", "note", "qualifiers", "confidence")} == \
         {k: shown[k] for k in ("rel", "note", "qualifiers", "confidence")}
     assert link["dst"] == shown["target"]
+
+
+@pytest.mark.parametrize("status", ["deprecated", "rejected"])
+def test_a_machine_link_that_rests_takes_nothing_along(two, status):
+    """A link found by review rests while its end is put away or refuted: no screen shows it, so a publication neither
+    asks about that end nor sends the link, also when the end is back later."""
+    a = two["a"]
+    target, source = personal(a, doc("Цель")), personal(a, doc("Источник"))
+    link = records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{source}", "dst": f"atm:{target}"}],
+                          agent=link_review.PUBLISHER).links[0]
+    assert [m["ref"] for m in sync.publish_preview(a.conn, "team", [f"atm:{source}"])["missing"]] == [f"atm:{target}"]
+    records.set_status(a.conn, "atom", target, status, agent=a.agent)
+    preview = sync.publish_preview(a.conn, "team", [f"atm:{source}"])
+    assert (preview["missing"], preview["chain"], preview["home_links"]) == ([], [], [])
+    assert [i["links"] for i in preview["outgoing"]] == [[]]
+    publish(a, [source])
+    assert crystal_of(a.conn, source) == a.crystal and crystal_of(a.conn, target) != a.crystal
+    assert sync.links_home(a.conn, a.crystal) == {link}
+    a.exchange()
+    records.set_status(a.conn, "atom", target, "needs_review", agent=a.agent)
+    a.exchange()
+    assert two["server"].execute("SELECT count(*) FROM link WHERE src_atom = %s", (source,)).fetchone()[0] == 0
 
 
 def test_publishing_keeps_the_author_of_the_text(two):

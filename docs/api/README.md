@@ -70,7 +70,8 @@ and takes effect only at the gate. Waiting never creates an owner task.
 **An end out of use.** While a record is put away (`deprecated`) or refuted (`rejected`), its published links and
 waiting proposals rest: no reader shows or counts them and no reviewer gets them (`link_review.shown_sql`,
 `in_use_sql`). Nothing is retired by it, so they are there again with the record, unless the text of an end changed
-meanwhile. A record that another one replaced (`superseded`) does not keep them.
+meanwhile. A publication neither asks about the other end of a resting link nor sends it: it stays at home. A record
+that another one replaced (`superseded`) does not keep them.
 
 **Routes.** `GET/POST /link-proposals`, `GET /link-proposals/{id}`, `POST /link-proposals/{id}/resolve`,
 `POST /link-proposals/{id}/release`, `POST /link-reviews/claim`, `GET /link-changes` are for the one-run
