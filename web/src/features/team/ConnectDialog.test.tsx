@@ -82,6 +82,27 @@ test("вставленная ссылка проверяется сразу: к�
   expect(screen.queryByText(ru.team.everywhere)).toBeNull();
 });
 
+test("пока сервер отвечает, окно ждёт: × выключен, потом закрывает", async () => {
+  let answer: () => void = () => {};
+  const slow = new Promise<void>((done) => {
+    answer = done;
+  });
+  server.use(
+    http.post("/api/v1/remotes/preview", async () => {
+      await slow;
+      return HttpResponse.json(SEEN);
+    }),
+  );
+  const closed = vi.fn();
+  await renderWithApp(<ConnectDialog onClose={closed} />);
+  await paste(LINK);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" })).toBeDisabled());
+  answer();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(closed).toHaveBeenCalledOnce();
+});
+
 test("«Имя изменится везде.» — только при другом имени, и только тогда everywhere", async () => {
   const sent: Record<string, unknown>[] = [];
   serve(SEEN, [], sent);

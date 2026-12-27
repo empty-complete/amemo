@@ -395,7 +395,7 @@ export function ConnectDialog({
             : null;
 
   return (
-    <Window title={t("team.connect_title")} onOpenChange={(o) => !o && close()}>
+    <Window title={t("team.connect_title")} busy={busy} onOpenChange={(o) => !o && close()}>
       {step.kind === "done" ? (
         <>
           <p className="teamdlg__progress" role="status">
