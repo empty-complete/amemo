@@ -33,8 +33,9 @@ function fakeServices() {
         language: "auto",
         runtime: true,
         downloading: null,
+        download: null,
         failure: null,
-        models: [{ id: "tiny", label: "Tiny", installed: true, size_mb: 78 }],
+        models: [{ id: "tiny", label: "Tiny", name: null, installed: true, size_mb: 78 }],
       });
     if (path.endsWith("/api/v1/speech/transcribe")) return json({ text: "Проверить мачту", language: "ru" });
     if (path.endsWith("/api/v1/chat/agents") && method === "GET")
