@@ -86,7 +86,18 @@ test("two records with one name are told apart by their first line, the others a
     http.get("*/api/v1/records/:ref", ({ params }) => {
       read.push(String(params.ref));
       const text = params.ref === ONE ? "Хомутом или болтом\nДалее" : "Под ветром до 20 м/с";
-      return HttpResponse.json({ ref: params.ref, payload: { kind: "question", body: { ru: text } } });
+      return HttpResponse.json({
+        ref: String(params.ref),
+        target: "atom",
+        revision: 1,
+        payload: { kind: "question", body: { ru: text } },
+        status: "draft",
+        review_state: "none",
+        recorded_at: "2026-12-20T10:00:00Z",
+        agent: "person:ann",
+        sources: [],
+        open_items: [],
+      });
     }),
   );
   await renderWithApp(<Host />);
