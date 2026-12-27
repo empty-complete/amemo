@@ -428,11 +428,15 @@ class _Level1:
 
     def written(self, item: Prepared) -> frozenset[tuple[str, str]]:
         """Как написана запись (writing.py): текст из description переезжает в body, остальное — замечания. Правка
-        судится по тому, что она меняет. Ответ — (код, путь поля) сказанного, чтобы не повторять."""
-        before = None
-        if item.record_id is not None:
+        судится по тому, что она меняет в ревизии, от которой начата (base_revision): на сервере команды текущая может
+        быть уже другой — тогда правка станет расхождением. Ответ — (код, путь поля) сказанного, чтобы не повторять."""
+        row = None
+        if item.record_id is not None and item.base_revision is not None:
+            row = self.conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                    (item.record_id, item.base_revision)).fetchone()
+        if item.record_id is not None and row is None:
             row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (item.record_id,)).fetchone()
-            before = row[0] if row else None
+        before = row[0] if row else None
         fields = item.rules.fields
         moved = writing.to_body(item.payload, fields=fields, before=before)
         if moved is not None:
