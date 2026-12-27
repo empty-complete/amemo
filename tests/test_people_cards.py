@@ -114,6 +114,14 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
     assert body["card"]["about"] == "lab.example.org" and body["card"]["gone"] is False
     assert body["crystals"] == [{"remote": remote, "crystal": "Лаборатория", "want": True, "result": None,
                                  "older": False, "crystal_id": None}]
+    # the tick taken away before the server answered about this version: the former one may lie there, it is removed
+    other = str(ids.uuid7())
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'shop', 'https://shop.example.org', "
+               "'amt_y', 'Магазин')", (other,))
+    assert person.put(f"{V1}/people/me", json={"about": "lab.example.org", "where": [other]}).status_code == 200
+    moved = {c["remote"]: (c["want"], c["result"]) for c in person.post(f"{V1}/people/me/show").json()["crystals"]}
+    assert moved == {remote: (False, "unshow"), other: (True, None)}
+    kb.execute("DELETE FROM remote WHERE id = %s", (other,))
     signed = kb.execute("SELECT signed FROM people_card WHERE id = %s", (body["id"],)).fetchone()[0]
     assert '"what":"card"' in signed and "uid" not in signed and remote not in signed
     gone = person.post(f"{V1}/people/me/remove").json()
@@ -590,6 +598,7 @@ def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait
     server.there = False
     assert people_net.send_in_brief(kb) is True and row() == (False, "remove")
     people_net.trim_home(kb)
+    people_net.forget(kb, remote)                  # connected again or moved: the server there still shows the card
     assert [(c["want"], c["result"]) for c in people._clouds(kb)] == [(False, "remove")]
     server.there = True
     assert people_net.send_in_brief(kb) is True and row() is None

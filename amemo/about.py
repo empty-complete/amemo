@@ -491,8 +491,8 @@ def _remembered(conn, cid) -> tuple | None:
 def moved(conn: psycopg.Connection, crystal_id) -> dict | None:
     """The checked new address of a connected crystal, or None: a statement signed by the remembered id of the
     owner (judge_moved). From its own server it counts at once; a pasted one (POST …/moved) only while the exchange
-    with the former address stands or has no connection — a crystal kept in brief has none at all. Nothing moves
-    here: «Перейти» is the person's press."""
+    with the former address stands or has no connection — a crystal kept in brief has none at all. Of the two the
+    later one (n) counts. Nothing moves here: «Перейти» is the person's press."""
     from .remote import base_url
     cid = _uuid(crystal_id, "crystal")
     row = _remembered(conn, cid)
@@ -500,6 +500,7 @@ def moved(conn: psycopg.Connection, crystal_id) -> dict | None:
         return None
     url, owner_id, kept_page, state, moved_n, brief = row
     kept_page = kept_page or {}
+    found = []
     for source, env in (("server", kept_page.get("moved")), ("pasted", kept_page.get("moved_seen"))):
         if not isinstance(env, dict):
             continue
@@ -509,14 +510,17 @@ def moved(conn: psycopg.Connection, crystal_id) -> dict | None:
             claim = judge_moved(env, owner_id=owner_id, crystal=cid, moved_n=moved_n)
         except AboutError:
             continue
-        if url and base_url(url) == claim["url"]:
-            # already at the new address: this statement is done
-            conn.execute("UPDATE crystal SET mirror = coalesce(mirror, '{}'::jsonb) || jsonb_build_object('moved_n', "
-                         "%s::int) WHERE id = %s", (claim["n"], cid))
-            continue
-        from urllib.parse import urlsplit
-        return {"url": claim["url"], "host": urlsplit(claim["url"]).netloc, "n": claim["n"], "from": source}
-    return None
+        found.append((claim, source))
+    if not found:
+        return None
+    claim, source = max(found, key=lambda one: one[0]["n"])
+    if url and base_url(url) == claim["url"]:
+        # already at the new address: this statement is done, and an earlier one leads nowhere
+        conn.execute("UPDATE crystal SET mirror = coalesce(mirror, '{}'::jsonb) || jsonb_build_object('moved_n', "
+                     "%s::int) WHERE id = %s", (claim["n"], cid))
+        return None
+    from urllib.parse import urlsplit
+    return {"url": claim["url"], "host": urlsplit(claim["url"]).netloc, "n": claim["n"], "from": source}
 
 
 def _pasted(text) -> dict:

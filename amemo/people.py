@@ -964,10 +964,10 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     with conn.transaction():
         if same is None:
             keep_card(conn, envelope, pair.public(), fields)
-        # снятая галочка: там, где визитка уже лежит, её убирает DELETE /people/cards/me при обмене
-        conn.execute("UPDATE people_there SET want = false, result = CASE WHEN result IN ('kept', 'same', 'seen', "
-                     "'old', 'older') THEN 'unshow' END WHERE id = %s AND want AND NOT (remote::text = ANY(%s))",
-                     (kid, where))
+        # снятая галочка: визитку убирает DELETE /people/cards/me при обмене. Ответа на последнюю версию могло ещё не
+        # быть, а прежняя там лежит: убрать просят всегда, где её не было — ничего не изменится
+        conn.execute("UPDATE people_there SET want = false, result = 'unshow' "
+                     "WHERE id = %s AND want AND NOT (remote::text = ANY(%s))", (kid, where))
         for remote in where:
             # та же подпись: строка, где ответ уже есть, остаётся; новая версия — ответ пуст, обмен положит её
             conn.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, id) "

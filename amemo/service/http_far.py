@@ -7,8 +7,10 @@ one is a person's click: an agent is refused, and nothing is asked in the backgr
 """
 from __future__ import annotations
 
+import anyio
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from .. import far
@@ -20,10 +22,12 @@ PERSON = "reading a crystal kept in brief"
 NO_STORE = {"Cache-Control": "no-store"}
 
 
-async def _far_call(request: Request, operation):
+async def _far_call(request: Request, operation, after=None):
+    """operation(conn), then after(what it gave) without a connection to the base: a large file comes for minutes."""
     session.person_only(request, PERSON)
     try:
-        return await _call(request, operation)
+        out = await _call(request, operation)
+        return await run_in_threadpool(after, *out) if after else out
     except far.FarError as e:
         raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
 
@@ -48,12 +52,19 @@ async def recent(request: Request) -> JSONResponse:
 
 
 async def get_object(request: Request) -> Response:
-    body, kind, inline = await _far_call(request, lambda conn: far.object_answer(
-        conn, request.path_params["id"], request.path_params["digest"]))
-    headers = {**FILE_HEADERS, **NO_STORE}
-    if not inline:
-        headers["Content-Disposition"] = "attachment"
-    return Response(body, media_type=kind, headers=headers)
+    path = await _far_call(request, lambda conn: far.object_way(
+        conn, request.path_params["id"], request.path_params["digest"]), far.object_file)
+
+    async def body():
+        try:
+            async with await anyio.open_file(path, "rb") as f:
+                while chunk := await f.read(1 << 20):
+                    yield chunk
+        finally:
+            path.unlink(missing_ok=True)
+    # always to download: a file of a foreign server never runs as a page of this service
+    return StreamingResponse(body(), media_type="application/octet-stream", headers={
+        **FILE_HEADERS, **NO_STORE, "Content-Disposition": "attachment", "Content-Length": str(path.stat().st_size)})
 
 
 async def own(request: Request) -> JSONResponse:

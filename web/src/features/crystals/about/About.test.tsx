@@ -179,6 +179,24 @@ test("closing a link with waiting requests asks: «Заявки по ней: 2»
   await waitFor(() => expect(closed).toEqual(["?keep=1", ""]));
 });
 
+test("a crystal in brief: its server is asked for the links only after «Ссылки»", async () => {
+  let asked = 0;
+  server.use(
+    http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json({ ...page("admin"), brief: true })),
+    http.get(`/api/v1/crystals/${ID}/far/recent`, () => HttpResponse.json({ items: [] })),
+    http.get(`/api/v1/crystals/${ID}/about/links`, () => {
+      asked += 1;
+      return HttpResponse.json([]);
+    }),
+  );
+  await renderWithApp(<About crystal={ID} />);
+  const links = await screen.findByRole("button", { name: A.links });
+  expect(asked).toBe(0);
+  await userEvent.click(links);
+  expect(await screen.findByRole("heading", { name: A.links })).toBeInTheDocument();
+  await waitFor(() => expect(asked).toBe(1));
+});
+
 test("the role is a word of the team section, not a code", async () => {
   server.use(http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))));
   server.use(http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])));

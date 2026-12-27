@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { saveFile } from "../../../api/auth";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { RegionState } from "../../../ui/RegionState";
@@ -98,6 +99,41 @@ const search = (label: string) => ({ to: "/search" as const, search: { q: label 
 const fileUrl = (crystal: string, digest: string) =>
   `/api/v1/crystals/${crystal}/far/objects/${encodeURIComponent(digest)}`;
 
+/** A press takes the file through «Сохранить как»: a refusal of the server and no connection stand beside it, which a
+ * plain download of the browser would not say. */
+function FarFile({ crystal, digest, name }: { crystal: string; digest: string; name: string }) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState("");
+  const href = fileUrl(crystal, digest);
+  const save = async () => {
+    setFailed("");
+    try {
+      await saveFile(href, name, {}, true);
+    } catch (e) {
+      setFailed(errorText(e, t("region.offline")));
+    }
+  };
+  return (
+    <>
+      <a
+        href={href}
+        download={name}
+        onClick={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        {name}
+      </a>
+      {failed && (
+        <span className="fielderr" role="alert">
+          {failed}
+        </span>
+      )}
+    </>
+  );
+}
+
 function SourceLine({ crystal, source }: { crystal: string; source: Cited }) {
   const { t } = useTranslation();
   const found = typeof source.page === "number" ? t("source.page_file", { n: source.page }) : "";
@@ -105,9 +141,7 @@ function SourceLine({ crystal, source }: { crystal: string; source: Cited }) {
   return (
     <li>
       {source.digest && source.name ? (
-        <a href={fileUrl(crystal, source.digest)} download={source.name}>
-          {source.name}
-        </a>
+        <FarFile crystal={crystal} digest={source.digest} name={source.name} />
       ) : (
         source.name && <span>{source.name}</span>
       )}
@@ -216,9 +250,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
               <ul>
                 {body.files.map((f) => (
                   <li key={f.digest}>
-                    <a href={fileUrl(crystal, f.digest)} download>
-                      {f.label}
-                    </a>
+                    <FarFile crystal={crystal} digest={f.digest} name={f.label} />
                   </li>
                 ))}
               </ul>

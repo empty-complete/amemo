@@ -332,8 +332,9 @@ export function RemoteRow({
               {t("team.sync_on")}
             </Button>
           )}
-          {/* in brief no exchange would say «no connection»: the address is offered at once */}
-          {person && (state === "offline" || state === "off") && !remote.moved && (
+          {/* in brief no exchange would say «no connection»: the address is offered at once. An address that did not
+              answer «Перейти» can be a mistyped one: the next statement goes into the same field */}
+          {person && (state === "offline" || state === "off") && (!remote.moved || failure) && (
             <Suspense fallback={null}>
               <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
             </Suspense>

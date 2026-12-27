@@ -87,6 +87,27 @@ test("the page shows the text of the record once, its sources and its files", as
   );
 });
 
+test("a file the server does not give says so beside its name", async () => {
+  const D = `sha256:${"ab".repeat(32)}`;
+  const note = shown("fresh");
+  note.page = {
+    payload: { kind: "note", label: { ru: "Нож" }, summary_plain: { ru: "Режет хлеб" } },
+    attachments: [{ object: "obj:y", object_version: 1, digest: D, label: "чертёж.png" }],
+  } as never;
+  server.use(
+    record(note),
+    http.get(`/api/v1/crystals/${ID}/far/objects/:digest`, () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Conflict", status: 409, code: "needs_connection" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  await userEvent.click(await screen.findByRole("link", { name: "чертёж.png" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Нет связи с сервером.");
+});
+
 test("gone, closed and never opened say so", async () => {
   server.use(record(shown("gone")));
   const a = await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);

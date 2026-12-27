@@ -405,13 +405,14 @@ _TRIES: dict[str, tuple[float, float]] = {}      # имя подключения
 def retry_revoked(conn: psycopg.Connection, now: float, *, connect_one=None) -> list[str]:
     """Фоновый обмен (sync.exchange_all): токен подключённого кристалла отвергнут (401, sync_state revoked) — одна
     попытка входа по ключу сразу; сервер восстановлен (restored) — раз в 5 минут, после суток раз в час; отказ 403 —
-    «Доступ закрыт», новых попыток нет. Возвращает имена вошедших снова."""
+    «Доступ закрыт», новых попыток нет. Кристалл «кратко» в фоне не спрашивают: его впускает нажатие «Подключить».
+    Возвращает имена вошедших снова."""
     from . import keyfile, remote
 
     if keyfile._own(conn) is None:
         return []
     rows = conn.execute("SELECT r.name, r.crystal, r.url, p.agent FROM remote r JOIN person p ON p.uid = r.member "
-                        "WHERE r.sync_state = 'revoked' AND r.crystal IS NOT NULL AND r.url <> '' "
+                        "WHERE r.sync AND r.sync_state = 'revoked' AND r.crystal IS NOT NULL AND r.url <> '' "
                         "AND p.agent IS NOT NULL ORDER BY r.name").fetchall()
     back = []
     for name, crystal, url, agent in rows:

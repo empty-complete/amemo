@@ -8,7 +8,7 @@ record — it is in no search, map, hint, chat or backup.
 Requests: the list of a topic GET /api/v1/records?tag=…|folder=…&cursor=…, a record GET /api/v1/records/atm:<wire>,
 a search GET /api/v1/search?q=…&quiet=1&limit=20 (at most FAR_SEARCH_AT_ONCE crystals at once, each FAR_SEARCH_WAIT
 seconds), a file GET /api/v1/sync/objects/<digest>. All go with the token of this computer through sync.forward or its
-transport; an answer larger than FAR_ANSWER_MAX is «Нет связи».
+transport; an answer larger than FAR_ANSWER_MAX is «Нет связи», a file may be as large as the server takes.
 
 No exchange carries what else such a server must get — the closing of a lost computer, the key, the own card and its
 removal: it leaves with a press of the person (bring).
@@ -17,9 +17,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -243,32 +246,41 @@ def forget(conn: psycopg.Connection, crystal) -> int:
     return conn.execute("DELETE FROM far_page WHERE crystal = %s", (crystal,)).rowcount
 
 
-def object_answer(conn: psycopg.Connection, crystal_id, digest: str):
-    """A file of a source, from the server and not kept here: (bytes, content type, inline). The digest is 64 hex or
-    sha256:<64 hex>; a body whose sha256 is another is refused. A type outside api.INLINE_TYPES is
-    application/octet-stream (to download): a file of a foreign server never runs as a page of this service."""
-    import hashlib
-
-    from .api import INLINE_TYPES
+def object_way(conn: psycopg.Connection, crystal_id, digest: str):
+    """The way to a file of a crystal in brief: (transport, sha256:<64 hex>). The digest is 64 hex or sha256:<64 hex>."""
     remote = brief(conn, crystal_id)
     hexed = digest[7:] if isinstance(digest, str) and digest.startswith("sha256:") else digest
     if not isinstance(hexed, str) or len(hexed) != 64 or any(c not in "0123456789abcdef" for c in hexed):
         raise FarError("digest: sha256:<64 hex> is required")
-    transport = _way(conn, remote, limits.FAR_DEADLINE)
+    return _way(conn, remote, limits.FAR_DEADLINE), f"sha256:{hexed}"
+
+
+def object_file(transport, digest: str) -> Path:
+    """A file of a source or of a note, from the server and not kept here: a temporary file, which the caller removes
+    after the answer. As large as the server takes (sync.UPLOAD_MAX), never in memory and without a connection to the
+    base; a body whose sha256 is another is refused."""
+    from . import sync, view_cache
+
+    fd, name = tempfile.mkstemp(prefix="amemo-far-")
+    os.close(fd)
+    part = Path(name)
     try:
-        answer = transport.request("GET", f"/api/v1/sync/objects/sha256:{hexed}",
-                                   headers={"Accept": "application/octet-stream"})
-    except Exception as e:                       # noqa: BLE001 — any failure of the way is «Нет связи»
-        raise FarError(f"no connection: {e}", code="needs_connection", status=409) from None
-    if answer.status >= 300:
-        raise FarError("the server does not give this file", code="not_found", status=404)
-    if len(answer.body) > limits.FAR_ANSWER_MAX:
-        raise FarError("the file is too large to open from here", code="too_large", status=413)
-    if hashlib.sha256(answer.body).hexdigest() != hexed:
-        raise FarError("the server gave another file", code="not_found", status=404)
-    media = (answer.content_type or "").partition(";")[0].strip().lower()
-    inline = media in INLINE_TYPES
-    return answer.body, media if inline else "application/octet-stream", inline
+        try:
+            transport.download(f"/api/v1/sync/objects/{digest}", part, sync.UPLOAD_MAX)
+        except sync.SyncError as e:
+            if e.code == "too_large":
+                raise FarError("the file is too large to open from here", code="too_large", status=413) from None
+            if e.state == "offline":
+                raise FarError(f"no connection: {e}", code="needs_connection", status=409) from None
+            raise FarError("the server does not give this file", code="not_found", status=404) from None
+        except OSError as e:                     # TransportError: no connection
+            raise FarError(f"no connection: {e}", code="needs_connection", status=409) from None
+        if view_cache.digest_of(part) != digest:
+            raise FarError("the server gave another file", code="not_found", status=404)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    return part
 
 
 # --- the own version from a page ---

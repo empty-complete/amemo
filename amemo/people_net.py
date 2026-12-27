@@ -419,11 +419,13 @@ def servers_with_cards(conn) -> dict[str, bool]:
 
 def forget(conn: psycopg.Connection, remote_id) -> None:
     """Сервер не тот, что был (журнал с начала, повторное подключение, номер списка меньше прочитанного): список
-    читается с начала, строки people_there этого сервера удаляются; строка с want остаётся с пустыми n и result."""
+    читается с начала, строки people_there этого сервера удаляются; строка с want остаётся с пустыми n и result, а
+    своя визитка, которую ещё не убрали там, ждёт и дальше: сервер на новом адресе показывает её по-прежнему."""
     if not _has(conn, "people_there"):
         return
     conn.execute("UPDATE remote SET people_after = NULL WHERE id = %s", (remote_id,))
-    conn.execute("DELETE FROM people_there WHERE remote = %s AND NOT want", (remote_id,))
+    conn.execute("DELETE FROM people_there WHERE remote = %s AND NOT want "
+                 "AND coalesce(result, '') NOT IN ('remove', 'unshow', 'held')", (remote_id,))
     conn.execute("UPDATE people_there SET n = NULL, result = NULL WHERE remote = %s AND want", (remote_id,))
 
 

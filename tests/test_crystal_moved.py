@@ -2,6 +2,7 @@
 an older one, one about another crystal, one to a plain http address or dated after tomorrow does not count; the
 server keeps the owner's statement and gives it without sign-in; a server never replaces the remembered owner id;
 «Перейти» connects the same copy at the new address and its unsent edits stay. Nothing moves by itself."""
+import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -128,6 +129,13 @@ def test_a_pasted_statement_counts_only_while_the_former_address_is_silent(kb):
     assert about.moved(kb, lab) is None                        # in_sync: the old server still answers
     kb.execute("UPDATE remote SET sync_state = 'offline' WHERE crystal = %s", (lab,))
     assert about.moved(kb, lab)["from"] == "pasted"
+    # the crystal moved once more: the later statement counts, whichever way it came
+    later = statement(owner, crystal=lab, url="https://third.example.org", n=2)
+    kb.execute("UPDATE remote SET about = about || jsonb_build_object('moved', %s::jsonb, 'moved_seen', %s::jsonb) "
+               "WHERE crystal = %s", (json.dumps(env), json.dumps(later), lab))
+    assert about.moved(kb, lab)["host"] == "third.example.org"
+    kb.execute("UPDATE remote SET url = 'https://third.example.org' WHERE crystal = %s", (lab,))
+    assert about.moved(kb, lab) is None                        # there already: the earlier one leads nowhere
 
 
 def test_a_pasted_statement_itself_is_checked_and_asks_nobody(kb, monkeypatch):

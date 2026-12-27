@@ -29,6 +29,7 @@ export function About({ crystal }: { crystal: string }) {
   const [fresh, setFresh] = useState<Page | null>(null);
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
+  const [links, setLinks] = useState(false);
   const page = fresh ?? kept.data;
   if (!page)
     return kept.isError ? (
@@ -117,7 +118,16 @@ export function About({ crystal }: { crystal: string }) {
       {page.brief && <FarRecent crystal={crystal} />}
       {admin && <Edit crystal={crystal} page={page} onDone={setFresh} />}
       <Neighbours crystal={crystal} page={page} admin={admin} onChange={() => void refresh()} />
-      {admin && page.url && <Links crystal={crystal} base={page.url} />}
+      {admin &&
+        page.url &&
+        (page.brief && !links ? (
+          // in brief every request to the server is a press: the page itself asks nothing (spec, rule 7)
+          <Button size="sm" variant="ghost" onPress={() => setLinks(true)}>
+            {t("about.links")}
+          </Button>
+        ) : (
+          <Links crystal={crystal} base={page.url} />
+        ))}
       {/* the members' amemo accepts a new address only from the owner's id it remembered: a later owner cannot sign */}
       {admin && page.owner?.id === kept.data?.owner_id && (
         <MovedSign crystal={crystal} owner={page.owner?.id} />
@@ -356,6 +366,7 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
   const list = useQuery({
     queryKey: ["crystal-about-links", crystal],
     queryFn: () => aboutApi.links(crystal),
+    refetchOnWindowFocus: false,
   });
   const qc = useQueryClient();
   const [whom, setWhom] = useState("");

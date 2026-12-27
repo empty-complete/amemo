@@ -37,7 +37,7 @@ def test_a_file_of_a_foreign_server_never_runs_as_a_page_of_this_service(monkeyp
     page = b"<script>fetch('/api/v1/records')</script>"
     asked = []
 
-    class Hostile:
+    class Hostile(sync.Transport):
         timeout = 60.0
 
         def request(self, method, path, *, headers=None, **kw):
@@ -47,8 +47,8 @@ def test_a_file_of_a_foreign_server_never_runs_as_a_page_of_this_service(monkeyp
     monkeypatch.setattr(far, "brief", lambda conn, cid: SimpleNamespace(name="lab"))
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: Hostile())
 
-    async def call(request, operation):
-        return operation(None)
+    async def call(request, operation, after):
+        return after(*operation(None))
     monkeypatch.setattr(http_far, "_far_call", call)
 
     def get(digest):
@@ -60,6 +60,32 @@ def test_a_file_of_a_foreign_server_never_runs_as_a_page_of_this_service(monkeyp
     assert asked[-1] == f"/api/v1/sync/objects/sha256:{hexed}"
     assert got.media_type == "application/octet-stream" and got.headers["content-disposition"] == "attachment"
     assert got.headers["content-security-policy"] == "sandbox" and got.headers["x-content-type-options"] == "nosniff"
+
+    async def read():
+        return b"".join([chunk async for chunk in got.body_iterator])
+    assert asyncio.run(read()) == page
+
+
+@pytest.mark.parametrize("status,code", [(200, None), (404, "not_found"), (0, "needs_connection")])
+def test_a_large_file_opens_whole_and_a_refusal_leaves_nothing_behind(monkeypatch, tmp_path, status, code):
+    """An ordinary PDF is larger than an answer of a crystal in brief may be: the file has the limit of the server."""
+    import hashlib
+    import tempfile
+    big = b"p" * (limits.FAR_ANSWER_MAX + 1)
+
+    class Server(sync.Transport):
+        def request(self, method, path, **kw):
+            if not status:
+                raise sync.TransportError("no connection")
+            return Answer(status, big if status == 200 else b"{}")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    digest = "sha256:" + hashlib.sha256(big).hexdigest()
+    if code is None:
+        assert far.object_file(Server(), digest).read_bytes() == big
+        return
+    with pytest.raises(far.FarError) as e:
+        far.object_file(Server(), digest)
+    assert e.value.code == code and list(tmp_path.iterdir()) == []
 
 
 # --- a database ---
