@@ -93,6 +93,29 @@ test("an action without onIssues that fails leaves a line with the reason (audit
   expect(failures.result.current[0]?.text).toBe("Нет связи с сервером");
 });
 
+test("a refused move says what did not happen; without a connection it can be tried again", async () => {
+  const { ApiError } = await import("../../api/errors");
+  const { renderHook } = await import("@testing-library/react");
+  const { dismissFailure, useFailures } = await import("./submitQueue");
+  const failures = renderHook(() => useFailures());
+  const offline = new ApiError(0, "Нет связи со службой amemo.");
+  const move = { ...meta, kind: "move", label: "Перенос", body: { proposals: [], links: [] } };
+  const forbidden = new ApiError(403, "Ваша роль не даёт это сделать.", undefined, "forbidden");
+  enqueue({ ...move, apply: () => Promise.reject(forbidden), revert: async () => {} });
+  await vi.waitFor(() => expect(failures.result.current).toHaveLength(1));
+  expect(failures.result.current[0]?.text).toBe("Не перенесено. Ваша роль не даёт это сделать");
+  expect(failures.result.current[0]?.again).toBeUndefined();
+  dismissFailure(failures.result.current[0]?.id ?? "");
+  // the undo of a move has its own words, and trying again undoes it, not moves it once more
+  const apply = vi.fn(async () => {});
+  const revert = vi.fn(async () => {}).mockRejectedValueOnce(offline);
+  undo(enqueue({ ...move, apply, revert }));
+  await vi.waitFor(() => expect(failures.result.current[0]?.text).toBe("Не отменено: нет связи"));
+  failures.result.current[0]?.again?.();
+  await vi.waitFor(() => expect(revert).toHaveBeenCalledTimes(2));
+  expect(apply).toHaveBeenCalledOnce();
+});
+
 test("a caller's onIssues still gets the refusal, and no line is added", async () => {
   const { ApiError } = await import("../../api/errors");
   const { renderHook } = await import("@testing-library/react");

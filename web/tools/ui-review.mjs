@@ -4009,7 +4009,7 @@ const scenes = {
     }
   },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
-  // before the first exchange, and a refused move that says why instead of vanishing
+  // before the first exchange, and a refused move: «Не перенесено: нет связи · Повторить»
   async "53-cloud-actions"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });

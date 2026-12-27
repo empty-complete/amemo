@@ -63,6 +63,8 @@ const emit = () => {
 export interface Failure {
   id: string;
   text: string;
+  /** Without a connection the button of the line does the same deed again. */
+  again?: () => void;
 }
 export const FAILURE_MS = 8000;
 let failures: Failure[] = [];
@@ -77,8 +79,8 @@ export function dismissFailure(id: string) {
   emitFailures();
 }
 
-function addFailure(id: string, text: string) {
-  failures.push({ id, text });
+function addFailure(id: string, text: string, again?: () => void) {
+  failures.push({ id, text, again });
   emitFailures();
   setTimeout(() => dismissFailure(id), FAILURE_MS);
 }
@@ -94,15 +96,31 @@ export function notFiled(e: unknown) {
   addFailure(`filing-${Date.now().toString(36)}`, i18n.t("write.not_filed", { why }));
 }
 
+/** A deed that was done at once and came back refused: what did not happen («Не перенесено»), and how to repeat it. */
+interface Deed {
+  not: string;
+  again: () => void;
+}
+
 /** The one place a refusal goes: the caller's onIssues, or else a failure line with the service's reason. */
-function fail(p: Pending, issues: CheckIssue[], e: unknown) {
+function fail(p: Pending, issues: CheckIssue[], e: unknown, deed?: Deed) {
   const err = e instanceof ApiError ? e : null;
   const text = err ? problemText(err) : i18n.t("region.offline");
   if (p.onIssues) {
     p.onIssues(issues, text);
     return;
   }
-  addFailure(`${p.id}-failed`, i18n.t("write.failed", { why: text.replace(/[.!?]$/, "") }));
+  const why = text.replace(/[.!?]$/, "");
+  if (!deed) {
+    addFailure(`${p.id}-failed`, i18n.t("write.failed", { why }));
+    return;
+  }
+  const offline = !err?.status || err.code === "needs_connection";
+  addFailure(
+    `${p.id}-${Date.now().toString(36)}`,
+    i18n.t(offline ? "write.offline" : "write.refused", { what: deed.not, why }),
+    offline ? deed.again : undefined,
+  );
 }
 
 const url = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/submit`;
@@ -152,7 +170,8 @@ export function enqueue(p: Omit<Pending, "id" | "timer">, node?: Omit<MapNode, "
   const id = `@new-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const item: Pending = { ...p, id, timer: null };
   if (item.apply) {
-    item.applying = act(item, item.apply);
+    const deed = { not: i18n.t("write.not_moved"), again: () => enqueue(p) };
+    item.applying = act(item, item.apply, p.kind === "move" ? deed : undefined);
     item.timer = setTimeout(() => drop(item.id), UNDO_MS);
     items.push(item);
     emit();
@@ -214,14 +233,14 @@ export function lands(recordId: string, make: (there: () => boolean) => Promise<
 }
 
 /** Обратимое действие: выполнить, по успеху — onDone; сбой — тост убрать и сказать словами. */
-async function act(p: Pending, fn: () => Promise<void>): Promise<boolean> {
+async function act(p: Pending, fn: () => Promise<void>, deed?: Deed): Promise<boolean> {
   try {
     await fn();
     p.onDone?.({} as Submitted);
     return true;
   } catch (e) {
     drop(p.id);
-    fail(p, [], e);
+    fail(p, [], e, deed);
     return false;
   }
 }
@@ -239,8 +258,11 @@ export function undo(id: string) {
   drop(id);
   if (p.apply) {
     const revert = p.revert;
+    if (!revert) return;
+    const back = (): Promise<boolean> =>
+      act(p, revert, { not: i18n.t("write.not_undone"), again: () => void back() });
     // обратное — только после прямого и только если оно удалось
-    if (revert) void p.applying?.then((ok) => ok && act(p, revert));
+    void p.applying?.then((ok) => ok && back());
     return;
   }
   mapBus.retract(id);

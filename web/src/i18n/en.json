@@ -809,6 +809,11 @@
     "undo": "Undo",
     "close": "Close",
     "failed": "{{why}}",
+    "again": "Try again",
+    "not_moved": "Not moved",
+    "not_undone": "Not undone",
+    "offline": "{{what}}: no connection",
+    "refused": "{{what}}. {{why}}",
     "not_filed": "The record is left without a folder. {{why}}"
   },
   "session": {

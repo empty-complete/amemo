@@ -809,6 +809,11 @@
     "undo": "Отменить",
     "close": "Закрыть",
     "failed": "{{why}}",
+    "again": "Повторить",
+    "not_moved": "Не перенесено",
+    "not_undone": "Не отменено",
+    "offline": "{{what}}: нет связи",
+    "refused": "{{what}}. {{why}}",
     "not_filed": "Запись осталась без папки. {{why}}"
   },
   "session": {
