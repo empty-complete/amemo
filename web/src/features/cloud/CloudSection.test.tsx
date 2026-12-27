@@ -251,7 +251,7 @@ test("сохранённый свой адрес: «Свой адрес» рас
   await renderWithApp(<CloudSection />);
   expect(await screen.findByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("https://amemo.example.org");
-  expect(screen.getByText(/Отключите и свой адрес/)).toBeInTheDocument();
+  expect(screen.getByText(/отключите и свой адрес/)).toBeInTheDocument();
   expect(screen.queryByText(/сторонний сервис Tailscale/)).toBeNull();
 });
 

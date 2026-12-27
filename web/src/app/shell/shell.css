@@ -573,7 +573,7 @@ kbd {
   .signin__row {
     gap: var(--s-2xs);
   }
-  .signin__row > .pillbtn {
+  .signin__row > :is(.pillbtn, .button:not(.button--icon-only)) {
     padding-inline: var(--s-xs);
     white-space: nowrap;
   }
