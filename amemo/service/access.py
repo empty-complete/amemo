@@ -323,6 +323,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/crystals/{{id}}/about"): LOC, ("PUT", f"{V}/crystals/{{id}}/about"): LOC,
     ("GET", f"{V}/crystals/{{id}}/about/links"): LOC, ("POST", f"{V}/crystals/{{id}}/about/links"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/about/owner"): LOC, ("POST", f"{V}/crystals/{{id}}/about/owner"): LOC,
     ("POST", f"{V}/crystals/{{id}}/about/moved"): LOC, ("POST", f"{V}/crystals/{{id}}/moved"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,

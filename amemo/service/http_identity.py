@@ -23,8 +23,8 @@ from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 # moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link); card — «Готово»
-# своей визитки (a20, http_people.sign)
-PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link", "card")
+# своей визитки (a20, http_people.sign); owner — подпись под сменой владельца (a20, http_about.crystal_owner_sign)
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link", "card", "owner")
 
 
 def _windows(request: Request) -> keyfile.Windows:
