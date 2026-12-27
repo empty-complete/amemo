@@ -246,9 +246,13 @@ function Conversation({
       old ? { ...old, turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
     );
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
+  const lastTurn = turns.at(-1);
   const saved =
     stage === "error" && !send.isPending && !send.isError
-      ? history.data?.unanswered?.findLast((q) => q.state === "failed")
+      ? history.data?.unanswered?.findLast(
+          (q) =>
+            q.state === "failed" && (!lastTurn || Date.parse(q.created_at) > Date.parse(lastTurn.created_at)),
+        )
       : undefined;
   const failed = saved
     ? { id: saved.id, text: saved.question, task: saved.task, thread: saved.thread, fromField: false }
@@ -283,7 +287,6 @@ function Conversation({
   }, [scrollKey]);
   const error = send.error ?? history.error;
   const code = error instanceof ApiError ? error.code : null;
-  const lastTurn = turns.at(-1);
   const followups =
     !send.isPending && !send.error && !saved && lastTurn
       ? lastTurn.followups.map((q, i) => ({ key: `${lastTurn.id}-${i}`, text: q, task: "ask" as const }))

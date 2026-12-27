@@ -218,31 +218,48 @@ test("a later job moves another chat first but Try again still opens the failed 
   expect(panel.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+const failedAgent = (thread?: string) =>
+  http.get("/api/v1/chat/agents", () =>
+    HttpResponse.json({
+      activity: { state: "error", reason: "timeout", thread },
+      enabled: true,
+      paused: false,
+      independent_review: false,
+      agents: [
+        {
+          slot: "linker",
+          client: "claude-code",
+          model: "claude-opus-5-5",
+          connected: true,
+          available: true,
+          source: "settings",
+          reason: null,
+        },
+      ],
+    }),
+  );
+
+test("a failure in another chat leaves an answer newer than this chat's failure in place", async () => {
+  const { failed, talk } = failedTalk();
+  const turn = sampleTalk().turns.at(-1);
+  if (!turn) throw new Error("Missing answer");
+  const later = { ...turn, thread: talk.thread.id, followups: ["What comes next?"] };
+  server.use(...chatHandlers({ ...talk, turns: [later] }));
+  server.use(failedAgent(crypto.randomUUID()));
+  await renderWithApp(<AgentChat />);
+  await screen.findByText(later.question);
+  expect(screen.queryByText(failed.question)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "What comes next?" })).toBeVisible();
+});
+
 test("an older service opens the latest chat and waits for a click before sending again", async () => {
   const { failed, talk } = failedTalk();
   const user = userEvent.setup();
   const requests: unknown[] = [];
   server.use(...chatHandlers(talk));
   server.use(
-    http.get("/api/v1/chat/agents", () =>
-      HttpResponse.json({
-        activity: { state: "error", reason: "timeout" },
-        enabled: true,
-        paused: false,
-        independent_review: false,
-        agents: [
-          {
-            slot: "linker",
-            client: "claude-code",
-            model: "claude-opus-5-5",
-            connected: true,
-            available: true,
-            source: "settings",
-            reason: null,
-          },
-        ],
-      }),
-    ),
+    failedAgent(),
     http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
       requests.push(await request.clone().json());
     }),
