@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
@@ -32,7 +32,27 @@ test("пустой отбор — словами", async () => {
   await renderWithApp(<ExportForm />, "/bundles");
   await user.type(await screen.findByRole("textbox", { name: "Теги" }), "нет-такого");
   await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Подборка пуста");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Под условия отбора не подошла ни одна запись");
+});
+
+test("отказ экспорта — словами, как везде; без связи нет слов браузера", async () => {
+  const user = userEvent.setup();
+  const body = { type: "about:blank", title: "Conflict", status: 409, detail: "target ontology changed" };
+  server.use(
+    http.post("/api/v1/bundles/export", () =>
+      HttpResponse.json(
+        { ...body, code: "bundle_ontology_mismatch" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<ExportForm />, "/bundles");
+  await user.click(await screen.findByRole("button", { name: "Собрать подборку" }));
+  // the text of the code is a whole sentence: no «.: target ontology changed» after it
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Примените её в настройках кристалла\.$/);
+  server.use(http.post("/api/v1/bundles/export", () => HttpResponse.error()));
+  await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Проверьте, запущена ли она\.$/));
 });
 
 test("по умолчанию — подборка amemo без файлов («Приложить файлы» выключено); «Для Obsidian» — заметки .md, без отчёта", async () => {

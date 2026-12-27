@@ -91,7 +91,8 @@ function plainText(err: ApiError): string {
   // него («.: the owner turned off…») только мешает — и в английском интерфейсе показывается он, а не подробность
   const words = err.code && err.detail === err.code.replaceAll("_", " ");
   const own = !!err.code && i18n.exists(`error.code.${err.code}`);
-  if (!err.detail || (own && (words || /[.!?]$/.test(err.title)))) return err.title;
+  // no answer at all: the detail is the browser's own («Failed to fetch»), it tells the person nothing
+  if (!err.detail || err.status === 0 || (own && (words || /[.!?]$/.test(err.title)))) return err.title;
   if (i18n.language !== "ru" || russian(err.detail)) return err.detail;
   return `${err.title}: ${err.detail}`;
 }
