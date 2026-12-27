@@ -5,6 +5,7 @@ import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-compo
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter, VERSIONS_ROWS, type VersionsRow } from "../../api/queries";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
+import { FirstLine, twins } from "../../ui/FirstLine";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { Select } from "../../ui/Select";
@@ -149,7 +150,12 @@ function ObjectFilter({ value, onChange }: { value?: string; onChange: (v?: stri
       </span>
     );
   }
-  const items = hits.data?.items ?? [];
+  const found = hits.data?.items ?? [];
+  const same = twins(found.map((h) => h.label ?? h.ref));
+  const items = found.map((h) => {
+    const label = h.label ?? h.ref;
+    return { ref: h.ref, label, line: same.has(label) };
+  });
   return (
     <ComboBox
       aria-label={t("filters.object")}
@@ -169,8 +175,9 @@ function ObjectFilter({ value, onChange }: { value?: string; onChange: (v?: stri
       <Popover className="palette" placement="bottom start">
         <ListBox className="palette__list">
           {(h: (typeof items)[number]) => (
-            <ListBoxItem id={h.ref} textValue={h.label ?? h.ref} className="palette__opt">
+            <ListBoxItem id={h.ref} textValue={h.label} className="palette__opt">
               <span className="palette__label">{h.label}</span>
+              {h.line && <FirstLine recordRef={h.ref} />}
             </ListBoxItem>
           )}
         </ListBox>

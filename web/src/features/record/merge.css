@@ -67,13 +67,8 @@
   flex: none;
   font-size: var(--t-label);
 }
-/* the first line tells two records of the same name apart */
-.merge__line {
+.merge__hit > .firstline {
   flex-basis: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--t-label);
 }
 .merge__conflicts {
   display: grid;

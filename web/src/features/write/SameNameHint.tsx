@@ -6,10 +6,10 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createdAt, dup } from "../../api/queries/duplicates";
+import { FirstLine } from "../../ui/FirstLine";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { useKindVocab } from "../crystals/kindVocab";
-import { FirstLine } from "../record/FirstLine";
 import { recordPath } from "../records/RecordList";
 
 const WAIT = 300; // мс после ввода: запрос не идёт на каждую букву
@@ -61,7 +61,7 @@ export function SameNameHint({
             {createdAt(c.ref) && (
               <span className="muted"> · {formatDate(createdAt(c.ref) as string, i18n.language)}</span>
             )}
-            <FirstLine recordRef={c.ref} className="samename__line" />
+            <FirstLine recordRef={c.ref} />
           </li>
         ))}
       </ul>

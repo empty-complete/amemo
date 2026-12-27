@@ -15,11 +15,11 @@ import {
   older,
   refreshAfterMerge,
 } from "../../api/queries/duplicates";
+import { FirstLine, twins } from "../../ui/FirstLine";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
-import { FirstLine } from "./FirstLine";
 import "../write/write.css";
 import "./merge.css";
 
@@ -64,6 +64,7 @@ function Picker({
   const [text, setText] = useState("");
   const found = useQuery(q.search({ q: text, kind: [kind], status: LIVE, limit: 8, crystal }));
   const items = (found.data?.items ?? []).filter((h) => h.ref !== current);
+  const same = twins(items.map((h) => h.label ?? h.ref));
   return (
     <div className="merge__pick">
       <input
@@ -87,6 +88,7 @@ function Picker({
             >
               <span className="merge__name">{h.label ?? h.ref}</span>
               <When ref_={h.ref} />
+              {same.has(h.label ?? h.ref) && <FirstLine recordRef={h.ref} />}
             </button>
           </li>
         ))}
@@ -229,7 +231,7 @@ export function MergeDialog({
                     {names[ref]} <When ref_={ref} />
                   </>
                 ),
-                detail: <FirstLine recordRef={ref} className="merge__line" />,
+                detail: <FirstLine recordRef={ref} />,
               }))}
             />
           </div>

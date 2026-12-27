@@ -805,12 +805,8 @@ body:has(.editor__foot--stick) .undo-stack {
   padding: 0;
   list-style: none;
 }
-.samename__line {
-  display: block;
+.samename .firstline {
   max-width: min(40ch, 100%);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .samename li {
   min-width: 0;

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { FirstLine, twins } from "../../ui/FirstLine";
 import { unitLabel } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { langOf, pickText, typedString, useText } from "../../ui/lang";
@@ -86,9 +87,13 @@ export function RefField({
   const items = (hits.data?.items ?? []).filter(
     (h) => !value.includes(h.ref) && (!kinds.length || !h.kind || kinds.includes(h.kind)),
   );
-  const choices = items.map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+  const same = twins(items.map((h) => h.label ?? h.ref));
+  const choices = items.map((h) => {
+    const label = h.label ?? h.ref;
+    return { ref: h.ref, label, line: same.has(label) };
+  });
   if (named && session.data?.can_write && session.data.agent.startsWith("person:"))
-    choices.push({ ref: "create", label: t("edit.create_object") });
+    choices.push({ ref: "create", label: t("edit.create_object"), line: false });
 
   function closeCreate() {
     setNewName(null);
@@ -153,8 +158,9 @@ export function RefField({
         <Popover className="palette" placement="bottom start">
           <ListBox className="palette__list">
             {(h: (typeof choices)[number]) => (
-              <ListBoxItem id={h.ref} textValue={h.label ?? h.ref} className="palette__opt">
+              <ListBoxItem id={h.ref} textValue={h.label} className="palette__opt">
                 <span className="palette__label">{h.label}</span>
+                {h.line && <FirstLine recordRef={h.ref} />}
               </ListBoxItem>
             )}
           </ListBox>
