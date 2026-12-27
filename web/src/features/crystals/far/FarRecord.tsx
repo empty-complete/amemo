@@ -219,7 +219,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
         <>
           <h1>{body.label}</h1>
           {body.summary && <p className="far__text">{body.summary}</p>}
-          <RecordText payload={rec.page.payload} target={target} />
+          <RecordText payload={rec.page.payload} target={target} pictures={{ id: `${crystal}/${wire}` }} />
           <RecordContent content={body.content} />
           {body.tags.length > 0 && <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>}
           {body.sources.length > 0 && (

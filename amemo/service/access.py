@@ -100,6 +100,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
     ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,
     ("GET", f"{V}/objects/{{id}}/versions/{{n}}/text"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/sheet"): R,
+    # картинка по адресу из текста записи: сайт спрашивает сервер, один раз и по нажатию самого человека
+    ("POST", f"{V}/pictures"): _r(READER, person=True), ("GET", f"{V}/pictures/{{id}}"): R,
     ("GET", f"{V}/review/queue"): R, ("GET", f"{V}/review/items"): R, ("GET", f"{V}/review/items/{{id}}"): R,
     ("GET", f"{V}/review/stats"): R, ("GET", f"{V}/tasks"): R, ("GET", f"{V}/vocab/{{scheme}}"): R,
     ("GET", f"{V}/tags"): R, ("POST", f"{V}/tags/rename"): _r(OFF, why=TAGS), ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,

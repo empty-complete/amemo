@@ -1,26 +1,33 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { renderedRange } from "../chat/context";
 import { renderMarkdown } from "./markdown";
+import type { PicturePlace } from "./Pictures";
 import { reachWide } from "./wide";
+
+const Pictures = lazy(() => import("./Pictures").then((m) => ({ default: m.Pictures })));
 
 export type WikiTarget =
   | { to: "/atom/$ref"; params: { ref: string } }
   | { to: "/far/$crystal/$wire"; params: { crystal: string; wire: string } }
   | { to: "/search"; search: { q: string } };
 
-/** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером. */
+/** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером.
+ * Картинки по адресу рисует только страница записи (pictures), в остальных местах на их месте слова. */
 export function Body({
   text,
   target,
   onSelection,
+  pictures,
 }: {
   text: string;
   target: (to: string) => WikiTarget;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
+  pictures?: PicturePlace;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [spots, setSpots] = useState<readonly HTMLElement[]>([]);
   const router = useRouter();
   const { i18n } = useTranslation();
   const targetRef = useRef(target);
@@ -32,7 +39,9 @@ export function Body({
     let end = () => {};
     renderMarkdown(text, (to) => router.buildLocation(target(to) as never).href).then((frag) => {
       if (!live || !ref.current) return;
+      const found = [...frag.querySelectorAll<HTMLElement>(".pic")];
       ref.current.replaceChildren(frag);
+      setSpots((was) => (found.length || was.length ? found : was));
       end = reachWide(ref.current);
     });
     return () => {
@@ -60,7 +69,15 @@ export function Body({
     router.navigate(targetRef.current(to) as never);
   };
 
-  // biome-ignore lint/a11y/noStaticElementInteractions: клик ловится делегированием от настоящих ссылок <a> внутри тела
-  // biome-ignore lint/a11y/useKeyWithClickEvents: ссылки внутри — обычные <a href>, клавиатура работает по ним
-  return <div ref={ref} className="prose" onClick={onClick} />;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: клик ловится делегированием от настоящих ссылок <a> внутри тела
+    // biome-ignore lint/a11y/useKeyWithClickEvents: ссылки внутри — обычные <a href>, клавиатура работает по ним
+    <div ref={ref} className="prose" onClick={onClick}>
+      {pictures && spots.length > 0 && (
+        <Suspense fallback={null}>
+          <Pictures spots={spots} place={pictures} />
+        </Suspense>
+      )}
+    </div>
+  );
 }

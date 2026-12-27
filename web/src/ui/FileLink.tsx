@@ -29,8 +29,13 @@ export function FileLink({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorEleme
   );
 }
 
-/** Картинка из API: с токеном — через blob-адрес запроса с заголовком. */
-export function AuthedImg({ src, alt, ...rest }: ImgHTMLAttributes<HTMLImageElement> & { src: string }) {
-  const url = useAuthedSrc(src);
-  return url ? <img src={url} alt={alt} {...rest} /> : null;
+/** Картинка из API: с токеном — через blob-адрес запроса с заголовком; onLost — она не пришла или не открылась. */
+export function AuthedImg({
+  src,
+  alt,
+  onLost,
+  ...rest
+}: ImgHTMLAttributes<HTMLImageElement> & { src: string; onLost?: () => void }) {
+  const url = useAuthedSrc(src, onLost);
+  return url ? <img src={url} alt={alt} onError={onLost} {...rest} /> : null;
 }

@@ -1186,7 +1186,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 <RecordContent content={p.content as Content | undefined} />
                 <RecordParts view={view} />
                 {body ? (
-                  <RecordText payload={p} target={target} onSelection={onBodySelection} />
+                  <RecordText
+                    payload={p}
+                    target={target}
+                    onSelection={onBodySelection}
+                    pictures={{ id: view.ref, own: true, stored: over ? saved.payload : undefined }}
+                  />
                 ) : (
                   !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>
                 )}

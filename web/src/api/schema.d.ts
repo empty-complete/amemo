@@ -3985,6 +3985,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What stands in the place of each picture of a text: here (its copy, src), ask (waits for one press, load) or failed. Without load a site is asked only for an address the person's own hand brought into the record ref, or for one of typed, their typed text that is not a version yet; load asks for every named one. Without ref (a record that is not here) nothing is their own. obj:<id> is a picture among the own documents, its current version. A site is asked once, over https, on public addresses only. Only the person in the session of the local app — 403 person_required; on a team server any member, a reader too */
+        post: operations["getPictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pictures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The kept copy of a picture; id is the sha256 of its address. PNG, JPEG, GIF or WebP by the first bytes */
+        get: operations["getPicture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/queue": {
         parameters: {
             query?: never;
@@ -12340,6 +12374,13 @@ export interface components {
             quote?: string | null;
             /** @enum {string|null} */
             verdict?: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
+        };
+        Picture: {
+            url: string;
+            /** @enum {string} */
+            state: "here" | "ask" | "failed";
+            /** @description The path of its bytes at this service, when it is here */
+            src: string | null;
         };
         ReviewQueueFacet: {
             key: string;
@@ -22306,6 +22347,72 @@ export interface operations {
                 };
             };
             413: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The record whose text holds the pictures */
+                    ref?: string;
+                    urls: string[];
+                    /** @description Those of the text the person typed that is not a version yet */
+                    typed?: string[];
+                    /** @description The press: ask the sites for all of them that are not here */
+                    load?: boolean;
+                    /** @description With load: those whose copy did not open on the page. The site is asked again; the copy stays until another one comes, and that one has another src */
+                    broken?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Picture"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPicture: {
+        parameters: {
+            query?: {
+                /** @description As src has it: another copy of the picture has another one, so the browser does not show the old copy */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

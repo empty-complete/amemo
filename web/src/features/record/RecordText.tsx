@@ -5,6 +5,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { ownDescription, type TextField, textOf } from "../../ui/textOf";
 import type { selectionRange } from "../chat/context";
 import { Body, type WikiTarget } from "./Body";
+import type { PicturePlace } from "./Pictures";
 import { wikiTarget } from "./ref";
 
 /** Выделение в тексте записи; field — текст, показанный своим полем: место в нём и есть место в поле. */
@@ -25,16 +26,18 @@ export function NamedText({
   text,
   target = wikiTarget,
   onSelection,
+  pictures,
 }: {
   name: string;
   text: string;
   target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
+  pictures?: PicturePlace;
 }) {
   return (
     <>
       <h2>{name}</h2>
-      <Body text={text} target={target} onSelection={onSelection} />
+      <Body text={text} target={target} onSelection={onSelection} pictures={pictures} />
     </>
   );
 }
@@ -43,16 +46,19 @@ export function RecordText({
   payload,
   target = wikiTarget,
   onSelection,
+  pictures,
 }: {
   payload: unknown;
   target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
+  pictures?: PicturePlace;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const whole = textOf(payload, lang);
   if (!whole) return null;
-  if (!ownDescription(payload)) return <Body text={whole} target={target} onSelection={onSelection} />;
+  if (!ownDescription(payload))
+    return <Body text={whole} target={target} onSelection={onSelection} pictures={pictures} />;
   const p = payload as { [field in TextField]?: LangString };
   return (
     <div className="prose">
@@ -66,6 +72,7 @@ export function RecordText({
               text={text}
               target={target}
               onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field))}
+              pictures={pictures}
             />
           )
         );
