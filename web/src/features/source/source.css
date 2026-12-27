@@ -271,6 +271,9 @@ blockquote.quote {
 .objpdf:has(> .pdf[data-empty]) {
   height: auto;
 }
+.pdf[data-empty] .pdf__page {
+  min-height: 0;
+}
 .objimg {
   max-width: 100%;
   border-radius: var(--radius);
