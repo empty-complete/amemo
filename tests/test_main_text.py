@@ -1,4 +1,5 @@
 """Один текст у записи: body, а у прежних записей и description (amemo.search: whole_text, main_text, one_text)."""
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,8 @@ import yaml
 
 import amemo
 from amemo import link_review, notes_md, search
+from amemo.catalyst import orchestrator
+from amemo.catalyst.revision import runtime
 from amemo.maintenance import verify
 
 HOUSE = {"kind": "project", "label": {"ru": "Мост на Мельничной", "en": "Mill Lane bridge"},
@@ -83,6 +86,17 @@ def test_a_note_file_carries_the_text_and_brings_it_back_into_one_place():
     assert notes_md.shown_text(BOTH, "ru", "Пролёт 43 м.") == ("Пролёт 42 м.", BOTH)
     assert notes_md.shown_text(HOUSE, "ru", "Мост. Пролёт 43 м.")[1]["body"] == HOUSE["description"]
     assert notes_md.shown_text(DEVIATION, "ru") == ("Не держит.", DEVIATION)
+
+
+def test_the_chat_and_the_revision_quote_the_description_of_a_record_without_a_body():
+    at = datetime(2026, 12, 27, tzinfo=timezone.utc)
+    payload = HOUSE | {"summary_plain": {"ru": "Мост."}}
+    row = ("c", "r", 1, payload, at.isoformat())
+    source = orchestrator.whole("a", row, "ru")
+    assert (source["field"], source["quote"]) == ("description", "Пешеходный мост. Пролёт 42 м.")
+    assert orchestrator.whole("a", ("c", "r", 1, BOTH, ""), "ru")["field"] == "body"
+    [shown] = runtime.excerpts("a", "c", "r", 1, payload, at, None, "ru")
+    assert (shown["field"], shown["quote"]) == ("description", source["quote"])
 
 
 def test_the_reviewer_weighs_the_numbers_of_the_description_too():

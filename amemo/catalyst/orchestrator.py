@@ -9,7 +9,8 @@ from ..ontology import registry as ontology
 from . import evidence, tariffs
 from .dispatch import Connection, Outcome, Refused, Step, StepType
 
-FIELDS = {"body", "label", "summary_plain"}
+WHOLE_FIELDS = ("body", "description", "summary_plain", "label")    # the text first, where search.whole_text reads it
+FIELDS = set(WHOLE_FIELDS)
 WHOLE = 4000            # an open or whole record: as much as a selection by hand may hold
 DOCUMENT_TEXT = 12000   # characters of attached files for one step, whole pages from the first one
 PAGE_TEXT = 3000        # characters of one page
@@ -57,9 +58,9 @@ def excerpt(atom, row, field, language, start, end):
                 language=language, start=start, end=end, quote=text[start:end])
 
 
-def whole(atom, row, language):
+def whole(atom, row, language, fields=WHOLE_FIELDS):
     """The excerpt that stands for a whole record: the first filled field, from its start, at most WHOLE characters."""
-    for field in ("body", "summary_plain", "label"):
+    for field in fields:
         slots = row[3].get(field) or {}
         lang = next((k for k in (language, "en", "ru") if isinstance(slots, dict) and slots.get(k)), None)
         if lang:
@@ -88,7 +89,10 @@ def renew(conn, sources):
         crystal, rev, n, payload, at = old
         payload = verbatim.apply(payload, verbatim.load(conn, "atom", [rev]).get(rev))
         try:
-            value = whole(src["atom"], (str(crystal), str(rev), n, payload, at.isoformat()), src.get("language"))
+            row = (str(crystal), str(rev), n, payload, at.isoformat())
+            # a job asked before 0.1.0a20 read a whole record past its description
+            fields = WHOLE_FIELDS if src.get("field") in ("body", "description") else ("body", "summary_plain", "label")
+            value = whole(src["atom"], row, src.get("language"), fields)
             if value is None or value != {"revision": value["revision"], **src}:
                 return None
             fresh = whole(src["atom"], current[src["atom"]], src["language"])

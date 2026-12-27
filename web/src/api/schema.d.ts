@@ -7880,7 +7880,7 @@ export interface components {
             /** Format: uuid */
             revision?: string;
             /** @enum {string} */
-            field: "body" | "label" | "summary_plain";
+            field: "body" | "description" | "label" | "summary_plain";
             /** @enum {string} */
             language: "en" | "ru";
             start: number;

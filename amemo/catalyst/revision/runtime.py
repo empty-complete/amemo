@@ -200,7 +200,7 @@ def excerpts(key, crystal, rev, n, payload, at, parts, lang):
     """The exact excerpts a page shows of one record: the chosen fragments, or the start of its first filled field."""
     row = (str(crystal), str(rev), n, payload, at.isoformat())
     if not parts:
-        for field in ("body", "summary_plain", "label"):
+        for field in orchestrator.WHOLE_FIELDS:
             slots = payload.get(field)
             if isinstance(slots, dict):
                 language = next((k for k in (lang, "en", "ru") if isinstance(slots.get(k), str) and slots[k]), None)

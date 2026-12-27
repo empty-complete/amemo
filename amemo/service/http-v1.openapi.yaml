@@ -8178,7 +8178,7 @@ components:
         crystal: {"type": "string", "format": "uuid"}
         number: {"type": "integer"}
         revision: {"type": "string", "format": "uuid"}
-        field: {"type": "string", "enum": ["body", "label", "summary_plain"]}
+        field: {"type": "string", "enum": ["body", "description", "label", "summary_plain"]}
         language: {"type": "string", "enum": ["en", "ru"]}
         start: {"type": "integer"}
         end: {"type": "integer"}
