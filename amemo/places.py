@@ -31,7 +31,8 @@ amemo не копирует файл, который цитирует: он за
 
   online_only(file, st=…) — файл облачного диска есть только в сети («Не скачан», раздел 3): открыть его — начать
     скачивание, поэтому amemo его не читает, пока человек не нажал «Открыть».
-  counts(path) — место, которое считается (раздел 6.7): не временная папка, не корзина и не папка amemo.
+  counts(path) — место, которое считается (раздел 6.7): не временная папка, не корзина, не папка amemo и не папка
+    автобэкапа (in_backup).
 
 Место доверяется только после сверки отпечатка: note зовут, когда отпечаток файла только что взят из его байтов.
 Модуль ничего не пишет на диск."""
@@ -544,16 +545,26 @@ TEMP_ROOTS: tuple[Path, ...] = _temp_roots()      # временные папк�
 AMEMO_ROOTS: list[Path] = []                       # папки amemo (данные, состояние): служба вписывает свои
 DOCS_ROOTS: list[Path] = []                        # папка документов: считается всегда, где бы ни лежала
 TRASH = frozenset({"$recycle.bin", ".trash", ".trashes"})
+# своя папка автобэкапа (amemo/autobackup.py): amemo-<имя компьютера>-<8 hex>, этого компьютера или другого
+_BACKUP = re.compile(r"(?:^|[\\/])amemo-[a-z0-9-]{1,24}-[0-9a-f]{8}(?=[\\/]|$)", re.I)
+
+
+def in_backup(path) -> bool:
+    """Путь ведёт в папку автобэкапа. Её files/ держат байты документов под именем sha256, а ротация их удаляет:
+    местом документа они не бывают, даже внутри папки документов."""
+    return _BACKUP.search(str(path)) is not None
 
 
 def counts(path) -> bool:
-    """Место считается: файл в папке документов; иначе — не во временной папке, не в корзине (Trash, $Recycle.Bin)
-    и не в папке amemo."""
+    """Место считается: не в папке автобэкапа; файл в папке документов; иначе — не во временной папке, не в корзине
+    (Trash, $Recycle.Bin) и не в папке amemo."""
     target = Path(path)
     try:
         real = target.resolve()
     except OSError:
         real = target
+    if in_backup(real) or in_backup(target):
+        return False
     if any(_inside(real, root) for root in DOCS_ROOTS):
         return True
     if any(part.lower() in TRASH for part in real.parts):
@@ -569,6 +580,8 @@ def counter() -> Callable[[str], bool]:
     docs, away = under(DOCS_ROOTS), under((*TEMP_ROOTS, *AMEMO_ROOTS))
 
     def by_name(path: str) -> bool:
+        if in_backup(path):
+            return False
         text = os.path.normcase(path)
         if text.startswith(docs):
             return True
