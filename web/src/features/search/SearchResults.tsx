@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { tabs } from "../../app/tabs/store";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { FilterChip, FilterPill } from "../../ui/FilterPill";
 import { Unfold } from "../../ui/Fold";
@@ -94,9 +95,9 @@ function RecentMine() {
   );
 }
 
-type SearchVisit = { key: string; ref: string; top: number; filtersOpen: boolean };
-// A push after Back can reuse a history index. The entry key distinguishes the two visits.
-const visits = new Map<number, SearchVisit>();
+type SearchVisit = { ref: string; top: number; filtersOpen: boolean };
+// By the key of the history entry: indexes are reused by a push after Back and shared by the tabs.
+const visits = new Map<string, SearchVisit>();
 
 // The service may prefix its stored excerpt with the title (sometimes twice).
 function excerpt(label: string | null, snippet: string) {
@@ -118,10 +119,10 @@ export function SearchResults({ params }: { params: SearchParams }) {
   const res = useQuery(q.search({ ...params, crystal }));
   const vocab = useKindVocab(crystal);
   // A new query can reuse this component. Wait until its route and rows belong to the same entry.
-  const entry = useRouterState({ select: (s) => (s.status === "idle" ? s.location.state : undefined) });
-  const key = entry?.__TSR_key;
-  const saved = entry && visits.get(entry.__TSR_index);
-  const visit = saved?.key === key ? saved : undefined;
+  const key = useRouterState({
+    select: (s) => (s.status === "idle" ? s.location.state.__TSR_key : undefined),
+  });
+  const visit = visits.get(key ?? "");
   const appliedKey = useRef<string | undefined>(undefined);
   const source = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -134,18 +135,9 @@ export function SearchResults({ params }: { params: SearchParams }) {
   const [opened, setOpened] = useState<Map<string, boolean>>(() => new Map());
 
   function remember(e: MouseEvent<HTMLAnchorElement>, ref: string) {
-    if (
-      !entry?.__TSR_key ||
-      e.defaultPrevented ||
-      e.button !== 0 ||
-      e.altKey ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.shiftKey
-    )
+    if (!key || e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)
       return;
-    visits.set(entry.__TSR_index, {
-      key: entry.__TSR_key,
+    visits.set(key, {
       ref,
       top: e.currentTarget.getBoundingClientRect().top,
       filtersOpen,
@@ -163,7 +155,8 @@ export function SearchResults({ params }: { params: SearchParams }) {
     // At narrow widths the document body scrolls in place of the desktop results pane.
     const scroller = pane && getComputedStyle(pane).overflowY !== "visible" ? pane : document.body;
     if (!visit) {
-      scroller.scrollTop = 0;
+      // left by another way than a hit: the tabs put it back where it was
+      if (!tabs.entry(key)?.top) scroller.scrollTop = 0;
       return;
     }
     setFiltersFor(visit.filtersOpen ? (params.q ?? "") : null);
