@@ -24,6 +24,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import Future, wait
 from datetime import UTC, datetime
 
 from ..maintenance import executors
@@ -33,9 +34,10 @@ log = logging.getLogger("amemo.agents")
 
 TIMEOUT = 20                     # секунд на одно чтение у клиента
 TTL = 300                        # секунд прочитанное считается свежим
+WAIT = 3                         # секунд ответ ждёт всех вместе; кто не успел, дочитывается в своём потоке
 SUPPORTED = ("claude-code", "codex")
 _cache: dict = {}
-_locks: dict = {}
+_running: dict = {}              # начатые и не законченные чтения: (провайдер, вход клиента) → Future
 _guard = threading.Lock()
 
 
@@ -46,6 +48,7 @@ class UsageError(RuntimeError):
 def reset() -> None:
     """Забыть прочитанное (тесты; следующее чтение спросит клиента снова)."""
     _cache.clear()
+    _running.clear()
 
 
 def _iso(value) -> str | None:
@@ -192,40 +195,73 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _entry(p: providers.Provider, state: str, last: dict | None = None) -> dict:
+    """ProviderUsage без новых цифр: окна — прошлые, если их уже читали."""
+    return {"provider": p.id, "name": p.name, "client": p.client, "state": state,
+            "windows": last["windows"] if last else [], "read_at": last["read_at"] if last else None}
+
+
 def _read(p: providers.Provider, account: dict, env, refresh: bool, system: bool) -> dict:
-    entry = {"provider": p.id, "name": p.name, "client": p.client}
     if p.client not in SUPPORTED or account.get("state") != "signed_in" or not system:
-        return {**entry, "state": "unsupported", "windows": [], "read_at": None}
+        return _entry(p, "unsupported")
     key = (p.id, account.get("label"))
-    with _guard:
-        lock = _locks.setdefault(p.id, threading.Lock())
-    with lock:                      # одно чтение у клиента за раз; ждавший получает его итог
-        hit = _cache.get(key)
-        if hit and not refresh and time.monotonic() - hit[0] < TTL:
-            return hit[1]
-        if hit and refresh and time.monotonic() - hit[0] < 5:
-            return hit[1]
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < (5 if refresh else TTL):
+        return hit[1]
+    try:
+        value = {**_entry(p, "ok"), "windows": READERS[p.client](p, env), "read_at": _now()}
+    except UsageError as e:
+        log.info("usage of %s unavailable: %s", p.id, e)
+        value = _entry(p, "unavailable", hit[1] if hit else None)
+    _cache[key] = (time.monotonic(), value)
+    return value
+
+
+def _start(p: providers.Provider, env, refresh: bool, system: bool) -> Future:
+    """Чтение одного провайдера — вход, затем расход — в своём потоке. Прошлое чтение ещё идёт — оно же: клиент,
+    который молчит, не получает второй запрос. Поток кончается сам, по срокам клиента (TIMEOUT)."""
+    key, job = (p.id, system), Future()
+
+    def work() -> None:
+        value = None
         try:
-            value = {**entry, "state": "ok", "windows": READERS[p.client](p, env), "read_at": _now()}
-        except UsageError as e:
-            log.info("usage of %s unavailable: %s", p.id, e)
-            old = hit[1] if hit else None
-            value = {**entry, "state": "unavailable", "windows": old["windows"] if old else [],
-                     "read_at": old["read_at"] if old else None}
-        _cache[key] = (time.monotonic(), value)
-        return value
+            row = providers.row(p, env)
+            if row and row["installed"] and row["account"]["state"] in ("signed_in", "api_key", "unknown"):
+                value = _read(p, row["account"], env, refresh, system)
+        except Exception:
+            log.exception("usage of %s failed", p.id)
+            value = _entry(p, "unavailable")
+        with _guard:
+            if _running.get(key) is job:
+                del _running[key]
+        job.set_result(value)
+
+    with _guard:
+        if key in _running:
+            return _running[key]
+        threading.Thread(target=work, name=f"amemo-usage-{p.id}", daemon=True).start()
+        _running[key] = job
+    return job
+
+
+def _reading(p: providers.Provider, system: bool) -> dict:
+    """Клиент ещё не ответил: окна — прошлые, того входа, который был известен последним."""
+    account = providers.known_account(p.id) if system else None
+    hit = _cache.get((p.id, account.get("label"))) if account else None
+    return _entry(p, "reading", hit[1] if hit else None)
 
 
 def summary(env, *, refresh: bool = False, keyed: frozenset = frozenset()) -> dict:
     """{providers: [ProviderUsage]} — по каждому установленному провайдеру, у которого есть вход: окна (вид, процент,
     время сброса), когда прочитано и состояние: ok, unsupported (поддерживаемого пути нет), unavailable (клиент не
-    ответил; окна — прошлое прочитанное). Прочитанное живёт TTL секунд; refresh читает заново.
+    ответил; окна — прошлое прочитанное), reading (клиент ещё не ответил, окна — прошлые; спросить через несколько
+    секунд). Провайдеры читаются разом, и ответ ждёт их не дольше WAIT секунд. Прочитанное живёт TTL секунд; refresh
+    читает заново.
 
     env — окружение службы без закрытых переменных amemo (вход клиента на этом компьютере); keyed — провайдеры, у
     которых владелец выбрал учётную запись с ключом API: для них цифры нет (лимит ключа не читается)."""
-    out = []
-    for row in providers.listing(env)["providers"]:
-        if not row["installed"] or row["account"]["state"] not in ("signed_in", "api_key", "unknown"):
-            continue
-        out.append(_read(providers.BY_ID[row["id"]], row["account"], env, refresh, row["id"] not in keyed))
-    return {"providers": out}
+    jobs = [(p, p.id not in keyed) for p in providers.REGISTRY]
+    started = [_start(p, env, refresh, system) for p, system in jobs]
+    wait(started, timeout=WAIT)
+    rows = [job.result() if job.done() else _reading(p, system) for (p, system), job in zip(jobs, started)]
+    return {"providers": [r for r in rows if r is not None]}

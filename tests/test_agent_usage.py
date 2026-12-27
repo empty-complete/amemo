@@ -53,12 +53,16 @@ def claude_cli(tmp_path, report=CLAUDE_REPORT, calls=None):
          "print(json.dumps({'type': 'result', 'num_turns': 0, 'total_cost_usd': 0}))\n")
 
 
-def codex_cli(tmp_path, result=CODEX_RESULT, answer=True):
-    # отвечает, только пока ввод открыт: на конце ввода настоящий app-server выходит, не ответив
+def codex_cli(tmp_path, result=CODEX_RESULT, answer=True, silent=None, gate=None, calls=None):
+    # отвечает, только пока ввод открыт: на конце ввода настоящий app-server выходит, не ответив; silent — вызов,
+    # который молчит, пока нет файла gate
+    def hold(call):
+        return f"while not os.path.exists({str(gate)!r}): time.sleep(0.02)\n" if call == silent else "pass\n"
     reply = (f"{{'id': m['id'], 'result': json.loads({json.dumps(result)!r})}}" if answer
              else "{'id': m['id'], 'error': {'code': -32600, 'message': 'no'}}")
-    tool(tmp_path, "codex",
-         "if args == ['login', 'status']:\n    print('Logged in using ChatGPT')\n    sys.exit(0)\n"
+    tool(tmp_path, "codex", "import os, time\n" + logged(calls) +
+         f"if args == ['login', 'status']:\n    {hold('login')}"
+         "    print('Logged in using ChatGPT')\n    sys.exit(0)\n"
          "assert args == ['app-server'], args\n"
          "for line in sys.stdin:\n"
          "    m = json.loads(line)\n"
@@ -66,14 +70,15 @@ def codex_cli(tmp_path, result=CODEX_RESULT, answer=True):
          "        assert m['params']['clientInfo']['name'] == 'amemo'\n"
          "        print(json.dumps({'id': 0, 'result': {}}), flush=True)\n"
          "        print(json.dumps({'method': 'remoteControl/status/changed', 'params': {}}), flush=True)\n"
-         "    elif m.get('method') == 'account/rateLimits/read':\n"
+         f"    elif m.get('method') == 'account/rateLimits/read':\n        {hold('app-server')}"
          f"        print(json.dumps({reply}), flush=True)\n")
 
 
 @pytest.fixture(autouse=True)
-def fresh():
+def fresh(monkeypatch):
     providers.reset()
     usage.reset()
+    monkeypatch.setattr(usage, "WAIT", 60)          # медленная машина CI: ответа ждём, сколько нужно
 
 
 def env_for(tmp_path, **extra):
@@ -144,6 +149,30 @@ def test_a_refused_codex_read_is_unavailable(tmp_path):
     openai = by_id(usage.summary(env_for(tmp_path)))["openai"]
     assert openai == {"provider": "openai", "name": "OpenAI", "client": "codex", "state": "unavailable",
                        "windows": [], "read_at": None}
+
+
+@pytest.mark.parametrize("silent", ["login", "app-server"])
+def test_a_silent_client_holds_neither_the_answer_nor_the_other_figures(tmp_path, monkeypatch, silent):
+    """Codex молчит на пробе входа или на чтении расхода: Claude с цифрами отдаётся сразу, у Codex — прошлые окна и
+    reading, по «Обновить» тоже; сколько бы раз ни спросили, клиент запущен один раз, и его ответ не теряется."""
+    claude_cli(tmp_path)
+    codex_cli(tmp_path)
+    env = env_for(tmp_path)
+    first = by_id(usage.summary(env))["openai"]
+    gate, calls = tmp_path / "gate", tmp_path / "calls.txt"
+    codex_cli(tmp_path, silent=silent, gate=gate, calls=calls)
+    for cache, key in ((providers._cache, ("account", "openai")), (usage._cache, ("openai", None))):
+        cache[key] = (float("-inf"), cache[key][1])
+    monkeypatch.setattr(usage, "WAIT", 0.5)
+    out = by_id(usage.summary(env))
+    assert out["claude"]["state"] == "ok" and out["claude"]["windows"]
+    assert out["openai"] == {**first, "state": "reading"}
+    assert by_id(usage.summary(env, refresh=True))["openai"]["state"] == "reading"
+    gate.touch()
+    monkeypatch.setattr(usage, "WAIT", 60)
+    done = by_id(usage.summary(env))["openai"]
+    assert done["state"] == "ok" and done["windows"] == first["windows"]
+    assert calls.read_text().split("\n") == ["login status", "app-server", ""]
 
 
 def test_providers_without_a_supported_way_have_no_figure(tmp_path):

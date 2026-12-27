@@ -4273,7 +4273,8 @@ paths:
       description: >-
         Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json`
         (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are
-        unsupported. A read is kept 5 minutes; refresh=true reads again.
+        unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3
+        seconds; one that is still silent is read on in the background and stands as reading.
       parameters:
         - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
       responses:
@@ -11447,8 +11448,8 @@ components:
         client: { type: string }
         state:
           type: string
-          enum: [ok, unsupported, unavailable]
-          description: unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+          enum: [ok, unsupported, unavailable, reading]
+          description: unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read); reading — the client has not answered yet (windows are the last read), ask again in a few seconds
         windows:
           type: array
           items:

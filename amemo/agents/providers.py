@@ -197,15 +197,25 @@ def _ignored_key(p: Provider, env) -> str | None:
     return None
 
 
+def row(p: Provider, env, *, refresh: bool = False) -> dict | None:
+    """AgentProvider of one provider; None — it is not listed on this computer. A silent client holds it for TIMEOUT
+    seconds per probe."""
+    if not _listed(p, env):
+        return None
+    return {"id": p.id, "name": p.name, "client": p.client, "installed": _which(p, env) is not None,
+            "account": _cached(("account", p.id), refresh, lambda: _account(p, env))}
+
+
 def listing(env, *, refresh: bool = False) -> dict:
     """{providers: [AgentProvider]} in registry order. Account states are cached for TTL seconds."""
-    out = []
-    for p in REGISTRY:
-        if not _listed(p, env):
-            continue
-        out.append({"id": p.id, "name": p.name, "client": p.client, "installed": _which(p, env) is not None,
-                    "account": _cached(("account", p.id), refresh, lambda p=p: _account(p, env))})
-    return {"providers": out}
+    rows = [row(p, env, refresh=refresh) for p in REGISTRY]
+    return {"providers": [r for r in rows if r is not None]}
+
+
+def known_account(provider: str) -> dict | None:
+    """The last account state read, however old; None — not read yet, or forgotten with the chosen account."""
+    hit = _cache.get(("account", provider))
+    return hit[1] if hit else None
 
 
 def _exact(model_id: str, client: str) -> bool:

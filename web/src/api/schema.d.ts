@@ -3999,7 +3999,7 @@ export interface paths {
         };
         /**
          * Usage of each signed-in provider account against its limits; only the signed-in vault owner.
-         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again.
+         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3 seconds; one that is still silent is read on in the background and stands as reading.
          */
         get: operations["getProviderUsage"];
         put?: never;
@@ -11235,10 +11235,10 @@ export interface components {
             name: string;
             client: string;
             /**
-             * @description unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+             * @description unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read); reading — the client has not answered yet (windows are the last read), ask again in a few seconds
              * @enum {string}
              */
-            state: "ok" | "unsupported" | "unavailable";
+            state: "ok" | "unsupported" | "unavailable" | "reading";
             windows: {
                 /**
                  * @description session — the short window (5 hours); week — the weekly window; model — the weekly window of one model (scope)
