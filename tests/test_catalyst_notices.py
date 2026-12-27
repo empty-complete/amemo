@@ -132,6 +132,8 @@ def test_undo_brings_the_old_value_back_and_keeps_the_rule_silent(told):
     first = said(told)
     notices.answer(told, first["id"], "yes")
     assert runs.state(told)["advice_paused"]
+    later(told, 400)
+    spending.sweep(told)                                                 # an agreement does not grow too old to undo
     notices.answer(told, first["id"], "undo")
     assert not runs.state(told)["advice_paused"] and notices.listing(told) == {"open": None, "agreed": []}
     later(told, 8)
