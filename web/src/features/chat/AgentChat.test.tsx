@@ -153,10 +153,15 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   const bar = screen.getByRole("contentinfo");
   const figure = await within(bar).findByRole("button", { name: "Catalyst" });
   expect(within(bar).queryByText(/GPT-5/)).toBeNull();
+  const draft = conversation.getByRole("textbox");
+  await user.type(draft, "Where");
   await user.click(figure);
-  const window = await screen.findByRole("dialog", { name: "Catalyst" });
-  expect(await within(window).findByRole("button", { name: /Model.*GPT-5.5 Codex/ })).toBeInTheDocument();
-  await user.keyboard("{Escape}");
+  const popup = within(await screen.findByRole("dialog", { name: "Catalyst" }));
+  await popup.findByRole("button", { name: /Model.*GPT-5.5 Codex/ });
+  await user.click(popup.getByRole("button", { name: "Ask" }));
+  await waitFor(() => expect(draft).toHaveFocus());
+  expect(draft).toHaveValue("Where");
+  await user.clear(draft);
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
   // the answer offers the predicted next question; choosing it sends it in the same chat

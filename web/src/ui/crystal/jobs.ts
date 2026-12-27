@@ -55,6 +55,7 @@ export function useCrystalJobs(scope: unknown[], owner: boolean) {
   return {
     leader,
     read: query.dataUpdatedAt,
+    held: value?.jobs.map((job) => job.id) ?? [],
     active: value?.active ?? 0,
     // the list also holds jobs that wait by themselves (subscription, retry, runs of the day): only a question asks
     waiting: value?.jobs.filter((job) => job.state === "waiting_user").length ?? 0,

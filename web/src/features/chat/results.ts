@@ -23,6 +23,7 @@ const emit = () => {
 };
 
 export function followJob(owner: string, job: { id: string; thread: string }, title: string) {
+  if (ready.some((r) => r.owner === owner && r.id === job.id)) return;
   pending.set(job.id, { id: job.id, thread: job.thread, owner, title: title.trim().slice(0, 80) });
 }
 
