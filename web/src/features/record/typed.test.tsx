@@ -447,7 +447,13 @@ test("over a newer record such a draft hides nothing: its line opens the compari
   const left = await line("Есть набранный текст");
   expect(heading()).toHaveTextContent("Мачта и растяжки");
   await press(user, "Сверить", left);
-  await compared();
+  // the record stays as it is, and the text goes to «Черновики», not away
+  await press(user, "Удалить черновик и оставить запись", await compared());
+  expect(heading()).toHaveTextContent("Мачта и растяжки");
+  expect(loadDraft(KEY)).toBeNull();
+  expect(keysOf(ASIDE).map((key) => loadDraft(key))).toEqual([
+    expect.objectContaining({ label: TYPED, kept: expect.objectContaining({ as: "removed" }) }),
+  ]);
 });
 
 test("a text left in «Исходник» is compared with a newer record, and is there after it", async () => {

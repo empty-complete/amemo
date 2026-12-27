@@ -1111,7 +1111,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   setEditorGen((g) => g + 1);
                 }}
                 discard={() => {
-                  dropDraft(editKey);
+                  // from the record, not from this computer: it lies in «Черновики» for its seven days
+                  setAside(editKey, draftMark(editKey), "removed");
                   closeEditor();
                 }}
               />
