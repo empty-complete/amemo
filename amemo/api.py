@@ -1358,7 +1358,9 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *
     """Файл версии n: копия в хранилище или файл на месте (objects.locate). Нет объекта, версии или копии (сайт,
     переписка) — ObjectError not_found; копии нет в хранилище — CopyMissing (404) или StoreUnavailable (503).
     online — как у _copy. now — вложение заметки, а не цитата: документ лежит на месте и мог измениться там после
-    записи; байтов версии n нет нигде — открывается последняя версия того же файла."""
+    записи; байтов версии n нет нигде — открывается последняя версия того же файла. Человеку (online) файл,
+    изменённый на своём месте, без now записывается новой версией, но вместо версии n не отдаётся, если его текст
+    другой: цитата взята не из него."""
     oid = _object_id(object_id)
     n = _int(n, "n", low=1, high=VERSION_MAX)
     _check_object_version(conn, oid, n)
@@ -1373,10 +1375,17 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *
     try:
         path = _copy(conn, store, oid, n, online=online)
     except CopyMissing:
-        if not now or team.initialised(conn):        # on a server a reader's GET reads no file of the owner's disk anew
+        # on a server a reader's GET reads no file of the owner's disk anew
+        if not (now or online) or team.initialised(conn):
             raise
-        from . import moved
-        moved.look_again(conn, store, agent="person:local", only=oid)
+        from . import moved, same_text
+        changed = moved.look_again(conn, store, agent="person:local", only=oid)
+        if not now:
+            # the source of a quote: the page learns that the file changed at its place without «Проверить файлы»;
+            # other bytes stand for the version only when the text is the same (6.6)
+            if not changed or not same_text.kin(conn, oid, n):
+                raise
+            return object_content(conn, store, object_id, n)
         last = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s AND digest IS NOT NULL",
                             (oid,)).fetchone()[0]
         if last == n:

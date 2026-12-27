@@ -1,10 +1,9 @@
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiFetch } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -12,6 +11,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Bib, names, openLink, plainText, yearOf } from "../documents/card/bib";
 import { fileVersion } from "../documents/fileVersion";
+import { useLook } from "../documents/useLook";
 import { DocumentActions } from "./DocumentActions";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
@@ -93,7 +93,8 @@ export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | u
   );
 }
 
-function Viewer({ s, here, gone }: { s: Source; here: boolean; gone: boolean }) {
+/** away: the bytes of the cited version are nowhere, only its stored text is shown; looking: it is not known yet. */
+function Viewer({ s, here, away, looking }: { s: Source; here: boolean; away: boolean; looking: boolean }) {
   const { t } = useTranslation();
   // слайд презентации — её страница (так же считает проверка службы)
   const page = Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
@@ -124,7 +125,9 @@ function Viewer({ s, here, gone }: { s: Source; here: boolean; gone: boolean }) 
         </Button>
         {asText ? (
           <TextFragment id={s.object} version={s.object_version} page={page ?? 1} quotes={quotes} />
-        ) : gone ? null : (
+        ) : away ? null : looking ? (
+          <RegionState state="loading" />
+        ) : (
           <Suspense fallback={<RegionState state="loading" />}>
             <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
           </Suspense>
@@ -132,10 +135,14 @@ function Viewer({ s, here, gone }: { s: Source; here: boolean; gone: boolean }) 
       </>
     );
   }
-  if (sel(s, "range") || sel(s, "sheet")) return <SheetSource s={s} />;
+  if (sel(s, "range") || sel(s, "sheet")) {
+    if (away) return null;
+    return looking ? <RegionState state="loading" /> : <SheetSource s={s} />;
+  }
   if (kind === "md") return <MarkdownView id={s.object} version={s.object_version} quotes={quotes} />;
   const text = <TextFragment id={s.object} version={s.object_version} page={page} quotes={quotes} />;
-  if (kind === "docx") {
+  if (kind === "docx" && !away) {
+    if (looking) return <RegionState state="loading" />;
     return (
       <Suspense fallback={<RegionState state="loading" />}>
         <DocxView url={contentUrl(s.object, s.object_version)} quotes={quotes} fallback={text} />
@@ -221,12 +228,12 @@ function Quote({ s }: { s: Source }) {
   );
 }
 
-/** The file of a source as it is now (6.5); the verdict of the source is what its last check saw. A file changed in its
- * place is not lost: only when neither the cited version nor the last one is found. Asking for its bytes makes the
- * service look for it nearby first, so «Файл не найден» is said after that. `last` is the version the search is for.
- * `here`: the bytes can be shown; a check made before the file came («no_file») does not hide a file that is here now. */
+/** The file of a source as it is now (6.5); the verdict of the source is what its last check saw. `gone`: neither the
+ * cited version nor the last one is found. `changed`: the file is here, but with other bytes and another text than the
+ * quote was taken from. Both are said only after the service has looked (useLook); `looking` until then. `last` is the
+ * version the search is for. `here`: the bytes can be shown; a check made before the file came («no_file») does not
+ * hide a file that is here now. */
 function useFile(s: Source | undefined, own: boolean) {
-  const client = useQueryClient();
   const file = !!s && s.object_kind !== "web" && s.object_kind !== "message";
   const unseen = s?.verdict === "no_file";
   const id = s?.object ?? "";
@@ -234,18 +241,18 @@ function useFile(s: Source | undefined, own: boolean) {
   const object = useQuery({ ...q.object(id), enabled: file && (own || unseen) });
   const last = own && file && !unseen && object.data ? fileVersion(object.data) : undefined;
   const cited = object.data?.versions.find((v) => v.n === n);
-  const lost = last?.state === "not_found" && cited?.state === "not_found";
-  const look = useQuery({
-    queryKey: ["object", id, "look", n],
-    enabled: lost,
-    queryFn: async () => {
-      const here = (await apiFetch(contentUrl(id, n), { method: "HEAD" })).ok;
-      if (here) void client.invalidateQueries({ queryKey: ["object", id], exact: true });
-      return here;
-    },
-  });
+  const missing = !!last && cited?.state === "not_found";
+  const look = useLook(id, n, missing);
+  const away = missing && look.data === false;
+  const lost = last?.state === "not_found";
   const came = cited?.state === "copy" || cited?.state === "in_place" || cited?.state === "no_place";
-  return { last, here: file && (!unseen || came), gone: lost && look.data === false };
+  return {
+    last,
+    here: file && (!unseen || came),
+    gone: away && lost,
+    changed: away && !lost,
+    looking: own && file && !unseen && (object.isLoading || look.isLoading),
+  };
 }
 
 /** «Файл не найден» with «Указать» and «Найти» (6.5). The buttons stay once shown: the file they bind is in its place
@@ -286,7 +293,8 @@ export function SourcePanel({
   const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
-  const { last, here, gone } = useFile(sources[Math.min(active, sources.length - 1)], own);
+  const { last, here, gone, changed, looking } = useFile(sources[Math.min(active, sources.length - 1)], own);
+  const away = gone || changed;
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -349,6 +357,12 @@ export function SourcePanel({
           </span>
         </div>
         {last && <LostFile key={s.object} id={s.object} version={last.n} gone={gone} />}
+        {changed && (
+          <span className="status" data-tone="wait">
+            <Icon name="refresh" />
+            {t("source.check.file_changed")}
+          </span>
+        )}
         {/* «Файла здесь нет» was true at the check; the page below shows the file came since */}
         {!(here && s.verdict === "no_file") && <VerdictText verdict={s.verdict} />}
         {own && s.verdict === "no_text" && (
@@ -364,11 +378,13 @@ export function SourcePanel({
         <CardLine s={s} />
       </header>
       <div className="srcpanel__view">
-        {/* the page of a lost file cannot be shown: the quote stands in its place, the stored text after it */}
-        {gone && quote}
-        {(!here && quote) || <Viewer key={`${s.object}-${active}`} s={s} here={here} gone={gone} />}
+        {/* a lost or changed file has no page to show: the quote in its place, the stored text after it */}
+        {away && quote}
+        {(!here && quote) || (
+          <Viewer key={`${s.object}-${active}`} s={s} here={here} away={away} looking={looking} />
+        )}
       </div>
-      {here && !gone && quote}
+      {here && !away && quote}
       {link ? (
         <a href={link.href} target="_blank" rel="noreferrer">
           {s.identifier ?? link.href}
@@ -382,7 +398,7 @@ export function SourcePanel({
           <Icon name="file" />
           {t("source.open_page")}
         </Link>
-        {here && <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />}
+        {here && !changed && <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />}
       </footer>
     </aside>
   );

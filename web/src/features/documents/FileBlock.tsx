@@ -28,6 +28,7 @@ import { CloudFile } from "./CloudFile";
 import { Parts } from "./card/Parts";
 import { FindFiles } from "./FindFiles";
 import { fileVersion } from "./fileVersion";
+import { useLook } from "./useLook";
 import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
@@ -57,10 +58,13 @@ export function FileBlock({
   const [more, setMore] = useState(false);
   // a file put back to earlier bytes: the version at its path stands for the file (documents-pages-6)
   const last = fileVersion(o);
+  // «Не найден» only after the service looked for the file and at what lies in its place now
+  const look = useLook(o.id, last?.n ?? 1, owner && last?.state === "not_found");
+  const state = look.isLoading ? null : last?.state;
   // «Указать» and «Найти» stay once the file was not found: the file they bind is «На месте» at once, and their
   // answer («Найдено 1 из 3») must still be read
   const [finding, setFinding] = useState(false);
-  if (last?.state === "not_found" && !finding) setFinding(true);
+  if (state === "not_found" && !finding) setFinding(true);
   const open = useMutation({
     mutationFn: async (version: number) => {
       const ticket = data(
@@ -133,7 +137,7 @@ export function FileBlock({
       <h2>{t("docs.file.title")}</h2>
       <p className="file-block__info">
         <span>{info}</span>
-        <FileState state={last.state} />
+        <FileState state={state} />
       </p>
       {owner && finding && <FindFiles id={o.id} version={last.n} card={card} />}
       {o.cloud && <CloudFile o={o} owner={owner} />}
@@ -172,7 +176,7 @@ export function FileBlock({
         </Button>
       </div>
       {owner && <Parts o={o} />}
-      {AWAY.has(last.state ?? "") && linkLine}
+      {AWAY.has(state ?? "") && linkLine}
       {o.zotero?.trash && (
         // the trash is the last moment the file is whole (spec 9.4): «Хранить копию» stands beside the line
         <p className="file-block__trash">

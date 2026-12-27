@@ -7,6 +7,8 @@ import { SourcePanel, VerdictText } from "./SourcePanel";
 
 type Source = components["schemas"]["SourceView"];
 
+vi.mock("./PdfPage", () => ({ default: () => <div>Страница PDF</div> }));
+
 const MANUAL = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
 const source = (over: Partial<Source>): Source => ({
@@ -20,21 +22,19 @@ const source = (over: Partial<Source>): Source => ({
   ...over,
 });
 
-/** The cited file as the service answers it, by the state of its one version. */
-const fileView = (state: string) => ({
+/** The cited file as the service answers it, by the states of its versions. */
+const fileView = (...states: string[]) => ({
   id: MANUAL,
   kind: "file",
   original_name: "Руководство_МС-1.pdf",
-  versions: [
-    {
-      n: 1,
-      digest: `sha256:${"a".repeat(64)}`,
-      size: 400,
-      recorded_at: "2026-12-21T10:00:00Z",
-      cited_by: 1,
-      state,
-    },
-  ],
+  versions: states.map((state, i) => ({
+    n: i + 1,
+    digest: `sha256:${"ab"[i]?.repeat(64)}`,
+    size: 400,
+    recorded_at: "2026-12-21T10:00:00Z",
+    cited_by: i ? 0 : 1,
+    state,
+  })),
   cited_by: [],
   logical_paths: [],
 });
@@ -184,4 +184,64 @@ test("6.5: a moved file the service finds by itself is not called lost", async (
   await waitFor(() => expect(looked).toBe(1));
   expect(screen.queryByText("Файл не найден")).toBeNull();
   expect(screen.queryByRole("button", { name: "Указать" })).toBeNull();
+});
+
+/** The service that reads the changed file at its place when it is asked for the bytes of version 1. */
+function changedFile(status: number, wait?: Promise<void>) {
+  let states = ["not_found"];
+  const looks: string[] = [];
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView(...states))),
+    http.head("/api/v1/objects/:id/versions/:n/content", async ({ params }) => {
+      looks.push(String(params.n));
+      await wait;
+      states = ["not_found", "in_place"];
+      return new HttpResponse(null, { status });
+    }),
+  );
+  return looks;
+}
+
+test("6.6: a file changed at its place reads «Файл изменился», its quote stands for the page", async () => {
+  let go = () => {};
+  const wait = new Promise<void>((done) => {
+    go = done;
+  });
+  const looks = changedFile(404, wait);
+  await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
+  // while the service looks, neither the page nor a word about the file
+  await waitFor(() => expect(looks).toEqual(["1"]));
+  expect(screen.queryByText("Страница PDF")).toBeNull();
+  expect(screen.queryByText("Файл не найден")).toBeNull();
+  go();
+  const line = await screen.findByText("Файл изменился");
+  expect(line.closest(".status")).toHaveAttribute("data-tone", "wait");
+  expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
+  expect(screen.queryByText("Страница PDF")).toBeNull();
+  expect(screen.getByRole("button", { name: "Текст страницы" })).toBeInTheDocument();
+  // the file is here: nothing to search for, and the replaced bytes are not offered
+  expect(screen.queryByRole("button", { name: "Указать" })).toBeNull();
+  expect(screen.queryByText("Скачать")).toBeNull();
+});
+
+test("6.6: a file saved again with the same text shows its page", async () => {
+  changedFile(200);
+  await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
+  expect(await screen.findByText("Страница PDF")).toBeInTheDocument();
+  expect(screen.queryByText("Файл изменился")).toBeNull();
+});
+
+test("6.6: a cell of a changed table shows its quote, not «Превью нет»", async () => {
+  changedFile(404);
+  const cell = source({
+    object_name: "Наблюдения.xlsx",
+    selectors: [
+      { type: "sheet", value: "В-2" },
+      { type: "range", value: "B4" },
+    ] as unknown as Source["selectors"],
+  });
+  await renderWithApp(<SourcePanel sources={[cell]} active={0} onActive={() => {}} />);
+  expect(await screen.findByText("Файл изменился")).toBeInTheDocument();
+  expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
+  expect(screen.queryByText("Превью нет")).toBeNull();
 });

@@ -621,7 +621,8 @@
     },
     "check": {
       "unchecked": "Not checked",
-      "file_not_found": "File not found"
+      "file_not_found": "File not found",
+      "file_changed": "File changed"
     },
     "page_printed": "p. {{n}}",
     "page_file": "file page {{n}}",
