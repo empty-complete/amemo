@@ -833,14 +833,14 @@ def tag_renames(conn: psycopg.Connection, atoms: Sequence[uuid.UUID]) -> dict[uu
     """Tag renames recorded in the revisions of these records (amemo.tags writes one changeset per 200 records,
     check_report amem.tags/1): atom → [(recorded_at, from, to)] in order. One statement for all the records of
     a summary, not one per record; the renames of a cloud crystal arrive with its changesets."""
-    from ..authorship import TAG_REPORT
+    from ..authorship import renamed_sql
     out: dict[uuid.UUID, list[tuple]] = {}
     if not atoms:
         return out
     for atom, at, a, b in conn.execute(
             "SELECT r.atom_id, r.recorded_at, cs.check_report->>'from', cs.check_report->>'to' FROM atom_revision r "
             "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = ANY(%s::uuid[]) "
-            "AND cs.check_report->>'format' = %s ORDER BY r.atom_id, r.n", (list(atoms), TAG_REPORT)):
+            f"AND {renamed_sql('cs')} ORDER BY r.atom_id, r.n", (list(atoms),)):
         if a and b:
             out.setdefault(atom, []).append((at, a, b))
     return out

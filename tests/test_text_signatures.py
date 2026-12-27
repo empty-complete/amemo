@@ -195,6 +195,21 @@ def test_the_roles_of_a_unit_are_read_together_and_are_those_of_each_revision(si
     assert text_signatures.roles(a.conn, [gone]) == {gone: None} and text_signatures.role(a.conn, gone) is None
 
 
+def test_the_wire_ids_of_a_unit_are_read_together_and_are_those_of_each_record(signing):
+    from amemo import sync
+    from amemo.sync_ids import Ids
+    from sync_support import doc
+    a = signing["a"]
+    written = _published(a, doc("Пихта одна"), doc("Пихта две"))
+    refs = [uuid.UUID(r["record_id"]) for r in written["records"]] + [uuid.uuid4()]
+    remote = sync.get(a.conn, "team")
+    counted, single = _Counted(a.conn), Ids(a.conn, remote.id, remote.crystal)
+    together = Ids(counted, remote.id, remote.crystal)
+    together.prime(refs)
+    assert [together.record_wire(r) for r in refs] == [single.record_wire(r) for r in refs]
+    assert counted.n == 1
+
+
 def test_a_bad_signature_is_refused_and_the_text_is_written(signing, monkeypatch):
     from sync_support import doc
     two = signing
