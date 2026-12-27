@@ -404,11 +404,6 @@
   font-style: normal;
   cursor: pointer;
 }
-@media (prefers-reduced-motion: reduce) {
-  .versions * {
-    transition: none !important;
-  }
-}
 
 /* --- the send dialog (outside the team dialogs' chunk) --- */
 .modal.vsenddlg {
