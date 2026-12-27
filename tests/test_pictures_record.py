@@ -54,6 +54,12 @@ def put(kb, text: str, agent: str = BOT, record_id=None) -> records.Revision:
     return records.commit(kb, [Item("atom", note(text), record_id, status="needs_review")], agent=agent).revisions[0]
 
 
+def signed_by_the_person(kb, rev: records.Revision) -> None:
+    assert kb.execute("INSERT INTO revision_signature (revision, person, role, signed, sig, fits) "
+                      "SELECT %s, uid, 'author', 'text', 'sig'::bytea, true FROM person WHERE agent = %s",
+                      (rev.revision_id, PERSON)).rowcount == 1
+
+
 def test_an_address_typed_by_the_person_is_drawn_at_once_and_a_second_reading_asks_nobody(start, asked):
     client = start(person=True)
     ref = typed(client, f"![Берег]({MINE})")
@@ -91,10 +97,23 @@ def test_a_typed_text_is_drawn_before_it_is_saved_and_nothing_else_is(start, kb,
     assert look(client, far, typed=[far]) == ["ask"]                            # записи здесь нет
     assert asked == [new]
     # тот же текст со своей подписью автора: записан на другом компьютере
-    assert kb.execute("INSERT INTO revision_signature (revision, person, role, signed, sig, fits) "
-                      "SELECT %s, uid, 'author', 'text', 'sig'::bytea, true FROM person WHERE agent = %s",
-                      (rev.revision_id, PERSON)).rowcount == 1
+    signed_by_the_person(kb, rev)
     assert look(client, ASKED, ref=ref) == ["here"]
+
+
+def test_an_address_waits_when_the_version_before_it_did_not_come(start, kb, asked):
+    """Обмен приносит нынешнюю версию, подборка — показанную: своя подпись стоит под всей правкой, а адрес в ней мог
+    быть от программы, чьей версии здесь нет."""
+    client = start(person=True)
+    first = put(kb, "Причал стоит.", agent=PERSON)
+    rev = put(kb, f"![]({ASKED})", agent=PERSON, record_id=first.record_id)
+    signed_by_the_person(kb, rev)
+    for change, state in (("n = 3", "ask"), ("n = 2, parents = ARRAY[gen_random_uuid()]", "ask"),
+                          ("parents = NULL", "here")):
+        with kb.transaction():
+            kb.execute("SET LOCAL session_replication_role = replica")
+            kb.execute(f"UPDATE atom_revision SET {change} WHERE id = %s", (rev.revision_id,))
+        assert look(client, ASKED, ref=f"atm:{rev.record_id}") == [state], change
 
 
 def test_a_picture_that_did_not_open_is_asked_again_only_by_a_press(start, asked):

@@ -295,7 +295,7 @@ and goes from the service, so a firewall must let it through only if you want th
 | `/research` or `/literature_review` in the Catalyst chat → **Search** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the words in the field **Words sent to Europe PMC** |
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
-| **Show** in the place of a picture that an agent, another person or an import wrote by its address | the site of the picture | the whole address, as the row shows it |
+| **Show** in the place of a picture that an agent, another person or an import wrote by its address, or nobody here knows who | the site of the picture | the whole address, as the row shows it |
 
 A site gives a picture once: the copy stays here for everybody on this computer. Only `https`, port 443 and public
 addresses are asked, with no cookies and no page address; what comes must be PNG, JPEG, GIF or WebP up to 10 MB. For a
