@@ -10,6 +10,14 @@ test("страница записи берёт только parts.css, без т
   expect(here("parts.css")).not.toMatch(/--am-|amorph\.css/);
 });
 
+test("у текста записи нет рамки, а полоса и состояние не уводят себя из колонки страницы", () => {
+  const css = here("parts.css");
+  expect(css).not.toMatch(/\.tw-part\b/);
+  const rules = [...css.matchAll(/^\.tw-(?:band|parts) \{[^}]*\}/gm)].map((x) => x[0]);
+  expect(rules).toHaveLength(2);
+  for (const rule of rules) expect(rule).not.toMatch(/margin(?:-inline)?:/);
+});
+
 test("стили «Нового», формы и видов — в ленивых кусках", () => {
   for (const f of ["NewsPage.tsx", "DeviationForm.tsx", "KindsDialog.tsx"])
     expect(here(f)).toContain("team-work.css");

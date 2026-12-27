@@ -5628,7 +5628,7 @@ const scenes = {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.deviation)}`);
-    await page.locator(".tw-part").first().waitFor();
+    await page.locator(".prose > h2").nth(1).waitFor();
     await shot(page, "66-deviation-page");
   },
   async "67-superseded-chain"(page) {
@@ -5648,14 +5648,14 @@ const scenes = {
     await page.locator(".tw-state").waitFor();
     await shot(page, "68-question-closed");
   },
-  // the decision page: «Решение» and «Действует с» as signed parts (team-screens §2)
+  // the decision page: a text as every other one, its date among the properties
   async "68-decision-page"(page) {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.answer)}`);
-    await page.getByRole("region", { name: t("teamwork.parts.valid_from") }).waitFor();
+    await page.locator(".prose p").first().waitFor();
     await shot(page, "68-decision-page", {
-      parts: await page.locator(".tw-part__name").allTextContents(),
+      props: await page.locator(".props .k").allTextContents(),
     });
   },
   // an open question: «Ответить» with its two ways, and the picker of a decision

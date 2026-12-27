@@ -1,5 +1,5 @@
 // Отклонение (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): неполная форма не запоминается, пакет
-// полной формы, страница отклонения тремя частями, черновик модели, заменённая запись с цепочкой, вопрос.
+// полной формы, текст отклонения и решения без рамок, черновик модели, заменённая запись с цепочкой, вопрос.
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -10,6 +10,7 @@ import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { rememberCrystal } from "../crystals/choice";
 import { Properties } from "../record/Properties";
+import { RecordText } from "../record/RecordText";
 import { flushAll, UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
 import { deviationStartFrom } from "./handoff";
@@ -40,6 +41,8 @@ const link = (rel: string, direction: "in" | "out", ref: string, label: string, 
   agent: "person:boris",
   created_at: "2026-12-14T10:00:00Z",
 });
+
+const headings = (selector: string) => [...document.querySelectorAll(selector)].map((h) => h.textContent);
 
 test("форма: пока нет частей, «Запомнить» недоступна и под ней одна фраза, чего не хватает", async () => {
   const user = userEvent.setup();
@@ -103,7 +106,7 @@ test("название — первая фраза, длинная обреза�
   expect(firstSentence("слово ".repeat(30)).length).toBeLessThanOrEqual(81);
 });
 
-test("страница отклонения: «Было», «Не прошло», «Решили», «К чему относится» подписанными частями", async () => {
+test("отклонение: «Не прошло» и «Решили» — обычные заголовки текста, «Было» — строка свойств", async () => {
   server.use(
     http.get("/api/v1/records/:ref/links", () =>
       HttpResponse.json([link("supersedes", "out", "atm:o1", "Анкер М10", "decision")]),
@@ -117,17 +120,31 @@ test("страница отклонения: «Было», «Не прошло»
       description: { ru: "Поставили М12." },
     },
   });
-  await renderWithApp(<RecordParts view={v} />, "/");
-  const was = await screen.findByRole("region", { name: "Было" });
-  expect(await within(was).findByRole("link", { name: "Анкер М10" })).toBeInTheDocument();
-  expect(
-    await within(screen.getByRole("region", { name: "Не прошло" })).findByText("М10 не держит газобетон."),
-  ).toBeVisible();
-  expect(
-    await within(screen.getByRole("region", { name: "Решили" })).findByText("Поставили М12."),
-  ).toBeVisible();
-  expect(screen.getByRole("region", { name: "К чему относится" })).toHaveTextContent("Узел крепления фасада");
+  await renderWithApp(
+    <>
+      <Properties view={v} kindLabel="Отклонение" />
+      <RecordParts view={v} />
+      <RecordText payload={v.payload} />
+    </>,
+    "/",
+  );
+  const was = await screen.findByRole("link", { name: "Анкер М10" });
+  // the first of the rows
+  const props = screen.getByLabelText("Свойства");
+  expect(props.querySelector("dt")).toHaveTextContent("Было");
+  expect(props.querySelector("dd")).toContainElement(was);
+  expect(await screen.findByText("М10 не держит газобетон.")).toBeVisible();
+  expect(await screen.findByText("Поставили М12.")).toBeVisible();
+  expect(headings(".prose > h2")).toEqual(["Не прошло", "Решили"]);
   expect(screen.queryByText(/станет заменённой/)).not.toBeInTheDocument();
+});
+
+test("пустой текст отклонения не показан вместе со своим заголовком", async () => {
+  const texts = { body: { ru: " " }, description: { ru: "М12." } };
+  await renderWithApp(<RecordText payload={{ kind: "deviation", ...texts }} />, "/");
+  expect(await screen.findByText("М12.")).toBeVisible();
+  expect(headings("h2")).toEqual(["Решили"]);
+  expect(screen.queryByText("—")).toBeNull();
 });
 
 test("черновик модели: одна фраза, что исходная запись заменится после проверки человеком", async () => {
@@ -269,86 +286,34 @@ test("без разрешённой заметки «было» нельзя в�
   );
 });
 
-test("части решения и отклонения — Markdown: список и ссылки не теряются", async () => {
-  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
-  const v = view({
-    payload: {
-      kind: "decision",
-      label: { ru: "Крепление фасада" },
-      body: { ru: "Решили:\n\n- анкер М12\n- шаг 600 мм\n\nСм. [[Узел К-1]]." },
-    },
-  });
-  await renderWithApp(<RecordParts view={v} />, "/");
-  const part = await screen.findByRole("region", { name: "Решение" });
-  expect(await within(part).findAllByRole("listitem")).toHaveLength(2);
-  expect(within(part).getByRole("link", { name: "Узел К-1" })).toBeInTheDocument();
-  expect(part).not.toHaveTextContent("- анкер");
+test("решение — текст как у всех: Markdown без своего заголовка и рамки", async () => {
+  const p = {
+    kind: "decision",
+    label: { ru: "Крепление фасада" },
+    body: { ru: "Ставим анкер:\n\n- М12\n- шаг 600 мм\n\nСм. [[Узел К-1]]." },
+  };
+  await renderWithApp(<RecordText payload={p} />, "/");
+  expect(await screen.findAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByRole("link", { name: "Узел К-1" })).toBeInTheDocument();
+  expect(screen.queryByText("Решение")).toBeNull();
+  expect(screen.queryByRole("heading")).toBeNull();
 });
 
-test("страница решения: «Решение» и «Действует с» подписанными частями; без них — ничего", async () => {
-  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
-  const v = view({
-    payload: {
-      kind: "decision",
-      label: { ru: "Анкер М12" },
-      body: { ru: "Ставим анкер М12 с шагом 600 мм." },
-      valid_from: "2026-12-01",
-    },
-  });
-  const { unmount } = await renderWithApp(<RecordParts view={v} />, "/");
-  expect(
-    await within(await screen.findByRole("region", { name: "Решение" })).findByText(
-      "Ставим анкер М12 с шагом 600 мм.",
-    ),
-  ).toBeVisible();
-  const since = screen.getByRole("region", { name: "Действует с" });
-  expect(within(since).getByText(/2026|декабр/)).toHaveAttribute("datetime", "2026-12-01");
-  unmount();
-  const empty = view({ payload: { kind: "decision", label: { ru: "Пустое решение" } } });
-  const { container } = await renderWithApp(<RecordParts view={empty} />, "/");
-  expect(container.querySelector(".tw-parts")).toBeNull();
-});
-
-test("the start date of a decision: a row in the review queue, a part on the record page, never twice", async () => {
-  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+test("с какого дня действует решение, говорит строка свойств", async () => {
   const since = view({ payload: { kind: "decision", label: { ru: "Анкер М12" }, valid_from: "2026-12-01" } });
-  // the review queue renders Properties without RecordParts: the date stays in the «Действует» row
-  const review = await renderWithApp(<Properties view={since} kindLabel="Решение" />, "/");
-  expect(await screen.findByText("Действует")).toBeInTheDocument();
-  review.unmount();
-  // the record page: the part «Действует с» and no row
-  const page = await renderWithApp(
+  await renderWithApp(
     <>
-      <Properties view={since} kindLabel="Решение" partsShown />
+      <Properties view={since} kindLabel="Решение" />
       <RecordParts view={since} />
     </>,
     "/",
   );
-  expect(await screen.findByRole("region", { name: "Действует с" })).toBeInTheDocument();
-  expect(screen.queryByText("Действует")).toBeNull();
-  page.unmount();
-  // with an end date the row shows the range and the part is not shown
-  const range = view({
-    payload: {
-      kind: "decision",
-      label: { ru: "Анкер М12" },
-      valid_from: "2026-12-01",
-      valid_to: "2027-03-01",
-    },
-  });
-  await renderWithApp(
-    <>
-      <Properties view={range} kindLabel="Решение" partsShown />
-      <RecordParts view={range} />
-    </>,
-    "/",
-  );
-  expect(await screen.findByText("Действует")).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Действует с" })).toBeNull();
+  const row = (await screen.findByText("Действует")).closest(".prop");
+  expect(row).toHaveTextContent(/2026/);
+  expect(screen.queryByText("Действует с")).toBeNull();
 });
 
 test("выделенное в «Не прошло» и «Решили» называет своё поле записи", async () => {
-  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
   const v = view({
     payload: {
       kind: "deviation",
@@ -357,7 +322,7 @@ test("выделенное в «Не прошло» и «Решили» назы
     },
   });
   const capture = vi.fn();
-  await renderWithApp(<RecordParts view={v} onSelection={capture} />, "/");
+  await renderWithApp(<RecordText payload={v.payload} onSelection={capture} />, "/");
   const selection = document.getSelection();
   if (!selection) throw new Error("Missing document selection");
   const select = async (text: string) => {

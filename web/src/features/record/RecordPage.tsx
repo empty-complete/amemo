@@ -47,7 +47,7 @@ import { PublishDialog } from "../team/lazy";
 import { useRecordTeam } from "../team/RecordSync";
 import { publishTargets, writeGate } from "../team/state";
 import { mayDeviate, useKindsOf } from "../team-work/allowed";
-import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
+import { RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
 import { readRecord } from "../write/afterOwnSaves";
@@ -68,7 +68,7 @@ import { namesThing } from "../write/SameNameHint";
 import { landing, landSaves, usePending } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
 import { arriveOwn, takeOwn } from "./arrival";
-import { Body, type WikiTarget } from "./Body";
+import type { WikiTarget } from "./Body";
 import { type Content, RecordContent } from "./Content";
 import { type DerivedDialog, DerivedWidget } from "./Derived";
 import { DistinctMarks } from "./DistinctMarks";
@@ -77,6 +77,7 @@ import { KindWidget } from "./Kind";
 import { MergedBar } from "./MergedBar";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
+import { RecordText } from "./RecordText";
 import { SidePanel } from "./SidePanel";
 import { TitleProposal } from "./TitleProposal";
 import { versionsTip } from "./versionsTip";
@@ -1151,12 +1152,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               <AgentView view={view} />
             ) : (
               <>
-                <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} partsShown />
+                <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} />
                 {main && kind === "parameter" && <p className="bigvalue">{valueLine(main, lang)}</p>}
                 <RecordContent content={p.content as Content | undefined} />
-                <RecordParts view={view} target={target} onSelection={onBodySelection} />
-                {PARTED.has(kind) && (kind === "deviation" || body) ? null : body ? (
-                  <Body text={body} target={target} onSelection={onBodySelection} />
+                <RecordParts view={view} />
+                {body ? (
+                  <RecordText payload={p} target={target} onSelection={onBodySelection} />
                 ) : (
                   !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>
                 )}

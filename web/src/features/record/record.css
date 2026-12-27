@@ -24,6 +24,12 @@
   max-width: 760px;
   margin-inline: auto;
 }
+/* the page of a record is one column, as wide as its text is read. The rule is stronger than the margins of the parts:
+   a «margin: 12px 0» of a part would take it out of the column to the left edge of the page */
+.recpage > .note > * {
+  max-width: 680px;
+  margin-inline: auto;
+}
 .note__bar {
   display: flex;
   align-items: center;
@@ -56,8 +62,8 @@
     flex-basis: auto;
   }
 }
-/* a band over the record (replaced, answered) keeps air above the title */
-.tw-band + .title {
+/* a band over the record (replaced, answered) keeps air above the title, one over the text above the text */
+.tw-band + :is(.title, .prose) {
   margin-top: var(--s-md);
 }
 .crumbs a {
