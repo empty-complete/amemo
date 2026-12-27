@@ -14142,7 +14142,7 @@ export interface operations {
                     tag?: string;
                     /** @description Labels of cards (citation keys) */
                     keys?: string[];
-                    /** @description «Из текста»: the text of an article; its labels [@key] and \cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing */
+                    /** @description «Вставить текст статьи»: the text of an article; its labels [@key] and \cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing */
                     text?: string;
                     /**
                      * @description true — every card of «Документы» («Список» under «Ещё»)

@@ -1,4 +1,4 @@
-// «Из текста», «Латиницей» and «Для LaTeX» against the real service (literature 8.3–8.6, lit-24): a pasted article
+// A pasted article, «Латиницей» and «Для LaTeX» against the real service (literature 8.3–8.6, lit-24): the article
 // gives the list of its labels; a Russian card goes into Latin script; the LaTeX block reaches the clipboard.
 import { expect, test } from "@playwright/test";
 import { tick } from "../check";
@@ -66,13 +66,18 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toMatch(/^\[1\] А\.Н\. Колмогоров/);
 
+  // the other deeds are in ⋯
+  const more = async (deed: string) => {
+    await dialog.getByRole("button", { name: "Ещё", exact: true }).click();
+    await page.getByRole("menuitem", { name: deed }).click();
+  };
   const saved = page.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await more("Сохранить файл");
   expect((await saved).suggestedFilename()).toBe("references.txt");
 
-  await dialog.getByRole("button", { name: "Из текста" }).click();
+  await more("Вставить текст статьи");
   await dialog
-    .getByRole("textbox", { name: "Из текста" })
+    .getByRole("textbox", { name: "Вставить текст статьи" })
     .fill(`As shown [@${key}] and @ann, \\cite{nobody${n}}.`);
   await expect(dialog.getByText(`@nobody${n}`)).toBeVisible();
 
@@ -80,9 +85,11 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   await expect(dialog.getByText(/Kolmogorov, Lokalnaya struktura turbulentnosti/)).toBeVisible();
   await expect(dialog.getByText("транслит.")).toBeVisible();
 
-  await dialog.getByRole("button", { name: "Для LaTeX" }).click();
+  await more("Для LaTeX");
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain(`\\bibitem{${key}} A.N. Kolmogorov`);
   const block = await page.evaluate(() => navigator.clipboard.readText());
-  expect(block).toContain(`\\bibitem{${key}} A.N. Kolmogorov`);
   expect(block).not.toContain("[1]");
   expect(block).not.toContain("транслит.");
 

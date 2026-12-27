@@ -254,7 +254,7 @@ paths:
                 folder: { type: string, description: "A folder: its records and those of the folders below" }
                 tag: { type: string, description: "A tag: the records that carry it" }
                 keys: { type: array, items: { type: string }, maxItems: 20000, description: "Labels of cards (citation keys)" }
-                text: { type: string, maxLength: 2000000, description: "«Из текста»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
+                text: { type: string, maxLength: 2000000, description: "«Вставить текст статьи»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
                 all: { type: boolean, const: true, description: "true — every card of «Документы» («Список» under «Ещё»)" }
                 latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
                 style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }

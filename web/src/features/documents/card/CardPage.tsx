@@ -5,7 +5,7 @@
 // to undo: it goes first, and the card goes over it. «Верно» is POST /documents/status: a status, no revision.
 // An old record of kind document without bib opens with its title from label; its first save makes it a card.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
@@ -17,6 +17,7 @@ import { pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
 import { same } from "../../live/fields";
 import { MergedBar } from "../../record/MergedBar";
+import { recordPath } from "../../record/ref";
 import { fileType } from "../../source/SourcePanel";
 import { useRemoteOf } from "../../team/state";
 import { afterOwnSaves } from "../../write/afterOwnSaves";
@@ -124,8 +125,16 @@ export default function CardPage({
       ) as components["schemas"]["DocumentCard"],
   });
   const { remote } = useRemoteOf(view.crystal?.id);
-  const [editing, setEditing] = useState(false);
+  // the list of references leads here to a field that is empty: the form is open at once
+  const { field } = useSearch({ strict: false });
+  const [editing, setEditing] = useState(!!field);
   useEffect(() => onEditing?.(editing), [editing, onEditing]);
+  const navigate = useNavigate();
+  const closeForm = () => {
+    setEditing(false);
+    // the address asks for the form no more: a reload shows the card
+    if (field) void navigate({ ...recordPath(view.ref), replace: true, resetScroll: false });
+  };
 
   const refresh = () => {
     for (const key of [
@@ -164,7 +173,7 @@ export default function CardPage({
       return result;
     },
     onSuccess: () => {
-      setEditing(false);
+      closeForm();
       refresh();
     },
     // a refusal (the card got a revision meanwhile): the record is read again, the form stays open with the text
@@ -278,8 +287,9 @@ export default function CardPage({
         editing={editing}
         busy={save.isPending}
         cloud={info.cloud}
+        focus={field}
         onSave={(next, latin) => save.mutate({ bib: next, en: latin })}
-        onCancel={() => setEditing(false)}
+        onCancel={closeForm}
       />
       {isCard && <Proposals card={id} code={info.type} onChanged={refresh} />}
       {files.length ? (

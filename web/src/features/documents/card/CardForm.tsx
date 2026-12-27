@@ -4,7 +4,7 @@
 // turns the values into fields. Only the fields the person changed leave the form: an untouched value goes back as it
 // came (a number stays a number, a date keeps its parts), and the service writes their origin (bib_by) and the title.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Fold } from "../../../ui/Fold";
 import { Select } from "../../../ui/Select";
@@ -52,6 +52,7 @@ export function CardForm({
   editing,
   busy,
   cloud = false,
+  focus,
   onSave,
   onCancel,
 }: {
@@ -63,6 +64,8 @@ export function CardForm({
   busy?: boolean;
   /** A card of a cloud crystal: a field that never leaves this computer is not offered (design 10.3). */
   cloud?: boolean;
+  /** The field the person came to fill: the cursor is in it. */
+  focus?: string;
   onSave?: (bib: Bib, en: Bib) => void;
   onCancel?: () => void;
 }) {
@@ -79,6 +82,9 @@ export function CardForm({
   const { first, more: rest } = fieldsOf(bib, code, types);
   const name = (field: string) => t(`docs.field.${fieldKey(field, code)}`, { defaultValue: field });
   const known = types.some((x) => x.code === code);
+  useEffect(() => {
+    if (editing && focus) document.getElementById(`card-field-${focus}`)?.focus();
+  }, [editing, focus]);
 
   /** The body to save: the chosen type and only the fields the person touched. */
   const result = (): Bib => {

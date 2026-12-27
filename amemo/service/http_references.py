@@ -1,7 +1,7 @@
 """HTTP списка литературы (литература 8.4, lit-23b).
 
 POST /references/list — список из выбранных записей (refs), папки (folder), тега (tag), меток (keys) или текста
-статьи (text, «Из текста») или всех карточек (all: true, «Список» в «Ещё»): style, order (cited, alpha), language
+статьи (text) или всех карточек (all: true, «Список» в «Ещё»): style, order (cited, alpha), language
 (en, ru), latin («Латиницей»). Ответ — строки с текстом, HTML, LaTeX и пометками, весь список текстом и HTML и блок
 thebibliography (latex). refs и keys — не больше reference_list.MAX_ASKED (413 too_large); папка и тег идут целиком.
 Карточек больше reference_list.SYNC_MAX — 202 с работой {job}: её счёт и готовый список отдаёт
@@ -55,7 +55,7 @@ def run(conn, body: dict, *, use: bool = True, state=None) -> dict:
                                state=state, **source)
 
 
-TEXT_MAX = 2_000_000            # знаков статьи для «Из текста»
+TEXT_MAX = 2_000_000            # знаков вставленной статьи
 
 
 def _refusing(fn):

@@ -355,3 +355,45 @@ test("a refused save of the note stops the card: its form stays, the refused tex
   expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Отчёт за год");
   expect(screen.getByText(REASON)).toBeVisible();
 });
+
+test("a list of references leads to the year a card lacks: the form is open, the cursor in it", async () => {
+  const bib = { type: "report", title: "Отчёт" };
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        ref: B,
+        sources: [],
+        payload: { kind: "document", label: { ru: "Отчёт" }, bib },
+      }),
+    ),
+    http.get(`/api/v1/documents/${B.slice(4)}`, () =>
+      HttpResponse.json({
+        id: B.slice(4),
+        card: B.slice(4),
+        revision: "0193b7c2-5e1a-7d40-9f2e-0000000000b2",
+        label: "Отчёт",
+        type: "report",
+        status: "draft",
+        bib,
+        bib_en: null,
+        bib_by: {},
+        records: 0,
+        proposals: 0,
+        files: [],
+        zotero: null,
+        unread: false,
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(
+    <RecordPage recordRef={B} view="human" />,
+    `/atom/${B}?field=issued`,
+  );
+  expect(await screen.findByLabelText(ru.docs.field.issued)).toHaveFocus();
+  // a closed form is not asked for any more: a reload shows the card
+  await user.click(screen.getByRole("button", { name: ru.docs.card.do.cancel }));
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
+  expect(screen.queryByLabelText(ru.docs.field.issued)).toBeNull();
+});

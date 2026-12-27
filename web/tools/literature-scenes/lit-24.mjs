@@ -1,5 +1,6 @@
-// lit-24. The window «Список» with «Латиницей» on: a Russian card in Latin script, marked «транслит.», and the text
-// field «Из текста» open. The lines are fixed here, as in lit-23b: the shot is of the window.
+// lit-24. The window «Список» with «Латиницей» on: a Russian card in Latin script, marked «транслит.», and the field
+// «Вставить текст статьи» open; then what ⋯ keeps beside the one button. The lines are fixed here, as in lit-23b: the
+// shot is of the window.
 const LINES = [
   {
     text: "[1] A.N. Kolmogorov, Lokalnaya struktura turbulentnosti v neszhimaemoy vyazkoy zhidkosti, Doklady Akademii nauk SSSR 30 (1941) 299–303. (In Russ.)",
@@ -53,7 +54,13 @@ export default ({ t, open, shot }) => ({
       .getByRole("checkbox", { name: t("refs.latin") })
       .locator("xpath=ancestor::label[1]")
       .click();
-    await dialog.getByRole("button", { name: t("refs.do.from_text") }).click();
+    const more = dialog.getByRole("button", { name: t("record.more"), exact: true });
+    await more.click();
+    await page.getByRole("menuitem", { name: t("refs.do.from_text") }).waitFor();
+    await shot(page, "lit24-more", { deeds: await page.getByRole("menuitem").count() });
+    await page.getByRole("menuitem", { name: t("refs.do.from_text") }).click();
+    await dialog.getByRole("textbox", { name: t("refs.do.from_text") }).waitFor();
+    await page.getByRole("menu").waitFor({ state: "detached" });
     await shot(page, "lit24-latin", { marks: await dialog.locator(".refs__mark").count() });
   },
 });
