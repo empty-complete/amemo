@@ -109,8 +109,11 @@ describe("TogetherBar", () => {
   });
 
   it("in the room: who edits, by name; offline: the text is safe; places left out", async () => {
-    await renderWithApp(<TogetherBar together={together({ shared: room({}) })} />);
+    const { unmount } = await renderWithApp(<TogetherBar together={together({ shared: room({}) })} />);
     expect(await screen.findByText("Борис правит")).toBeTruthy();
+    // the face has the colour of that person's cursor
+    expect(screen.getByText("Б")).toHaveStyle({ backgroundColor: "#c2410c" });
+    unmount();
     const people = [
       { uid: "a", name: "Анна", n: 1, color: 0 },
       { uid: "b", name: "Борис", n: 2, color: 1 },
@@ -118,8 +121,11 @@ describe("TogetherBar", () => {
     ];
     await renderWithApp(<TogetherBar together={together({ shared: room({ people }) })} />);
     expect(await screen.findByText("Борис, Кто-то правят")).toBeTruthy();
-    await renderWithApp(<TogetherBar together={together({ shared: room({ state: "offline" }) })} />);
+    const offline = await renderWithApp(
+      <TogetherBar together={together({ shared: room({ state: "offline" }) })} />,
+    );
     expect(await screen.findByText("Нет связи, текст у вас")).toBeTruthy();
+    expect(offline.container.querySelector(".face")).toBeNull(); // the line names nobody
     await renderWithApp(
       <TogetherBar together={together({ shared: room({ left: [{ field: "label" }] }) })} />,
     );

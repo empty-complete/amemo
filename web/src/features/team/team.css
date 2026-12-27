@@ -134,6 +134,25 @@
     display: none;
   }
 }
+.together__who {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* white is read on each of the eight colours of a room (cursors.ts), 4.7:1 or more, in both themes */
+.face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: var(--t-meta);
+  font-weight: 600;
+}
 /* «Не вошло: 2» · «Показать» stand in that row; the opened list takes the next one */
 .together-left {
   display: contents;
