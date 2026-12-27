@@ -2095,7 +2095,7 @@ paths:
     put:
       tags: [session]
       operationId: keepCardDraft
-      summary: "The draft of the own card {about, where, was}: nothing is signed or sent. Only the person of the app; off on a team server"
+      summary: "The draft of the own card {about, site, link, where, was}: nothing is signed or sent; a field that is not in the body stays. Only the person of the app; off on a team server"
       requestBody:
         required: true
         content:
@@ -2104,6 +2104,8 @@ paths:
               type: object
               properties:
                 about: { type: string }
+                site: { type: string }
+                link: { type: string }
                 where: { type: array, items: { type: string, format: uuid } }
                 was: { type: array, items: { type: string }, maxItems: 3 }
       responses:
@@ -9700,6 +9702,8 @@ components:
       type: object
       properties:
         about: { type: string }
+        site: { type: string, description: "Not there — the one of the card stays" }
+        link: { type: string, description: "Not there — the one of the card stays" }
         where: { type: array, items: { type: string } }
         was: { type: array, items: { type: string } }
 
@@ -9717,6 +9721,8 @@ components:
               properties:
                 name: { type: [string, "null"] }
                 about: { type: [string, "null"] }
+                site: { type: [string, "null"] }
+                link: { type: [string, "null"] }
                 at: { type: [string, "null"], format: date }
                 gone: { type: boolean }
         crystals:
@@ -9845,7 +9851,7 @@ components:
                     name: { type: [string, "null"] }
                     num: { type: [integer, "null"] }
                     crystal: { type: [string, "null"] }
-                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)" }
+                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)" }
                     since: { type: [string, "null"], format: date }
             same_id:
               description: "Only to an administrator of the crystal: another member of it holds the same id («Same id: Anna (2)»); otherwise null"
@@ -9871,8 +9877,11 @@ components:
                 - type: object
                   required: [name, about, at, gone]
                   properties:
+                    id: { type: string, description: "The id whose key signed this card" }
                     name: { type: [string, "null"] }
                     about: { type: [string, "null"] }
+                    site: { type: [string, "null"] }
+                    link: { type: [string, "null"] }
                     at: { type: [string, "null"], format: date }
                     gone: { type: boolean }
                     by: { type: [string, "null"], description: "The crystal that named the id of this card («по словам: …»)" }
@@ -9883,8 +9892,11 @@ components:
                         type: object
                         required: [name, about, at, gone, by]
                         properties:
+                          id: { type: string }
                           name: { type: [string, "null"] }
                           about: { type: [string, "null"] }
+                          site: { type: [string, "null"] }
+                          link: { type: [string, "null"] }
                           at: { type: [string, "null"], format: date }
                           gone: { type: boolean }
                           by: { type: [string, "null"] }
@@ -9911,6 +9923,8 @@ components:
                           properties:
                             name: { type: [string, "null"] }
                             about: { type: [string, "null"] }
+                            site: { type: [string, "null"] }
+                            link: { type: [string, "null"] }
                             at: { type: string, format: date }
                     denied: { type: [string, "null"], format: date }
                     writes: { type: [string, "null"], format: date }

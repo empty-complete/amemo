@@ -710,21 +710,24 @@ def _known(conn, kid: str) -> bool:
 
 def _keep_losing_text(conn, kid: str, env: dict, fields: dict) -> None:
     """Два своих компьютера изменили визитку без связи: побеждает одна и та же везде, проигравший текст — черновик
-    там, где он написан."""
+    там, где он написан. Так же «Сайт» и «Ссылка», которых нет в версии компьютера с amemo 0.1.0a19: она их не знает."""
     if kid != people._own_id(conn):
         return
     row = conn.execute("SELECT n, signed, about FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone",
                        (kid,)).fetchone()
-    if row is None or row[2] in (None, fields["about"]) or not people.newer(fields["n"], env["signed"], row[0],
-                                                                             row[1]):
+    if row is None or not people.newer(fields["n"], env["signed"], row[0], row[1]):
+        return
+    text = {"about": row[2], **people.more(row[1])}
+    if all(value in (None, fields[field]) for field, value in text.items()):
         return
     uid = conn.execute("SELECT person FROM person_key WHERE id = %s AND state = 'own'", (kid,)).fetchone()
     if uid is None:
         return
     draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (str(uid[0]),)).fetchone() or (None,))[0]
     conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (str(uid[0]),))
-    conn.execute("UPDATE people_note SET draft = %s WHERE who = %s",
-                 (Jsonb({**(draft or {}), "about": row[2]}), str(uid[0])))
+    # пустое поле проигравшей текста не стирает: в черновике — его, а чего в нём нет, — победившее
+    kept = {field: value or fields[field] or "" for field, value in text.items()}
+    conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb({**(draft or {}), **kept}), str(uid[0])))
 
 
 def _own_seen(conn, remote) -> None:

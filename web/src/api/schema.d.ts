@@ -2227,7 +2227,7 @@ export interface paths {
         };
         /** The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server */
         get: operations["getOwnCard"];
-        /** The draft of the own card {about, where, was}: nothing is signed or sent. Only the person of the app; off on a team server */
+        /** The draft of the own card {about, site, link, where, was}: nothing is signed or sent; a field that is not in the body stays. Only the person of the app; off on a team server */
         put: operations["keepCardDraft"];
         post?: never;
         delete?: never;
@@ -9294,6 +9294,10 @@ export interface components {
         };
         CardDraft: {
             about?: string;
+            /** @description Not there — the one of the card stays */
+            site?: string;
+            /** @description Not there — the one of the card stays */
+            link?: string;
             where?: string[];
             was?: string[];
         };
@@ -9303,6 +9307,8 @@ export interface components {
             card: null | {
                 name: string | null;
                 about: string | null;
+                site?: string | null;
+                link?: string | null;
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
@@ -9418,7 +9424,7 @@ export interface components {
                 num: number | null;
                 crystal: string | null;
                 /**
-                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)
+                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)
                  * @enum {string}
                  */
                 why: "name" | "address";
@@ -9441,8 +9447,12 @@ export interface components {
             } | null;
             /** @description The business card of this person held here (net-12); gone — revoked: «Card not shown» */
             card: null | {
+                /** @description The id whose key signed this card */
+                id?: string;
                 name: string | null;
                 about: string | null;
+                site?: string | null;
+                link?: string | null;
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
@@ -9450,8 +9460,11 @@ export interface components {
                 by?: string | null;
                 /** @description signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date */
                 others?: {
+                    id?: string;
                     name: string | null;
                     about: string | null;
+                    site?: string | null;
+                    link?: string | null;
                     /** Format: date */
                     at: string | null;
                     gone: boolean;
@@ -9473,6 +9486,8 @@ export interface components {
                 before: null | {
                     name: string | null;
                     about: string | null;
+                    site?: string | null;
+                    link?: string | null;
                     /** Format: date */
                     at: string;
                 };
@@ -16992,6 +17007,8 @@ export interface operations {
             content: {
                 "application/json": {
                     about?: string;
+                    site?: string;
+                    link?: string;
                     where?: string[];
                     was?: string[];
                 };
