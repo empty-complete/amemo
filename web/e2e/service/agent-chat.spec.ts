@@ -28,8 +28,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const saved = await (await added).json();
   const ref = saved.records[0].ref;
   const bar = page.locator(".keeper-status");
-  await expect(bar).toContainText("не подключён");
-  await expect(bar.getByRole("button", { name: /^Каталист: .+ не подключён/ })).toBeVisible();
+  await expect(bar).toContainText("Не подключён");
+  await expect(bar.getByRole("button", { name: /^Каталист: Не подключён/ })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Разделы" })
     .getByRole("button", { name: "Каталист", exact: true })

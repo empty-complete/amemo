@@ -45,6 +45,30 @@ test("a card joined into another leads to the card that stays, with no error", a
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+test("the open card stays when the spare card of a file joins it and leaves its name", async () => {
+  let aliases: string[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        ref: B,
+        sources: [],
+        payload: { kind: "document", label: { ru: "Отчёт" }, bib: { type: "report", title: "Отчёт" }, aliases },
+      }),
+    ),
+    http.get(`/api/v1/documents/${B.slice(4)}`, () =>
+      HttpResponse.json({ code: "not_found", title: "no such document" }, { status: 404 }),
+    ),
+  );
+  const { client } = await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  const title = await screen.findByRole("heading", { level: 1, name: "Отчёт" });
+  aliases = ["Скан отчёта"];
+  await client.invalidateQueries();
+  await waitFor(() => expect(JSON.stringify(client.getQueriesData({}))).toContain("Скан отчёта"));
+  // the same screen, not another one: what it answered to a press is still there
+  expect(title).toBeInTheDocument();
+});
+
 const FILE = "0193b7c2-5e1a-7d40-9f2e-0000000000f9";
 
 /** A card read from Zotero by «Прочитать» only: no file of its own yet, a highlight that came with the reading. */

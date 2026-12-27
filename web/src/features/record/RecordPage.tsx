@@ -138,11 +138,13 @@ async function within<T, L>(work: Promise<T>, ms: number, late: L): Promise<T | 
 const gone = (e: unknown) => e instanceof ApiError && [403, 404, 410].includes(e.status);
 
 /** A record of kind document opens as the card screen alone only when that screen shows all of it: a text, a quote, a
- * tag or another part a person wrote keeps the note, and the card is drawn inside it (lit-18, «Не сломать»). */
-function cardOnly(view: View): boolean {
+ * tag or another part a person wrote keeps the note, and the card is drawn inside it (lit-18, «Не сломать»). `open` —
+ * that screen is open now: «Ещё файл» on it joins the spare card of the file, whose name becomes another name of this
+ * record, and the answer of the press must not go away with the screen. */
+function cardOnly(view: View, open: boolean): boolean {
   const p = view.payload as Record<string, unknown>;
   if (p.kind !== "document") return false;
-  if (OWN_PARTS.some((k) => filled(p[k]))) return false;
+  if (OWN_PARTS.some((k) => !(open && k === "aliases") && filled(p[k]))) return false;
   return !view.sources.some((s) => s.quote) && !view.attachments?.length;
 }
 
@@ -1264,6 +1266,7 @@ export function RecordPage({
   const session = useQuery(q.session());
   // the lone card screen stays while its form is open, whatever the record gets meanwhile (cards-zotero-0)
   const [cardEditing, setCardEditing] = useState<string | null>(null);
+  const [cardOpen, setCardOpen] = useState<string | null>(null);
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
@@ -1284,11 +1287,14 @@ export function RecordPage({
     );
   }
   // the addresses of cards are the person's own: a server page and a shared service show the record as a note
-  if (view === "human" && (cardOnly(record) || cardEditing === record.ref) && ownService(session.data))
+  const alone = cardOnly(record, cardOpen === record.ref) || cardEditing === record.ref;
+  if (view === "human" && alone && ownService(session.data)) {
+    if (cardOpen !== record.ref) setCardOpen(record.ref);
     return (
       <Suspense fallback={<RegionState state="loading" />}>
         <CardPage key={record.ref} view={record} onEditing={(on) => setCardEditing(on ? record.ref : null)} />
       </Suspense>
     );
+  }
   return <Note key={record.ref} view={record} mode={view} />;
 }
