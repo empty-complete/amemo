@@ -68,8 +68,11 @@
   gap: var(--s-xs);
   padding-block-end: var(--s-xs);
 }
-/* Without the scene, the meter and Cancel fit between the controls on a personal note. */
-.field-row:not(:has(.crystal-target)) .dictation[data-busy] .dictation__status {
+/* Without the scene, the meter and Cancel take the place of the crystal's name: no button of the row moves. */
+.field-row:has(.dictation[data-busy]) .crystal-target {
+  visibility: hidden;
+}
+.field-row .dictation[data-busy] .dictation__status {
   grid-area: 2 / 2;
   min-width: 0;
   flex-wrap: nowrap;

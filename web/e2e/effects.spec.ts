@@ -136,10 +136,35 @@ test("Esc stops dictation from the scene", async ({ page }) => {
 
 test("«Выключены» leaves only the static forms", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("amemo.effects", "off"));
+  // a second own crystal: its name stands in the row, where the words of dictation go
+  await page.addInitScript(() => {
+    const before = window.fetch;
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await before(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (!url.pathname.endsWith("/api/v1/crystals") || !answer.ok) return answer;
+      const body = await answer.json();
+      const second = {
+        ...body.crystals[0],
+        id: "00000000-0000-4000-8000-0000000000c2",
+        name: "Стройка",
+        purpose: null,
+      };
+      return new Response(JSON.stringify({ ...body, crystals: [...body.crystals, second] }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+  });
   await page.goto("./");
+  const card = page.locator(".thought-composer");
+  await expect(card.locator(".crystal-target")).toBeVisible();
+  const before = await card.boundingBox();
   await page.getByRole("button", { name: "Сказать" }).click();
   await expect(page.locator(".fx-voice")).toHaveAttribute("data-fx", "meter");
   await expect(page.locator(".fx-scene")).toHaveCount(0);
+  // nothing in the row changes its place
+  await expect(card.locator(".crystal-target")).toBeHidden();
+  expect((await card.boundingBox())?.height).toBe(before?.height);
   await page.getByRole("button", { name: "Закончить" }).click();
   await page.locator(".thought-composer .field-row__send").click();
   await expect(page.locator(".capture-receipt")).toBeVisible();
