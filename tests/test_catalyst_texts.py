@@ -23,7 +23,7 @@ REACHED = ("agents/memory.py",)
 APP_TEXTS = ("http_add.py", "http_cards.py", "http_card_files.py", "document_list.py", "cards_fill.py",
              "card_proposals.py", "http_copies.py", "http_held.py", "http_lookup.py", "http_page_text.py",
              "http_requests.py", "http_zotero.py", "http_fill.py", "document_tool.py", "file_requests.py",
-             "autobackup.py")
+             "autobackup.py", "first_restore.py")
 CODE = re.compile(r"[a-z]+(?:_[a-z]+)*")
 
 
@@ -57,7 +57,7 @@ def server_codes():
             name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
             if name == "Refused" and node.args and path.name not in APP_TEXTS:
                 codes |= set(_strings(node.args[0], names))
-            if scoped:
+            if scoped and name != "NeedError":               # «Каталист сделал» speaks by error.code of the app
                 for keyword in node.keywords:
                     if keyword.arg == "code":
                         codes |= {c for c in _strings(keyword.value, names) if "_" in c}

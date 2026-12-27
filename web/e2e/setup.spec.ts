@@ -17,7 +17,8 @@ async function open(page: Page, query: string, theme: "light" | "dark") {
 }
 
 async function axe(page: Page) {
-  const result = await new AxeBuilder({ page }).analyze();
+  // the announcer of React Aria keeps «busy» of a button for 7 s and names it by an element that is gone by then
+  const result = await new AxeBuilder({ page }).exclude("[data-live-announcer]").analyze();
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 

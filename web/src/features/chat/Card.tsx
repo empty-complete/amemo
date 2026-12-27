@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Fold } from "../../ui/Fold";
 import "../keeper/catalyst-ui.css";
 import "./dialogue-i18n/CatalystTexts";
+import "./i18n/load";
 import "./card.css";
 
 export function Card({

@@ -544,9 +544,10 @@ def test_the_server_and_the_client_share_one_revision_limit(kb):
 # (подборки, обновление прежних объектов, разбиение, обогащение — все с готовыми Item) — тем же вызовом records.commit
 # с их агентами в test_records_commit_refuses_a_revision_past_the_limit_for_every_caller. sync_docs пишет через
 # records.commit только связи. Применение порции участником (sync) проверяет номер до вставки. cards.publish_copy
-# (литература 10.8) пишет только новую запись — копию карточки с первой ревизией.
+# (литература 10.8) пишет только новую запись — копию карточки с первой ревизией. needs («Вернуть» ответа) отдаёт
+# готовый Item с прежним текстом — тот же вызов.
 WRITE_PATHS = {"check/__init__.py", "review.py", "bundle.py", "legacy_entities.py", "derived.py", "enrichment.py",
-               "sync_docs.py", "cards.py"}
+               "sync_docs.py", "cards.py", "needs.py"}
 
 
 def test_the_list_of_revision_write_paths_is_complete():

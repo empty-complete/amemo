@@ -561,14 +561,17 @@ def test_a_new_computer_begins_with_the_backup(run, tmp_path, docs, monkeypatch)
     chosen = tmp_path / "Бэкапы amemo"
     chosen.mkdir()
 
+    def config(name: str) -> Path:                           # своя папка: бэкап рядом с настройками amemo не встаёт
+        return tmp_path / f"{name}-settings" / "amemo.toml"
+
     def setup(name: str, user: str, *more: str) -> tuple:
         code, out, err = run("setup", "--pg-bin", SERVER_BIN, "--data", str(tmp_path / name), "--progress", "--json",
-                             *more, extra={"AMEMO_CONFIG": str(tmp_path / f"{name}.toml"), "LOGNAME": user})
+                             *more, extra={"AMEMO_CONFIG": str(config(name)), "LOGNAME": user})
         said = [json.loads(line) for line in err.splitlines() if line.startswith('{"stage": "restore"')]
         return code, json.loads(out) if out.strip() else {}, [(s["state"], s.get("message")) for s in said]
 
     def loaded(name: str, user: str) -> settings.Settings:
-        return settings.load({"AMEMO_CONFIG": str(tmp_path / f"{name}.toml"), "HOME": str(tmp_path), "LOGNAME": user})
+        return settings.load({"AMEMO_CONFIG": str(config(name)), "HOME": str(tmp_path), "LOGNAME": user})
 
     def cut(*args):
         raise KeyboardInterrupt
@@ -622,7 +625,7 @@ def test_a_new_computer_begins_with_the_backup(run, tmp_path, docs, monkeypatch)
         (tmp_path / "own").mkdir()
         for key, value in (("dsn", make_conninfo(new.dsn, dbname="amemo_restore")),
                            ("data", tmp_path / "own" / "objects")):
-            local.set_config_value(tmp_path / "new.toml", key, value)
+            local.set_config_value(config("new"), key, value)
         code, own, _ = setup("new", "boris")
         assert code == 0 and own["base_id"] != base_id
         code, problem, said = setup(*again)
