@@ -8,7 +8,7 @@ import psycopg
 import pytest
 
 import contract
-from amemo import api, binding, bundle, crystals, db, folders, rights, sync
+from amemo import api, binding, bundle, crystals, db, rights, sync
 from amemo.agents import hooks
 from amemo.service import access, http_find_all, http_v1
 from test_mcp import call, connect
@@ -35,7 +35,6 @@ def frames(kb):
 def test_a_program_reads_a_cloud_crystal_and_is_told_why_it_may_not_write(env, kb):
     lab, shut, seen, hidden = frames(kb)
     mine = f"atm:{write(kb, note('Рама своя'))}"
-    folders.create(kb, "Архив", agent=OWNER)
     new = {"target": "atom", "payload": fact()}
 
     def count():
@@ -267,7 +266,6 @@ def test_forwarding_never_exposes_a_hidden_record_by_its_cloud_version(start, kb
 def test_a_request_without_the_cookie_is_held_to_the_rights_of_its_program(start, kb):
     lab, shut, seen, hidden = frames(kb)
     home, secret = crystals.main_id(kb), write(kb, note("Рама скрыта", scope={"visibility": "private"}))
-    folders.create(kb, "Архив", agent=OWNER)
     client, new = start(), {"target": "atom", "payload": fact()}
 
     def found(path="/search", *, who=CODEX, by=client):
@@ -333,7 +331,6 @@ def test_a_choice_of_the_person_holds_for_a_write_begun_before_it_and_then_waits
     """By HTTP and by a command, as by a tool of MCP: the rights are read again, and held until the write is done."""
     client, home = start(), crystals.main_id(kb)
     mine = f"atm:{write(kb, note('Рама своя'))}"
-    folders.create(kb, "Архив", agent=OWNER)
     read, move, late, held = rights.of, api.record_folder, [], []
 
     def of(conn, owner, who=rights.CATALYST, **grant):
