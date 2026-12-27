@@ -412,8 +412,7 @@ class _Level1:
     # --- записи ---
 
     def check_item(self, item: Prepared) -> None:
-        ours = (self.outside or self.tidy) and not cards.is_card(item.code, item.payload)
-        said = self.written(item) if ours else frozenset()
+        said = self.written(item) if self.outside or self.tidy else frozenset()
         body, label, target = item.payload, item.label, item.target
         scheme = CODE_FIELD[target]
         if item.code not in self.vocab[scheme]:
@@ -444,21 +443,22 @@ class _Level1:
                                     (item.record_id,)).fetchone()
         before = row[1] if row else None
         fields = item.rules.fields
-        moved = writing.to_body(item.payload, fields=fields, before=before) if self.outside else None
+        card = cards.is_card(item.code, item.payload)
+        judge = self.outside and not card
+        moved = writing.to_body(item.payload, fields=fields, before=before) if judge else None
         if moved is not None:
             item.payload = moved
             self.add("info", "text_place", f"{item.label}: description",
                      "description was moved to body: all text of a record goes there.")
-        if self.tidy:
+        if self.tidy and not card:
             exact = verbatim.overlay(self.conn, "atom", row[0], before) if row else None
             item.payload, tidied = textform.tidied(item.payload, exact)
             for path in tidied:
                 self.add("info", "text_form", f"{item.label}: {path}",
                          "The layout was tidied: lists, spaces, minus signs. Start the next edit from amemo_get.")
-        if not self.outside:
-            return frozenset()
+        # Адрес новой ссылки проверяется и в тексте карточки, и у Каталиста.
         from .. import text_names
-        found = writing.judge(item.payload, families=self.families, fields=fields, before=before)
+        found = writing.judge(item.payload, families=self.families, fields=fields, before=before) if judge else []
         found.extend(text_names.check(self.conn, item, before))
         for f in found:
             self.add(f.severity, f.code, f"{item.label}: {f.path}", f.message, **f.details)

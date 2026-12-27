@@ -158,11 +158,11 @@ def test_a_program_sees_neither_a_private_record_nor_one_outside_its_selection(k
     assert api.record_names(kb, ref(rid)) == {}
 
 
-def judge(kb, payload, *, agent=BOT, rid=None, outside=True):
+def judge(kb, payload, *, agent=BOT, rid=None, outside=True, tidy=False):
     report = Report()
     proposal = Proposal("atom", {"summary_plain": {"en": "Service"}, "basis": "assumed", **payload}, rid,
                         base_revision=1 if rid else None)
-    level1.check(kb, [proposal], [], report, agent=agent, outside=outside)
+    level1.check(kb, [proposal], [], report, agent=agent, outside=outside, tidy=tidy)
     return report
 
 
@@ -209,6 +209,11 @@ def test_only_new_links_of_a_program_are_checked(kb):
         assert all(i.code != "ref_unknown" for i in report.issues)
     added = judge(kb, note(root, f"{missing} and {missing}"), rid=rid)
     assert [i.code for i in added.violations()] == ["ref_unknown"]
+    link_in_text = f"[[atm:{uuid7()}|https://example.org/part]]"
+    assert [i.code for i in judge(kb, note(root, link_in_text)).violations()] == ["ref_unknown"]
+    card = {**old, "kind": "document", "bib": {"type": "document"}}
+    for report in (judge(kb, old, outside=False, tidy=True), judge(kb, card)):
+        assert any(i.code == "ref_unknown" for i in report.violations())
 
 
 def test_search_and_vectors_read_the_words_of_the_link_in_both_languages():

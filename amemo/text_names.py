@@ -15,13 +15,15 @@ from . import crystals, identity, lang, names, records, search, sources, team, t
 from .catalyst import policy
 from .versions import store, view
 
-_CLOSED = re.compile(r"(?m)^[ \t>]*(?:~~~[\s\S]*?(?:~~~|\Z)|```[\s\S]*?(?:```|\Z))"
-                     r"|\$\$[\s\S]*?(?:\$\$|\Z)|`+[^`\n]*`+|\$[^$\n]+\$|!?\[[^\[\]\n]*\]\([^)\n]*\)"
-                     r"|(?:https?://|www\.)\S+")
+# Ссылку и закрытый кусок читаем за один проход: адрес в словах ссылки не прячет её конец.
+_TOKEN = re.compile(r"(?m)^[ \t>]*(?:~~~[\s\S]*?(?:~~~|\Z)|```[\s\S]*?(?:```|\Z))"
+                    r"|\$\$[\s\S]*?\$\$|`+[^`\n]*`+|\$(?!\s)[^$\n]+(?<!\s)\$(?!\d)"
+                    r"|!?\[[^\[\]\n]*\]\([^)\n]*\)|(?:https?://|www\.)[^\s\[]+|" + textform.WIKI.pattern)
 _HEAD = re.compile(r"(?m)^[ \t>]*#{1,6}\s[^\n]*|^.+\n[ \t]*(?:=+|-+)[ \t]*$")
 _STYLE = re.compile(r"\*+|~~|==|(?<!\w)_+|_+(?!\w)")
 _EDGE = r"(?:[^\W_]|[/…-])"
-_TAIL = r"(?!\.\d|(?:[,;] *| (?:и|аnd|или|оr) )\d)"  # латинские a, o после normalize — кириллические
+_AND = "|".join(search.normalize_code(word) for word in ("и", "или", "and", "or"))
+_TAIL = rf"(?!\.\d|(?:[,;] *| (?:{_AND}) )\d)"
 
 
 def texts(payload: dict):
@@ -32,7 +34,7 @@ def texts(payload: dict):
 
 def bare(text: str) -> str:
     """Соседей имени читаем и за краем жирного слова. Адрес, код и уже написанную ссылку не трогаем."""
-    return _STYLE.sub("", _HEAD.sub("\n", textform.WIKI.sub(" ", _CLOSED.sub(" ", text))))
+    return _STYLE.sub("", _HEAD.sub("\n", _TOKEN.sub(" ", text)))
 
 
 def key(name: str) -> str:
@@ -182,7 +184,7 @@ def inside(conn, payload: dict, *, crystal, record_id: uuid.UUID | None = None) 
             scope.add(rid)
         for name in labels(thing):
             normalized = key(name)
-            if any(ch.isdigit() for ch in normalized) or " " in normalized:
+            if any(ch.isdigit() for ch in normalized) or re.search(r"\w.* \W*\w", normalized):
                 (siblings if sibling else near)[normalized].add(rid)
                 forms[normalized].add(name)
     hits = matches(text, set(forms))
@@ -202,7 +204,9 @@ def inside(conn, payload: dict, *, crystal, record_id: uuid.UUID | None = None) 
 
 def _links(payload):
     for path, text in texts(payload):
-        for match in textform.WIKI.finditer(_CLOSED.sub(" ", text)):
+        for match in _TOKEN.finditer(text):
+            if match[1] is None:
+                continue
             ref = match[1].strip().split("#", 1)[0].strip()
             if ref.startswith(("atm:", "ent:")):
                 yield path, ref, (match[2] or "").replace(r"\|", "|").strip()
