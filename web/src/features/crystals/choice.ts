@@ -1,9 +1,10 @@
 // The chosen crystal (spec 2026-12-13-amemo-crystals-design, «Интерфейс»): «Все кристаллы» or one crystal, shared by
-// home, records, search and the memory map. The address carries it as ?crystal=<id> (a link opens the same set);
-// without the parameter the last choice on this device applies, so the choice survives screens and reloads.
+// home, records, search and the memory map. The address carries it as ?crystal=<id> (a link opens the same set) and
+// changes nothing beyond its own page: another tab keeps what it shows. Without the parameter the last choice made
+// by hand on this device applies (rememberCrystal), so the choice survives screens and reloads.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -67,10 +68,6 @@ export function useCrystal() {
   const crystals = list.data?.crystals ?? [];
   const known = raw && list.data ? crystals.some((c) => c.id === raw) : !!raw;
   const id = raw && known ? raw : null;
-  // a link with ?crystal= becomes the remembered choice too
-  useEffect(() => {
-    if (url && list.data?.crystals.some((c) => c.id === url)) rememberCrystal(url);
-  }, [url, list.data]);
   const navigate = useNavigate();
   const set = useCallback(
     (next: string | null) => {

@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ConnectionWizardGate } from "../../features/connections/WizardGate";
@@ -18,6 +18,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
   const input = useRef<HTMLInputElement>(null);
   const capture = useRef<CaptureCommands>(null);
   const navigate = useNavigate();
+  const router = useRouter();
   const place = useWritePlace();
   const about = place.ref; // «о чём» — любая запись: объект — атом предустановленного вида
   useEffect(() => {
@@ -78,7 +79,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
             className="iconbtn"
             aria-label={t("nav.back")}
             title={t("nav.back")}
-            onClick={() => history.back()}
+            onClick={() => router.history.back()}
           >
             <Icon name="chev" style={{ rotate: "180deg" }} />
           </button>
@@ -87,7 +88,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
             className="iconbtn"
             aria-label={t("nav.forward")}
             title={t("nav.forward")}
-            onClick={() => history.forward()}
+            onClick={() => router.history.forward()}
           >
             <Icon name="chev" />
           </button>

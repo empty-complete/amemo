@@ -1,6 +1,7 @@
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { tabs } from "../app/tabs/store";
 import { crystalParam } from "../features/crystals/choice";
 import { CaptureHome } from "../features/home/CaptureHome";
 import { showsMap } from "../features/home/entry";
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/")({
   }),
   component: function Home() {
     const s = Route.useSearch();
-    const entry = useLocation({ select: (location) => location.state.__TSR_index });
+    const step = useLocation({ select: (location) => tabs.slot(location.state) });
     const { t } = useTranslation();
     // Existing links can open a scoped or centred map without an explicit view parameter.
     const model = useCorePlugin("map.home");
@@ -51,7 +52,7 @@ export const Route = createFileRoute("/")({
     if (!model) return <RecordList folder={null} title={t("folders.all")} />;
     return (
       <HomeMap
-        key={entry}
+        key={step}
         families={s.f}
         pending={!!s.pending}
         center={s.center}

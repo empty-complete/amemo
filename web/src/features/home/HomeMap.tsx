@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { tabs } from "../../app/tabs/store";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
@@ -36,9 +37,9 @@ type HomeVisit = {
   view?: MapView;
   focus: "map" | "search" | { href: string };
 };
-// One small snapshot per Home history slot in this document. A push after Back
-// can reuse an index, so also check the router's unique entry key.
-const visits = new Map<number, HomeVisit>();
+// One small snapshot per Home history entry in this document, by the router's unique key: indexes are reused by a
+// push after Back and shared by the tabs.
+const visits = new Map<string, HomeVisit>();
 
 type Folder = components["schemas"]["Folder"];
 const flatFolders = (fs: Folder[], depth = 0): { path: string; name: string; depth: number }[] =>
@@ -65,11 +66,7 @@ export function HomeMap({
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const router = useRouter();
-  const [visit] = useState(() => {
-    const state = router.state.location.state;
-    const saved = visits.get(state.__TSR_index);
-    return saved && saved.key === state.__TSR_key ? saved : undefined;
-  });
+  const [visit] = useState(() => visits.get(router.state.location.state.__TSR_key ?? ""));
   const readView = useRef<() => MapView>(null);
   const home = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(visit?.focus);
@@ -148,10 +145,10 @@ export function HomeMap({
     () =>
       router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
         const state = fromLocation?.state;
-        if (!state?.__TSR_key || state.__TSR_index === toLocation.state.__TSR_index) return;
+        if (!state?.__TSR_key || tabs.stays(state, toLocation.state)) return;
         const active = document.activeElement;
         const href = active?.closest(".home__card a")?.getAttribute("href");
-        visits.set(state.__TSR_index, {
+        visits.set(state.__TSR_key, {
           key: state.__TSR_key,
           selected,
           depth,

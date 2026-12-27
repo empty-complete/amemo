@@ -3,6 +3,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { tabs } from "../../app/tabs/store";
 import { Icon } from "../../ui/icons";
 import { playSaveWave, stopSaveWave, warmSaveWave } from "../../ui/motion/saveWave";
 import { useProfileName } from "../settings/profile";
@@ -12,7 +13,8 @@ import { ThoughtSuggestions } from "./ThoughtSuggestions";
 import "./capture.css";
 
 const searchInput = '[role="search"] input';
-const returnFocus = new Map<number, { key: string; selector: string; noteRef?: string }>();
+// where the focus stood, by the key of the history entry
+const returnFocus = new Map<string, { selector: string; noteRef?: string }>();
 
 function greeting(hour: number) {
   if (hour < 5) return "capture.night";
@@ -45,9 +47,8 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
   }, [canWrite]);
   const router = useRouter();
   useLayoutEffect(() => {
-    const entry = router.state.location.state;
-    const previous = returnFocus.get(entry.__TSR_index);
-    if (previous?.key && previous.key === entry.__TSR_key) {
+    const previous = returnFocus.get(router.state.location.state.__TSR_key ?? "");
+    if (previous) {
       const source =
         previous.noteRef &&
         Array.from(document.querySelectorAll<HTMLElement>("[data-thought-ref]")).find(
@@ -57,14 +58,14 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
     }
     return router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
       const state = fromLocation?.state;
-      if (!state?.__TSR_key || state.__TSR_index === toLocation.state.__TSR_index) return;
+      if (!state?.__TSR_key || tabs.stays(state, toLocation.state)) return;
       const active = document.activeElement;
       const noteRef = active instanceof HTMLElement ? active.dataset.thoughtRef : undefined;
       const selector = noteRef
         ? ".thought-suggestions h2"
         : [searchInput, ".map-entry"].find((candidate) => active?.closest(candidate));
-      if (selector) returnFocus.set(state.__TSR_index, { key: state.__TSR_key, selector, noteRef });
-      else returnFocus.delete(state.__TSR_index);
+      if (selector) returnFocus.set(state.__TSR_key, { selector, noteRef });
+      else returnFocus.delete(state.__TSR_key);
     });
   }, [router]);
   return (

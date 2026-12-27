@@ -1,9 +1,10 @@
 // /new: отказ проверки приходит после окна отмены, когда под тем же ключом черновика может лежать уже другой текст.
 import { useLocation, useSearch } from "@tanstack/react-router";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { ComponentProps } from "react";
+import { MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { Route as newRoute } from "../../routes/new";
 import { renderWithApp } from "../../test/render";
@@ -29,7 +30,7 @@ const title = () => screen.findByRole("textbox", { name: "Заголовок" })
 const drafts = () => Object.keys(window.localStorage).filter((key) => key.startsWith("amemo.draft:"));
 
 /** «Первая запись» is sent, /new is open again within the time to undo, and the service will refuse the record. */
-async function sentAndBack() {
+async function sentAndBack(from = "/new") {
   const user = userEvent.setup();
   server.use(
     http.post("/api/v1/submit", () =>
@@ -45,7 +46,7 @@ async function sentAndBack() {
       ),
     ),
   );
-  const { router } = await renderWithApp(<Page />, "/new");
+  const { router } = await renderWithApp(<Page />, from);
   fireEvent.change(await title(), { target: { value: "Первая запись" } });
   await user.click(screen.getByRole("button", { name: "Записать" }));
   await screen.findByText("Не здесь");
@@ -109,6 +110,14 @@ test("the reason of a refusal reaches /new that is already open with the same te
   expect(await title()).toHaveValue("Первая запись");
   expect(address.parse(router.state.location.search).draft).toBeUndefined();
   expect(drafts()).toEqual([PLAIN]);
+});
+
+test("a refused record comes back for the crystal it was written for", async () => {
+  const { router } = await sentAndBack(`/new?crystal=${MAIN_CRYSTAL}`);
+  expect(router.state.location.search).toEqual({});
+  act(flushAll);
+  expect(await screen.findByText(REASON)).toBeVisible();
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: MAIN_CRYSTAL }));
 });
 
 test.each(["full", "off"])("a refusal loses no text in a browser whose storage is %s", async (storage) => {

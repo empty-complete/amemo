@@ -8,6 +8,8 @@ import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
+import { useShownTab } from "../app/tabs/memory";
+import { tabs } from "../app/tabs/store";
 import { DefaultNames } from "../features/crystals/DefaultNames";
 import { DocsNotice } from "../features/documents/Notice";
 import { DeliverDrafts } from "../features/drafts/DeliverDrafts";
@@ -59,6 +61,16 @@ function PersonLazy() {
   );
 }
 
+/** The tabs belong to a base and a person: the names in the first answer tell whose they are. */
+function TabsOwner() {
+  const session = useQuery(q.session());
+  const owner = session.data && JSON.stringify([session.data.base, session.data.agent]);
+  useEffect(() => {
+    if (owner) tabs.belong(owner);
+  }, [owner]);
+  return null;
+}
+
 const BARE = ["/join", "/about"];
 
 export const Route = createRootRoute({
@@ -76,6 +88,7 @@ function Shell() {
   const [centered, setCentered] = useState(false);
   const router = useRouter();
   const rail = useSidebarRail();
+  const tab = useShownTab();
   const chatEntry = useRef<string>(undefined);
   useEffect(
     () =>
@@ -129,7 +142,8 @@ function Shell() {
         <main className="main" id="main">
           <div className="main__in">
             <DocsNotice />
-            <Outlet />
+            {/* another tab is another page, also when both show the same kind of page */}
+            <Outlet key={tab} />
           </div>
         </main>
         {chatOpen && (
@@ -168,6 +182,7 @@ function Shell() {
       {/* inside the router: the summary of the connect dialog holds router links */}
       <OfferedConnect />
       <PersonLazy />
+      <TabsOwner />
       <DefaultNames />
       <DeliverDrafts />
       <SignIn />

@@ -83,7 +83,7 @@ export function AnswerQuestion({ view }: { view: View }) {
               if (key === "new")
                 void navigate({
                   to: "/new",
-                  // no crystal in the address: it would become the chosen crystal; the form takes the question's
+                  // no crystal in the address: the form takes the question's
                   search: { kind: "decision", answers: view.ref } as never,
                 });
               if (key === "pick") setPicking(true);

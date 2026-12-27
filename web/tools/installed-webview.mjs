@@ -20,14 +20,15 @@ const offlineText = `${offlineTitle}\n\n  сохранено без службы
 await mkdir(report, { recursive: true });
 
 // A fresh debug port for each launch prevents attaching to a WebView2 process still releasing its profile.
-async function installed(port, env, check) {
+// profile: the port of the launch whose storage of the page (its tabs) this one opens; without it a new one.
+async function installed(port, env, check, profile = port) {
   const cdp = `http://127.0.0.1:${port}`;
   const child = spawn(exe, [], {
     env: {
       ...process.env,
       ...env,
       AMEMO_STATE: state,
-      WEBVIEW2_USER_DATA_FOLDER: join(root, `profile-${port}`),
+      WEBVIEW2_USER_DATA_FOLDER: join(root, `profile-${profile}`),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`,
     },
     stdio: "ignore",
@@ -87,10 +88,12 @@ async function diagnose(port) {
   await writeFile(join(report, `diagnose-${port}.txt`), text).catch(() => {});
 }
 
-async function ready(page) {
+/** A new profile opens on «Запись», one that was closed on the map (onMap) opens on the map. */
+async function ready(page, onMap = false) {
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//, { timeout: 150_000 });
   await expect(page.locator('header[data-app="tauri"]')).toBeVisible();
-  await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+  if (onMap) await expect(page).toHaveURL(/[?&]view=map/);
+  else await expect(page.locator("textarea[data-home-input]")).toBeVisible();
   await passWizard(page);
 }
 
@@ -291,8 +294,8 @@ const saved = await installed(19172, outage, async (page) => {
 });
 assert.equal(JSON.parse(await readFile(saved, "utf8")).text, offlineText);
 
-async function recovered(page) {
-  await ready(page);
+async function recovered(page, onMap) {
+  await ready(page, onMap);
   const base = await get(page, "/base");
   assert.equal(base.base_id, keyboard.vault);
   assert.equal(base.counts.atoms, keyboard.initialAtoms + 2);
@@ -315,7 +318,8 @@ const delivered = await installed(19173, outage, async (page) => {
   return recovered(page);
 });
 assert.ok(delivered);
-assert.equal(await installed(19174, {}, recovered), delivered);
+// the first launch left its window on the map: the same storage opens there again
+assert.equal(await installed(19174, {}, (page) => recovered(page, true), 19171), delivered);
 await writeFile(
   join(report, "receipt.json"),
   JSON.stringify({ runId, keyboard, offline: delivered }, null, 2),

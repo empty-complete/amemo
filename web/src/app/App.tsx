@@ -8,6 +8,8 @@ import { watchDesktopContextMenu } from "./desktopContextMenu";
 import { i18n } from "./i18n";
 import { byItself } from "./refetch";
 import { parseSearch, stringifySearch } from "./search-url";
+import { openHistory, watchBack } from "./tabs/history";
+import { watchPages } from "./tabs/memory";
 import { watchSystemTheme } from "./theme";
 
 const queryClient = new QueryClient({
@@ -20,10 +22,12 @@ i18n.on("languageChanged", () => queryClient.invalidateQueries());
 export const router = createRouter({
   routeTree,
   basepath: "/ui",
+  history: openHistory(),
   defaultPreload: "intent",
   parseSearch,
   stringifySearch,
 });
+watchPages(router);
 
 declare module "@tanstack/react-router" {
   interface Register {
@@ -35,6 +39,7 @@ export function App() {
   const { i18n } = useTranslation();
   useEffect(() => watchSystemTheme(), []);
   useEffect(watchDesktopContextMenu, []);
+  useEffect(() => watchBack(router.history), []);
   return (
     <I18nProvider locale={i18n.language}>
       <QueryClientProvider client={queryClient}>

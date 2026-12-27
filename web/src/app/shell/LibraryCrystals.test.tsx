@@ -91,7 +91,7 @@ test("with three crystals the crystals are the top level and hold their own fold
   expect(within(nav()).queryByRole("button", { name: "Раскрыть «Команда»" })).toBeNull();
 });
 
-test("choosing a crystal in the tree is the crystal choice of the screens", async () => {
+test("choosing a crystal in the tree is the choice of the screens, a folder is only an address", async () => {
   threeCrystals();
   const user = userEvent.setup();
   const { router } = await renderWithApp(<Library />);
@@ -100,6 +100,23 @@ test("choosing a crystal in the tree is the crystal choice of the screens", asyn
   expect(await link(/^Работа 1$/)).toHaveAttribute("aria-current");
   expect(within(nav()).getByRole("link", { name: /^Основной \d+$/ })).not.toHaveAttribute("aria-current");
   expect(MAIN_CRYSTAL).not.toBe(WORK);
+  expect(localStorage.getItem("amemo.crystal")).toBe(WORK);
+  await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Основной»" }));
+  await user.click(await link(/^Проекты \d+$/));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: MAIN_CRYSTAL }));
+  expect(localStorage.getItem("amemo.crystal")).toBe(WORK);
+});
+
+test("the menu of a folder opens its list in the crystal of its branch", async () => {
+  threeCrystals();
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<Library />);
+  await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Работа»" }));
+  fireEvent.contextMenu(await link(/^Проекты 1$/));
+  await user.click(await screen.findByRole("menuitem", { name: "Открыть списком" }));
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ folder: "Проекты", crystal: WORK }),
+  );
 });
 
 test("creating a root folder reveals its main crystal without opening unrelated branches", async () => {

@@ -35,14 +35,17 @@ test("«Выйти» на сервере спрашивает, закрывае�
     }),
   );
   act(() => auth.set("amt_browser", true));
+  sessionStorage.setItem("amemo.tabs", "{}"); // путь по страницам в этой вкладке браузера
   render(<Leave onServer />);
   await userEvent.click(screen.getByRole("button", { name: ru.signin.leave }));
   expect(await screen.findByText(ru.signin.leave_note)).toBeInTheDocument();
   expect(auth.token()).toBe("amt_browser");
+  expect(sessionStorage.getItem("amemo.tabs")).not.toBeNull();
   const buttons = screen.getAllByRole("button", { name: ru.signin.leave });
   await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
   await waitFor(() => expect(auth.token()).toBeNull());
   expect(deleted).toEqual([OWN]);
+  expect(sessionStorage.getItem("amemo.tabs")).toBeNull();
 });
 
 test("«Выйти» на своей службе — без вопроса, как раньше", async () => {

@@ -62,6 +62,15 @@ test("without ?crystal= the remembered choice applies; an unknown crystal counts
   expect(screen.getByRole("button", { name: /Все кристаллы/ })).toBeInTheDocument();
 });
 
+test("a link with ?crystal= shows its crystal and leaves the remembered choice as it was", async () => {
+  seed();
+  rememberCrystal(ARCHIVE);
+  await renderWithApp(<RecordList folder={null} title="Все записи" />, `/records?crystal=${WORK}`);
+  expect(await screen.findByRole("button", { name: /Работа/ })).toBeInTheDocument();
+  expect(await screen.findByText("1 запись")).toBeInTheDocument();
+  expect(localStorage.getItem("amemo.crystal")).toBe(ARCHIVE);
+});
+
 test("the switcher works with the keyboard", async () => {
   seed();
   const user = userEvent.setup();
