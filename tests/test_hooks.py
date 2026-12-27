@@ -2,7 +2,8 @@
 
 Вход и выход — по протоколу хуков Claude Code (amemo/agents/hooks.py): SessionStart и UserPromptSubmit отвечают
 hookSpecificOutput.additionalContext, PreCompact — простым текстом. Только чтение: retrieval и журнал запросов
-не пишутся. Сбой (нет AMEMO_DSN, зависшая база, ошибка) — пустой ответ, код 0, строка в AMEMO_STATE/hooks.log.
+не пишутся. Сбой (нет AMEMO_DSN, зависшая база, ошибка) — пустой ответ, код 0, строка в AMEMO_STATE/hooks.log;
+начало сессии, если база впустила, и тогда отдаёт готовое к сроку — не меньше напоминания.
 """
 import io
 import json
@@ -393,11 +394,15 @@ def test_hung_database_gives_an_empty_answer_within_the_budget(kb, env, monkeypa
 
 
 @pytest.mark.serial(reason="measures time")
-def test_stuck_hook_is_cut_by_the_budget(kb, env, tmp_path, monkeypatch):
-    monkeypatch.setattr(hooks, "find_project", lambda conn, name: time.sleep(5))
+@pytest.mark.parametrize("module, stuck, ready", [(policy, "readable", "\n".join(hooks.REMINDER)),
+                                                  (hooks, "find_project", START)], ids=["rule", "records"])
+def test_a_stuck_session_start_gives_what_is_ready_within_the_budget(kb, env, tmp_path, monkeypatch, module, stuck,
+                                                                     ready):
+    """Правило или записи не ответили до срока: уходит напоминание, уже без них, а не пустой ответ."""
+    monkeypatch.setattr(module, stuck, lambda conn, _what: time.sleep(5))
     payload = event("SessionStart", cwd=str(git_folder(tmp_path, "alpha")))
     started = time.monotonic()
-    assert hooks.run("SessionStart", payload, env) == ""
+    assert context(hooks.run("SessionStart", payload, env), "SessionStart") == ready
     assert time.monotonic() - started <= 1.5
     assert "budget" in hooks_log(env)
 

@@ -176,9 +176,11 @@ def test_the_digest_has_at_most_five_lines_once_per_session(kb, env, tmp_path, s
                        "summary_plain": text("Решение."), "basis": "author"}}])
     cwd = repo(tmp_path, f'crystal = "{target}"\n')
     trust(kb, cwd, target)
-    first = hooks.session_start(kb, cwd, env, session="s-1")
+    ready = []                            # что ушло бы, выйди бюджет хука на следующем шаге
+    first = hooks.session_start(kb, cwd, env, session="s-1", ready=ready.append)
     head = 'Since your last visit, the crystal "Манипулятор" has 7 new:'
     assert head in first
+    assert "is bound to" in ready[0] and head not in ready[0] and ready[1:] == [first]
     lines = first.split(head, 1)[1].strip().splitlines()
     assert len(lines) == 5 and all(line.startswith("- new decision atm:") and "by " in line for line in lines)
     assert head not in hooks.session_start(kb, cwd, env, session="s-1")      # раз за сессию

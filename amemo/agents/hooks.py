@@ -33,7 +33,8 @@ Claude Code 2.1.283; у формата нет своего номера верс
   не отвечает, ошибка, превышен бюджет) — пустой ответ и строка в AMEMO_STATE/hooks.log; пользователь ничего не видит,
   агент работает как без amemo. Исключения — в начале сессии: база отказала во входе сразу (приложение или служба
   не запущены) — агент получает строку UNAVAILABLE, чтобы сказать об этом, а не упасть на первом инструменте; не
-  нашлись только записи (_records) — напоминание идёт без них.
+  нашлись только записи (_records) — напоминание идёт без них; база впустила, а бюджет вышел — уходит то, что готово
+  к сроку (run, ready), не меньше самого напоминания.
 - Запрос по теме базы, а уверенных находок нет — одна строка «начни с amemo_search» (on_topic, TOPIC), раз за
   сессию: конкретных записей хук не называет, но агент идёт в память сам, без напоминания человека.
 - У записи в подсказке к запросу назван первый источник: имя файла, письма или адрес и место (_sources).
@@ -131,14 +132,17 @@ class HookError(ValueError):
 def run(event: str, stdin: str | Callable[[], str], env: Mapping[str, str] | None = None, *,
         budget: float = BUDGET) -> str:
     """Ответ хука для stdout (пустая строка — без добавки). Никогда не бросает: сбой и превышение бюджета дают
-    пустой ответ и строку в hooks.log. stdin — текст или функция, которая его читает (чтение — тоже в бюджете)."""
+    пустой ответ и строку в hooks.log. Начало сессии при превышении отдаёт то, что успело сложиться (ready):
+    statement_timeout почти равен бюджету, и оборванный запрос записей забрал бы с собой напоминание. stdin — текст
+    или функция, которая его читает (чтение — тоже в бюджете)."""
     deadline = monotonic() + budget
     env = os.environ if env is None else env
     box: dict = {}
 
     def work():
         try:
-            box["out"] = handle(event, stdin() if callable(stdin) else stdin, env)
+            box["out"] = handle(event, stdin() if callable(stdin) else stdin, env,
+                                ready=lambda part: box.update(ready=part))
         except BaseException as exc:      # noqa: BLE001 — хук не роняет агента ни при какой ошибке
             box["error"] = exc
 
@@ -147,8 +151,9 @@ def run(event: str, stdin: str | Callable[[], str], env: Mapping[str, str] | Non
     worker.start()
     worker.join(max(0.0, deadline - monotonic()))
     if worker.is_alive() or monotonic() >= deadline:
-        log(env, event, f"the budget of {budget} s is exceeded — the answer is empty")
-        return ""
+        part = box.get("ready", "")
+        log(env, event, f"the budget of {budget} s is exceeded — the answer is {'cut short' if part else 'empty'}")
+        return part
     if "error" in box:
         exc = box["error"]
         log(env, event, f"{type(exc).__name__}: {exc}")
@@ -156,8 +161,10 @@ def run(event: str, stdin: str | Callable[[], str], env: Mapping[str, str] | Non
     return box["out"]
 
 
-def handle(event: str, raw: str, env: Mapping[str, str]) -> str:
-    """Ответ события без бюджета и перехвата (их даёт run)."""
+def handle(event: str, raw: str, env: Mapping[str, str], *,
+           ready: Callable[[str], object] = lambda _part: None) -> str:
+    """Ответ события без бюджета и перехвата (их даёт run). ready получает уже готовый ответ начала сессии — короче
+    полного и каждый раз полнее прежнего."""
     if event not in EVENTS:
         raise HookError(f"the amemo hook does not handle the event {event!r}: allowed are {', '.join(EVENTS)}")
     try:
@@ -184,17 +191,22 @@ def handle(event: str, raw: str, env: Mapping[str, str]) -> str:
             text = UNAVAILABLE
         else:
             try:
+                if event == "SessionStart":
+                    ready(_answer(event, "\n".join(REMINDER)))     # база впустила — напоминание её больше не ждёт
                 with seen(conn, event, env):
                     if event == "SessionStart":
                         session = data.get("session_id")
                         text = session_start(conn, data.get("cwd"), env,
-                                             session=session if isinstance(session, str) else None)
+                                             session=session if isinstance(session, str) else None,
+                                             ready=lambda part: ready(_answer(event, part)))
                     else:
                         text = prompt_submit(conn, data.get("prompt"), data.get("session_id"), env)
             finally:
                 conn.close()
-    if not text:
-        return ""
+    return _answer(event, text) if text else ""
+
+
+def _answer(event: str, text: str) -> str:
     return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}},
                       ensure_ascii=False)
 
@@ -438,11 +450,13 @@ def semantic_off(conn, env: Mapping[str, str] | None = None) -> bool:
 
 
 def session_start(conn, cwd, env: Mapping[str, str] | None = None, *, session: str | None = None,
-                  remembered: bool = False, on_binding: Callable | None = None) -> str:
+                  remembered: bool = False, on_binding: Callable | None = None,
+                  ready: Callable[[str], object] = lambda _part: None) -> str:
     """Напоминание, как пользоваться amemo; строка о выключенном поиске по смыслу (semantic_off); привязка проекта
     к кристаллу (.amemo.toml, amemo.binding: правила агенту и — раз за сессию — сводка «Нового»); и — если по папке
     нашёлся проект — до PROJECT_ATOMS его атомов. remembered — путь плагина: служба запоминает привязку сессии
-    (on_binding(crystal) у действующей привязки). Сбой в записях (_records) напоминания не отменяет."""
+    (on_binding(crystal) у действующей привязки). Сбой в записях (_records) напоминания не отменяет, а ready получает
+    готовое до них и со сводкой: её метка «раз за сессию» уже стоит, и потерянной она не вернулась бы."""
     from .. import binding as binding_
 
     lines = list(REMINDER)
@@ -462,11 +476,13 @@ def session_start(conn, cwd, env: Mapping[str, str] | None = None, *, session: s
             log(env_, "SessionStart", f"project request: {type(e).__name__}: {e}")
     if bound is not None:
         lines += ["", binding_.rules_text(bound, remembered=remembered)]
-        if session and _SESSION_ID.fullmatch(session):
-            reader = _reader(env_)
-            summary = _records(env_, "SessionStart", lambda: binding_.digest(conn, bound, reader=reader))
-            if summary and _mark_reminded(env_, session, "news"):
-                lines += ["", FRAME, summary]
+    ready("\n".join(lines))
+    if bound is not None and session and _SESSION_ID.fullmatch(session):
+        reader = _reader(env_)
+        summary = _records(env_, "SessionStart", lambda: binding_.digest(conn, bound, reader=reader))
+        if summary and _mark_reminded(env_, session, "news"):
+            lines += ["", FRAME, summary]
+            ready("\n".join(lines))
     if root is not None and root.name:
         lines += _records(env_, "SessionStart", lambda: _project_lines(conn, root.name)) or []
     return "\n".join(lines)
@@ -486,7 +502,7 @@ def _project_lines(conn, name: str) -> list[str]:
 
 def _records(env: Mapping[str, str], event: str, find: Callable):
     """Записи — добавка к напоминанию начала сессии: правило видимости или большая база не уложились в срок запроса —
-    добавки нет, строка в hooks.log, а напоминание остаётся."""
+    добавки нет, строка в hooks.log, а напоминание остаётся (у команды — и когда на этом вышел бюджет: run)."""
     try:
         return find()
     except Exception as e:                # noqa: BLE001 — без записей, но с напоминанием
