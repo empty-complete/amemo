@@ -204,19 +204,42 @@ def test_a_text_far_over_the_limit_is_refused_by_its_word(kb, field, limit):
     assert refused.value.code == f"{field}_too_long"
 
 
-def test_a_version_of_an_older_computer_leaves_the_site_in_the_draft(kb, me):
-    """Второй компьютер на 0.1.0a19 подписал визитку заново: «Сайта» в ней нет, а «О себе» то же. Побеждает она, а
-    «Сайт» ждёт в черновике рядом с нынешним «О себе», а не пропадает молча."""
+@pytest.mark.parametrize("waits,mine,theirs,draft", [
+    # компьютер на 0.1.0a19 подписал заново: «Сайта» он не знает, а «О себе» то же
+    ({}, {"about": "Лаборатория", "site": "lab.example.org"}, {"about": "Лаборатория"}, {"site": "lab.example.org"}),
+    # то же, а здесь набрано и не подписано новое «О себе»
+    ({"about": "новое"}, {"about": "раз", "site": "lab.example.org"}, {"about": "раз"},
+     {"about": "новое", "site": "lab.example.org"}),
+    # здесь ждёт «Сайт», а там изменили только «О себе»
+    ({"about": "раз", "site": "lab.example.org"}, {"about": "раз"}, {"about": "два"},
+     {"about": "раз", "site": "lab.example.org"}),
+    ({}, {"about": "раз"}, {"about": "два", "link": "@anna"}, {"about": "раз"}),
+])
+def test_a_newer_version_of_another_own_computer_loses_no_text_here(kb, me, waits, mine, theirs, draft):
+    """Побеждает новая версия; проигравший подписанный текст ложится в черновик, а набранный здесь стоит, где стоял."""
     from amemo import people_net
     remote = type("R", (), {"id": uuid.UUID(_remote(kb)), "name": "lab"})()
     today = date.today()
-    first, second = (people.sign_own(PAIR, ID, name="Анна", about="Лаборатория", n=people.next_n(today, None) + k,
-                                     today=today, **rest) for k, rest in ((0, {"site": "lab.example.org"}), (1, {})))
+    first, second = (people.sign_own(PAIR, ID, name="Анна", n=people.next_n(today, None) + k, today=today, **text)
+                     for k, text in ((0, mine), (1, theirs)))
     people.keep_card(kb, first, PAIR.public(), people.judge_card(first, PAIR.public())[1])
+    if waits:
+        people.save_draft(kb, me, waits)
     assert people_net._take_home(kb, remote, {**second, "public": {ID: keys.b64url(PAIR.public())}}, page=1) == 1
     page = people.mine(kb, me, "Анна")
-    assert page["card"]["site"] is None
-    assert (page["draft"]["about"], page["draft"]["site"]) == ("Лаборатория", "lab.example.org")
+    assert _text(page["card"]) == (theirs["about"], None, theirs.get("link"))
+    assert {k: v for k, v in page["draft"].items() if k not in ("where", "was")} == draft
+
+
+def test_not_me_signs_the_card_as_it_stands(kb, me):
+    """«Это не я» жмут, не видя черновика: набранное и не показанное в подпись не идёт и ждёт дальше."""
+    remote = _remote(kb)
+    people.save_draft(kb, me, {"about": "раз", "site": "lab.example.org", "where": [remote]})
+    people.show(kb, None, me, "Анна", OPEN)
+    waits = people.save_draft(kb, me, {"about": "два", "site": "", "where": [remote]})
+    page = people.deny(kb, None, me, "Анна", OPEN)
+    assert _text(page["card"]) == ("раз", "lab.example.org", None) and page["draft"] == waits
+    assert kb.execute("SELECT denies FROM people_card WHERE id = %s", (ID,)).fetchone() == (True,)
 
 
 # --- подпись без показа: три дороги, которыми визитка могла бы уйти ---

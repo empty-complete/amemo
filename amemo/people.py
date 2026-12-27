@@ -1214,7 +1214,7 @@ def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
 
 def deny(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None) -> dict:
     """«Это не я»: своя визитка подписывается заново с `not: true`. Нужна показанная визитка: подписанную без показа
-    (sign) это нажатие не показывает."""
+    (sign) это нажатие не показывает. Текст — как на ней: черновика у этой кнопки не видно, и он ждёт дальше."""
     kid = _own_id(conn)
     if not kid or not _stands(conn, kid) or kid in hidden(conn):
         raise PeopleError("show the card first", code="no_card", status=409)
@@ -1396,7 +1396,7 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     if keyfile.loose(conn) is not None:
         _no_key_elsewhere(conn, uid)
     kid = _own_id(conn)
-    was, text = _was(conn, kid, draft), _draft_text(conn, kid, draft)
+    was, text = _was(conn, kid, draft), _draft_text(conn, kid, {} if denies else draft)
     same = _same_card(conn, kid, name, text, was, denies=denies)
     if not same:
         pair, envelope, fields = _new_version(conn, state, uid, name, opener, text, was, today=today, denies=denies)
