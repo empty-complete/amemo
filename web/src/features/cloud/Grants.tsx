@@ -1,32 +1,15 @@
-// «Доступ выдан»: подключённые чаты. Права меняются здесь же, без нового входа: писать или только читать, какие
-// кристаллы; служба читает их при каждом обращении чата, поэтому смена действует сразу.
-import { Button } from "@heroui/react";
+// «Доступ выдан»: приложения, которых пустили, и ключи. Права стоят в окне «Кристаллы» каждого — в том же списке, что
+// у Каталиста и у программ. Служба читает их при каждом обращении, поэтому смена действует сразу, без нового входа.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { Fold } from "../../ui/Fold";
-import { IconButton } from "../../ui/IconButton";
-import { Switch } from "../settings/Row";
-import {
-  appName,
-  type CloudCrystal,
-  type CloudGrant,
-  changeGrant,
-  cloudGrants,
-  type GrantRights,
-  revokeGrant,
-} from "./api";
-import { ChatClaims, ChatTitle, CrystalChecks } from "./parts";
+import { AppMenu } from "../rights/AppMenu";
+import { grantOf, useSetsRights } from "../rights/rights";
+import { useSeen } from "../rights/useSeen";
+import { appName, type CloudGrant, revokeGrant } from "./api";
+import { ChatLine, ChatTitle } from "./parts";
 
-export function Grants({
-  items,
-  crystals,
-  person,
-}: {
-  items: CloudGrant[];
-  crystals: CloudCrystal[];
-  person: boolean;
-}) {
+export function Grants({ items, person }: { items: CloudGrant[]; person: boolean }) {
   const { t } = useTranslation();
   if (!items.length) return null;
   return (
@@ -34,108 +17,52 @@ export function Grants({
       <h3 className="cloud-set__name">{t("cloud.granted")}</h3>
       <ul className="cloud-list">
         {items.map((g) => (
-          <GrantRow key={g.id} grant={g} crystals={crystals} person={person} />
+          <GrantRow key={g.id} grant={g} person={person} />
         ))}
       </ul>
     </section>
   );
 }
 
-function GrantRow({
-  grant,
-  crystals,
-  person,
-}: {
-  grant: CloudGrant;
-  crystals: CloudCrystal[];
-  person: boolean;
-}) {
+function GrantRow({ grant: g, person }: { grant: CloudGrant; person: boolean }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
-  const settle = () => {
-    void client.invalidateQueries({ queryKey: ["cloud-access"] });
-    void client.invalidateQueries({ queryKey: ["connections"] }); // the row of the program names the rights too
-  };
-  const revoke = useMutation({ mutationFn: () => revokeGrant(grant.id), onSettled: settle });
-  const change = useMutation({
-    mutationFn: (to: GrantRights) => changeGrant(grant.id, to),
-    onSuccess: (now) =>
-      client.setQueryData(cloudGrants.queryKey, (was) => was?.map((g) => (g.id === now.id ? now : g))),
-    onSettled: settle,
+  const sets = useSetsRights();
+  const seen = useSeen();
+  const revoke = useMutation({
+    mutationFn: () => revokeGrant(g.id),
+    onSettled: () => {
+      // the row of the program and the agents of a crystal name the access too
+      for (const key of ["cloud-access", "connections", "rights-agents"])
+        void client.invalidateQueries({ queryKey: [key] });
+    },
   });
-  // the press shows at once; while it is being saved another press waits (the control keeps its focus)
-  const g: CloudGrant = change.isPending ? { ...grant, ...change.variables } : grant;
-  const send = (to: GrantRights) => {
-    if (!change.isPending) change.mutate(to);
-  };
-  // a crystal retired since then stays in the grant and names nothing: only the active ones are shown and sent
-  const given = crystals.filter((c) => g.crystals.includes(c.id)).map((c) => c.id);
-  const everything = crystals.map((c) => c.id);
   const day = (iso: string) => new Date(iso).toLocaleDateString(i18n.language);
-  const error = change.error ?? revoke.error;
+  const who = grantOf(g.id);
   return (
     <li className="cloud-item">
       <span className="cloud-item__main">
         <ChatTitle who={g} />
         <small className="muted">
-          <ChatClaims who={g} />
-          {t("cloud.since", { day: day(g.created_at) })} ·{" "}
-          {g.last_used_at ? t("cloud.used", { day: day(g.last_used_at) }) : t("cloud.never_used")}
+          <ChatLine
+            who={g}
+            rest={[
+              t("cloud.since", { day: day(g.created_at) }),
+              g.last_used_at ? t("cloud.used", { day: day(g.last_used_at) }) : t("cloud.never_used"),
+              ...(seen(who) ?? []),
+            ]}
+          />
         </small>
       </span>
-      <IconButton
-        icon="trash"
-        label={t("cloud.revoke")}
+      <AppMenu
+        name={appName(g)}
+        who={sets ? who : undefined}
+        leave={{ label: t("cloud.revoke"), run: () => revoke.mutate() }}
         isDisabled={!person || revoke.isPending}
-        onPress={() => revoke.mutate()}
       />
-      <div className="cloud-set__row cloud-item__wide">
-        <span>
-          <span className="cloud-set__name">{t("cloud.scope_write")}</span>
-          {!g.write && <small className="muted">{t("cloud.only_reads")}</small>}
-        </span>
-        <Switch
-          label={`${t("cloud.scope_write")}: ${appName(g)}`}
-          checked={g.write}
-          disabled={!person}
-          onChange={(write) => send({ write })}
-        />
-      </div>
-      {crystals.length > 0 && (
-        <div className="cloud-item__wide cloud-item__given">
-          <Fold
-            level={4}
-            summary={
-              given.length === crystals.length
-                ? t("cloud.crystals_all")
-                : t("cloud.crystals_some", { given: given.length, all: crystals.length })
-            }
-          >
-            <CrystalChecks
-              crystals={crystals}
-              chosen={given}
-              disabled={!person}
-              keepOne
-              onChange={(id, on) =>
-                send({ crystals: everything.filter((c) => (c === id ? on : given.includes(c))) })
-              }
-            />
-          </Fold>
-          {given.length < crystals.length && (
-            <Button
-              size="sm"
-              variant="outline"
-              isDisabled={!person}
-              onPress={() => send({ write: true, crystals: everything })}
-            >
-              {t("cloud.allow_all")}
-            </Button>
-          )}
-        </div>
-      )}
-      {error && (
+      {revoke.error && (
         <p className="cloud-item__wide" role="alert">
-          {errorText(error, t("cloud.offline"))}
+          {errorText(revoke.error, t("cloud.offline"))}
         </p>
       )}
     </li>

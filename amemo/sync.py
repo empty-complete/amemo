@@ -54,7 +54,8 @@ STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_c
 STOPPED = ("revoked", "other_server", "history_changed", "format_newer", "detached")   # обмен ждёт человека
 # what this amemo can read beyond amem.sync/1 (literature 10.5): named to the server in GET /sync/state, GET
 # /sync/changes and every push; a crystal that needs more answers with its stop sign (format_newer here)
-CLIENT_FEATURES = ("cards", "files_optional")
+# card_home: a signature of a card is read over its sent form, so the fields the server keeps beside it are no fault
+CLIENT_FEATURES = ("cards", "files_optional", "card_home")
 FEATURES_KEY = "sync_features"          # meta: the list this amemo named the last time it started
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
@@ -3019,6 +3020,98 @@ def server_numbers(conn: psycopg.Connection, proposals):
     return out
 
 
+# --- the fields of a document card that are never sent (literature 10.3, cards.home) ---
+
+def keeps_home(conn: psycopg.Connection, remote: Remote, *, agent: str) -> bool:
+    """The server keeps the fields a card edit from a copy leaves out (sync_docs.FEATURES card_home). A remembered
+    «no» is asked again: the server may have been updated since the last exchange."""
+    if server_has(conn, remote.crystal, "card_home"):
+        return True
+    state = features(conn, remote, agent=agent)
+    remember_features(conn, remote.crystal, state)
+    return "card_home" in (state.get("features") or [])
+
+
+def home_there(conn: psycopg.Connection, remote: Remote, record, number: int | None = None) -> list[str]:
+    """Names of the fields a card never sends that the server holds in its revision `number` of the record (its number
+    there), or in the current text. A revision that left from here is there without them: its origin_hash is the hash
+    of the sent form."""
+    from . import outgoing
+    from .sync_ids import Ids
+    which = "(SELECT c.id FROM atom_current c WHERE c.atom_id = %(a)s)" if number is None else \
+        "(SELECT x.id FROM atom_revision x WHERE x.atom_id = %(a)s AND coalesce(x.origin_n, x.n) = %(n)s ORDER BY " \
+        "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = x.id AND k.confirmed) DESC LIMIT 1)"
+    row = conn.execute(f"SELECT r.payload, r.origin_hash FROM atom_revision r WHERE r.id = {which}",
+                       {"a": record, "n": number}).fetchone()
+    names = cards.home(row[0]) if row is not None else []
+    if names and row[1] is not None:
+        sent = Ids(conn, remote.id, remote.crystal).body_out(outgoing.wire(row[0])[0])
+        if canon.content_hash(sent) == row[1]:
+            return []
+    return names
+
+
+def would_lose(names: list[str]) -> bool:
+    """A server older than card_home would erase one of these fields of a card (names: home_there). The cite key is
+    not among them: every server keeps it in cite_key and puts it back (citekeys.fill)."""
+    return any(name != "citation-key" for name in names)
+
+
+def card_home_old() -> SyncError:
+    return SyncError("the server of this cloud crystal is older and would erase the fields of this card that never "
+                     "leave a computer: ask its administrator to update amemo there — nothing was changed",
+                     code="card_home_old", status=409)
+
+
+def require_card_home(conn: psycopg.Connection, remote: Remote, names: list[str], *, agent: str) -> None:
+    """Nothing leaves for a server that would erase these fields of the card (would_lose)."""
+    if would_lose(names) and not keeps_home(conn, remote, agent=agent):
+        raise card_home_old()
+
+
+def card_text(conn: psycopg.Connection, proposal: dict) -> dict | None:
+    """The text here an edit began from: the revision it brings back, its base_revision, else the current one."""
+    record = _safe_uuid(str(proposal.get("record_id")).split(":")[-1])
+    if record is None:
+        return None
+    for n in (proposal.get("restore_revision"), proposal.get("base_revision")):
+        if type(n) is int:
+            row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                               (record, n)).fetchone()
+            if row is not None:
+                return row[0]
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
+    return row[0] if row else None
+
+
+def card_edits(conn: psycopg.Connection, remote: Remote, proposals: list, *, agent: str) -> list:
+    """Edits of cards the server knows, before they are renumbered (server_numbers) and cut to their sent form
+    (outgoing.forwarded): home_removed names the fields that never leave which the person took out of the text they
+    began from; the server keeps the others itself. An older server would erase them all: such an edit does not leave
+    (require_card_home). An edit of a program is a patch on every server (check._card_patches): nothing to say."""
+    out = []
+    for p in proposals:
+        if isinstance(p, dict) and "home_removed" in p:         # said here, never by the caller
+            p = {k: v for k, v in p.items() if k != "home_removed"}
+        out.append(p)
+        record = _safe_uuid(str(p.get("record_id")).split(":")[-1]) if isinstance(p, dict) else None
+        if record is None or not agent.startswith("person:") or type(p.get("base_revision")) is not int:
+            continue
+        back = type(p.get("restore_revision")) is int
+        text = p["payload"] if "payload" in p else card_text(conn, p)
+        if not isinstance(text, dict) or not cards.is_card(text.get("kind"), text):
+            continue
+        number, lost = _server_n(conn, record, p["restore_revision"] if back else p["base_revision"])
+        if back and lost:                        # its text leaves as an edit of the server's newest one before it
+            back = False
+        names = home_there(conn, remote, record, number)
+        require_card_home(conn, remote, names, agent=agent)
+        gone = [] if back else cards.home_gone(names, text)
+        if gone and keeps_home(conn, remote, agent=agent):
+            out[-1] = {**p, "home_removed": gone}
+    return out
+
+
 def features(conn: psycopg.Connection, remote: Remote, *, agent: str, transport: Transport | None = None) -> dict:
     """GET /sync/state сервера — его возможности (features) перед действием, которого прежний сервер не поймёт
     (sync_docs.require_feature)."""
@@ -3262,6 +3355,21 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             skipped.append(f"atm:{atom_id}")
             continue
         record_out = {**built["records"][0], "base": base}
+        # the fields a card never sends: the server takes them from its revision `base` (sync_docs._with_home); those
+        # the lost text did not have are named, so it comes back as it was
+        names = home_there(conn, remote, atom_id, base) if cards.is_card(payload.get("kind"), payload) else []
+        gone = cards.home_gone(names, payload)
+        try:
+            require_card_home(conn, remote, [name for name in names if name not in gone], agent=agent)
+        except SyncError as e:
+            if e.code != "card_home_old":
+                raise
+            failed.append({"ref": f"atm:{atom_id}", "code": e.code, "message": str(e)})
+            continue
+        filled = bool(names) and keeps_home(conn, remote, agent=agent)
+        if filled:
+            record_out["home_removed"] = gone
+            _expect_filled(conn, remote, probe["wire_hashes"], rev_id, atom_id, base, record_out)
         signed = _sign_lost(conn, remote, transport, rev_id, atom_id, base, record_out)
         if signed is not None:
             record_out["signature"] = signed
@@ -3277,7 +3385,8 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
         else:
             body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
-                                   "payload": outgoing.wire(payload)[0]}],    # forward maps the ids to the server's
+                                   "payload": outgoing.wire(payload)[0],      # forward maps the ids to the server's
+                                   **({"home_removed": gone} if filled and gone else {})}],
                     "reason": f"sent again after the server lost revision {rev_id}",
                     "resent": True}            # an exchange, not a new text of a program (http_v1._write)
             forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
@@ -3289,6 +3398,23 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         sent.append(f"atm:{atom_id}")
     pull(conn, name, transport)
     return {"name": name, "resent": sent, "skipped": skipped, "failed": failed}
+
+
+def _expect_filled(conn, remote: Remote, hashes: dict, rev_id, atom_id, base: int, record_out: dict) -> None:
+    """The hash the server gives to a resent card revision: its text with the fields of revision `base` that a card
+    never sends (cards.filled, as sync_docs._with_home writes it). Without it the revision that comes back would
+    look like another one (_Apply.revision)."""
+    from .sync_ids import Ids
+    text, own = conn.execute(
+        "SELECT b.payload, r.content_hash FROM atom_revision r JOIN atom_revision b ON b.atom_id = r.atom_id "
+        "JOIN sync_known k ON k.ref = b.id AND k.confirmed WHERE r.id = %s AND b.atom_id = %s "
+        "AND coalesce(b.origin_n, b.n) = %s LIMIT 1", (rev_id, atom_id, base)).fetchone()
+    there = canon.content_hash(cards.filled(Ids(conn, remote.id, remote.crystal).body_out(text),
+                                            record_out["payload"], record_out["home_removed"]))
+    if there == own:
+        hashes.pop(rev_id, None)
+    else:
+        hashes[rev_id] = there
 
 
 def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: str) -> dict:

@@ -6,7 +6,7 @@ import { q, type RecordFilter, recordQuery, VERSIONS_ROWS } from "../../api/quer
 import { FilterChip } from "../../ui/FilterPill";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
-import { pickText } from "../../ui/lang";
+import { type LangString, pickText } from "../../ui/lang";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useDebounced, useSuggest } from "../write/Suggest";
@@ -314,7 +314,7 @@ export function RecordFilters({
     const many = keys.length > 1 ? keys : undefined;
     if (name === "crystal") apply({ crystal: only, crystals: many, versions: undefined }, remove);
     else if (name === "about") apply({ about: only, subjects: many }, remove);
-    else if (name === "period") apply({ period: keys.at(-1) }, remove);
+    else if (name === "period") apply({ period: PERIODS.find((p) => p === keys.at(-1)) }, remove);
     else if (name === "versions") apply({ versions: VERSIONS_ROWS.find((r) => r === keys.at(-1)) }, remove);
     else if (name === "kind") {
       const kept = value.kind?.filter((k) => keys.includes(group(k))) ?? [];
@@ -326,8 +326,10 @@ export function RecordFilters({
     switch (name) {
       case "crystal":
         return crystals.find((c) => c.id === key)?.name ?? "…";
-      case "about":
-        return objects.get(key) ?? (pickText(about[index]?.data?.payload.label, i18n.language) || "…");
+      case "about": {
+        const own = (about[index]?.data?.payload as { label?: LangString } | undefined)?.label;
+        return objects.get(key) ?? (pickText(own, i18n.language) || "…");
+      }
       case "writers": {
         if (key === "unknown") return t("search.authorUnknown");
         const row = others[index]?.data;
@@ -393,12 +395,14 @@ export function RecordFilters({
                   } else enter(key as Field);
                 }}
               >
-                {names.filter((n) => n !== "versions" || cloud).map((n) => (
-                  <ListBoxItem className="palette__opt" key={n} id={n} textValue={title(n)}>
-                    <span className="palette__label">{title(n)}</span>
-                    <Icon name="chev" />
-                  </ListBoxItem>
-                ))}
+                {names
+                  .filter((n) => n !== "versions" || cloud)
+                  .map((n) => (
+                    <ListBoxItem className="palette__opt" key={n} id={n} textValue={title(n)}>
+                      <span className="palette__label">{title(n)}</span>
+                      <Icon name="chev" />
+                    </ListBoxItem>
+                  ))}
                 {!versions && (!!gone.total || gone.partial || value.away) ? (
                   <ListBoxItem
                     className="palette__opt record-filter__away"

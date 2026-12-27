@@ -87,6 +87,9 @@
   /* the text of a record, in reading and in the editor: 17 px on a line of 27 */
   --t-text: 1.0625rem;
   --t-text-line: 1.6875rem;
+  --t-small-line: 1.375rem;
+  --text-width: 680px;
+  --text-wide: 960px;
   --t-section: 1.125rem;
   --t-title: 1.625rem;
   --s-3xs: 2px;

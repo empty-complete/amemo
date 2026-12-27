@@ -462,6 +462,21 @@ enums:
       similar: {annotations: {label_ru: "похожие", label_en: "similar"}}
       children: {annotations: {label_ru: "состав", label_en: "children"}}
 
+  TemplateFont:
+    permissible_values:
+      text: {}
+      mono: {}
+
+  TemplateSize:
+    permissible_values:
+      text: {}
+      small: {}
+
+  TemplateWidth:
+    permissible_values:
+      text: {}
+      wide: {}
+
   FieldType:
     description: Тип поля формы вида (amemo/forms.py); без явного типа выводится из пути поля.
     permissible_values:
@@ -1268,6 +1283,16 @@ classes:
       required:
         range: boolean
 
+  TemplateStyle:
+    description: Оформление текста записи при чтении и правке.
+    attributes:
+      font:
+        range: TemplateFont
+      size:
+        range: TemplateSize
+      width:
+        range: TemplateWidth
+
   TemplateUi:
     description: >-
       Как показывать вид в интерфейсе (спецификация подпроекта 4, разд. 6a.2): текст записи, блоки страницы, подписи
@@ -1282,6 +1307,9 @@ classes:
         range: TemplateUiField
         multivalued: true
         inlined_as_list: true
+      style:
+        range: TemplateStyle
+        inlined: true
 
   Agent:
     attributes:

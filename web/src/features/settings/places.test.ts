@@ -77,7 +77,9 @@ test("every setting stands in a place that opens, and every address it names is 
 test.each([
   ["about", "О службе", "About the service"],
   ["crystals", "Влить в другой кристалл", "Merge into another crystal"],
+  ["crystals", "Права агентов", "Rights of agents"],
   ["connections", "Подключить всё", "Connect all"],
+  ["connections", "Доступ к кристаллам", "Crystal access"],
   ["keeper", "Проверять другой моделью", "Check with another model"],
   ["keeper-crystals", "Доступ к кристаллам", "Crystal access"],
   ["semantic", "Модель поиска", "Search model"],

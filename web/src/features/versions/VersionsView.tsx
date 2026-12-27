@@ -27,6 +27,9 @@ import { eventText } from "../changes/event";
 import { arriveOwn } from "../record/arrival";
 import { SessionLine } from "../record/SessionLine";
 import { useTyped } from "../record/typed";
+import { landOwnSaves } from "../write/afterOwnSaves";
+import { loadDraft } from "../write/drafts";
+import { showPage } from "../write/land";
 import { FamilyRows } from "./FamilyRows";
 import { foldRows } from "./fold";
 import { RowPicture, Swatch } from "./Graph";
@@ -160,6 +163,17 @@ export function VersionsView({
   const [paging, setPaging] = useState(false);
   const view: View | undefined = rec.data;
   const typed = useTyped(view);
+  useEffect(() => showPage(recordRef, { onApart: () => {} }), [recordRef]);
+  // the list is to have what was typed a moment ago: here it does not wait for its time to undo. Not at once: the
+  // editor left for this page ends its text in this very step
+  const { key } = typed;
+  useEffect(() => {
+    if (!key) return;
+    const timer = setTimeout(() => {
+      if (loadDraft(key)?.session?.state === "ended") void landOwnSaves(recordRef).catch(() => undefined);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [key, recordRef]);
 
   const graph: VersionGraph | undefined = useMemo(() => {
     if (!legacy) return graphQ.data ? { ...graphQ.data, nodes: [...graphQ.data.nodes, ...more] } : undefined;
@@ -318,7 +332,7 @@ export function VersionsView({
       <SessionLine
         typed={typed}
         recordRef={recordRef}
-        onGo={() => {
+        onOpen={() => {
           arriveOwn(recordRef);
           toRecord();
         }}

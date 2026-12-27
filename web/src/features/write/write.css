@@ -26,19 +26,6 @@
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
 }
-.undo[data-lived]:not(:hover, :focus-within) {
-  animation:
-    undo-in 300ms var(--sp-pop),
-    undo-out 150ms var(--mv-out) var(--undo-delay, 7850ms);
-}
-.undo[data-lived="notice"] {
-  --undo-delay: 2250ms;
-}
-@keyframes undo-out {
-  to {
-    opacity: 0;
-  }
-}
 .undo.undo-failed {
   max-width: min(640px, calc(100% - 2 * var(--s-md)));
   white-space: normal;
@@ -58,6 +45,9 @@
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+.undo button > svg {
+  display: block;
 }
 .undo button:hover {
   background: var(--quiet);
@@ -287,6 +277,21 @@ textarea.fld {
   display: grid;
   gap: var(--s-2xs);
 }
+/* The text may have a wider column. The title and properties keep their places. */
+.main__in:has(> .note--new .cm--edit[data-width="wide"]),
+.note--new:has(.cm--edit[data-width="wide"]) {
+  max-width: none;
+}
+.note--new:has(.cm--edit[data-width="wide"]) > .note__bar {
+  max-width: var(--text-width);
+}
+.note > .editor:has(.cm--edit[data-width="wide"]) {
+  max-width: var(--text-wide);
+}
+.editor:has(.cm--edit[data-width="wide"]) .editor__fields > :not(.bodyedit) {
+  align-self: center;
+  width: min(100%, var(--text-width));
+}
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -359,7 +364,7 @@ textarea.fld {
   background: var(--surface-secondary);
   font-family: var(--mono);
   font-size: var(--t-label);
-  line-height: 1.375rem;
+  line-height: var(--t-small-line);
 }
 .cm--edit .cm-lp-pre:not(.cm-lp-pre + .cm-lp-pre) {
   border-top-left-radius: 8px;

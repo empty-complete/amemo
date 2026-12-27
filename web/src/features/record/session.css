@@ -1,4 +1,4 @@
-/* «Видно только вам · Продолжить ✕»: a quiet line under the title row, above the text */
+/* «Видно только вам · Отправить ✕»: a quiet line under the title row, above the text */
 .sessline {
   display: flex;
   flex-wrap: wrap;

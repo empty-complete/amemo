@@ -1,7 +1,8 @@
 """What an agent may do in each crystal: see nothing (deny), read (read), read and write (service).
 
-One place for Catalyst and for the programs that call amemo. The database answers (amemo_right of 0096); this module
-puts the answer around an operation and asks it before a write. The person is never bound by it: with no limit set
+One place for Catalyst, for the programs that call amemo, and for the sites and keys that were let in («grant:<id>» of
+0099). The database answers (amemo_right of 0096); this module puts the answer around an operation and asks it before a
+write. The person is never bound by it: with no limit set
 writable() is None, as visibility.current() is.
 
 A step of an agent carries two sets: visible (what it reads — amemo.visibility) and writable (what it changes). Three
@@ -26,7 +27,9 @@ from . import visibility
 
 MODES = ("deny", "read", "service")
 SORTS = ("own", "cloud")
+RULE = {"own": "service", "cloud": "read"}  # what holds until the person chooses; the last word of amemo_right_chosen
 CATALYST, OTHERS = "catalyst", "*"          # Catalyst; every program without a choice of its own
+GRANT = "grant:"                            # a site or a key: grant:<id of oauth_grant>
 _NAME = re.compile(r"[a-z0-9-]{1,40}")
 log = logging.getLogger("amemo.rights")
 
@@ -77,6 +80,12 @@ def program_of(agent: str, client: str | None = None) -> tuple[str, ...]:
     return (name,) if _NAME.fullmatch(name) and name != CATALYST else (OTHERS,)
 
 
+def grant_of(grant_id) -> tuple[str, ...]:
+    """A site or a key, by the access it was given: neither a choice for a program nor «every other program» is about
+    it."""
+    return (f"{GRANT}{grant_id}",)
+
+
 def unnamed(conn, owner) -> tuple[str, ...]:
     """A program that did not say its name (the command hook of Windows has no place for it): every one that has a
     choice of its own together with «every other program», so that the lowest right of them holds."""
@@ -94,26 +103,18 @@ def _owner(owner) -> str:
 
 # --- the answer of the database ---
 
-def modes(conn, owner, who=CATALYST, *, grant: Iterable | None = None) -> dict[uuid.UUID, str]:
-    """The right in force in every active crystal; several names — the lowest of them. grant — the crystals the person
-    gave a site or a key: such a grant is narrowed only by a choice for all programs that names the crystal, never by
-    a default that came later, and by the server of the crystal."""
+def modes(conn, owner, who=CATALYST) -> dict[uuid.UUID, str]:
+    """The right in force in every active crystal; several names — the lowest of them."""
     _owner(owner)
-    if grant is not None:
-        return dict(conn.execute(
-            "SELECT c.id, least(coalesce((SELECT r.mode FROM crystal_right r WHERE r.owner = %s AND r.who = '*' "
-            "AND r.crystal = c.id), 'service') COLLATE \"C\", amemo_right_server(c.id) COLLATE \"C\") "
-            "FROM crystal c WHERE c.retired_at IS NULL AND c.id = ANY(%s::uuid[])",
-            (owner, [str(c) for c in grant])).fetchall())
     names = [who] if isinstance(who, str) else list(who)
     return dict(conn.execute(
         "SELECT c.id, (SELECT min(amemo_right(%s, n.who, c.id) COLLATE \"C\") FROM unnest(%s::text[]) AS n(who)) "
         "FROM crystal c WHERE c.retired_at IS NULL", (owner, names)).fetchall())
 
 
-def of(conn, owner, who=CATALYST, *, grant: Iterable | None = None) -> Rights:
+def of(conn, owner, who=CATALYST) -> Rights:
     """The two sets of an agent. A crystal missing from the answer is closed."""
-    found = modes(conn, owner, who, grant=grant)
+    found = modes(conn, owner, who)
     return Rights((who,) if isinstance(who, str) else tuple(who),
                   frozenset(c for c, mode in found.items() if mode != "deny"),
                   frozenset(c for c, mode in found.items() if mode == "service"))
@@ -308,6 +309,8 @@ def _where(who: tuple[str, ...]) -> tuple[str, str]:
     """The place in the settings that opens a crystal to this agent, in both languages of the interface."""
     if who == (CATALYST,):
         return "Settings → Catalyst → Crystals", "Настройки → Каталист → Кристаллы"
+    if len(who) == 1 and who[0].startswith(GRANT):         # its name is its own word: not repeated in a refusal
+        return "Settings → Apps → this app → Crystals", "Настройки → Приложения → это приложение → Кристаллы"
     from .agents import connections
 
     program = connections.BY_ID.get(who[0]) if len(who) == 1 else None
@@ -328,12 +331,37 @@ def version(conn, owner, *, lock: bool = False) -> int:
 
 
 def _groups(conn, owner, who) -> dict[str, str]:
-    """The right of all own and of all cloud crystals: the choice for this one, else for all programs, else the rule."""
+    """The right of all own and of all cloud crystals: the choice for this one, else for all programs, else the rule. A
+    site or a key has both written down from the moment it was let in."""
+    if who.startswith(GRANT):
+        grant = _grant(conn, who)
+        return {"own": grant.own, "cloud": grant.cloud}
     stored = {(name, sort): mode for name, sort, mode in conn.execute(
         "SELECT who, sort, mode FROM crystal_right WHERE owner = %s AND sort IS NOT NULL", (owner,))}
-    rule = {"own": "service", "cloud": "read"}
-    general = {sort: mode if who == CATALYST else stored.get((OTHERS, sort), mode) for sort, mode in rule.items()}
+    general = {sort: mode if who == CATALYST else stored.get((OTHERS, sort), mode) for sort, mode in RULE.items()}
     return {sort: stored.get((who, sort), mode) for sort, mode in general.items()}
+
+
+@dataclass(frozen=True)
+class Grant:
+    """What a site or a key is given (0099): the right of all own and of all cloud crystals, the crystals it sees, those
+    of them it writes too, and those with a choice of their own, which no choice for a group touches."""
+    own: str
+    cloud: str
+    crystals: frozenset[uuid.UUID]
+    write: frozenset[uuid.UUID]
+    named: frozenset[uuid.UUID]
+
+
+def _grant(conn, who: str, *, lock: bool = False) -> Grant:
+    from . import api
+
+    row = conn.execute("SELECT g.own_mode, g.cloud_mode, g.crystals, g.write_crystals, g.named_crystals "
+                       "FROM oauth_grant g WHERE %s = 'grant:' || g.id::text AND g.revoked_at IS NULL"
+                       + (" FOR UPDATE" if lock else ""), (who,)).fetchone()
+    if row is None:
+        raise api.Missing("no such access")
+    return Grant(row[0], row[1], *(frozenset(ids) for ids in row[2:]))
 
 
 def listing(conn, owner, who: str) -> dict:
@@ -344,7 +372,7 @@ def listing(conn, owner, who: str) -> dict:
         "SELECT c.id, c.name, amemo_crystal_sort(c.id), amemo_right_chosen(%(owner)s, %(who)s, c.id), "
         "amemo_right_server(c.id), amemo_right(%(owner)s, %(who)s, c.id), "
         "EXISTS (SELECT 1 FROM crystal_right r WHERE r.owner = %(owner)s AND r.crystal = c.id "
-        "AND (r.who = %(who)s OR (r.who = '*' AND %(who)s <> 'catalyst'))), "
+        "AND (r.who = %(who)s OR (r.who = '*' AND %(who)s <> 'catalyst' AND %(who)s NOT LIKE 'grant:%%'))), "
         "EXISTS (SELECT 1 FROM crystal_right r WHERE r.owner = %(owner)s AND r.who = %(who)s AND %(who)s <> '*' "
         "AND r.sort = amemo_crystal_sort(c.id)), "
         "(SELECT t.root FROM project_trust t WHERE t.crystal = c.id AND t.state = 'trusted' "
@@ -352,10 +380,12 @@ def listing(conn, owner, who: str) -> dict:
         "EXISTS (SELECT 1 FROM catalyst_destination d WHERE d.owner = %(owner)s AND d.purpose = 'catalyst' "
         "AND d.crystal = c.id) FROM crystal c WHERE c.retired_at IS NULL ORDER BY lower(c.name), c.id",
         {"owner": owner, "who": who}).fetchall()
-    groups = _groups(conn, owner, who)
+    groups, given = _groups(conn, owner, who), who.startswith(GRANT)
+    by_name = _grant(conn, who).named if given else frozenset()
     crystals = []
     for cid, name, sort, mode, server, effective, named, grouped, root, memory in rows:
-        opened = root is not None and not (named or grouped or who == CATALYST)
+        named = named or cid in by_name
+        opened = root is not None and not (named or grouped or given or who == CATALYST)
         folder = re.split(r"[\\/]", root.rstrip("\\/"))[-1] if opened else None
         crystals.append({"id": str(cid), "name": name, "sort": sort, "mode": mode, "named": named, "folder": folder,
                          "server": server, "effective": effective, "memory": memory})
@@ -369,7 +399,7 @@ def choose(conn, owner, who: str, *, seen: int, sort: str | None = None, crystal
     choice equal to what would hold without it is not kept: the crystal follows its group again. seen — the version
     the page was read with. The row of the owner is held FOR UPDATE and every writing call of an agent holds it FOR
     SHARE, so after the answer no older call writes. Narrowing Catalyst raises the epoch and stops his run; widening
-    him, and any choice for a program, does not."""
+    him, and any choice for a program, a site or a key, does not."""
     from . import api
     from .catalyst import scope
 
@@ -387,6 +417,11 @@ def choose(conn, owner, who: str, *, seen: int, sort: str | None = None, crystal
             conn.execute("SELECT amemo_crystal_sort(%s)", (crystal,)).fetchone()[0] == "cloud"
         if who == CATALYST and cloud and mode == "service":
             raise api.Rejected("Catalyst only reads cloud crystals", code="catalyst_reads_cloud")
+        if who.startswith(GRANT):
+            _choose_given(conn, owner, who, sort=sort, crystal=crystal, mode=mode)
+            conn.execute("UPDATE catalyst_policy_epoch SET right_edits = right_edits + 1 WHERE owner = %s", (owner,))
+            _notice_done(conn, owner)                     # as below
+            return listing(conn, owner, who)
         before = of(conn, owner, who)
         conn.execute("DELETE FROM crystal_right WHERE owner = %s AND who = %s AND sort IS NOT DISTINCT FROM %s "
                      "AND crystal IS NOT DISTINCT FROM %s", (owner, who, sort, crystal))
@@ -403,6 +438,112 @@ def choose(conn, owner, who: str, *, seen: int, sort: str | None = None, crystal
         if who != CATALYST:
             _notice_done(conn, owner)                     # the person has just decided about programs themself
         return listing(conn, owner, who)
+
+
+def _choose_given(conn, owner, who: str, *, sort: str | None, crystal: uuid.UUID | None, mode: str | None) -> None:
+    """The choice for a site or a key, inside choose(): it is written into the lists of its access. A group moves only
+    the crystals that stood with it: what stands apart — chosen by name, or new and still closed — stays as it is and
+    from now on has a choice of its own. A retired crystal keeps its place in the lists. The word of the protocol
+    (scope) follows: «write» while there is a crystal to write in."""
+    from .oauth import READ, WRITE
+
+    grant = _grant(conn, who, lock=True)
+    groups = {"own": grant.own, "cloud": grant.cloud}
+    now = {cid: (its, stands) for cid, its, stands in conn.execute(
+        "SELECT c.id, amemo_crystal_sort(c.id), amemo_right_chosen(%s, %s, c.id) FROM crystal c "
+        "WHERE c.retired_at IS NULL", (owner, who))}
+    seen, written, named = set(grant.crystals), set(grant.write), set(grant.named)
+
+    def put(cid: uuid.UUID, right: str) -> None:
+        (seen.discard if right == "deny" else seen.add)(cid)
+        (written.add if right == "service" else written.discard)(cid)
+
+    if crystal is not None:
+        group = groups[now[crystal][0]]
+        put(crystal, mode or group)
+        (named.discard if mode in (None, group) else named.add)(crystal)
+    else:
+        right = mode or RULE[sort]
+        for cid in [c for c, (its, _) in now.items() if its == sort and c not in named]:
+            stands = now[cid][1]
+            if stands == groups[sort]:
+                put(cid, right)
+            else:
+                put(cid, stands)
+                named.add(cid)
+        groups[sort] = right
+    conn.execute("UPDATE oauth_grant g SET crystals = %s::uuid[], write_crystals = %s::uuid[], "
+                 "named_crystals = %s::uuid[], own_mode = %s, cloud_mode = %s, scope = %s "
+                 "WHERE %s = 'grant:' || g.id::text",
+                 (sorted(seen), sorted(written), sorted(named), groups["own"], groups["cloud"],
+                  f"{READ} {WRITE}" if written else READ, who))
+
+
+# --- every agent at once ---
+
+def agents(conn, programs: Iterable[tuple[str, str]]) -> list[dict]:
+    """Who can be given a right: Catalyst, these programs (id, name), every site and key that was let in, and last
+    «every other program». Catalyst and the last have no name here: the interface has its own words for them. A site is
+    named by its address, as at the sign-in: what it calls itself nobody has checked."""
+    from .oauth import KNOWN_HOSTS
+
+    given = conn.execute("SELECT id, kind, client_name, client_host, created_at FROM oauth_grant "
+                         "WHERE revoked_at IS NULL ORDER BY created_at DESC, id").fetchall()
+    return [{"who": CATALYST, "kind": "catalyst", "name": None, "since": None},
+            *({"who": name, "kind": "program", "name": title, "since": None} for name, title in programs),
+            *({"who": grant_of(gid)[0], "kind": "key" if kind == "key" else "site",
+               "name": name if kind == "key" else KNOWN_HOSTS.get(host) or host or name, "since": at.isoformat()}
+              for gid, kind, name, host, at in given),
+            {"who": OTHERS, "kind": "other", "name": None, "since": None}]
+
+
+def summary(conn, owner, programs: Iterable[tuple[str, str]]) -> dict:
+    """One line about every agent: how many crystals it sees and how many it writes in. total and own — how many there
+    are, without those whose server lets nobody in: that is not about the agent."""
+    found = agents(conn, programs)
+    total, own = conn.execute(
+        "SELECT count(*), count(*) FILTER (WHERE amemo_crystal_sort(c.id) = 'own') FROM crystal c "
+        "WHERE c.retired_at IS NULL AND amemo_right_server(c.id) <> 'deny'").fetchone()
+    counts = {who: (seen, writes) for who, seen, writes in conn.execute(
+        "SELECT w.who, count(*) FILTER (WHERE r.mode <> 'deny'), count(*) FILTER (WHERE r.mode = 'service') "
+        "FROM unnest(%s::text[]) AS w(who) CROSS JOIN crystal c "
+        "CROSS JOIN LATERAL (SELECT amemo_right(%s, w.who, c.id) AS mode) r WHERE c.retired_at IS NULL GROUP BY w.who",
+        ([a["who"] for a in found], _owner(owner)))}
+    for agent in found:
+        agent["seen"], agent["writes"] = counts.get(agent["who"], (0, 0))
+    return {"version": version(conn, owner), "total": total, "own": own, "agents": found}
+
+
+def of_crystal(conn, owner, crystal: uuid.UUID, programs: Iterable[tuple[str, str]]) -> dict:
+    """The page «Agents» of one crystal: every agent with its right here. mode — the choice, effective — with the limit
+    of the server."""
+    from . import api
+
+    row = conn.execute("SELECT c.name, amemo_crystal_sort(c.id), amemo_right_server(c.id) FROM crystal c "
+                       "WHERE c.id = %s AND c.retired_at IS NULL", (crystal,)).fetchone()
+    if row is None:
+        raise api.Missing("no such crystal")
+    found = agents(conn, programs)
+    here = {who: (mode, effective) for who, mode, effective in conn.execute(
+        "SELECT w.who, amemo_right_chosen(%(owner)s, w.who, %(crystal)s), amemo_right(%(owner)s, w.who, %(crystal)s) "
+        "FROM unnest(%(who)s::text[]) AS w(who)",
+        {"owner": _owner(owner), "crystal": crystal, "who": [a["who"] for a in found]})}
+    for agent in found:
+        agent["mode"], agent["effective"] = here[agent["who"]]
+    return {"version": version(conn, owner), "agents": found,
+            "crystal": {"id": str(crystal), "name": row[0], "sort": row[1], "server": row[2]}}
+
+
+def proposal(conn, owner) -> dict:
+    """The page «Crystals» of a site that asks to be let in, or of a new key, before anything is given: the rule for
+    every crystal of this minute. What the person leaves on the screen goes back crystal by crystal (oauth.given)."""
+    crystals = [{"id": str(cid), "name": name, "sort": sort, "mode": RULE[sort], "named": False, "folder": None,
+                 "server": server, "effective": min(RULE[sort], server), "memory": False}
+                for cid, name, sort, server in conn.execute(
+                    "SELECT c.id, c.name, amemo_crystal_sort(c.id), amemo_right_server(c.id) FROM crystal c "
+                    "WHERE c.retired_at IS NULL ORDER BY lower(c.name), c.id")]
+    return {"version": version(conn, _owner(owner)), "who": GRANT + "new", "own": {"mode": RULE["own"]},
+            "cloud": {"mode": RULE["cloud"]}, "crystals": crystals}
 
 
 # --- told once: agents now only read cloud crystals ---

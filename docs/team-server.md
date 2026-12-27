@@ -763,9 +763,11 @@ record sends nothing. The pencil sends the id of the record and nothing of its t
 anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
 editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». A press writes and sends: «Записать»,
 Ctrl+Enter, the pencil once more or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown
-first, to choose; «Отменить» is there for 6 s. Esc, a link or another page send nothing: the typed text stays in this
-browser and on the page of its record, with «Видно только вам» · «Продолжить». So does a text whose window was closed,
-with «Не сохранено» · «Продолжить».
+first, to choose; «Отменить» is there for 8 s. Esc, a link or another page send nothing: the typed text stays in this
+browser and on the page of its record, with «Видно только вам» · «Отправить». So does a text whose window was closed.
+The pencil needs no connection: what was sent without one says «Ждёт связи» and goes by itself once the server is
+there. When access ends, «Взять себе» makes an own record of the text. «Библиотека → Черновики» lists every text that
+waits, and why.
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
 `POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
@@ -821,7 +823,9 @@ page they are the two buttons.
 
 A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
 fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
-number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить»
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). One of them written on the server's own page stays
+there when a member edits the card from their own amemo, and goes only when that member takes it out: only its name
+travels. A document file goes only with its «Отправить»
 tick (Send), off by default; pictures of notes go as before. The text of pages and the places of files
 never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
@@ -830,7 +834,8 @@ by fields: the summary of the crystal counts «Документы: N измен�
 
 Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server (the
 first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
-сервер.» (Update the server), and nothing is sent to it.
+сервер.» (Update the server), and nothing is sent to it. The same words stop an edit of a card on a server that would
+erase such a field (0.1.0a19).
 
 ## Known limits
 
