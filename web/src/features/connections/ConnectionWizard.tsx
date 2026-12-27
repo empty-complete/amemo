@@ -43,7 +43,11 @@ type Answer = "accepted" | "skipped";
 
 /** What «Принять» does with a found program: its settings are fixed, its old plugin is updated, or it is connected. */
 const willBe = (p: ConnectionRow) =>
-  p.state === "broken" ? "will_fix" : p.actions.includes("update_plugin") ? "will_update" : "will_connect";
+  p.actions.includes("update_plugin")
+    ? "will_update"
+    : p.actions.includes("fix")
+      ? "will_fix"
+      : "will_connect";
 
 export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();

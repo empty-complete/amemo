@@ -81,6 +81,8 @@ function ProgramRow({
   const open = row.kind === "cloud" && row.state === "not_connected";
   const [icon, tone]: (typeof LOOK)[ConnectionRow["state"]] = open ? ["check", "quiet"] : LOOK[row.state];
   const action = row.kind === "agent" && row.installed ? mainAction(row) : null;
+  // «Исправить» on a program that works: a part of amemo is missing or from another version
+  const parts = row.actions.includes("fix") && row.state !== "broken" && !row.problems.length;
   const busy =
     (act.connect.isPending && act.connect.variables === row.id) ||
     (act.check.isPending && act.check.variables === row.id);
@@ -140,7 +142,13 @@ function ProgramRow({
             <span>{t(problemKey(row.id, p))}</span>
           </p>
         ))}
-        {row.state === "broken" &&
+        {parts && (
+          <p className="conn__problem" role="note">
+            <Icon name="warn" size={13} />
+            <span>{t("connections.parts")}</span>
+          </p>
+        )}
+        {(parts || row.state === "broken") &&
           row.detail &&
           (readable(row.detail) ? (
             <p className="conn__detail muted">{row.detail}</p>

@@ -6,6 +6,10 @@
     "not_connected": "Did not connect{{why}}.",
     "not_disconnected": "Did not disconnect{{why}}.",
     "check_failed": "Error{{why}}.",
+    "parts": "The amemo settings here are incomplete or old.",
+    "way": {
+      "manual": "By hand"
+    },
     "problem": {
       "desktop_and_app": "Claude is connected twice. Disconnect Desktop or remove the plugin: Customize → Plugins.",
       "old_account": "Remove it in Claude: Customize → Plugins.",

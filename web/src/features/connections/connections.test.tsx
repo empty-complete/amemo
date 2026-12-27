@@ -154,6 +154,24 @@ test("«Обновить плагин» говорит, что вышло: об�
   expect(await screen.findByRole("alert")).toBeInTheDocument();
 });
 
+test("части amemo пропали или старые: причина словами, «Подключить всё» ставит их заново", async () => {
+  resetConnections({ programs: [halfCodex()] });
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("Настройки amemo здесь неполные или старые.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Исправить" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Подключить всё" }));
+  await waitFor(() => expect(screen.queryByText(/неполные или старые/)).toBeNull());
+  expect(screen.queryByRole("button", { name: "Исправить" })).toBeNull();
+});
+
+test("мастер: неполные настройки будут исправлены, а не «уже подключена»", async () => {
+  resetConnections({ programs: [halfCodex()] });
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  expect(await screen.findByText("настройки будут исправлены")).toBeInTheDocument();
+});
+
 test("по-английски причина стоит в самой фразе, без «Подробнее»", async () => {
   await changeLocale("en");
   try {
@@ -926,6 +944,19 @@ const agentRow = (over: Partial<ConnectionRow>) =>
     plugin_version: "0.1.0a11",
     plugin_api: 1,
     ...over,
+  });
+
+/** Codex that calls amemo, but a part of amemo is missing in its settings. */
+const halfCodex = () =>
+  agentRow({
+    id: "codex",
+    name: "Codex",
+    state: "never_called",
+    way: "command",
+    detail: "MCP, hooks (2); missing: AGENTS.md block — rerun amemo install codex",
+    plugin_version: null,
+    plugin_api: null,
+    actions: ["fix", "check", "disconnect"],
   });
 
 test("строка облачного чата при открытом доступе: «Доступ открыт»", async () => {

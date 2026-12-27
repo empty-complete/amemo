@@ -19,7 +19,7 @@ Claude Code — плагин amemo@amemo из каталога в репозит
 `claude plugin install`, autoUpdate в extraKnownMarketplaces), стоит старый — `claude plugin update`; прямая установка
 тогда снимается; без команды claude —
 прямая установка. Приложение Claude — zip плагина (загружает человек: один оставшийся шаг). Остальные — установщик
-amemo/agents/install.py. connect_all() — все найденные и не подключённые.
+amemo/agents/install.py. connect_all() — все найденные, которые не подключены или ждут исправления.
 
 check(program) — настоящий вызов так, как его делает программа: её команда MCP (stdio) или адрес службы; initialize
 и один amemo_search; итог — reason: ok | service_down | not_configured | old_version | failed.
@@ -350,14 +350,11 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     if agent == "codex":
         manual = _codex_tables(out, env)
     elif found is not None:
-        lay = platforms.layout(agent, env)
-        if lay.servers_json is not None:
-            try:
-                current = (install._load_json(lay.servers_json, install._read(lay.servers_json)).get("mcpServers")
-                           or {}).get(platforms.SERVER)
-            except install.InstallError:
-                current = None
-            manual = current is not None and not install.ours_entry(current, lay.server_form, lay.model, env)
+        try:
+            current = _server_of(agent, env)
+        except (install.InstallError, AttributeError):
+            current = None
+        manual = current is not None and not install.ours_entry(current, lay.server_form, lay.model, env)
     if found is not None and found.status == "fail":
         out.state, out.detail = "broken", found.detail
         out.actions.append("fix")
@@ -858,8 +855,9 @@ def _disconnect(program: str, env: Mapping[str, str]) -> Result:
 
 
 def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> list[Result]:
-    """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена или подключена не лучшим способом,
-    и zip плагина для приложения Claude, если плагина в аккаунте нет."""
+    """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена, подключена не лучшим способом или
+    ждёт «Исправить» (части amemo пропали или от другой версии), и zip плагина для приложения Claude, если плагина в
+    аккаунте нет."""
     try:
         lock = connect_lock(env, state_dir) if not dry_run else contextlib.nullcontext()
         lock.__enter__()
@@ -896,9 +894,7 @@ def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: boo
             results.append(Result(current.id, False, left="decide",
                                   error="amemo is described twice in the settings: choose in Connections"))
             continue
-        wants = "connect" in current.actions or "update_plugin" in current.actions or \
-            "plugin_and_direct" in current.problems
-        if current.id in AUTO and (wants or (current.state == "broken" and "fix" in current.actions)):
+        if current.id in AUTO and {"connect", "update_plugin", "fix"} & set(current.actions):
             results.append(_connect(current.id, env, dry_run=dry_run))
         elif current.id == "claude-app" and "plugin_zip" in current.actions:
             results.append(_connect("claude-app", env, dry_run=dry_run))

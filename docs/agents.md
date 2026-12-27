@@ -115,8 +115,9 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
 | Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
 | ChatGPT, claude.ai chat | a public address: Settings → Connections → Cloud chats |
 
-**Connect all** connects the programs found. Claude Desktop and the Claude app are one program, so for it the button
-only makes the plugin file. The **Check** button or `amemo connect codex --check` makes a real call.
+**Connect all** connects the programs found and puts back the parts of amemo that are missing or old in their
+settings. An amemo entry you wrote yourself stays. Claude Desktop and the Claude app are one program, so for it the
+button only makes the plugin file. The **Check** button or `amemo connect codex --check` makes a real call.
 
 **Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code) call
 `127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same computer

@@ -126,19 +126,15 @@ export function mainAction(row: ConnectionRow): ConnectionRow["actions"][number]
   return null;
 }
 
-/** Programs the wizard connects with one «Принять»: found, on this computer, not connected yet. A program whose
- * settings hold the person's own amemo entry next to amemo's (conflict) needs the person's decision instead. */
+/** What «Подключить всё» does with a program, as the service judges it (connections.connect_all). */
+const WORK = ["connect", "fix", "update_plugin", "plugin_zip"] as const;
+
+/** Programs the wizard connects with one «Принять»: found, on this computer, not connected yet or waiting for
+ * «Исправить». A program whose settings hold the person's own amemo entry next to amemo's (conflict) needs the
+ * person's decision instead. */
 export function toConnect(rows: ConnectionRow[]): ConnectionRow[] {
   return rows.filter(
-    (r) =>
-      r.kind === "agent" &&
-      r.installed &&
-      !r.conflict &&
-      (r.actions.includes("connect") ||
-        r.actions.includes("update_plugin") ||
-        r.actions.includes("plugin_zip") ||
-        r.problems.includes("plugin_and_direct") ||
-        (r.state === "broken" && r.actions.includes("fix"))),
+    (r) => r.kind === "agent" && r.installed && !r.conflict && WORK.some((a) => r.actions.includes(a)),
   );
 }
 

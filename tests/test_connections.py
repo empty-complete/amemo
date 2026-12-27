@@ -146,6 +146,32 @@ def test_codex_single_hand_written_table_is_the_persons_connection(env, home):
     assert config.read_text() == mine
 
 
+def test_a_hand_written_opencode_entry_is_the_persons_connection(env, home):
+    config = home / ".config" / "opencode" / "opencode.json"
+    config.parent.mkdir(parents=True)
+    mine = {"type": "local", "command": ["amemo", "mcp"], "environment": {"AMEMO_DSN": "x"}}
+    config.write_text(json.dumps({"mcp": {"servers": {"amemo": mine}}}), encoding="utf-8")
+    row = connections.row(connections.BY_ID["opencode"], env)      # the skills of amemo are missing: no reason to write
+    assert row.way == "manual" and "fix" not in row.actions and "connect" not in row.actions
+    assert all(r.program != "opencode" for r in connections.connect_all(env))
+    assert json.loads(config.read_text())["mcp"]["servers"]["amemo"] == mine
+
+
+def test_missing_and_old_parts_of_amemo_are_named_and_put_back_by_connect_all(env, home):
+    (home / ".codex").mkdir()
+    install.install("codex", env)
+    (home / ".codex" / "AGENTS.md").unlink()
+    skill = home / ".agents" / "skills" / "amemo-answer" / "SKILL.md"
+    skill.write_text("of another version", encoding="utf-8")
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.state == "never_called" and row.actions[0] == "fix" and "missing: AGENTS.md block" in row.detail
+    results = {r.program: r for r in connections.connect_all(env)}
+    assert results["codex"].ok and results["codex"].changed
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.actions == ["check", "disconnect"] and row.detail is None
+    assert skill.read_text(encoding="utf-8") == install.skill_text("amemo-answer")
+
+
 def test_http_replace_is_only_for_one_program(app):
     bad = app.post(f"{V1}/connections/connect", json={"program": "all", "replace": True}, headers=PERSON)
     assert bad.status_code == 400
