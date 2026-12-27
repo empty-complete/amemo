@@ -6,7 +6,7 @@ import pytest
 
 import cards_support
 import contract
-from amemo import api, crystals, find, lang, objects, visibility
+from amemo import api, cards, crystals, find, lang, objects, visibility
 from amemo.check import Proposal, submit
 from test_service_write import PERSON, V1
 from versions_support import cloud_crystal, twin, write
@@ -215,3 +215,7 @@ def test_documents_are_narrowed_by_their_card(start, kb, store, docs):
     assert ids(crystal=str(work)) == [there] == ids(tag="ветер")
     assert ids(author="agents") == [] and ids(since="2100-01-01T00:00:00Z") == []
     assert ids(limit=1, offset=1, **{"in": "documents"}) == [here]
+    # копия карточки в облачном кристалле строкой не идёт, и под его отбором стоит своя карточка
+    lab = cloud_crystal(kb)
+    cards.publish_copy(kb, lab, here, agent=PERSON)
+    assert ids() == [there, here] and ids(crystal=str(lab)) == [here]

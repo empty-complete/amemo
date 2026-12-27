@@ -391,7 +391,10 @@ def found(conn, q: str, *, limit: int, offset: int = 0, crystal=None, tags=None,
     """Строки страницы под q для окна поиска (amemo/find.py): название равно q, начинается с него, содержит его, затем
     найденные по имени файла, номеру, автору и ключу; внутри — от новых к старым. Окно спрашивает на каждой букве,
     поэтому здесь нет состояния файла, числа записей и взгляда на диск. Отбор по кристаллу, тегам, времени и автору —
-    по карточке: файла без неё он не находит."""
+    по карточке: файла без неё он не находит. Проходит строка, чья карточка или другая версия карточки проходит:
+    облачная копия своей карточки (cards.publish_copy) сама строкой не идёт."""
+    from .versions import view
+
     if visibility.current() is None:
         raise Refused("scope_unavailable", 403)
     args: dict = {"retired": RETIRED, "limit": limit, "offset": offset}
@@ -401,8 +404,13 @@ def found(conn, q: str, *, limit: int, offset: int = 0, crystal=None, tags=None,
         authorship.scope_condition(conn, "atom", "d.record_id", author, owner, chosen, args)
         search._crystal_condition(crystal, chosen, args)
         search._revision_conditions(tags, since, chosen, args)
-        where.append("x.card IN (SELECT d.record_id FROM search_document d JOIN atom rec ON rec.id = d.record_id "
-                     f"WHERE d.target = 'atom' AND {' AND '.join(chosen)})")
+        # версия, которую список сложил, ведёт к своей строке: view.shown_as_sql, а к объединённой карточке — как not_copy
+        where.append("x.card IN (WITH chosen AS (SELECT rec.id FROM search_document d JOIN atom rec "
+                     "ON rec.id = d.record_id WHERE d.target = 'atom' AND rec.kind IN ('document', 'edition') "
+                     f"AND {' AND '.join(chosen)}) SELECT id FROM chosen "
+                     f"UNION ALL SELECT {view.shown_as_sql('chosen')} FROM chosen "
+                     "UNION ALL SELECT m.id FROM version_pair vp JOIN chosen ON chosen.id = vp.cloud "
+                     f"JOIN atom m ON m.id = {cards.MINE} WHERE vp.different IS NULL AND {view._home('m')})")
     low = {name: lang_.unicode_lower(f"%({name})s") for name in ("text", "begins", "like")}
     sql = FOUND.format(**_sources(), **low, title=lang_.unicode_lower("coalesce(nullif(x.label, ''), x.name)"),
                        where=" AND ".join(where))
