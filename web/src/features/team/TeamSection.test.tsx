@@ -89,6 +89,8 @@ test("removal: the box «Вошли за 7 дней» is on and takes those peop
     name: "Исключить и вошедших по приглашению за 7 дней: 1",
   });
   expect(box).toBeChecked();
+  // who goes too stands in the window, not in a hint
+  expect(within(dialog).getByText("Глеб").closest('[role="tooltip"]')).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: W.remove }));
   await waitFor(() => expect(team.members.find((m) => m.uid === GLEB)?.removed_at).toBeTruthy());
 });

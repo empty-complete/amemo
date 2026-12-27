@@ -4278,7 +4278,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "90-team-ai-token");
   },
-  // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами за «i»
+  // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами под ней
   async "91-team-remove"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     await openStorage(page);

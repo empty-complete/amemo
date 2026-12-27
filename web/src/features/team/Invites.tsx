@@ -19,7 +19,6 @@ import type { TeamPlace } from "../../api/queries/teamSection";
 import { Check } from "../../ui/Check";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
-import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { PillMenu } from "../../ui/PillMenu";
 import { Select } from "../../ui/Select";
@@ -263,7 +262,7 @@ export function InvitedBy({ member }: { member: TeamMember }) {
   return <> · {t("team.section.invited_by", { name: member.invited_by_name })}</>;
 }
 
-/** «Исключить Бориса?» with the box «… за 7 дней: 12», on by default; no such people — no box. */
+/** «Исключить Бориса?» with the box «… за 7 дней: 12», on by default, and their names; no such people — no box. */
 export function RemoveMember({
   api,
   member,
@@ -321,14 +320,14 @@ export function RemoveMember({
         </p>
       )}
       {chain.length > 0 && (
-        <div className="teamdlg__row">
+        <div className="teamdlg__lines">
           <Check checked={withChain} onChange={setWithChain}>
             {t("team.section.chain", { count: chain.length })}
           </Check>
-          <InfoTip label={t("team.section.chain", { count: chain.length })}>
+          <p className="teamdlg__note">
             {names.join(", ")}
             {more > 0 && <> {t("team.section.more", { count: more })}</>}
-          </InfoTip>
+          </p>
         </div>
       )}
     </Confirm>
