@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { auth } from "../../../api/auth";
 import { q } from "../../../api/queries";
 import { RegionState } from "../../../ui/RegionState";
-import { usagePolling, useUsagePolling } from "../../statusbar/usage";
+import { usagePolling, useUsagePolling } from "../../statusbar/limits";
 import type { PageProps } from "../places";
 import { Group, PageRow, Row, Switch } from "../Row";
 import { CATALYST_TEAM } from "../store";
