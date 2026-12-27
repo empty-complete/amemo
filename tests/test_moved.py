@@ -235,7 +235,12 @@ def test_opening_a_source_notices_a_file_changed_at_its_place(serve, pg, store, 
     assert states() == ["not_found"]
     assert client.head(f"{url}/versions/1/content").status_code == 404
     assert states() == ["not_found", "in_place"]
-    file.write_bytes(file.read_bytes() + b"\n% saved again\n")
+    second = file.read_bytes()
+    file.write_bytes(second + b"\n% saved again\n")
     got = client.get(f"{url}/versions/2/content")
     assert got.status_code == 200 and got.content == file.read_bytes()
     assert states() == ["not_found", "not_found", "in_place"]
+    # the earlier bytes put back are no new version; the text is the same, so the first look already shows it
+    file.write_bytes(second)
+    assert client.head(f"{url}/versions/3/content").status_code == 200
+    assert states() == ["not_found", "in_place", "not_found"]

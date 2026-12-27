@@ -1379,11 +1379,12 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *
         if not (now or online) or team.initialised(conn):
             raise
         from . import moved, same_text
-        changed = moved.look_again(conn, store, agent="person:local", only=oid)
+        moved.look_again(conn, store, agent="person:local", only=oid)
         if not now:
             # the source of a quote: the page learns that the file changed at its place without «Проверить файлы»;
-            # other bytes stand for the version only when the text is the same (6.6)
-            if not changed or not same_text.kin(conn, oid, n):
+            # other bytes stand for the version only when the text is the same (6.6). They may be here though the look
+            # counted no new version: known bytes got their place back, or a look beside this one wrote the version
+            if all(objects.file_state(conn, store, oid, m) == "not_found" for m in same_text.kin(conn, oid, n)):
                 raise
             return object_content(conn, store, object_id, n)
         last = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s AND digest IS NOT NULL",
