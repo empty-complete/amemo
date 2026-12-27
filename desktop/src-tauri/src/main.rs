@@ -13,8 +13,8 @@
 //! - `--setup-unattended CHOICES.json` — установка без окна, по выбору мастера в файле (проверки CI); ход — строки
 //!   JSON в stdout, код выхода 0 — готово.
 //! - Размер и положение окна запоминаются; видимость — нет: окно показывает приложение.
-//! - Claude выбран в мастере — плагин amemo из аккаунта, когда он появится в Claude Code, заменяет прямую
-//!   установку там (`watch_claude`).
+//! - Claude Code выбран в мастере — amemo в нём стоит одним способом: плагином, если он там есть, иначе прямой
+//!   установкой (`watch_claude`).
 //! - Обновления (update.rs): при первом запуске — до мастера, дальше при запуске и раз в 6 часов; новая версия
 //!   ставится сама и переходит на свой комплект с бэкапом и откатом (upgrade.rs). Выключатель — пункт значка
 //!   «Обновлять автоматически».
@@ -28,6 +28,7 @@ mod orca;
 mod paths;
 #[cfg(all(windows, feature = "probe"))]
 mod probe;
+mod programs;
 mod service;
 mod setup;
 mod update;
@@ -536,12 +537,13 @@ fn follow_status(app: AppHandle) {
     });
 }
 
-/// Claude выбран в мастере — раз в час (и при запуске): плагин amemo из аккаунта появился в Claude Code — прямая
-/// установка снимается; пропал — возвращается (`amemo install claude-code --unless-synced`).
+/// Claude Code выбран в мастере — раз в час и при запуске (`amemo install claude-code --unless-synced`): прямая
+/// установка обновляется вслед за приложением; появился плагин amemo — из аккаунта, куда его загружали до 0.1.0a20, или
+/// из каталога — она снимается; плагин убрали — возвращается. Отключённый в настройках Claude Code не трогается.
 fn watch_claude(app: AppHandle) {
     std::thread::spawn(move || loop {
         let state = app.state::<App>();
-        if configured(&app) && state.paths.state().plugin.is_some() && state.service.status() == Status::Ready {
+        if configured(&app) && state.paths.state().keeps_claude_code() && state.service.status() == Status::Ready {
             if let Err(e) = setup::reconcile_claude(&state.paths) {
                 log!("{e}");
             }
@@ -641,10 +643,7 @@ fn main() {
             setup::setup_pick_folder,
             setup::setup_install,
             setup::setup_finish,
-            setup::setup_plugin,
             orca::setup_orca,
-            setup::setup_open_claude,
-            setup::setup_show_file,
             app_start,
             app_resume,
             app_status,

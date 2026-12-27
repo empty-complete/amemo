@@ -173,12 +173,13 @@ _PLUGINS: dict = {}
 PLUGINS_FOR = 60.0                    # с: список плагинов Claude Code читается не чаще (это запуск программы)
 
 
-def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
-    """Включённые плагины amemo в Claude Code (`claude plugin list --json`); None — команды claude нет. Ответ
-    помнится PLUGINS_FOR секунд (GET /connections зовут часто, а claude отвечает до минуты); connect его забывает."""
+def claude_plugins(env: Mapping[str, str]) -> list[dict]:
+    """Включённые плагины amemo в Claude Code (`claude plugin list --json`), без команды claude — по файлам
+    (plugins_by_files). Ответ claude помнится PLUGINS_FOR секунд (GET /connections зовут часто, а claude отвечает до
+    минуты); connect его забывает."""
     claude = _which("claude", env)
     if claude is None:
-        return None
+        return plugins_by_files(env)
     import time
 
     key = (claude, env.get("HOME"), env.get("CLAUDE_CONFIG_DIR"))
@@ -191,6 +192,26 @@ def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
 
 
 SYNCED = f"{cowork.NAME}@synced"      # в списке плагинов Claude Code — копия из аккаунта claude.ai
+
+
+def plugins_by_files(env: Mapping[str, str]) -> list[dict]:
+    """Плагины amemo в Claude Code, когда команды claude нет (он внутри приложения Claude или редактора): плагин из
+    каталога amemo, включённый в settings.json (его версии оттуда не видно), и годные копии из аккаунта, если человек не
+    выключил их там же (code.claude.com/docs/en/plugins/loading). По тому же правилу мастер приложения для Windows
+    пишет «подключено» (desktop/src-tauri/src/programs.rs)."""
+    path = _claude_settings(env)
+    try:
+        switched = install._load_json(path, install._read(path)).get("enabledPlugins")
+    except (install.InstallError, OSError):
+        switched = None
+    if not isinstance(switched, dict):
+        switched = {}
+    found: list[dict] = []
+    if switched.get(cowork.MARKETPLACE_ID) is True:
+        found.append({"id": cowork.MARKETPLACE_ID, "version": None, "api": cowork.MIN_PLUGIN_API})
+    if switched.get(SYNCED) is not False:
+        found += [{**p, "id": SYNCED} for p in account_plugins(env) if not _old(p)]
+    return found
 
 
 def loaded_plugins(plugins: list[dict]) -> list[dict]:
@@ -410,9 +431,9 @@ ACCOUNT_COPY = ("the amemo plugin of your Claude account is already on this comp
 
 
 def own_button_only(current: Row, env: Mapping[str, str]) -> bool:
-    """Приложение Claude не подключено, но годный плагин amemo в аккаунте уже есть, только ещё не обращался (загрузить
-    его предлагает мастер установки для Windows). Запись в настройках рядом с ним — два сервера amemo в чате, поэтому
-    её делает только кнопка самой строки, а не «Подключить всё»."""
+    """Приложение Claude не подключено, но годный плагин amemo в аккаунте уже есть, только ещё не обращался (до
+    0.1.0a20 загрузить его предлагал мастер установки для Windows). Запись в настройках рядом с ним — два сервера amemo
+    в чате, поэтому её делает только кнопка самой строки, а не «Подключить всё» и не `amemo setup`."""
     return current.id == "claude-desktop" and "connect" in current.actions and \
         any(not _old(p) for p in account_plugins(env))
 
@@ -474,14 +495,15 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
     if other is not None:                         # the person's own marketplace source for amemo: kept, shown
         out.problems.append("other_marketplace")
         out.detail = f"extraKnownMarketplaces.amemo: {json.dumps(other, ensure_ascii=False)}"
-    plugins = claude_plugins(env) or []
+    plugins = claude_plugins(env)
     try:
-        direct = install.inspect("claude-code", env)
+        direct, own = install.inspect("claude-code", env), install.own_server(env)
     except (OSError, install.InstallError):
-        direct = None
+        direct, own = None, False
     if len({p.get("id") for p in loaded_plugins(plugins)}) > 1:
         out.problems.append("several_plugins")
-    if plugins and direct is not None:
+    # the person's own description: no «Исправить», so «Подключить всё» never replaces it
+    if plugins and direct is not None and not own:
         out.problems.append("plugin_and_direct")
         out.actions.append("fix")
     judged = _judged(plugins)
@@ -492,13 +514,14 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
             out.actions.append("update_plugin")
         return _settle(out, True)
     if direct is not None:
-        out.way = "direct"
+        out.way = "manual" if own else "direct"
         if direct.status == "fail":
             out.state, out.detail, out.fault = "broken", direct.detail, "parts"
-            out.actions.append("fix")
+            if not own:
+                out.actions.append("fix")
         # a working direct installation is connected: moving to the plugin is the person's choice (the plugin has no
         # PreCompact hint and needs GitHub), a separate row action, never part of «Connect all»
-        if release_ref():                     # no release branch yet: the switch could only fail
+        if not own and release_ref():         # no release branch yet: the switch could only fail
             out.actions.append("switch_plugin")
         return _settle(out, True)
     return _settle(out, False)
@@ -681,19 +704,26 @@ def _claude_settings(env: Mapping[str, str]) -> Path:
     return lay.hooks_json                                    # ~/.claude/settings.json (или CLAUDE_CONFIG_DIR)
 
 
-def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Result:
+def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False) -> Result:
     """Плагин amemo@amemo из каталога (ветка выпуска) с автообновлением; стоит старый — он обновляется; прямая установка
     снимается. Успех — новый плагин в `claude plugin list --json`, а не текст ответа; только после него пишется
     settings.json. Плагин не встал (нет сети, нет ветки выпуска) — ничего из каталога не остаётся, а если прямой
-    установки нет, ставится она. changed — изменилось ли что-нибудь на самом деле."""
+    установки нет, ставится она. changed — изменилось ли что-нибудь на самом деле. Описание amemo, которое человек
+    написал сам, остаётся, и первый плагин рядом с ним не ставится (amemo дважды); replace — оно заменяется."""
     claude = _which("claude", env)
     if claude is None:
-        report = install.install("claude-code", env, dry_run=dry_run)
+        there = bool(plugins_by_files(env))       # рядом с плагином прямая установка — amemo дважды
+        report = install.uninstall("claude-code", env, dry_run=dry_run, replace=replace) if there else \
+            install.install("claude-code", env, dry_run=dry_run, replace=replace)
         return Result("claude-code", True, bool(report.changes or report.commands),
-                      notes=["claude is missing from PATH: amemo used the direct installation."])
+                      notes=["Claude Code already has the amemo plugin: a direct installation is unnecessary." if there
+                             else "claude is missing from PATH: amemo used the direct installation."])
     path = _claude_settings(env)
     plugins = claude_plugins(env)
     own = _own(plugins)
+    if not plugins and not replace and install.own_server(env):
+        raise install.InstallError("Claude Code already has an amemo entry that amemo did not write: replace it with "
+                                   "amemo connect claude-code --replace, or keep your own", code="other_entry")
     change = install._json_change(path, marketplace_settings, 0o600, removing=False)
     if dry_run:
         return Result("claude-code", True, own is None or _old(own) or change is not None or
@@ -735,7 +765,7 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     change = install._json_change(path, marketplace_settings, 0o600, removing=False)
     if change is not None:
         install._apply(change)
-    removed = install.uninstall("claude-code", env)
+    removed = install.uninstall("claude-code", env, replace=replace)
     notes = ["Run /reload-plugins in an open Claude Code session or start a new one."] if changed else []
     if removed.changes or removed.commands:
         notes.append("The direct installation was removed: the plugin replaces it.")
@@ -901,7 +931,7 @@ def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, rep
         return Result(program, False, error="this program cannot be connected from this computer", code="not_here")
     try:
         if program == "claude-code":
-            return connect_claude_code(env, dry_run=dry_run)
+            return connect_claude_code(env, dry_run=dry_run, replace=replace)
         if program == "vscode":
             return _connect_vscode(env, dry_run=dry_run)
         report = install.install(program, env, dry_run=dry_run, replace=replace)
@@ -967,7 +997,7 @@ def remove_plugin(env: Mapping[str, str]) -> tuple[bool, str | None, list[str]]:
     добавил amemo, а не человек (`claude plugin marketplace remove`). Плагин, пришедший из аккаунта claude.ai, другой —
     его убирает человек. Ответ: (убран ли плагин, ошибка или None, заметки)."""
     claude = _which("claude", env)
-    if claude is None or not any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or []):
+    if claude is None or not any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env)):
         return False, None, []
     code, text = _run([claude, "plugin", "uninstall", cowork.MARKETPLACE_ID, "--scope", "user"], env)
     if code != 0:
@@ -1085,10 +1115,7 @@ def _server_of(program: str, env: Mapping[str, str]) -> dict | None:
             platforms.SERVER)
     if lay.opencode_json is not None:
         found = install._opencode_servers(install._load_json(lay.opencode_json, install._read(lay.opencode_json)))
-        entry = found.get(platforms.SERVER)
-        if isinstance(entry, dict) and isinstance(entry.get("command"), list) and entry["command"]:
-            return {"command": entry["command"][0], "args": entry["command"][1:],
-                    "env": entry.get("environment") or {}}
+        return install.opencode_server(found.get(platforms.SERVER))
     return None
 
 

@@ -128,7 +128,7 @@ row.
 
 | Program | How amemo connects it |
 |---|---|
-| Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation |
+| Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation, unless a plugin of your account already works there |
 | Claude app (Claude Desktop) | a command in `claude_desktop_config.json` (on Windows from the Microsoft Store, the copy the app reads); quit the app fully and open it again. An app that already calls amemo through a plugin of your account is left as it is; while such a plugin has not called yet, only **Connect** in the row of the app adds the command |
 | Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60` |
 | OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |
@@ -170,15 +170,17 @@ computers, and an old plugin keeps working with a new amemo.
 - **Marketplace by hand.** `/plugin marketplace add empty-complete/amemo#plugin-stable`, then
   `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stable` branch, so the plugin updates with
   releases.
-- **Claude app and Cowork.** `amemo install cowork` builds `~/amemo-plugin.zip` (`--out FILE` picks another path).
-  A person uploads it once in the Claude app or on claude.ai: **Customize → Plugins → Add → Upload plugin**. Claude
-  cannot add a plugin to your account from the command line.
+- **Claude app and Cowork, on request.** The Claude app does not need the plugin: amemo connects it in its own
+  settings file. Take one of the two, both together connect amemo twice. For the plugin on your account,
+  `amemo install cowork` builds `~/amemo-plugin.zip` (`--out FILE` picks another path). A person uploads it once in the
+  Claude app or on claude.ai: **Customize → Plugins → Add → Upload plugin**. Claude cannot add a plugin to your account
+  from the command line.
 - **Where it works.** In Cowork sessions on your computer in the Claude app, and in Claude Code. amemo must be running.
   Cloud sessions and chat on claude.ai cannot reach this computer; for them there are cloud chats.
 - **Claude Code too.** A plugin on your account also syncs into Claude Code (`amemo@synced` in `claude plugin list`).
   `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
-  removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. The
-  amemo app for Windows does this by itself.
+  removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. An
+  amemo entry you wrote yourself stays, and nothing is added beside it. The amemo app for Windows does this by itself.
 - **Updates and removal.** Moving amemo does not need a new plugin. To replace an old plugin of your Claude account,
   delete it in **Customize → Plugins** first: amemo cannot change your account, and a new file beside the old one makes
   two plugins. Then run `amemo install cowork` and upload the file.
@@ -190,8 +192,8 @@ computers, and an old plugin keeps working with a new amemo.
 `amemo install claude-code`, `amemo install codex` and `amemo install opencode` connect amemo to an agent, globally or
 with `--project DIR`. `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.
 `amemo uninstall …` removes what was installed, `amemo uninstall vscode` — the server that VS Code added. `--dry-run`
-shows the changes first. If the settings of Codex, Claude Desktop, Gemini CLI, Cursor or Kimi Code already hold your own
-`amemo` entry, the installer shows both and replaces it only with `--replace`. amemo does not edit a settings file with
+shows the changes first. If the settings of a program already hold your own `amemo` entry, the installer shows both and
+replaces it only with `--replace`; a copy with the date stays beside the file. amemo does not edit a settings file with
 comments: Settings → Apps shows the entry to paste.
 
 What the direct installation writes:

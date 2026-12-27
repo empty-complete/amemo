@@ -55,8 +55,8 @@ key](#people-and-the-private-key), [writing together and a network of crystals](
 **Windows 10 and 11.** [amemo-setup-windows-x64.exe](https://github.com/empty-complete/amemo/releases/download/updates/amemo-setup-windows-x64.exe) —
 an installer for the current user, with no administrator rights and no terminal. The wizard downloads PostgreSQL,
 Python and the semantic search model (about 450 MB) and creates a crystal in the folder you choose. Then it connects
-the programs you check: Claude Code, Codex, OpenCode, Orca IDE. For the Claude app the wizard prepares a plugin file,
-and you upload it. The app updates itself; you can turn this off in its tray menu.
+the programs you tick among those it finds: Claude Code, the Claude app, Codex, VS Code, Cursor, OpenCode, Gemini CLI,
+Kimi Code, Orca IDE. The app updates itself; you can turn this off in its tray menu.
 
 The installer is not code-signed yet. If SmartScreen says "Windows protected your PC", choose **More info → Run
 anyway**. Every version is on the [releases page](https://github.com/empty-complete/amemo/releases).

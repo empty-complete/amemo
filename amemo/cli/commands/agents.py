@@ -6,12 +6,14 @@
 опций и проверки агента (AMEMO_AS_MODEL с ошибкой не должен ронять сессию); разборщик ниже нужен для справки.
 
 `amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки, а в Claude
-Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` у Codex заменяет описание amemo вне блока);
+Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` заменяет описание amemo, которое человек
+написал сам);
 `amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное, и у VS Code тоже (подключает его
 `amemo connect vscode`). Базы установщик не касается.
-`amemo install cowork [--out FILE]` собирает zip-плагин для Claude Cowork (amemo/agents/cowork.py): в аккаунт его
-загружает человек. `amemo install claude-code --unless-synced` — прямая установка, пока в Claude Code нет плагина
-amemo из аккаунта, и её снятие, когда он появился (install.prefer_plugin; так делает приложение для Windows).
+`amemo install cowork [--out FILE]` собирает по просьбе zip-плагин для аккаунта Claude (amemo/agents/cowork.py):
+загружает его человек. Приложению Claude на этом компьютере он не нужен, ему — `amemo install claude-desktop`.
+`amemo install claude-code --unless-synced` — прямая установка, пока в Claude Code нет плагина amemo, и её снятие, когда
+он появился (install.prefer_plugin; так делает приложение для Windows).
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ def register(sub, shared) -> None:
             run_hook)
     p.add_argument("event", metavar="EVENT", help="SessionStart, UserPromptSubmit, PreCompact or Stop")
 
-    for name, help_, run in (("install", "Install the amemo MCP server, hooks and skills (Cowork uses a plugin ZIP).",
+    for name, help_, run in (("install", "Install the amemo MCP server, hooks and skills for a program.",
                               run_install),
                              ("uninstall", "Remove the amemo integration installed for an agent.",
                               run_uninstall)):
@@ -36,14 +38,14 @@ def register(sub, shared) -> None:
                        choices=("claude-code", "codex", "opencode", "cowork", "claude-desktop", "gemini", "cursor",
                                 "kimi", *more),
                        help=", ".join(("claude-code, codex, opencode, claude-desktop, gemini, cursor, kimi", *more))
-                            + " or cowork (plugin ZIP for the Claude app)")
+                            + " or cowork (a plugin ZIP that you upload to a Claude account)")
         p.add_argument("--project", metavar="DIR", type=Path, help="apply changes only to the project in DIR")
         p.add_argument("--out", metavar="FILE", type=Path,
-                       help="path to the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
+                       help="cowork: path to the plugin ZIP (default ~/amemo-plugin.zip)")
         p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
         if name == "install":
             p.add_argument("--replace", action="store_true",
-                           help="codex: replace an amemo server that is described outside the amemo block")
+                           help="replace an amemo entry that you wrote yourself; a dated copy is kept")
             p.add_argument("--unless-synced", action="store_true",
                            help="use a direct Claude Code installation until the claude.ai account plugin syncs, "
                                 "then remove the direct installation")

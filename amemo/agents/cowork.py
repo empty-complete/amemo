@@ -4,6 +4,9 @@
 Командой или API этого не сделать, а плагин, поставленный из Claude Code (`claude plugin install`), остаётся на
 этой машине и в аккаунт не попадает. Поэтому установщик собирает zip и говорит, куда его загрузить.
 
+Собирается он только по просьбе — для тех, кому amemo нужен в самом аккаунте Claude. Мастер установки, `amemo setup` и
+страница «Приложения» подключают приложение Claude его файлом настроек: плагин рядом с ним — amemo в чате дважды.
+
 Что в плагине (https://claude.com/docs/plugins/build, …/platform-support, https://code.claude.com/docs/en/plugins-
 reference, …/hooks, …/mcp; сверено 13.12.2026, FORMAT) — почти тот же набор, что ставит `amemo install claude-code`:
 - .claude-plugin/plugin.json — name, displayName, version, description, author, license, homepage;

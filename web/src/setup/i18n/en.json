@@ -1,5 +1,6 @@
 {
   "title": "Install amemo",
+  "hint": "Hint",
   "window": {
     "minimize": "Minimize",
     "maximize": "Maximize",
@@ -10,12 +11,10 @@
     "lang": "Language",
     "data": "Data folder",
     "docs": "Documents",
-    "features": "Features",
     "agents": "Connect",
     "install": "Install",
     "orca": "Orca IDE",
-    "done": "Done",
-    "plugin": "Plugin"
+    "done": "Done"
   },
   "nav": {
     "back": "Back",
@@ -25,7 +24,7 @@
   },
   "lang": {
     "title": "amemo language",
-    "lead": "Language of amemo and of hints for agents. Change it later in Settings.",
+    "lead": "You can change it in Settings.",
     "ru": "Русский",
     "en": "English"
   },
@@ -34,9 +33,9 @@
     "lead": "Your records and file copies live here.",
     "choose": "Choose…",
     "space": "{{free}} free, about {{need}} needed",
-    "low": "Low space: {{free}} free, ~{{need}} needed. Choose another drive.",
-    "notEmpty": "The folder has files. An empty one is better.",
-    "ansi": "PostgreSQL cannot open this path. Choose a short one with Latin letters.",
+    "low": "Low space: {{free}} free, about {{need}} needed.",
+    "notEmpty": "The folder has files: an empty one is better.",
+    "ansi": "This path will not work: choose a folder with Latin letters.",
     "useFallback": "Use {{path}}"
   },
   "docs": {
@@ -46,32 +45,12 @@
     "choose": "Choose…",
     "clear": "Not now"
   },
-  "features": {
-    "title": "Features",
-    "lead": "What amemo can do right after installation.",
-    "search": "Search by meaning",
-    "searchNote": "Always installed, a ~250 MB model.",
-    "ocr": "Recognise scans",
-    "ocrNote": "Quotes from PDFs without a text layer. Tick the languages.",
-    "ocrLangs": "Scan languages",
-    "langs": {
-      "rus": "Russian",
-      "eng": "English"
-    }
-  },
   "agents": {
     "title": "Connect programs",
     "lead": "amemo becomes the memory of your agents.",
-    "claude": "Claude app",
-    "claudeNote": "The amemo server, skills and hooks for Cowork and Claude Code.",
-    "opencode": "OpenCode",
-    "opencodeNote": "The amemo MCP server and skills for OpenCode 2.",
-    "codex": "Codex",
-    "codexNote": "The amemo server and instructions in AGENTS.md.",
-    "orca": "Orca IDE",
-    "orcaNote": "A sidebar: search, sources, review.",
-    "found": "found on this computer",
-    "notFound": "not found"
+    "none": "No programs found. Connect them later in Settings.",
+    "connected": "connected",
+    "info": "amemo adds itself to the settings of the programs you tick."
   },
   "install": {
     "title": "Installing amemo",
@@ -79,9 +58,8 @@
     "stages": {
       "download": "Downloading the program and model",
       "database": "Database",
-      "store": "File store",
+      "store": "File copies",
       "search": "Search by meaning",
-      "ocr": "Scan recognition",
       "agents": "Connecting programs"
     },
     "state": {
@@ -93,8 +71,7 @@
     },
     "bytes": "{{received}} of {{total}} · {{rate}}/s · {{left}} left",
     "failed": "Installation stopped",
-    "retry": "Retry",
-    "done": "Done"
+    "retry": "Retry"
   },
   "carousel": {
     "label": "What amemo does",
@@ -111,12 +88,10 @@
   },
   "done": {
     "title": "amemo is ready",
-    "lead": "Where to start:",
-    "find": "Find — ask your agent or search in amemo.",
-    "write": "Write — ask your agent to remember a finding with its source.",
-    "check": "Check — confirm proposals in Review.",
-    "shortcut": "Desktop shortcut",
+    "restart": "Restart the programs that are open now.",
+    "left": "Not connected: {{names}}. Connect in Settings.",
     "autostart": "Start when I sign in to Windows",
+    "autostartInfo": "Otherwise programs see amemo only while it is open.",
     "open": "Open amemo"
   },
   "size": {
@@ -137,11 +112,11 @@
   "start": {
     "starting": {
       "title": "amemo is starting",
-      "lead": "Starting the base and the service. The window opens by itself."
+      "lead": "The window opens by itself."
     },
     "failed": {
       "title": "amemo did not start",
-      "lead": "The base or the service did not start. Your records are safe."
+      "lead": "Your records are safe."
     },
     "paused": {
       "title": "amemo is paused",
@@ -152,7 +127,7 @@
     "updating": {
       "title": "Updating amemo to {{version}}",
       "backup": "Saving a backup of the crystal — your records are safe.",
-      "download": "Downloading the new amemo runtime.",
+      "download": "Downloading the new version.",
       "migrate": "Updating the crystal. On failure, the old version returns."
     },
     "retry_short": "Retry",
@@ -182,32 +157,11 @@
   },
   "orca": {
     "title": "Connect Orca IDE",
-    "lead": "Install the amemo plugin in Orca IDE. You can do it later.",
-    "prepare": "Check plugin access",
-    "permission": "Permission requested by Orca",
-    "access": "The panel reads the amemo service on port 8767.",
-    "approve": "Approve and install",
+    "lead": "amemo appears in the right sidebar of Orca.",
+    "prepare": "Connect",
+    "permission": "Orca asks for permission",
+    "access": "The panel reads amemo on this computer.",
+    "approve": "Allow",
     "installed": "amemo is in Orca IDE: open it in the right sidebar."
-  },
-  "plugin": {
-    "title": "Connect the Claude app",
-    "lead": "Upload the plugin in Claude yourself, once. It appears on all your computers.",
-    "open": "Open the Claude app",
-    "openButton": "Open Claude",
-    "menu": "Customize → Plugins → Add → Upload plugin",
-    "path": "in the left menu",
-    "file": "Choose the file {{file}}",
-    "show": "Show the file",
-    "waiting": "Claude Code already works with amemo. You can upload the plugin later.",
-    "synced": "Plugin uploaded: amemo works in Cowork and Claude Code.",
-    "howto": {
-      "label": "Where to click in the Claude app",
-      "0": "On the left — Customize.",
-      "1": "The Plugins tab.",
-      "2": "The + Add button.",
-      "3": "Upload plugin — add a plugin from a file.",
-      "4": "Choose {{file}} in Downloads and click Open.",
-      "go": "Step {{n}}"
-    }
   }
 }

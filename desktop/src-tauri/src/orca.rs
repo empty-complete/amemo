@@ -34,7 +34,7 @@ pub enum InstallResult {
 
 fn install(cli: &Path, bundle: &Path, approval: Option<String>) -> Result<InstallResult, String> {
     if !bundle.join("orca-plugin.json").is_file() {
-        return Err("The amemo plugin bundle is missing.".into());
+        return Err("The amemo files for Orca are missing. Reinstall amemo.".into());
     }
     let mut command = Command::new(cli);
     crate::setup::no_window(&mut command);

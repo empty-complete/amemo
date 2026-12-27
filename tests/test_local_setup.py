@@ -169,12 +169,10 @@ def test_setup_command_help(run, command, phrase):
     assert not re.search("[А-Яа-яЁё]", out)
 
 
-def test_setup_and_pg_reports(run, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
+@pytest.fixture
+def without_pg(tmp_path, monkeypatch) -> Path:
+    """Кластер, база и миграции подменены: amemo setup доходит до шагов после них. Ответ — папка данных."""
     data = tmp_path / "Данные проекта"
-    config = tmp_path / "настройки.toml"
-    binaries = tmp_path / "bin"
     monkeypatch.setattr(localpg.Cluster, "check", lambda self: 18)
     monkeypatch.setattr(localpg.Cluster, "init", lambda self, password, port: None)
     monkeypatch.setattr(localpg.Cluster, "start", lambda self: True)
@@ -183,20 +181,27 @@ def test_setup_and_pg_reports(run, tmp_path, monkeypatch):
     monkeypatch.setattr(localpg.Cluster, "port", lambda self: 5436)
     monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
     monkeypatch.setattr("amemo.cli.commands.setup.prepare", lambda ctx: ([], {"base_id": "test"}, data / "objects"))
+    return data
+
+
+def test_setup_and_pg_reports(run, tmp_path, monkeypatch, without_pg):
+    from types import SimpleNamespace
+
+    data = without_pg
+    config = tmp_path / "настройки.toml"
+    binaries = tmp_path / "bin"
     monkeypatch.setattr("amemo.agents.install.install",
-                        lambda *args: SimpleNamespace(changes=[], commands=[], warnings=[]))
-    monkeypatch.setattr("amemo.agents.cowork.build", lambda env, path: SimpleNamespace(
-        action=None, path=data / "плагин.zip", warnings=[]))
+                        lambda *args, **more: SimpleNamespace(changes=[], commands=[], warnings=[], notes=[]))
     monkeypatch.setattr("amemo.cli.commands.embed.enable", lambda *args: {"model": {"name": "Поиск"}})
     monkeypatch.setattr("amemo.cli.commands.ocr.install", lambda *args: {"installed": [], "already": ["rus"]})
 
     extra = {"AMEMO_CONFIG": str(config)}
     code, out, err = run("setup", "--pg-bin", str(binaries), "--data", str(data), "--port", "5436", "--lang", "ru",
-                         "--agents", "codex,cowork", "--embed", "--ocr", "rus", "--progress", extra=extra)
+                         "--agents", "claude-code,codex", "--embed", "--ocr", "rus", "--progress", extra=extra)
     assert code == 0, out + err
     for phrase in ("PostgreSQL 18", f"Settings: {config}", f"File store: {data / 'objects'}",
-                   "Semantic search: Поиск", "OCR languages: rus", "codex: already connected",
-                   str(data / "плагин.zip"), "amemo pg start"):
+                   "Semantic search: Поиск", "OCR languages: rus", "claude-code: already connected",
+                   "codex: already connected", "amemo pg start"):
         assert phrase in out, out
     assert [json.loads(line) for line in err.splitlines()] == [
         {"stage": stage, "state": state}
@@ -266,14 +271,94 @@ def test_env_overrides_are_refused(run, tmp_path):
 
 
 def test_unknown_agent_is_refused(run, tmp_path):
-    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--agents", "claude-code,cursor", "--json")
-    assert code == 2 and json.loads(out)["code"] == "bad_agents", err
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--agents", "claude-code,cowork", "--json")
+    problem = json.loads(out)
+    assert code == 2 and problem["code"] == "bad_agents", err
+    assert "amemo install cowork" in out + err                       # the plugin file is made there, on request
 
 
-def test_plugin_out_needs_cowork(run, tmp_path):
-    code, out, err = run("setup", "--pg-bin", str(tmp_path / "nowhere"), "--plugin-out", str(tmp_path / "p.zip"),
-                         "--agents", "codex")
-    assert code == 2 and "--plugin-out" in out + err
+def test_a_program_that_refuses_does_not_stop_the_setup(run, env, tmp_path, without_pg):
+    """У Cursor повреждён файл настроек: Gemini CLI подключается, установка кончается, а Cursor назван в конце шага."""
+    home = Path(env["HOME"])
+    (home / ".cursor").mkdir()
+    (home / ".cursor" / "mcp.json").write_text("{", encoding="utf-8")
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--progress", "--json",
+                         "--agents", "cursor,gemini")
+    assert code == 0, out + err
+    done = {a["agent"]: a["ok"] for a in json.loads(out)["agents"]}
+    assert done == {"cursor": False, "gemini": True}
+    lines = err.splitlines()
+    assert json.loads(lines[-1]) == {"stage": "agents", "state": "done", "left": ["cursor"]}
+    assert any(line.startswith("amemo: cursor: ") for line in lines), err       # why — for the log of the Windows app
+    assert (home / ".cursor" / "mcp.json").read_text(encoding="utf-8") == "{"
+    assert "amemo" in json.loads((home / ".gemini" / "settings.json").read_text(encoding="utf-8"))["mcpServers"]
+
+
+def test_setup_writes_nothing_beside_the_account_plugin_or_the_persons_own_entry(run, env, tmp_path, monkeypatch,
+                                                                                without_pg):
+    """Годный плагин amemo из аккаунта уже и в Claude Code (команды claude нет), и в приложении Claude, а в Cursor и
+    OpenCode человек описал amemo сам: второй записи нет нигде, своя остаётся."""
+    from amemo.agents import cowork, platforms
+
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
+    home = Path(env["HOME"])
+    app = home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    own = {home / ".cursor" / "mcp.json": {"mcpServers": {"amemo": {"command": "my-amemo", "args": ["mcp"]}}},
+           home / ".config" / "opencode" / "opencode.json":
+               {"mcp": {"servers": {"amemo": {"type": "remote", "url": "https://amemo.example.org/mcp"}}}}}
+    plugin = home / ".claude" / "plugins" / "synced" / "01abc" / "amemo"
+    files = {**{path: json.dumps(data) for path, data in own.items()},
+             **{plugin / name: text for name, text in cowork.plugin_files().items()}}
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    app.parent.mkdir(parents=True)
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--json",
+                         "--agents", "claude-code,claude-desktop,cursor,opencode",
+                         extra={"PATH": str(tmp_path / "no-programs"), "XDG_CONFIG_HOME": None,
+                                "OPENCODE_CONFIG_DIR": None, "CLAUDE_CONFIG_DIR": None})
+    assert code == 0, out + err
+    assert all(a["ok"] and not a["changed"] and a["notes"] for a in json.loads(out)["agents"]), out
+    assert not app.exists() and not (home / ".claude.json").exists()
+    assert not (home / ".claude" / "settings.json").exists()
+    assert all(json.loads(path.read_text(encoding="utf-8")) == data for path, data in own.items())
+
+
+def test_the_persons_own_entry_in_claude_code_stays_in_the_setup_and_in_every_check_after_it(run, env, tmp_path,
+                                                                                            without_pg):
+    """Claude Code в Windows обращается к amemo в WSL (docs/install-agent.md): ни установка, ни ежечасная сверка
+    приложения не переводят его на новую пустую базу."""
+    config = Path(env["HOME"]) / ".claude.json"
+    own = json.dumps({"mcpServers": {"amemo": {
+        "type": "stdio", "command": "wsl.exe",
+        "args": ["-d", "Ubuntu", "--", "/home/ann/.local/bin/amemo", "mcp", "--agent", "model:claude-code"],
+        "env": {}}}})
+    config.write_text(own, encoding="utf-8")
+    extra = {"PATH": str(tmp_path / "no-programs"), "CLAUDE_CONFIG_DIR": None}
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--json",
+                         "--agents", "claude-code", extra=extra)
+    assert code == 0, out + err
+    done, = json.loads(out)["agents"]
+    assert done["ok"] and not done["changed"] and done["notes"] == ["the amemo entry you wrote yourself stays"]
+    code, out, err = run("install", "claude-code", "--unless-synced", "--json", extra=extra)
+    assert code == 0 and json.loads(out)["changed"] is False, out + err
+    assert config.read_text(encoding="utf-8") == own and not (config.parent / ".claude").exists()
+
+
+def test_the_wizard_offers_the_programs_amemo_connects():
+    """Один список у страницы «Приложения», amemo setup и мастера: в Rust — что искать, на странице — имена."""
+    from amemo.agents import connections, cowork, families
+
+    here = [p for _, programs in families.FAMILIES for p in programs if p in connections.AUTO]
+    assert local.AGENTS == tuple(here) and set(here) == set(connections.AUTO)
+    root = Path(__file__).resolve().parent.parent
+    rust = (root / "desktop" / "src-tauri" / "src" / "programs.rs").read_text(encoding="utf-8")
+    listed = re.search(r"pub const PROGRAMS: &\[&str\] =\s*&\[(.+?)\];", rust, re.S).group(1)
+    assert re.findall(r'"([\w-]+)"', listed) == here
+    assert f"const MIN_PLUGIN_API: u32 = {cowork.MIN_PLUGIN_API};" in rust       # an older plugin is not «подключено»
+    page = (root / "web" / "src" / "setup" / "bridge.ts").read_text(encoding="utf-8")
+    listed = re.search(r"export const PROGRAMS = \{(.+?)\} as const;", page, re.S).group(1)
+    assert re.findall(r'^\s*"?([\w-]+)"?: "', listed, re.M) == [*here, "orca"]
 
 
 def test_missing_pg_programs(run, tmp_path):
