@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 import pytest
 
-from maintenance_support import historical_definition, run_id
+from maintenance_support import before_the_rule, cloud, historical_definition, run_id
 
 from ontology_support import activate_library
 
@@ -191,6 +191,32 @@ def test_classification_applies_only_after_both_runs_are_sealed_and_independent(
                        "WHERE r.atom_id = %s", (uid(q),)).fetchone()[0]
     assert agent == enrichment.PUBLISHER
     assert [e["action"] for e in enrichment.kind_state(kb, q)["history"]] == ["auto"]
+
+
+def test_a_cloud_record_is_changed_there_and_not_by_a_proposal(kb):
+    own, theirs = note(kb, "own", "Как найти вечером место в книге?"), note(kb, "theirs", "Где лежит ключ от склада?")
+    cloud(kb, theirs)
+    lnk, rev = linker(kb), reviewer(kb)
+    for offer in (lambda: classify(kb, lnk, (own, "question"), (theirs, "question")),
+                  lambda: retitle(kb, theirs, "Ключ от склада", lnk=lnk)):
+        with pytest.raises(enrichment.Conflict) as refused:
+            offer()
+        assert refused.value.code == "cloud_record"
+    with before_the_rule():
+        stuck, good = (classify(kb, lnk, (ref, "question")) for ref in (theirs, own))
+        title = retitle(kb, theirs, "Ключ от склада", lnk=lnk)
+        for p in (stuck, good):
+            accept(kb, p, rev)
+        out = seal(kb, lnk, rev)["enrichment"]                      # the database refuses the first (0036)
+    assert (out["applied"], out["withdrawn"]) == (1, 1)
+    assert head(kb, own)[2] == "question" and head(kb, theirs)[2] == "note"
+    assert enrichment.withdraw_unwritable(kb) == 1                  # the title that waited for the owner
+    for p in (stuck, title):
+        view = enrichment.proposal(kb, p["id"])
+        assert (view["state"], view["pending_reason"]) == ("withdrawn", "cloud_record")
+    # the crystal is left, the record is the owner's own again: nobody declined a title for it
+    kb.execute("DELETE FROM remote")
+    assert retitle(kb, theirs, "Где искать ключ")["state"] == "pending"
 
 
 @pytest.mark.parametrize("lm,rm,ls,rs,reason", [
