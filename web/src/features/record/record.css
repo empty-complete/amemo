@@ -604,6 +604,15 @@ a.pill:hover {
   }
 }
 
+/* here the page itself scrolls (shell.css): a scroll area of its own around the record would hold nothing back, and
+   the foot of the editor could not stick to the window */
+@media (max-width: 60rem) {
+  .main:has(.recpage) {
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+}
+
 /* содержание записи: формула и таблица (content.formula, content.table) */
 .formula__math {
   display: block;

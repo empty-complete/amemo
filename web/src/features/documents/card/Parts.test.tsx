@@ -48,10 +48,11 @@ test("two cards of the whole file stand side by side, each with its own «Стр
   };
   await renderWithApp(<Parts o={o} />);
   const list = await screen.findByRole("region", { name: ru.docs.title });
-  expect(within(list).getAllByRole("link").map((a) => a.textContent)).toEqual([
-    "Первый доклад",
-    "Второй доклад",
-  ]);
+  expect(
+    within(list)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["Первый доклад", "Второй доклад"]);
   await userEvent.click(within(list).getByRole("button", { name: "Страницы: Второй доклад" }));
   await userEvent.type(within(list).getByLabelText(ru.docs.parts.pages), "6–9");
   await userEvent.click(within(list).getByRole("button", { name: ru.docs.card.do.save }));

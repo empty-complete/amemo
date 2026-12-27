@@ -378,22 +378,22 @@ test("ссылка на кристалл из #open=: до «Продолжит�
   expect(looked).toEqual([{ link }]);
 });
 
-test.each([
-  "http://team.example.org/about#abc",
-  "https://team.example.org/?to=other.example.org/about#abc",
-])("ссылка на кристалл из #open= не по https или с другим сервером внутри не идёт: %s", async (link) => {
-  const looked: unknown[] = [];
-  server.use(
-    http.post("/api/v1/about/look", async ({ request }) => {
-      looked.push(await request.json());
-      return HttpResponse.json({});
-    }),
-  );
-  await renderWithApp(<ConnectDialog offered={link} onClose={() => {}} />);
-  await userEvent.click(await screen.findByRole("button", { name: ru.team.go_on }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.not_https);
-  expect(looked).toEqual([]);
-});
+test.each(["http://team.example.org/about#abc", "https://team.example.org/?to=other.example.org/about#abc"])(
+  "ссылка на кристалл из #open= не по https или с другим сервером внутри не идёт: %s",
+  async (link) => {
+    const looked: unknown[] = [];
+    server.use(
+      http.post("/api/v1/about/look", async ({ request }) => {
+        looked.push(await request.json());
+        return HttpResponse.json({});
+      }),
+    );
+    await renderWithApp(<ConnectDialog offered={link} onClose={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: ru.team.go_on }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.not_https);
+    expect(looked).toEqual([]);
+  },
+);
 
 test("приглашение другого сервера внутри адреса из #open= не принимается", async () => {
   await renderWithApp(

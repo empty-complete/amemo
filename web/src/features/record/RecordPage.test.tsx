@@ -644,7 +644,13 @@ test.each([
     http.post("/api/v1/submit", async ({ request }) => {
       const body = (await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] };
       sent.payload = body.proposals[0]?.payload;
-      return undefined;
+      return HttpResponse.json({
+        changeset_id: "0190f0a0-0000-7000-8000-0000000000c1",
+        complete: true,
+        records: [{ ref: CARD, record_id: CARD.slice(4) }],
+        queued: [],
+        report: {},
+      });
     }),
   );
   await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);

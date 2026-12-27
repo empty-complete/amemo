@@ -3605,8 +3605,14 @@ const scenes = {
     await page.getByRole("dialog").locator(".teamdlg__muted").waitFor();
     await shot(page, "42-team-disconnect-confirm");
     // own records go home first, by the same step
-    await page.getByRole("dialog").getByRole("button", { name: t("team.home_do") }).click();
-    await page.getByRole("dialog").getByText(t("team.off_home", { count: 5 })).waitFor();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: t("team.home_do") })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByText(t("team.off_home", { count: 5 }))
+      .waitFor();
     await shot(page, "42-team-home-first");
   },
   async "43-team-records"(page) {

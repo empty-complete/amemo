@@ -51,8 +51,8 @@ import {
   storeQuickDraft,
 } from "./quickDrafts";
 import { pickedFor, resolveDraft, resolveToken, sameLabel } from "./resolve";
-import { notFiled } from "./submitQueue";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
+import { notFiled } from "./submitQueue";
 import { useTagPool } from "./tagPool";
 import { titleOf } from "./title";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";

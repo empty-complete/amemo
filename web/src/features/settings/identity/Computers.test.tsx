@@ -13,10 +13,20 @@ import { SettingsView } from "../SettingsView";
 
 const KEY = (c: string) => c.repeat(42) + "A";
 const CODE = "K7QF-2M9T-XW4H-8RPA-CD3N";
+const code = (c: string) => Array.from({ length: 5 }, () => c.repeat(4)).join("-");
 const rows = () => [
-  { key: KEY("a"), label: "Рабочий", this: true, since: "2026-12-24T10:00:00Z", state: "this", waiting: [] },
+  {
+    key: KEY("a"),
+    shown: code("A"),
+    label: "Рабочий",
+    this: true,
+    since: "2026-12-24T10:00:00Z",
+    state: "this",
+    waiting: [],
+  },
   {
     key: KEY("b"),
+    shown: code("B"),
     label: "Ноутбук",
     this: false,
     since: "2026-12-03T10:00:00Z",
@@ -34,6 +44,7 @@ const rows = () => [
   },
   {
     key: KEY("d"),
+    shown: code("D"),
     label: "Старый",
     this: false,
     since: "2026-11-01T10:00:00Z",
@@ -43,6 +54,7 @@ const rows = () => [
   },
   {
     key: KEY("e"),
+    shown: code("E"),
     label: "Дача",
     this: false,
     since: "2026-11-02T10:00:00Z",
