@@ -182,6 +182,24 @@ function Keys() {
     ...editor,
     ...review,
   ];
+  const capture: [string, string][] = [
+    ["Enter", t("settings.key_send")],
+    ["Shift+Enter", t("settings.key_line")],
+    ["@", t("settings.key_mention")],
+    ["#", t("settings.key_tag")],
+    ["[[", t("settings.key_link")],
+  ];
+  return (
+    <>
+      <Group title={t("nav.capture")}>
+        <KeyTable rows={capture} />
+      </Group>
+      <KeyTable rows={rows} />
+    </>
+  );
+}
+
+function KeyTable({ rows }: { rows: [string, string][] }) {
   return (
     <table className="settings__keys">
       <tbody>
