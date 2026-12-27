@@ -10,7 +10,7 @@ import { settingsWindow } from "../settings/store";
 import { ReloadBanner } from "./ReloadBanner";
 import { UpdateBadge } from "./UpdateBadge";
 import { UpdatesSection } from "./UpdatesSection";
-import { pollEvery, resetOpened } from "./updates";
+import { pollEvery, readMessage, resetOpened } from "./updates";
 
 afterEach(async () => {
   await changeLocale("ru");
@@ -54,6 +54,11 @@ test("«Обновить» — установка в фоне, затем зна
   await user.click(badge);
   expect(open).toHaveBeenCalledWith("updates");
   open.mockRestore();
+});
+
+test("the service's own line about the button is not repeated: the row has the button", () => {
+  const line = "Version 0.1.0a2 is available. Select Update or run amemo update install.";
+  expect(readMessage(line)).toEqual({ known: [], raw: "" });
 });
 
 test.each([

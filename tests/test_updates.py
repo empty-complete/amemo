@@ -573,7 +573,7 @@ def test_backup_required_when_backup_is_impossible(tmp_path):
     status = updater.install()
     assert "install" not in pip.events
     assert status["state"] == "available" and "a backup is required: нет pg_dump" in status["message"]
-    with pytest.raises(updates.UpdateError) as refused:          # ручное «Обновить сейчас» — тоже после бэкапа
+    with pytest.raises(updates.UpdateError) as refused:          # ручное «Обновить» — тоже после бэкапа
         updater.ready_to_install()
     assert refused.value.code == "backup_required"
     updater.backup_problem = lambda: None                         # клиент появился — можно снова

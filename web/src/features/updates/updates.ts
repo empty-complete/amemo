@@ -93,7 +93,7 @@ const KNOWN: [RegExp, string][] = [
   [/^Installing (\S+)\.$/, ""],
   [/^Another amemo process is installing the update\.$/, "updates.msg.installing_other"],
   [/^Version (\S+) is available and the service will install it automatically\.$/, ""],
-  [/^Version (\S+) is available\. Select Update now or run amemo update install\.$/, ""],
+  [/^Version (\S+) is available\. Select Update(?: now)? or run amemo update install\.$/, ""],
   [/^Update (\S+) installed\. The service will restart when idle\.$/, "updates.msg.installed"],
   [/^Update (\S+) installed\. Restart the service\.$/, "updates.msg.installed_restart"],
   [/^amemo was updated to (\S+)$/, "updates.msg.updated"],
