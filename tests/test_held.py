@@ -110,6 +110,9 @@ def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keep
     got = again.delete(f"/api/v1/documents/held/{digest}")
     assert got.status_code == 409 and got.json()["code"] == "records" and got.json()["count"] == 1
     assert len(_held_files(tmp_path)) == 2
+    # the line of the care says it before the press: which of them cannot be deleted
+    [line] = [x for x in again.get("/api/v1/documents/care").json()["lines"] if x["code"] == "no_place"]
+    assert [(f["name"], f["cited"]) for f in line["files"]] == [("журнал.pdf", 1), ("замеры.pdf", 0)]
     other = rows[two["id"]]["digest"]
     assert again.delete(f"/api/v1/documents/held/{other}").json() == {"deleted": 1, "left": 1}
     assert len(_held_files(tmp_path)) == 1

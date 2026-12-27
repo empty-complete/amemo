@@ -625,6 +625,73 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "integer"}, "quotes": {"$ref": "#/components/schemas/QuotesFound"}, "declined": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/care:
+    get:
+      summary: "The care lines above the list of Documents: requests of programs, files in Zotero's trash, not found, waiting for a place, changed, duplicates, without a card, scans without text, extra copies and text; the numbers of the filters; the last look and the jobs. Counted from what is written down: the answer never reads the disk"
+      operationId: documentCare
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentCare"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/care/jobs:
+    get:
+      summary: "Only the look and the jobs of the care: what the page asks while a job runs"
+      operationId: documentCareJobs
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CareStatus"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/care/look:
+    post:
+      summary: "Looks at every place on the disk as a job with a count: a file that does not answer is not found from now on, one that came back is there again, other bytes are a new version. A running look is answered, one stopped less than an hour ago goes on. «Стоп» is documentJobStop"
+      operationId: documentCareLook
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/care/find:
+    post:
+      summary: "«Найти»: a job that looks for every file that is not found, and for the files that wait for a place, by name, size and fingerprint. {} — in all known folders; «Указать папку» — a ticket of the desktop dialog or, in a browser, one folder path of the person: only there, and then the files of the same work are offered (result.offers). 409 job_running"
+      operationId: documentCareFind
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/care/keep:
+    post:
+      summary: "«Хранить копию» of the files in Zotero's trash that are nowhere else, as a job; a file amemo has not read yet is asked from Zotero. 409 job_running"
+      operationId: documentCareKeep
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/care/cards:
+    post:
+      summary: "«Создать»: a card for every file without one, as a job; the title comes from the file, nothing goes online. 409 job_running"
+      operationId: documentCareCards
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/care/scans:
+    post:
+      summary: "«Распознать»: the scans without text are read on this computer, page by page, as a job; after «Стоп» the pages read stay. {} — all of them, object — one file from its own page (404 not_found when it is not a scan without text). 409 ocr_unavailable when reading scans is off or has no language data, 409 job_running"
+      operationId: documentCareScans
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"object": {"type": "string", "format": "uuid"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/care/extra:
+    post:
+      summary: "«Убрать» of what is extra, as a job: copies whose file the person has too, each file read again before its copy goes, and the text of earlier versions no record needs. Never the person's own file, a copy without another file, a copy kept by «Хранить копию». copies and texts are the numbers that were shown: more now — 409 care_changed and nothing is removed. result says what was removed and how many copies stay"
+      operationId: documentCareExtra
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["copies", "texts"], "properties": {"copies": {"type": "integer", "minimum": 0}, "texts": {"type": "integer", "minimum": 0}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/held:
     get:
       summary: "Files waiting for a place: their number and bytes (lit-8)"
@@ -8155,6 +8222,10 @@ components:
     ProposalAccept: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "format": "uuid"}, "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these fields of the proposal; absent — all"}, "edit": {"type": "object", "additionalProperties": true, "description": "Values the person changed before «Принять»: these fields get person:<uid>"}}}}}}
     ProposalAccepted: {"type": "object", "additionalProperties": false, "required": ["accepted", "stale", "cards"], "properties": {"accepted": {"type": "integer"}, "stale": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
     DocJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string"}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}}}
+    CareLine: {"type": "object", "additionalProperties": false, "required": ["code", "count"], "properties": {"code": {"type": "string", "enum": ["requests", "zotero_trash", "not_found", "no_place", "changed", "duplicates", "no_card", "scans", "extra"]}, "count": {"type": "integer"}, "items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "path", "client", "asked"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "path": {"type": "string"}, "client": {"type": ["string", "null"]}, "asked": {"type": "string", "format": "date-time"}}}, "description": "requests: as in FileRequests"}, "files": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["digest", "name", "size", "cited"], "properties": {"digest": {"type": "string"}, "name": {"type": "string"}, "size": {"type": "integer"}, "cited": {"type": "integer", "description": "Current records that hold the file: above zero it cannot be deleted"}}}, "description": "no_place: the first 200 files that wait, the oldest first"}, "bytes": {"type": "integer", "description": "no_place, extra"}, "records": {"type": "integer", "description": "changed: records to look at"}, "copies": {"type": "integer", "description": "extra: copies whose file the person has too"}, "texts": {"type": "integer", "description": "extra: earlier versions whose text nobody needs"}}, "description": "One line of the care of documents; only the fields its button needs"}
+    CareJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at", "result"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["care_look", "care_find", "care_keep", "care_cards", "care_scans", "care_extra"]}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}, "result": {"type": "object", "additionalProperties": false, "properties": {"changed": {"type": "integer", "description": "care_look: files with other bytes; each has a new version now"}, "found": {"type": "integer", "description": "care_find"}, "left": {"type": "integer", "description": "care_find: files still not found"}, "bound": {"type": "integer", "description": "care_find: files that waited for a place and have one now"}, "cut": {"type": "boolean", "description": "care_find: the search stopped at a limit; a narrower folder is needed"}, "offers": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "card", "label", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "name": {"type": "string"}}}, "description": "care_find with a folder: files of the same work, for documentFindApply; an offer waits an hour"}, "code": {"type": "string", "enum": ["zotero_closed", "zotero_silent", "zotero_forbidden", "zotero_version"], "description": "care_keep: why files were not read"}, "name": {"type": "string", "description": "care_scans: the scan that is read now"}, "page": {"type": "integer"}, "pages": {"type": "integer"}, "copies": {"type": "integer", "description": "care_extra: copies removed"}, "bytes": {"type": "integer", "description": "care_extra: bytes freed"}, "texts": {"type": "integer", "description": "care_extra: earlier versions whose text was removed"}, "stay": {"type": "integer", "description": "care_extra: copies that stayed"}}}}, "description": "A job of the care of documents with its result; only the fields of its kind"}
+    CareStatus: {"type": "object", "additionalProperties": false, "required": ["checked_at", "partial", "due", "jobs"], "properties": {"checked_at": {"type": ["string", "null"], "format": "date-time", "description": "When the last whole look at the disk ended"}, "partial": {"type": "boolean", "description": "The newest look was stopped or could not read every file: never «Всё в порядке»"}, "due": {"type": "boolean", "description": "No look runs and the last one is older than ten minutes: the page starts documentCareLook"}, "jobs": {"type": "array", "items": {"$ref": "#/components/schemas/CareJob"}, "description": "The newest job of each kind that runs or ended in the last ten minutes"}}}
+    DocumentCare: {"type": "object", "additionalProperties": false, "required": ["lines", "filters", "checked_at", "partial", "due", "jobs"], "properties": {"lines": {"type": "array", "items": {"$ref": "#/components/schemas/CareLine"}, "description": "Only lines above zero, in the order of the page"}, "filters": {"type": "object", "additionalProperties": false, "required": ["drafts", "proposals", "copy", "removed"], "properties": {"drafts": {"type": "integer"}, "proposals": {"type": "integer"}, "copy": {"type": "integer"}, "removed": {"type": "integer"}}, "description": "Rows each filter of the list would show"}, "checked_at": {"type": ["string", "null"], "format": "date-time", "description": "When the last whole look at the disk ended"}, "partial": {"type": "boolean", "description": "The newest look was stopped or could not read every file: never «Всё в порядке»"}, "due": {"type": "boolean", "description": "No look runs and the last one is older than ten minutes: the page starts documentCareLook"}, "jobs": {"type": "array", "items": {"$ref": "#/components/schemas/CareJob"}, "description": "The newest job of each kind that runs or ended in the last ten minutes"}}}
     FillPlan: {"type": "object", "additionalProperties": false, "required": ["files"], "properties": {"files": {"type": "integer"}}}
     FillDone: {"type": "object", "additionalProperties": false, "required": ["written", "proposal"], "properties": {"written": {"type": "array", "items": {"type": "string"}}, "proposal": {"type": ["string", "null"], "format": "uuid"}}}
     FillJob: {"type": "object", "additionalProperties": false, "required": ["job"], "properties": {"job": {"$ref": "#/components/schemas/DocJob"}}}

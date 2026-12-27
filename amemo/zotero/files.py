@@ -425,6 +425,16 @@ def read_card(conn: psycopg.Connection, store, card: uuid.UUID, *, agent: str, b
     return first
 
 
+def take(conn: psycopg.Connection, store, library: str, item_key: str, key: str, *, agent: str,
+         forbidden: tuple = ()) -> tuple[uuid.UUID, int] | None:
+    """Одно вложение, которого amemo ещё не читал, по нажатию человека («Хранить копию» у файла из корзины Zotero):
+    (объект, версия) или None — проверка не приняла его источником карточки. Zotero закрыт — ZoteroError."""
+    file, version = _fetch(conn, store, library, key, agent=agent, base=_base(), forbidden=forbidden, online=True)
+    if not _hold(conn, store, library, item_key, key, file, version, agent=agent):
+        return None
+    return version.object_id, version.n
+
+
 def _cite(conn, store, library: str, item_key: str, version, *, agent: str) -> bool:
     """Источник карточки элемента — прочитанный файл (новая ревизия), если его там ещё нет. Карточка, объединённая с
     другой, ведёт к остающейся. False — источник не записан (ревизию отклонили)."""
