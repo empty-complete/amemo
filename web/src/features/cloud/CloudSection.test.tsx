@@ -90,19 +90,21 @@ test("готово: адрес для чата с копированием и «
 
 /** Доступ открыт, адрес готов; нажатия, открывающие окно входа, посчитаны. */
 function ready() {
-  const on = {
+  const now = {
+    ...off,
     enabled: true,
     state: "on",
     address: "https://amemo.tail0.ts.net",
     connector_url: "https://amemo.tail0.ts.net/mcp",
+    window_until: null as string | null,
   };
   const seen = { waits: 0 };
-  status(on);
   server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(now)),
     http.post("/api/v1/cloud-access/window", () => {
       seen.waits += 1;
-      const until = new Date(Date.now() + 600_000).toISOString();
-      return HttpResponse.json({ ...off, ...on, window_until: until });
+      now.window_until = new Date(Date.now() + 600_000).toISOString();
+      return HttpResponse.json(now);
     }),
   );
   return seen;

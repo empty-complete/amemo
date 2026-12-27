@@ -90,8 +90,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     onClose();
     settingsWindow.open(CLOUD_CHATS);
   };
-  // «Добавить в Claude» at the last step: the page of Claude and the ten minutes for its sign-in in one press, then to
-  // the place where its request will wait
+  // «Добавить в Claude» at the last step: the page of Claude and the ten minutes for its sign-in in one press,
+  // then the place where its request will wait
   const addToClaude = (url: string) => {
     link.open(claudeLink(url)); // first: a browser opens a page only inside the press itself
     chat.mutate(undefined, { onSuccess: toSignIns });

@@ -294,8 +294,9 @@ function Connector({ url }: { url: string }) {
   );
 }
 
-/** Подключить чат: окно на 10 минут, в которое вход из чата попадает в список; первое разрешение его закрывает.
- * «Добавить в Claude» и «Открыть ChatGPT» тем же нажатием открывают страницу чата, прочим чатам хватает адреса. */
+/** Подключить чат: окно на 10 минут, в которое вход из чата попадает в список; первое разрешение его
+ * закрывает. «Добавить в Claude» и «Открыть ChatGPT» тем же нажатием открывают страницу чата, прочим чатам
+ * хватает адреса. */
 function ConnectWindow({
   s,
   person,
@@ -308,7 +309,7 @@ function ConnectWindow({
   const { t, i18n } = useTranslation();
   const open = useMutation({ mutationFn: openCloudWindow, onSuccess: onDone });
   const link = useOpenLink();
-  // what to paste on the page of ChatGPT; the words stay: the person comes back to them
+  // what to paste on the page of ChatGPT; it stays while the window is open: the person comes back to it
   const [paste, setPaste] = useState("");
   const until = s.window_until ? new Date(s.window_until) : null;
   const url = s.connector_url;
@@ -364,10 +365,10 @@ function ConnectWindow({
           {t("cloud.connect")}
         </Button>
       </div>
+      {/* before the press the button says it; while the window is open — what to paste and until when */}
       <small className="muted cloud-set__live" role="status">
-        {paste}
+        {until ? paste : ""}
       </small>
-      {/* before the press the button says it; after it — until when the window is open */}
       {until && (
         <small className="muted">
           {t("cloud.window_open", {
@@ -376,7 +377,7 @@ function ConnectWindow({
         </small>
       )}
       {open.error && <p role="alert">{errorText(open.error, t("cloud.offline"))}</p>}
-      <LinkFallback url={link.opened} />
+      <LinkFallback url={until ? link.opened : null} />
     </div>
   );
 }

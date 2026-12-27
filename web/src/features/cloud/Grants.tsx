@@ -116,7 +116,9 @@ function GrantRow({
               chosen={given}
               disabled={!person}
               keepOne
-              onChange={(id, on) => send({ crystals: everything.filter((c) => (c === id ? on : given.includes(c))) })}
+              onChange={(id, on) =>
+                send({ crystals: everything.filter((c) => (c === id ? on : given.includes(c))) })
+              }
             />
           </Fold>
           {given.length < crystals.length && (
