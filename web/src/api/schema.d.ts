@@ -8147,6 +8147,16 @@ export interface components {
             items: {
                 message: string;
                 job: components["schemas"]["CatalystJob"];
+                /**
+                 * Format: date-time
+                 * @description When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at
+                 */
+                created_at?: string;
+                /**
+                 * Format: date-time
+                 * @description When the answer was ready (completed and partial jobs only)
+                 */
+                answered_at?: string | null;
                 /** @description Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item. */
                 stale_atoms?: string[];
                 /** @description Questions the owner may ask next, kept by POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off */

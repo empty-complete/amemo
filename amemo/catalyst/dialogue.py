@@ -89,12 +89,16 @@ def history(conn, registry, owner, login, thread, *, seen=False):
         chat._own_thread(conn, login, "linker", thread)
         _, asks = chat.preferences(conn, owner.partition("/")[2])
         items = []
-        rows = conn.execute("SELECT t.job,j.context,t.followups FROM catalyst_turn_job t "
-                            "JOIN catalyst_job j ON j.id=t.job "
+        # the times stand on the clock of the exchanges (agent_chat_turn); the answer came with its last settled step
+        rows = conn.execute("SELECT t.job,j.context,t.followups,j.created_at,CASE WHEN j.state IN ('completed',"
+                            "'partial') THEN (SELECT max(u.recorded_at) FROM catalyst_step s JOIN catalyst_usage u "
+                            "USING (attempt_id) WHERE s.job=j.id AND u.billing_event='settled') END "
+                            "FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
                             "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 40", (thread, owner))
-        for job, context, followups in reversed(rows.fetchall()):
-            common = {"message": context["message"], "followups": followups or [] if asks else [],
-                      "followups_pending": False}
+        for job, context, followups, created, answered in reversed(rows.fetchall()):
+            common = {"message": context["message"], "created_at": created.isoformat(),
+                      "answered_at": answered.isoformat() if answered else None,
+                      "followups": followups or [] if asks else [], "followups_pending": False}
             try:
                 item = jobs.inspect(conn, registry, owner, job)
             except Refused as exc:

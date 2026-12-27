@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import uuid
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ from test_catalyst_orchestrator import dialogue_run  # noqa: F401 — dialogue_r
 from test_chat_threads import THREADS, _http_login, connected  # noqa: F401 — connected: with Catalyst chosen
 
 OWNER = "person:ann"
+AGENT = {"slot": "linker", "connected": True, "available": True, "client": "codex", "model": "gpt-5.5-codex"}
 
 
 def talk(conn, replies, question="Вопрос", *, login="ann", profile=PROFILE, key=None, seen=None, **more):
@@ -172,8 +174,7 @@ def test_a_job_gets_its_questions_too(dialogue_run, pg, monkeypatch):  # noqa: F
     http, state, body, _, _ = dialogue_run
     thread = http.post(V1 + "/catalyst/dialogue", json=body).json()["thread"]
     asked = []
-    monkeypatch.setattr(chat, "_agents", lambda *_: [{"slot": "linker", "connected": True, "available": True,
-                                                      "client": "codex", "model": "gpt-5.5-codex"}])
+    monkeypatch.setattr(chat, "_agents", lambda *_: [AGENT])
     monkeypatch.setattr(chat_followups.providers, "efforts", lambda *_: ["high", "low", "medium"])
     monkeypatch.setattr(chat, "completion", lambda _c, _m, prompt, _env, **more: asked.append((prompt, more)) or (
         "<followups>\nWhat changed?\n</followups>"))
@@ -361,3 +362,26 @@ def test_a_window_may_listen_to_the_talk_alone(connected, monkeypatch):  # noqa:
     monkeypatch.setattr(limits, "LIVE_TABS", 0)                         # the stream itself never ends: stop before it
     assert connected.get(V1 + "/live").json()["code"] == "bad_request"
     assert connected.get(V1 + "/live", params={"talk": "true"}).json()["code"] == "live_full"
+
+
+# ---------- one order ----------
+
+def test_questions_and_jobs_stand_in_one_order_of_time(dialogue_run, pg, monkeypatch):  # noqa: F811
+    http, state, body, _, _ = dialogue_run
+    monkeypatch.setattr(chat, "_agents", lambda *_: [AGENT])
+    login = _http_login(http)
+    first = talk(pg, "Два.", login=login)
+    thread = http.post(V1 + "/catalyst/dialogue", json={**body, "thread": first["thread"]}).json()["thread"]
+    last = talk(pg, "Пять.", login=login, thread=thread)
+
+    def job():
+        [item] = http.get(f"{V1}/catalyst/dialogue/threads/{thread}").json()["items"]
+        return item["created_at"], item["answered_at"]
+
+    def when(*times):
+        return [datetime.fromisoformat(t) for t in times]
+    asked, answered = job()
+    assert answered is None and when(first["answered_at"]) < when(asked) < when(last["created_at"])
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    assert job()[0] == asked and when(last["answered_at"]) < when(job()[1])
