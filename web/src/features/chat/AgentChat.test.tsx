@@ -8,6 +8,7 @@ import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
+import { sampleTalk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { RecordPage } from "../record/RecordPage";
@@ -173,6 +174,27 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   await user.click(conversation.getByRole("button", { name: "Chats" }));
   await user.click(await conversation.findByRole("button", { name: /Where did I record the time\?/ }));
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
+}, 15_000);
+
+test("a long chat stays whole after a question", async () => {
+  const user = userEvent.setup();
+  const talk = sampleTalk();
+  const turns = talk.turns.slice(0, 1).flatMap((turn) =>
+    Array.from({ length: 45 }, (_, n) => ({
+      ...turn,
+      id: crypto.randomUUID(),
+      question: `Question ${n}`,
+      answer: "Yes.",
+      sources: [],
+    })),
+  );
+  server.use(...chatHandlers({ ...talk, turns, unanswered: [], jobs: [] }));
+  await renderWithApp(<AgentChat />);
+  expect(await screen.findByText("Question 0")).toBeInTheDocument();
+  await user.type(screen.getByRole("textbox"), "And now?{Enter}");
+  expect(await screen.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
+  expect(screen.getAllByText("Yes.")).toHaveLength(45);
+  expect(screen.getByText("Question 0")).toBeInTheDocument();
 }, 15_000);
 
 test("the header names the model's effort in words of the interface", async () => {

@@ -4609,7 +4609,7 @@ paths:
       - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
     get:
       operationId: getAgentConversation
-      summary: Read the latest 40 exchanges of one chat of this login. Without thread — an empty new chat.
+      summary: Read the exchanges of one chat of this login (up to 100). Without thread — an empty new chat.
       parameters:
         - { name: profile, in: query, required: true, schema: { type: string } }
         - { name: thread, in: query, required: false, schema: { type: string, format: uuid } }
@@ -4619,7 +4619,7 @@ paths:
     post:
       operationId: askAgent
       summary: Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
-      description: The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions come from the same model turn (a <followups> block that the service removes from the answer).
+      description: The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; with its answer the oldest chat beyond 50 and chats without a message for 365 days are deleted. Chats without any answer are counted apart, 50 as well, and push out none that has one. 409 thread_full — the chat has 100 exchanges. The question is kept in its chat from the start and stays there without an answer when the answer fails (ChatHistory.unanswered). The same client_key is never answered twice; an answered question comes back as it is, one without an answer is asked again. One question of a person at a time — 409 chat_busy names the chat that works (thread, thread_title). The reply's follow-up questions and its theme come from the same model turn (a <followups> block and a <theme> line that the service removes from the answer).
       requestBody:
         required: true
         content:
@@ -4636,6 +4636,30 @@ paths:
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
       responses:
         "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/conversations/{slot}/stop:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+    post:
+      operationId: stopAgent
+      summary: Stop the question in work; only the signed-in vault owner.
+      description: >-
+        Ends the run of the model, or the search for duplicates, at once. The question stays in its chat
+        (ChatHistory.unanswered, state stopped) and the POST that asked it gets 409 stopped. stopped false — there is
+        nothing to stop, the question has its answer or is not in work.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_key]
+              properties:
+                client_key: { type: string, format: uuid, description: "The question, as it was sent (ChatQuestion.id)" }
+      responses:
+        "200": { description: Stopped, content: { application/json: { schema: { type: object, required: [stopped], properties: { stopped: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /chat/threads/{slot}:
@@ -4673,6 +4697,22 @@ paths:
       summary: Delete one chat of this login with all its exchanges.
       responses:
         "200": { description: Remaining chats, content: { application/json: { schema: { $ref: "#/components/schemas/ChatThreads" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/threads/{slot}/{thread_id}/followups:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+      - { name: thread_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: askAgentFollowups
+      summary: Questions the owner may ask next, for the last answer of a chat that came without them (followups_pending).
+      description: >-
+        The last exchange or job of the chat. Kept questions come back without a model; otherwise one short run of the
+        keeper's model writes them, and a run that failed is kept as none. The list is empty while the last question or
+        job has no answer, while another window asks, and with followups off in GET /catalyst/settings. 409
+        policy_changed — the answer is hidden or its access has changed.
+      responses:
+        "200": { description: Questions, content: { application/json: { schema: { $ref: "#/components/schemas/ChatFollowups" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /chat/starters:
@@ -6871,9 +6911,10 @@ paths:
     get:
       tags: [sync]
       operationId: getLive
-      summary: "The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader"
+      summary: "The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing; with talk=true it also hears talk {thread}, a chat of the owner with Catalyst changed. Reader"
       parameters:
         - { name: crystal, in: query, required: false, schema: { type: array, items: { type: string, format: uuid } }, style: form, explode: true, description: "The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent" }
+        - { name: talk, in: query, required: false, schema: { type: boolean, default: false }, description: "The own amemo only, its owner: also tell this tab when a chat with Catalyst changes (a question, an answer, questions under it, a job, a name, a deletion), by the id of the chat and without its text. crystal may be left out then. A tab without the stream learns the same from asking of GET /chat/agents" }
       responses:
         "200": { description: "The stream of events", content: { text/event-stream: { schema: { type: string } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -8550,7 +8591,7 @@ components:
       additionalProperties: false
       required: ["items"]
       properties:
-        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"},"description":"Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item."}}}}
+        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "created_at": {"type": "string", "format": "date-time", "description": "When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at"}, "answered_at": {"type": ["string", "null"], "format": "date-time", "description": "When the answer was ready (completed and partial jobs only)"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"},"description":"Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item."}, "followups": {"type": "array", "maxItems": 3, "items": {"type": "string"}, "description": "Questions the owner may ask next, kept by POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off"}, "followups_pending": {"type": "boolean", "description": "This answer has no questions yet and can get them (that call, while the job is the last of its chat)"}}}}
     DialogueOffer:
       type: object
       additionalProperties: false
@@ -8980,6 +9021,9 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/CatalystConnection'
+        followups:
+          type: boolean
+          description: "«Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them."
     CatalystSettingsUpdate:
       type: object
       additionalProperties: false
@@ -9030,6 +9074,9 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/CatalystConnection'
+        followups:
+          type: boolean
+          description: "«Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them."
     CatalystPolicyMode: { type: string, enum: [deny, read, service] }
     CatalystPriority: { type: string, enum: [auto, low, normal, high] }
     CatalystPolicyChange:
@@ -12135,6 +12182,7 @@ components:
           properties:
             state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
+        asking: { oneOf: [{ $ref: "#/components/schemas/ChatQuestion" }, { type: "null" }], description: "The question in work, in whichever window it was asked; null when nothing is asked" }
         enabled: { type: boolean }
         paused: { type: boolean }
         independent_review: { type: boolean }
@@ -12185,8 +12233,11 @@ components:
                 properties:
                   agent: { type: string }
                   reason: { type: string }
-        followups: { type: array, maxItems: 3, items: { type: string }, description: "Questions the owner may ask next, from the same model turn; empty when the model gave none" }
+        followups: { type: array, maxItems: 3, items: { type: string }, description: "Questions the owner may ask next, from the same model turn or from POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off" }
+        followups_pending: { type: boolean, description: "This answer came without questions and can still get them (POST /chat/threads/{slot}/{thread_id}/followups while it is the last of its chat)" }
+        theme: { type: [string, "null"], maxLength: 40, description: "Theme of the exchange, from the same model turn; exchanges in a row with one theme are one section of the talk. Null when the model gave none and in older exchanges" }
         created_at: { type: string, format: date-time }
+        answered_at: { type: [string, "null"], format: date-time, description: "When the answer was ready; null in older exchanges" }
         question: { type: string }
         answer: { type: string }
         grouping:
@@ -12235,6 +12286,19 @@ components:
       properties:
         thread: { oneOf: [{ $ref: "#/components/schemas/ChatThread" }, { type: "null" }] }
         turns: { type: array, items: { $ref: "#/components/schemas/ChatTurn" } }
+        unanswered: { type: array, items: { $ref: "#/components/schemas/ChatQuestion" }, description: "The questions of this chat without an answer, oldest first: in work, stopped, cut off by a restart or failed. Sending one again with its id as client_key puts it at the end of its chat" }
+    ChatQuestion:
+      type: object
+      required: [id, thread, question, task, created_at, state, stage, reason]
+      properties:
+        id: { type: string, format: uuid, description: "The client_key it was sent with" }
+        thread: { type: string, format: uuid }
+        question: { type: string }
+        task: { type: string, enum: [ask, statistics, organize, duplicates] }
+        created_at: { type: string, format: date-time }
+        state: { type: string, enum: [working, stopped, interrupted, failed], description: "working — being answered; stopped — by the person; interrupted — the service stopped before the answer; failed — see reason" }
+        stage: { type: [string, "null"], enum: [working, searching, organizing, statistics, answering, null], description: "What Catalyst is doing with it; null when it is not in work" }
+        reason: { type: [string, "null"], description: "Code of the failure (failed only)" }
     ChatThread:
       type: object
       required: [id, title, created_at, updated_at]
@@ -12248,6 +12312,11 @@ components:
       required: [threads]
       properties:
         threads: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ChatThread" } }
+    ChatFollowups:
+      type: object
+      required: [questions]
+      properties:
+        questions: { type: array, maxItems: 3, items: { type: string } }
     ChatStarters:
       type: object
       required: [starters]

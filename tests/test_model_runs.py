@@ -59,7 +59,7 @@ def test_a_failed_exchange_keeps_its_costs_and_no_words(client, pg):  # noqa: F8
 
     with pytest.raises(chat.ChatError):
         ask(pg, fails)
-    assert pg.execute("SELECT count(*) FROM agent_chat_turn").fetchone()[0] == 0
+    assert pg.execute("SELECT answer, answered_at FROM agent_chat_turn").fetchall() == [("", None)]
     assert rows(pg, "purpose, state, reason, input, cache_write, cache_read, output, reasoning, cost_micros") == [
         ("answer", "failed", "client_error", 100, 20, 300, 40, 10, None)]
     assert "TOP-SECRET" not in pg.execute("SELECT model_run::text FROM model_run").fetchone()[0]

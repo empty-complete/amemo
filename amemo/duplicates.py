@@ -306,7 +306,7 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
     try:
         with conn.transaction():
             # запрос с сортировкой тоже не дольше срока: отмена — та же «проверена часть записей». Внутри чужой
-            # транзакции (чат) это точка сохранения: прежний срок возвращается в конце
+            # транзакции это точка сохранения: прежний срок возвращается в конце
             before = conn.execute("SELECT current_setting('statement_timeout')").fetchone()[0]
             conn.execute("SELECT set_config('statement_timeout', %s, true)", (str(int(seconds * 1000)),))
             for part, mark in parts:

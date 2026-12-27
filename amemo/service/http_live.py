@@ -24,6 +24,7 @@ from starlette.routing import Route
 from .. import limits, live, search, sync_docs
 from . import problems, session
 from .app import API
+from .http_chat import _login, _owner
 
 log = logging.getLogger("amemo.service.live")
 HEADERS = {"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"}
@@ -132,19 +133,22 @@ async def editing(request: Request) -> JSONResponse:
 
 # --- the own service: the side of the tabs ---
 
-def _crystals(request: Request) -> list[str]:
+def _crystals(request: Request, *, needed: bool) -> list[str]:
     values = request.query_params.getlist("crystal")
-    if not values or len(values) > 20:
+    if (needed and not values) or len(values) > 20:
         raise problems.Problem(400, "bad_request", "crystal: one to twenty crystal ids")
     return values
 
 
 async def _tab_stream(request: Request):
     session.person_only(request, "the channel of who edits")
-    relay = request.app.state.relay
-    crystals = _crystals(request)
+    relay, talk = request.app.state.relay, None
+    if request.query_params.get("talk") == "true":
+        _owner(request)
+        talk = _login(request)
+    crystals = _crystals(request, needed=talk is None)
     try:
-        tab = relay.open_tab(crystals)
+        tab = relay.open_tab(crystals, talk)
     except live.Refused as e:
         raise _refused(e) from None
     await anyio.to_thread.run_sync(relay.attach, tab)

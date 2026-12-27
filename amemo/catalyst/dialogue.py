@@ -73,13 +73,32 @@ def _stale(conn, registry, owner, job):
     return sorted(atom for atom, _ in current)
 
 
+def said(item):
+    """The words of an answered job, as the page shows them: the claims of the reviewer, of the opened records, or of
+    the model that answered alone. "" — no words: records, a proposal, or no answer yet."""
+    if item["state"] not in ("completed", "partial"):
+        return ""
+    done = [s for s in item["steps"] if s["state"] == "completed" and isinstance(s["result"], dict)]
+    step = (next((s for s in done if s["role"] == "reviewer" or s["step"] == "open"), None)
+            or next((s for s in done if s["role"] == "dialectician" or s["step"] in ("specialist", "answer")), None))
+    return "\n\n".join(f["claim"] for f in step["result"].get("findings") or ()) if step else ""
+
+
 def history(conn, registry, owner, login, thread, *, seen=False):
     with conn.transaction():
         chat._own_thread(conn, login, "linker", thread)
+        _, asks = chat.preferences(conn, owner.partition("/")[2])
         items = []
-        rows = conn.execute("SELECT t.job,j.context FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
+        # the times stand on the clock of the exchanges (agent_chat_turn); the answer came with its last settled step
+        rows = conn.execute("SELECT t.job,j.context,t.followups,j.created_at,CASE WHEN j.state IN ('completed',"
+                            "'partial') THEN (SELECT max(u.recorded_at) FROM catalyst_step s JOIN catalyst_usage u "
+                            "USING (attempt_id) WHERE s.job=j.id AND u.billing_event='settled') END "
+                            "FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
                             "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 40", (thread, owner))
-        for job, context in reversed(rows.fetchall()):
+        for job, context, followups, created, answered in reversed(rows.fetchall()):
+            common = {"message": context["message"], "created_at": created.isoformat(),
+                      "answered_at": answered.isoformat() if answered else None,
+                      "followups": followups or [] if asks else [], "followups_pending": False}
             try:
                 item = jobs.inspect(conn, registry, owner, job)
             except Refused as exc:
@@ -87,7 +106,7 @@ def history(conn, registry, owner, login, thread, *, seen=False):
                 if row and row["state"] in jobs.ACTIVE and jobs._renewed(conn, registry, row) is not None:
                     # a whole record was edited: the job reads it again by itself once its running step ends
                     items.append({"job": {**jobs.receipt(row), **jobs.about(row), "steps": [], "proposal": None},
-                                  "message": context["message"]})
+                                  **common})
                     continue
                 if exc.status not in (403, 404, 409):
                     raise
@@ -96,7 +115,8 @@ def history(conn, registry, owner, login, thread, *, seen=False):
             # reads its edited note again by itself gets nothing
             stale = (_stale(conn, registry, owner, job)
                      if item["state"] in jobs.TERMINAL or item.get("held") == "selection_changed" else [])
-            items.append({"job": item, "message": context["message"], **({"stale_atoms": stale} if stale else {})})
+            items.append({"job": item, **common, "followups_pending": asks and followups is None and bool(said(item)),
+                          **({"stale_atoms": stale} if stale else {})})
             if seen and item["state"] in jobs.TERMINAL:
                 conn.execute("UPDATE catalyst_turn_job SET seen=true WHERE job=%s", (job,))
         return {"items": items}

@@ -11,6 +11,9 @@ broken connection), the editing list is cut to LIVE_EDITING_IN rows, an event of
 are translated at this edge (sync_ids): the tabs see local ids only, the server wire ids only. A pencil sends the id of
 the record and on, never its text (rule 2).
 
+A tab opened with talk=true also hears talk {thread}: a chat of its person with Catalyst changed, here and not on a
+server. Only the id of the chat goes out; the page reads the chat itself.
+
 look from the server wakes the exchange of that connection (sync.look), not more often than TIMES["sync_look"].
 The reader of a server closes TIMES["reader_after"] seconds after its last tab, and at the next look at the
 connections (sweep) when the crystal is disconnected or kept in brief while a tab is open.
@@ -39,9 +42,10 @@ ROOM_MESSAGES = frozenset({"ask", "answer", "room.join", "room.resume", "room.ch
 
 
 class Tab:
-    def __init__(self, crystals: list[str], loop):
+    def __init__(self, crystals: list[str], loop, talk: str | None = None):
         self.id = secrets.token_urlsafe(9)
         self.crystals = crystals
+        self.talk = talk                                  # whose talk with Catalyst it hears (login of the session)
         self.loop = loop
         self.queue: asyncio.Queue = asyncio.Queue()
         self.marks: set[tuple[str, str]] = set()          # (connection name, wire record) this tab marked
@@ -246,11 +250,11 @@ class Relay:
 
     # --- tabs ---
 
-    def open_tab(self, crystals: list[str]) -> Tab:
+    def open_tab(self, crystals: list[str], talk: str | None = None) -> Tab:
         with self.lock:
             if len(self.tabs) >= limits.LIVE_TABS:
                 raise live.Refused(503, "live_full", f"at most {limits.LIVE_TABS} tabs hold the channel")
-            tab = Tab([str(c) for c in crystals], asyncio.get_running_loop())
+            tab = Tab([str(c) for c in crystals], asyncio.get_running_loop(), talk)
             self.tabs[tab.id] = tab
         return tab
 
@@ -265,6 +269,13 @@ class Relay:
                 continue
             reader.unused_since = None
             tab.push("hello", {"crystal": crystal, **reader.hello()})
+
+    def talk(self, login: str, thread: str) -> None:
+        """A chat of this person with Catalyst changed: a question, an answer, its name, or it is deleted."""
+        with self.lock:
+            tabs = [t for t in self.tabs.values() if t.talk == login]
+        for tab in tabs:
+            tab.push("talk", {"thread": thread})
 
     def close_tab(self, tab: Tab) -> None:
         with self.lock:

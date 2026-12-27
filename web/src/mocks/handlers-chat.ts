@@ -4,12 +4,14 @@ import { type LangString, pickText, slotOf } from "../ui/lang";
 import { catalystUsage, emptyUsage } from "./catalystUsage";
 import { db, MAIN_CRYSTAL } from "./db";
 import graph from "./fixtures/graph-base.json";
+import type { Talk } from "./talk";
 
 type Agents = components["schemas"]["ChatAgents"];
 type Slot = components["schemas"]["ChatSlot"];
 type Turn = components["schemas"]["ChatTurn"];
 
-export function chatHandlers() {
+/** sample — a talk that is there already (sampleTalk), Catalyst connected; without it the chats are empty. */
+export function chatHandlers(sample?: Talk) {
   type Account = components["schemas"]["KeeperAccount"];
   const system = (active = true): Account => ({
     id: "system",
@@ -113,17 +115,34 @@ export function chatHandlers() {
   };
   // чаты: по одному списку обменов на чат; заголовок — первый вопрос (как у службы)
   type Thread = components["schemas"]["ChatThread"];
-  const threads: { meta: Thread; turns: Turn[] }[] = [];
+  type Question = components["schemas"]["ChatQuestion"];
+  const threads: { meta: Thread; turns: Turn[]; unanswered: Question[] }[] = [];
   const dialogues = new Map<string, components["schemas"]["DialogueHistory"]["items"]>();
+  if (sample) {
+    threads.push({ meta: sample.thread, turns: sample.turns, unanswered: sample.unanswered });
+    dialogues.set(sample.thread.id, sample.jobs);
+    const linker = { client: "claude-code", model: "claude-opus-5-5", connected: true, available: true };
+    Object.assign(state.agents[0] ?? {}, { ...linker, reason: null });
+    state.activity = { state: "idle", reason: null };
+  }
+  const inWork = () => threads.flatMap((x) => x.unanswered).find((q) => q.state === "working") ?? null;
+  const agents = (): Agents => {
+    const asking = state.agents[0]?.connected ? inWork() : null;
+    return {
+      ...state,
+      asking,
+      activity: asking?.stage ? { state: asking.stage, reason: null } : state.activity,
+    };
+  };
   const path = "/api/v1/chat/conversations/:slot";
   const list = () => ({
     threads: [...threads]
       .sort((a, b) => b.meta.updated_at.localeCompare(a.meta.updated_at))
       .map((x) => x.meta),
   });
-  const problem = (status: number, code: string) =>
+  const problem = (status: number, code: string, more: Record<string, string> = {}) =>
     HttpResponse.json(
-      { type: "about:blank", title: code, status, code, detail: code },
+      { type: "about:blank", title: code, status, code, detail: code, ...more },
       { status, headers: { "Content-Type": "application/problem+json" } },
     );
   let browserPolicy: components["schemas"]["BrowserPolicy"] = {
@@ -140,6 +159,7 @@ export function chatHandlers() {
     calls: 0,
     runs: 40,
     enabled: true,
+    followups: true,
     chat_reserve: 0,
     mode: "balanced",
     currency: "USD",
@@ -252,11 +272,14 @@ export function chatHandlers() {
         threads.push({
           meta: { id: thread, title: "Catalyst", created_at: now, updated_at: now },
           turns: [],
+          unanswered: [],
         });
       dialogues.set(thread, [
         ...(dialogues.get(thread) ?? []),
         {
           message: b.context.message,
+          created_at: now,
+          answered_at: now,
           job: {
             id,
             state: "completed",
@@ -315,7 +338,7 @@ export function chatHandlers() {
       usageErased = true;
       return HttpResponse.json(emptyUsage());
     }),
-    http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
+    http.get("/api/v1/chat/agents", () => HttpResponse.json(agents())),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
     http.get("/api/v1/chat/usage", () => {
       // расход лимитов: время сброса — от текущего, чтобы «через 3ч 30м» не уходило в прошлое
@@ -415,14 +438,14 @@ export function chatHandlers() {
         });
       if (body.slot === "linker") state.activity = { state: client ? "idle" : "disconnected", reason: null };
       if (typeof body.process_new === "boolean") state.enabled = body.process_new;
-      return HttpResponse.json(state);
+      return HttpResponse.json(agents());
     }),
     http.get(path, ({ request }) => {
       const id = new URL(request.url).searchParams.get("thread");
-      if (!id) return HttpResponse.json({ thread: null, turns: [] });
+      if (!id) return HttpResponse.json({ thread: null, turns: [], unanswered: [] });
       const found = threads.find((x) => x.meta.id === id);
       return found
-        ? HttpResponse.json({ thread: found.meta, turns: found.turns })
+        ? HttpResponse.json({ thread: found.meta, turns: found.turns, unanswered: found.unanswered })
         : problem(404, "no_thread");
     }),
     http.post(path, async ({ request }) => {
@@ -434,12 +457,21 @@ export function chatHandlers() {
       };
       const replay = threads.flatMap((x) => x.turns).find((t) => t.id === client_key);
       if (replay) return HttpResponse.json(replay);
-      let target = threads.find((x) => x.meta.id === thread);
+      const busy = inWork();
+      if (busy) {
+        const works = threads.find((x) => x.meta.id === busy.thread);
+        return problem(409, "chat_busy", { thread: busy.thread, thread_title: works?.meta.title ?? "" });
+      }
+      // a question without an answer, asked again: it is answered in its own chat
+      const again = threads.find((x) => x.unanswered.some((q) => q.id === client_key));
+      if (again) again.unanswered = again.unanswered.filter((q) => q.id !== client_key);
+      let target = again ?? threads.find((x) => x.meta.id === thread);
       const now = new Date().toISOString();
       if (!target) {
         target = {
           meta: { id: crypto.randomUUID(), title: message.slice(0, 60), created_at: now, updated_at: now },
           turns: [],
+          unanswered: [],
         };
         threads.push(target);
       }
@@ -449,6 +481,7 @@ export function chatHandlers() {
         question: message,
         answer: "Sample reply / Ответ на примере",
         created_at: now,
+        answered_at: now,
         sources: [],
         task: task ?? "ask",
         thread: target.meta.id,
@@ -456,6 +489,21 @@ export function chatHandlers() {
       };
       target.turns.push(turn);
       return HttpResponse.json(turn);
+    }),
+    http.post(`${path}/stop`, async ({ request }) => {
+      const { client_key } = (await request.json()) as { client_key: string };
+      const asking = inWork();
+      if (asking?.id !== client_key) return HttpResponse.json({ stopped: false });
+      Object.assign(asking, { state: "stopped", stage: null });
+      return HttpResponse.json({ stopped: true });
+    }),
+    http.post("/api/v1/chat/threads/:slot/:id/followups", ({ params }) => {
+      const found = threads.find((x) => x.meta.id === params.id);
+      if (!found) return problem(404, "no_thread");
+      const last = resourceSettings.followups === false ? undefined : found.turns.at(-1);
+      if (last?.followups_pending)
+        Object.assign(last, { followups: ["Next? / Дальше?"], followups_pending: false });
+      return HttpResponse.json({ questions: last?.followups ?? [] });
     }),
     http.get("/api/v1/chat/threads/:slot", () => HttpResponse.json(list())),
     http.patch("/api/v1/chat/threads/:slot/:id", async ({ params, request }) => {

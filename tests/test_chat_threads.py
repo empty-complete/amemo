@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -56,18 +57,22 @@ def test_followup_block_is_stripped_and_bounded():
         "Покажи статистику\nЛишний четвёртый\n</followups>")
     assert text == "Нашёл две записи [1]."
     assert questions == ["Что ещё о датчиках?", "Как их связать?", "Покажи статистику"]
-    assert chat.split_followups("Без блока.") == ("Без блока.", [])
+    assert chat.split_followups("Без блока.") == ("Без блока.", None)        # not asked yet, unlike an empty block
+    assert chat.split_followups("Привет!\n<followups></followups>") == ("Привет!", [])
     assert chat.split_followups("Ответ.\n<followups>\nОборван?") == ("Ответ.", ["Оборван?"])
 
 
 def test_the_name_and_the_words_follow_the_interface_language():
     ru, en = chat.instructions("ru"), chat.instructions("en")
     assert ru.startswith("You are Каталист.") and "никогда не Catalyst" in ru
-    assert "семя — Семя — запись без подтверждённых связей." in ru and "<followups>" in ru
+    assert "семя — Семя — запись без подтверждённых связей." in ru and "<followups>" not in ru
     assert en.startswith("You are Catalyst.") and "Каталист" not in en
     assert "seed — A seed is a record with no accepted links." in en
     assert "Never retell what a card shows" in en and "Never retell what a card shows" in ru
     assert chat.instructions(None) == en
+    assert "short and plain" in chat.instructions("en", "brief") and "one or two" in chat.instructions("en", "brief")
+    for longer in (None, "balanced", "detailed"):           # «Обычно» and «Подробно» order nothing short
+        assert not re.search("short and plain|one or two sentences", chat.instructions("en", longer))
     with lang.using("ru"):
         assert chat.instructions(lang.current()) == ru
 
@@ -124,7 +129,8 @@ def test_a_chat_sees_only_its_own_turns_and_keeps_the_followups(connected, pg):
     assert title.startswith("Где мои заметки о насосах") and title.endswith("…") and len(title) == chat.TITLE_LIMIT
     opened = chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann", thread=first["thread"])
     assert [t["id"] for t in opened["turns"]] == [first["id"], second["id"]]
-    assert chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann") == {"thread": None, "turns": []}
+    assert chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann") == {
+        "thread": None, "turns": [], "unanswered": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
         chat.history(pg, "bob", "linker", PROFILE, os.environ, owner="person:ann", thread=first["thread"])
     with pytest.raises(chat.ChatError, match="does not exist"):
@@ -180,9 +186,10 @@ def test_migration_makes_the_old_conversation_the_first_chat(pg, migrations_befo
     rows = pg.execute("SELECT th.login, th.title, count(t.id) FROM agent_chat_thread th "
                       "JOIN agent_chat_turn t ON t.thread = th.id GROUP BY th.login, th.title ORDER BY 1").fetchall()
     assert rows == [("ann", "Где мой камертон?", 2), ("bob", "Боб спрашивает", 1)]
-    ann = pg.execute("SELECT t.question, t.followups FROM agent_chat_turn t JOIN agent_chat_thread th "
-                     "ON th.id = t.thread WHERE th.login = 'ann' ORDER BY t.id").fetchall()
-    assert ann == [("Где\n мой   камертон?", None), ("Второй", None)]
+    # what was answered before 0089 has no theme and no time, and its follow-up questions are never asked for again
+    ann = pg.execute("SELECT t.question, t.followups, t.theme, t.answered_at FROM agent_chat_turn t "
+                     "JOIN agent_chat_thread th ON th.id = t.thread WHERE th.login = 'ann' ORDER BY t.id").fetchall()
+    assert ann == [("Где\n мой   камертон?", [], None, None), ("Второй", [], None, None)]
 
 
 def test_scoped_jobs_share_the_thread_without_entering_legacy_history(connected, pg):

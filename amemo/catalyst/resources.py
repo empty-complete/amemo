@@ -18,8 +18,10 @@ SIGNIN = ("claude-code", "codex")
 # separately ("runs", per rolling 24 hours), each run bounded in time by the adapter. Background work gives way to every
 # start: jobs, chat, cards and passes together. A job the person waits for is held back only by the steps of jobs.
 # enabled — the rollback switch (plans 02–04): off stops new jobs; running ones finish or are cancelled.
+# followups — «Вопросы под ответом» of the chat (agents.chat.preferences): off, the model is not asked for them.
 DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0, "runs": 40,
-            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True}
+            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True,
+            "followups": True}
 
 
 def runs_reserve(policy):
@@ -76,7 +78,7 @@ def limits(data, *, settings=False):
             raise Refused("invalid_limits")
     if not 1 <= data.get("parallel", 1) <= 4:
         raise Refused("invalid_limits")
-    if "enabled" in data and type(data["enabled"]) is not bool:
+    if any(key in data and type(data[key]) is not bool for key in ("enabled", "followups")):
         raise Refused("invalid_limits")
     return data
 
@@ -123,10 +125,11 @@ def configure(conn, owner, registry, body):
         if result != before:
             # The stop switch refuses only new jobs; the order and the limits are read again whenever the next step
             # picks its connection: a step already running is fenced on the revision and must not end because one
-            # of them moved.
+            # of them moved. The questions under an answer of the chat are nothing to a job.
             def fenced(policy):
                 out = {k: v for k, v in policy.items()
-                       if k not in ("enabled", "order", "cost", "tokens", "calls", "runs", "chat_reserve", "parallel")}
+                       if k not in ("enabled", "order", "cost", "tokens", "calls", "runs", "chat_reserve", "parallel",
+                                    "followups")}
                 out["roles"] = {r: a for r, a in policy["roles"].items() if valid(r, a)}
                 return out
 

@@ -11,7 +11,7 @@ from starlette.routing import Route
 
 from .. import api, derived
 from ..catalyst import limits, scope, spending
-from ..agents import accounts, chat, providers, usage
+from ..agents import accounts, chat, chat_followups, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
@@ -51,8 +51,13 @@ async def _scoped(request, work, *, service=False):
 def _activity(request):
     # Set on the event loop before dispatching synchronous database/client work.
     if not hasattr(request.app.state, "keeper_activity"):
-        request.app.state.keeper_activity = chat.Activity()
+        request.app.state.keeper_activity = chat.Activity(tell=request.app.state.relay.talk)
     return request.app.state.keeper_activity
+
+
+def changed(request, thread):
+    """A chat of this person changed: their other windows read it again (the event talk of GET /live)."""
+    _activity(request).tell(_login(request), str(thread))
 
 
 async def agents(request: Request) -> JSONResponse:
@@ -98,9 +103,21 @@ async def conversation(request: Request) -> JSONResponse:
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
             search_provider=lambda: provider(request), store=request.app.state.store,
             docs=request.app.state.settings.docs, thread=body.get("thread")))
-    thread = request.query_params.get("thread") or None
+    thread, activity = request.query_params.get("thread") or None, _activity(request)
     return await _scoped(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
-                                                          os.environ, thread=thread, owner=owner))
+                                                          os.environ, thread=thread, owner=owner, activity=activity))
+
+
+async def stop(request: Request) -> JSONResponse:
+    """POST {client_key} — «Стоп» под вопросом в работе. Без соединения с базой: остановка его не ждёт."""
+    _owner(request)
+    slot, login, activity, body = _slot(request), _login(request), _activity(request), await _body(request)
+    if set(body) != {"client_key"}:
+        raise problems.Problem(400, "bad_request", "expected client_key")
+    try:
+        return JSONResponse(await run_in_threadpool(chat.stop, activity, login, slot, body["client_key"]))
+    except chat.ChatError as e:
+        raise problems.Problem(e.status, e.code, str(e)) from None
 
 
 def _slot(request):
@@ -122,11 +139,24 @@ async def thread_item(request: Request) -> JSONResponse:
     _owner(request)
     slot, login, thread = _slot(request), _login(request), str(request.path_params["thread_id"])
     if request.method == "DELETE":
-        return await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread))
-    body = await _body(request)
-    if set(body) != {"title"}:
-        raise problems.Problem(400, "bad_request", "expected title")
-    return await _operate(request, lambda c: chat.rename_thread(c, login, slot, thread, body["title"]))
+        activity = _activity(request)
+        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity))
+    else:
+        body = await _body(request)
+        if set(body) != {"title"}:
+            raise problems.Problem(400, "bad_request", "expected title")
+        out = await _operate(request, lambda c: chat.rename_thread(c, login, slot, thread, body["title"]))
+    changed(request, thread)
+    return out
+
+
+async def thread_followups(request: Request) -> JSONResponse:
+    """POST — вопросы под последним ответом чата, если он пришёл без них; уже сохранённые — без вызова модели."""
+    owner = _owner(request)
+    slot, login, state, activity = _slot(request), _login(request), request.app.state, _activity(request)
+    return await _operate(request, lambda c: chat_followups.ask(
+        c, state.catalyst_registry, login=login, owner=owner, jobs_owner=state.catalyst_owner, slot=slot,
+        thread=str(request.path_params["thread_id"]), activity=activity))
 
 
 async def starters(request: Request) -> JSONResponse:
@@ -140,9 +170,15 @@ async def apply_grouping(request: Request) -> JSONResponse:
     body = await _body(request)
     if set(body) != {"profile", "proposal_id", "confirm"} or body["confirm"] is not True:
         raise problems.Problem(400, "bad_request", "confirm the proposal shown in this conversation")
-    return await _scoped(request, lambda c: chat.apply_grouping(
-        c, login=_login(request), owner=owner, slot=request.path_params["slot"], profile=body["profile"],
-        turn_id=request.path_params["turn_id"], proposal_id=body["proposal_id"], env=os.environ), service=True)
+    login, activity = _login(request), _activity(request)
+
+    def apply(conn):
+        turn = chat.apply_grouping(conn, login=login, owner=owner, slot=request.path_params["slot"],
+                                   profile=body["profile"], turn_id=request.path_params["turn_id"],
+                                   proposal_id=body["proposal_id"], env=os.environ)
+        activity.tell(login, turn["thread"])
+        return turn
+    return await _scoped(request, apply, service=True)
 
 
 def _providers(conn, refresh=False):
@@ -253,7 +289,9 @@ ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers/{provider}/accounts/{account}", provider_account, methods=["DELETE"]),
           Route(API + "/chat/providers/{provider}/login", provider_login, methods=["POST"]),
           Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST"]),
+          Route(API + "/chat/conversations/{slot}/stop", stop, methods=["POST"]),
           Route(API + "/chat/threads/{slot}", thread_list, methods=["GET"]),
           Route(API + "/chat/threads/{slot}/{thread_id}", thread_item, methods=["PATCH", "DELETE"]),
+          Route(API + "/chat/threads/{slot}/{thread_id}/followups", thread_followups, methods=["POST"]),
           Route(API + "/chat/starters", starters, methods=["GET"]),
           Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]

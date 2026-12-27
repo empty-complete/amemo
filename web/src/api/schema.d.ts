@@ -4433,14 +4433,36 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the latest 40 exchanges of one chat of this login. Without thread — an empty new chat. */
+        /** Read the exchanges of one chat of this login (up to 100). Without thread — an empty new chat. */
         get: operations["getAgentConversation"];
         put?: never;
         /**
          * Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
-         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions come from the same model turn (a <followups> block that the service removes from the answer).
+         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; with its answer the oldest chat beyond 50 and chats without a message for 365 days are deleted. Chats without any answer are counted apart, 50 as well, and push out none that has one. 409 thread_full — the chat has 100 exchanges. The question is kept in its chat from the start and stays there without an answer when the answer fails (ChatHistory.unanswered). The same client_key is never answered twice; an answered question comes back as it is, one without an answer is asked again. One question of a person at a time — 409 chat_busy names the chat that works (thread, thread_title). The reply's follow-up questions and its theme come from the same model turn (a <followups> block and a <theme> line that the service removes from the answer).
          */
         post: operations["askAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/conversations/{slot}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the question in work; only the signed-in vault owner.
+         * @description Ends the run of the model, or the search for duplicates, at once. The question stays in its chat (ChatHistory.unanswered, state stopped) and the POST that asked it gets 409 stopped. stopped false — there is nothing to stop, the question has its answer or is not in work.
+         */
+        post: operations["stopAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4485,6 +4507,29 @@ export interface paths {
         head?: never;
         /** Rename one chat of this login. */
         patch: operations["renameAgentThread"];
+        trace?: never;
+    };
+    "/chat/threads/{slot}/{thread_id}/followups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Questions the owner may ask next, for the last answer of a chat that came without them (followups_pending).
+         * @description The last exchange or job of the chat. Kept questions come back without a model; otherwise one short run of the keeper's model writes them, and a run that failed is kept as none. The list is empty while the last question or job has no answer, while another window asks, and with followups off in GET /catalyst/settings. 409 policy_changed — the answer is hidden or its access has changed.
+         */
+        post: operations["askAgentFollowups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/chat/starters": {
@@ -6660,7 +6705,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader */
+        /** The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing; with talk=true it also hears talk {thread}, a chat of the owner with Catalyst changed. Reader */
         get: operations["getLive"];
         put?: never;
         /** A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 3 MiB — 413 */
@@ -8418,8 +8463,22 @@ export interface components {
             items: {
                 message: string;
                 job: components["schemas"]["CatalystJob"];
+                /**
+                 * Format: date-time
+                 * @description When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at
+                 */
+                created_at?: string;
+                /**
+                 * Format: date-time
+                 * @description When the answer was ready (completed and partial jobs only)
+                 */
+                answered_at?: string | null;
                 /** @description Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item. */
                 stale_atoms?: string[];
+                /** @description Questions the owner may ask next, kept by POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off */
+                followups?: string[];
+                /** @description This answer has no questions yet and can get them (that call, while the job is the last of its chat) */
+                followups_pending?: boolean;
             }[];
         };
         DialogueOffer: {
@@ -8634,6 +8693,8 @@ export interface components {
             roles: {
                 [key: string]: components["schemas"]["CatalystConnection"];
             };
+            /** @description «Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them. */
+            followups?: boolean;
         };
         CatalystSettingsUpdate: {
             cost?: number;
@@ -8653,6 +8714,8 @@ export interface components {
             roles?: {
                 [key: string]: components["schemas"]["CatalystConnection"];
             };
+            /** @description «Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them. */
+            followups?: boolean;
         };
         /** @enum {string} */
         CatalystPolicyMode: "deny" | "read" | "service";
@@ -12143,6 +12206,8 @@ export interface components {
                 state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
             };
+            /** @description The question in work, in whichever window it was asked; null when nothing is asked */
+            asking?: components["schemas"]["ChatQuestion"] | null;
             enabled: boolean;
             paused: boolean;
             independent_review: boolean;
@@ -12189,10 +12254,19 @@ export interface components {
                     reason: string;
                 } | null;
             }[] | null;
-            /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
+            /** @description Questions the owner may ask next, from the same model turn or from POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off */
             followups: string[];
+            /** @description This answer came without questions and can still get them (POST /chat/threads/{slot}/{thread_id}/followups while it is the last of its chat) */
+            followups_pending?: boolean;
+            /** @description Theme of the exchange, from the same model turn; exchanges in a row with one theme are one section of the talk. Null when the model gave none and in older exchanges */
+            theme?: string | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When the answer was ready; null in older exchanges
+             */
+            answered_at?: string | null;
             question: string;
             answer: string;
             grouping?: {
@@ -12237,6 +12311,34 @@ export interface components {
         ChatHistory: {
             thread: components["schemas"]["ChatThread"] | null;
             turns: components["schemas"]["ChatTurn"][];
+            /** @description The questions of this chat without an answer, oldest first: in work, stopped, cut off by a restart or failed. Sending one again with its id as client_key puts it at the end of its chat */
+            unanswered?: components["schemas"]["ChatQuestion"][];
+        };
+        ChatQuestion: {
+            /**
+             * Format: uuid
+             * @description The client_key it was sent with
+             */
+            id: string;
+            /** Format: uuid */
+            thread: string;
+            question: string;
+            /** @enum {string} */
+            task: "ask" | "statistics" | "organize" | "duplicates";
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description working — being answered; stopped — by the person; interrupted — the service stopped before the answer; failed — see reason
+             * @enum {string}
+             */
+            state: "working" | "stopped" | "interrupted" | "failed";
+            /**
+             * @description What Catalyst is doing with it; null when it is not in work
+             * @enum {string|null}
+             */
+            stage: "working" | "searching" | "organizing" | "statistics" | "answering" | null;
+            /** @description Code of the failure (failed only) */
+            reason: string | null;
         };
         ChatThread: {
             /** Format: uuid */
@@ -12253,6 +12355,9 @@ export interface components {
         };
         ChatThreads: {
             threads: components["schemas"]["ChatThread"][];
+        };
+        ChatFollowups: {
+            questions: string[];
         };
         ChatStarters: {
             starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
@@ -22271,6 +22376,41 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    stopAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description The question, as it was sent (ChatQuestion.id)
+                     */
+                    client_key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        stopped: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listAgentThreads: {
         parameters: {
             query?: never;
@@ -22343,6 +22483,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatThread"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    askAgentFollowups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Questions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatFollowups"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -26579,6 +26743,8 @@ export interface operations {
             query?: {
                 /** @description The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent */
                 crystal?: string[];
+                /** @description The own amemo only, its owner: also tell this tab when a chat with Catalyst changes (a question, an answer, questions under it, a job, a name, a deletion), by the id of the chat and without its text. crystal may be left out then. A tab without the stream learns the same from asking of GET /chat/agents */
+                talk?: boolean;
             };
             header?: never;
             path?: never;
