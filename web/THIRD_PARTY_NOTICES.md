@@ -6,10 +6,10 @@ https://github.com/Jakubantalik/Libraries.dev, author Jakub Antalik). Each is pi
 
 Checked on 14 December 2026:
 
-| Package            | Version | Licence in the repository                 | Licence on npm | Run-time dependencies         | Paid tier or key at run time | Gzipped size added (lazy chunk) | Used for                          |
-| ------------------ | ------- | ----------------------------------------- | -------------- | ----------------------------- | ---------------------------- | ------------------------------- | --------------------------------- |
-| `voice-ring`       | 0.2.0   | MIT (`packages/voice-ring/LICENSE`)       | MIT            | none (peer: react, react-dom) | no                           | about 18 kB                     | dictation scene, ring type `mono` |
-| `thinking-orbs`    | 0.3.2   | MIT (`packages/thinking-orbs/LICENSE`)    | MIT            | none (peer: react)            | no                           | about 10 kB                     | Catalyst's waiting mark           |
+| Package         | Version | Licence in the repository              | Licence on npm | Run-time dependencies         | Paid tier or key at run time | Gzipped size added (lazy chunk) | Used for                          |
+| --------------- | ------- | -------------------------------------- | -------------- | ----------------------------- | ---------------------------- | ------------------------------- | --------------------------------- |
+| `voice-ring`    | 0.2.0   | MIT (`packages/voice-ring/LICENSE`)    | MIT            | none (peer: react, react-dom) | no                           | about 18 kB                     | dictation scene, ring type `mono` |
+| `thinking-orbs` | 0.3.2   | MIT (`packages/thinking-orbs/LICENSE`) | MIT            | none (peer: react)            | no                           | about 10 kB                     | Catalyst's waiting mark           |
 
 - The repository's root `LICENSE` is MIT as well. `LICENSE-MODEL.md` in that repository covers only the
   machine-learning models (Magnetic UI, Voice position, Mood recognition) and their kits; it says the libraries
