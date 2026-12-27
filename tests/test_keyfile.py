@@ -543,6 +543,29 @@ def test_a_card_that_was_not_shown_is_not_made_and_the_former_text_waits_in_the_
     assert draft == {"about": "старый текст", "was": [theirs.id()]}
 
 
+@pytest.mark.parametrize("shown", [True, False])
+def test_the_ids_the_former_card_named_stay_named(kb, state, me, shown):
+    """Три ключа по очереди: визитка второго называла первый, а став указателем, ничего не называет. Его id берёт своя
+    визитка, и та, что второй уже назвала; не показана — черновик."""
+    from amemo import people
+    own, second, first = _accepted_key(kb, state, me), keys.derive(bytes([9]) * 16, "identity"), \
+        keys.derive(bytes([8]) * 16, "identity")
+    _card(kb, first, now=second.id())
+    _card(kb, second, name="Анна", was=[first.id()])
+    if shown:
+        _card(kb, own, name="Анна П.", was=[second.id()])
+    words = {"words": keyfile.to_words(bytes([9]) * 16)}
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)
+    draft = kb.execute("SELECT draft FROM people_note WHERE who = %s", (str(me),)).fetchone()[0]
+    assert draft["was"] == [first.id(), second.id()]
+    if shown:
+        assert _cards(kb)[own.id()][2] == [first.id(), second.id()]
+        assert people._own_former(kb, own.id()) == [second.id(), first.id()]
+    signed = kb.execute("SELECT id, signed FROM people_card ORDER BY id").fetchall()
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)                         # once more: nothing new
+    assert kb.execute("SELECT id, signed FROM people_card ORDER BY id").fetchall() == signed
+
+
 def test_a_former_id_i_answered_no_about_is_not_joined_by_its_key(kb, state, me):
     """«Нет» у «Раньше вы были»: ключ введён и стоит под «Раньше», визитки не меняются."""
     from amemo import people

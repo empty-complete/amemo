@@ -143,32 +143,43 @@ def _people(conn) -> list[dict]:
     return _join_proven(conn, out)
 
 
-# Both signed cards name each other: the former one is a pointer (now), the new one has it in `was`. Not counted when a
-# crystal of mine barred the former id, or when it or I (crystal NULL: my own former id, perhaps stolen) named another
-# successor for it; an id of the same person there is no other successor.
+WAS_MAX = 3                             # прежних id в визитке, и столько же шагов от прежней к новой
+
+# Both signed cards name each other: the former one is a pointer (now), the new one has it in `was`. The pointer may
+# lead there through the pointers of the ids in between (via), at most WAS_MAX steps, so a circle ends too. Not counted
+# when a crystal of mine barred the former id or one in between, or when it or I (crystal NULL: my own former id,
+# perhaps stolen) named a successor for it outside this way; an id of the same person there is no other successor.
+# Rows: (former id, new id, day of the pointer, via).
 _PROVEN = (
-    "SELECT o.id, n.id, o.at FROM people_card o JOIN people_card n ON n.id = o.now_id "
-    "WHERE o.signed IS NOT NULL AND n.signed IS NOT NULL AND NOT n.gone AND o.id = ANY(n.was) "
-    "AND NOT EXISTS (SELECT 1 FROM person_key k WHERE k.id = o.id AND k.state = 'barred') "
-    "AND NOT EXISTS (SELECT 1 FROM person_key k WHERE k.id = o.id AND k.state = 'replaced' "
+    "WITH RECURSIVE way (was_id, next_id, at, via) AS ("
+    "SELECT o.id, o.now_id, o.at, '{}'::text[] FROM people_card o WHERE o.signed IS NOT NULL AND o.now_id IS NOT NULL "
+    "UNION ALL SELECT w.was_id, o.now_id, w.at, w.via || o.id FROM way w JOIN people_card o ON o.id = w.next_id "
+    f"WHERE o.signed IS NOT NULL AND o.now_id IS NOT NULL AND cardinality(w.via) < {WAS_MAX - 1}) "
+    "SELECT w.was_id, n.id, w.at, w.via FROM way w JOIN people_card n ON n.id = w.next_id "
+    "WHERE n.signed IS NOT NULL AND NOT n.gone AND n.now_id IS NULL AND w.was_id = ANY(n.was) "
+    "AND NOT EXISTS (SELECT 1 FROM person_key k WHERE k.id = ANY(w.was_id || w.via) AND k.state = 'barred') "
+    "AND NOT EXISTS (SELECT 1 FROM person_key k WHERE k.id = ANY(w.was_id || w.via) AND k.state = 'replaced' "
     "AND coalesce(k.next_id, (SELECT b.id FROM person_key b WHERE b.person = k.person AND b.crystal = k.crystal "
-    "AND b.state = 'bound')) <> n.id AND NOT EXISTS (SELECT 1 FROM person_key m WHERE m.person = k.person "
-    "AND m.crystal IS NOT DISTINCT FROM k.crystal AND m.id = n.id AND m.state IN ('own', 'bound', 'replaced'))) "
-    "ORDER BY o.at, o.id")
+    "AND b.state = 'bound')) <> ALL(w.via || n.id) AND NOT EXISTS (SELECT 1 FROM person_key m "
+    "WHERE m.person = k.person AND m.crystal IS NOT DISTINCT FROM k.crystal AND m.id = ANY(w.via || n.id) "
+    "AND m.id <> k.id AND m.state IN ('own', 'bound', 'replaced'))) ORDER BY w.at, w.was_id")
 
 
 def _own_former(conn, kid: str) -> list[str]:
-    """Прежние id своего id, доказанные обеими визитками."""
-    return [old for old, new, _ in conn.execute(_PROVEN).fetchall() if new == kid]
+    """Прежние id своего id, доказанные обеими визитками, ближний первым: указатель следующего ведёт через него."""
+    found = [(len(via), old) for old, new, _, via in conn.execute(_PROVEN).fetchall() if new == kid]
+    return [old for _, old in sorted(found, key=lambda x: x[0])]
 
 
 def of_known(conn) -> list[str]:
     """Новые id, чья визитка — по обеим визиткам — визитка знакомого, названного мной или соединённого: прежний id
-    назван у uid здесь или отмечен. Само соединение не хранится, поэтому «Очистить» и пределы дома спрашивают здесь."""
-    return [r[0] for r in conn.execute(
-        f"SELECT DISTINCT b.now_id FROM ({_PROVEN}) b (was_id, now_id, at) WHERE EXISTS (SELECT 1 FROM person_key k "
+    назван у uid здесь или отмечен; с ними id между прежним и новым, без их указателей связь пропала бы. Само
+    соединение не хранится, поэтому «Очистить» и пределы дома спрашивают здесь."""
+    rows = conn.execute(
+        f"SELECT b.now_id, b.via FROM ({_PROVEN}) b (was_id, now_id, at, via) WHERE EXISTS (SELECT 1 FROM person_key k "
         "WHERE k.id = b.was_id) OR EXISTS (SELECT 1 FROM people_note n WHERE n.who = b.was_id AND (n.label IS NOT NULL "
-        "OR n.one IS NOT NULL OR cardinality(coalesce(n.apart, '{}')) > 0))").fetchall()]
+        "OR n.one IS NOT NULL OR cardinality(coalesce(n.apart, '{}')) > 0))").fetchall()
+    return sorted({kid for new, via in rows for kid in (new, *via)})
 
 
 def _owners(conn, kids: list[str]) -> dict[str, tuple[str, bool]]:
@@ -205,7 +216,7 @@ def _join_proven(conn, everyone: list[dict]) -> list[dict]:
     pairs = conn.execute(_PROVEN).fetchall()
     if not pairs:
         return everyone
-    ids = sorted({kid for old, new, _ in pairs for kid in (old, new)})
+    ids = sorted({kid for old, new, _, via in pairs for kid in (old, new, *via)})
     owners = _owners(conn, ids)
     # an id can have a note of its own from the time before a crystal named it for a uid
     parted = {who: set(apart) for who, apart in conn.execute(
@@ -219,9 +230,13 @@ def _join_proven(conn, everyone: list[dict]) -> list[dict]:
     def by_hand(left, right) -> bool:
         return any(y in parted.get(x, ()) or x in parted.get(y, ()) for x in left for y in right)
 
-    for old, new, day in pairs:
+    for old, new, day, via in pairs:
         (a, a_sure), (b, b_sure) = owners.get(old, (old, True)), owners.get(new, (new, True))
         if a == b or not (a_sure and b_sure) or b not in rows or by_hand({old, a}, {new, b}):
+            continue
+        # what holds for the two ends holds for every id between them
+        between = [owners.get(kid, (kid, True)) for kid in via]
+        if not all(sure for _, sure in between) or by_hand({*via, *(who for who, _ in between)}, {old, a, new, b}):
             continue
         past, now = rows.get(a), rows[b]
         if past is not None:
@@ -539,7 +554,7 @@ def _claim(conn, p: dict, everyone: list[dict], met: dict, own_ids: list[str]) -
     if row is None:
         return None
     proven = {kid for kid, _ in p.get("was", ())}
-    both = {old for old, new, _ in conn.execute(_PROVEN).fetchall() if new == row[2]}
+    both = {old for old, new, _, _ in conn.execute(_PROVEN).fetchall() if new == row[2]}
     for was in row[0]:
         if was in proven or was in p["apart"]:
             continue                          # обе визитки уже соединили, или их разделили
@@ -778,7 +793,7 @@ def shown(conn: psycopg.Connection, uid) -> dict:
 
 CARD_SIGNED_MAX = 4096                   # байт строки signed
 CARD_MAX = 16384                         # байт всей оболочки
-NAME_MAX, ABOUT_MAX, ABOUT_LINES, WAS_MAX = 80, 500, 10, 3
+NAME_MAX, ABOUT_MAX, ABOUT_LINES = 80, 500, 10
 EPOCH = date(2026, 1, 1)
 YEAR = 365
 
@@ -1139,26 +1154,37 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
                          (remote, kid, same is not None))
         # my pointers go there after it once more: «Убрать» took them off the server together with the card
         conn.execute("UPDATE people_there t SET n = NULL, result = NULL FROM people_card c WHERE c.id = t.id "
-                     "AND c.now_id = %s AND t.remote::text = ANY(%s)", (kid, where))
+                     "AND (c.now_id = %s OR c.id = ANY(%s::text[])) AND t.remote::text = ANY(%s)",
+                     (kid, _own_former(conn, kid), where))
     return mine(conn, uid, name)
 
 
 def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = None) -> None:
     """«Нашёлся прежний ключ» (keyfile._before: оба секрета открыты, former и own — keys.Pair). Прежняя визитка
-    становится указателем (`now` — свой id); своя показанная подписывается заново с прежним id в `was`, её текст тот же;
-    непоказанной не появляется: `was` ждёт в черновике, пустое «О себе» берётся из прежней. По двум визиткам остальные
-    соединяют сами (_join_proven). Ответ «Нет» или «Разные люди» остаётся в силе: ничего не подписывается. Наружу обе
-    уходят обменом и только туда, где своя показана. Зовётся в транзакции «Ввести ключ»; второй раз — ничего нового."""
+    становится указателем (`now` — свой id); своя показанная подписывается заново с прежним id в `was` и с теми, кого
+    называла прежняя (указатель их уже не назовёт), её текст тот же; непоказанной не появляется: `was` ждёт в
+    черновике, пустое «О себе» берётся из прежней. По двум визиткам остальные соединяют сами (_join_proven). Ответ «Нет»
+    или «Разные люди» остаётся в силе: ничего не подписывается. Наружу обе уходят обменом и только туда, где своя
+    показана. Зовётся в транзакции «Ввести ключ»; второй раз — ничего нового."""
     today = today or _utc_today()
     me, kid, old = str(uid), own.id(), former.id()
     note = conn.execute("SELECT draft, coalesce(apart, '{}') FROM people_note WHERE who = %s", (me,)).fetchone()
     draft, parted = (note[0] or {}, note[1]) if note else ({}, [])
-    if {old, holder(conn, old)} & set(parted):
+
+    def refused(who: str) -> bool:
+        return bool({who, holder(conn, who)} & set(parted))
+
+    if refused(old):
         return
     held = "SELECT name, about, was, denies, now_id FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone"
     before = conn.execute(held, (old,)).fetchone()
     card = conn.execute(held + " AND now_id IS NULL", (kid,)).fetchone()
-    draft = {**draft, "was": [*(w for w in draft.get("was", []) if w != old), old][-WAS_MAX:]}
+
+    def was(named) -> list[str]:
+        ids = dict.fromkeys([*((before[2] if before is not None else None) or []), *(named or [])])
+        return [*(w for w in ids if w not in (old, kid) and not refused(w)), old][-WAS_MAX:]
+
+    draft = {**draft, "was": was(draft.get("was"))}
     if card is None and before is not None and before[1] and not draft.get("about"):
         draft["about"] = before[1]
 
@@ -1174,8 +1200,8 @@ def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = No
             if before is None or before[4] != kid:
                 lay(former, now=kid)
                 conn.execute("UPDATE people_there SET result = NULL, n = NULL WHERE id = %s", (old,))
-            if card is not None and old not in (card[2] or []):
-                lay(own, name=card[0], about=card[1] or "", was=[*(card[2] or []), old][-WAS_MAX:], denies=card[3])
+            if card is not None and set(ids := was(card[2])) != set(card[2] or []):
+                lay(own, name=card[0], about=card[1] or "", was=ids, denies=card[3])
                 conn.execute("UPDATE people_there SET result = NULL, n = NULL WHERE id = %s AND want", (kid,))
     except CardError:
         return                            # сто версий за день: прежний ключ введён, завтра его можно ввести ещё раз

@@ -737,6 +737,47 @@ def test_the_server_takes_the_pointer_of_a_replaced_id_and_not_its_card(kb, worl
     assert pointer["signed"] in [c["signed"] for c in people_net.listing(kb, after=0, limit=100)["cards"]]
 
 
+def _older(kb, me):
+    """Ещё один прежний id: его указатель ведёт к среднему (OTHER), а своя визитка называет обоих."""
+    first, today = keys.derive(bytes([3]) * 16, "identity"), date.today()
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, NULL, %s, 'replaced', "
+               "'import', %s)", (me, first.id(), OTHER.id()))
+    for pair, n, fields in ((first, 0, {"now": OTHER.id()}), (PAIR, 1, {"name": "Анна",
+                                                                       "was": [first.id(), OTHER.id()]})):
+        env = people.sign_own(pair, pair.id(), n=people.next_n(today, None) + n, today=today, **fields)
+        people.keep_card(kb, env, pair.public(), people.judge_card(env, pair.public(), today=today)[1])
+    return first.id()
+
+
+def test_every_pointer_of_a_chain_goes_where_only_the_newest_card_lies(kb):
+    """Три id одного человека: на сервере, где видна только нынешняя визитка, нужны оба указателя, ближний первым."""
+    from amemo import people_net
+    remote, me = _found(kb)
+    first = _older(kb, me)
+    kb.execute("UPDATE people_there SET result = 'kept'")
+    server = _Words("kept", "kept")
+    assert people_net._send_former(kb, remote, server) == 2
+    assert [kid for kid, _ in server.asked] == [OTHER.id(), first]
+    assert people_net._send_former(kb, remote, server) == 0
+
+
+def test_the_server_takes_a_chain_of_pointers_from_a_reader(kb, world):
+    """Читатель чужих визиток не несёт: указатель на средний id — свой, потому что тот уже ведёт к принятому. Лишних
+    указателей так не положить: на всю цепочку их столько же, сколько прежних id в визитке."""
+    from amemo import people_net, sync_docs
+    from test_person_keys import Who
+    crystal = sync_docs.team_crystal(kb)
+    me, caller = _member(kb, world, "reader")
+    first, second = Who(45), Who(46)
+
+    def word(who, now) -> str:
+        return people_net.take(kb, caller, {"cards": [_own(who, now=now)], "mine": [me.id, who.id]},
+                               crystal=crystal)["results"][0]
+    assert word(first, second.id) == "other"                  # the middle one says nothing yet
+    assert word(second, me.id) == "kept" and word(first, second.id) == "kept"
+    assert word(Who(47), first.id) == "kept" and word(Who(48), second.id) == "other"
+
+
 def test_a_pointer_and_a_revocation_older_than_a_year_are_still_taken_and_passed_on(kb, world, monkeypatch):
     """The former secret is not kept, so a pointer cannot be signed again: the server, a reader and «Передавать» take it
     at any age, as a revocation. A card with a text of the same day is refused."""

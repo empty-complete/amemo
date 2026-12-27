@@ -133,15 +133,28 @@ def own_word(ids: dict[str, str], kid: str, fields: dict) -> str | None:
 
 
 def _own_former(conn, ids: dict[str, str], kid: str, fields: dict) -> bool:
-    """«Нашёлся прежний ключ»: указатель с id, которого сервер у этого uid не знает, на id, принятый у него. Закрытый
-    id и id действующего участника так не берутся: чужим ключом была бы заменена чужая визитка. К одному id таких
-    указателей не больше, чем прежних id в визитке; те, что принесли другие (их полки), не в счёт."""
+    """«Нашёлся прежний ключ»: указатель с id, которого сервер у этого uid не знает, на id, принятый у него, — прямо или
+    через его же указатели, что уже лежат здесь. Закрытый id и id действующего участника так не берутся: чужим ключом
+    была бы заменена чужая визитка. К одному id таких указателей не больше, чем прежних id в визитке; те, что принесли
+    другие (их полки), не в счёт."""
     from . import team
 
-    if kid in ids or ids.get(fields["now_id"]) != "bound":
+    if kid in ids:
         return False
-    if conn.execute("SELECT count(*) FROM people_card WHERE now_id = %s AND signed IS NOT NULL AND brought_by IS NULL "
-                    "AND id <> %s", (fields["now_id"], kid)).fetchone()[0] >= people.WAS_MAX:
+    end = fields["now_id"]
+    for _ in range(people.WAS_MAX - 1):
+        if ids.get(end) == "bound":
+            break
+        row = conn.execute("SELECT now_id FROM people_card WHERE id = %s AND now_id IS NOT NULL AND signed IS NOT NULL "
+                           "AND brought_by IS NULL", (end,)).fetchone()
+        if row is None:
+            return False
+        end = row[0]
+    if ids.get(end) != "bound":
+        return False
+    if conn.execute("WITH RECURSIVE way (id) AS (SELECT %s::text UNION SELECT c.id FROM way w JOIN people_card c "
+                    "ON c.now_id = w.id WHERE c.signed IS NOT NULL AND c.brought_by IS NULL) "
+                    "SELECT count(*) FROM way WHERE id <> ALL(%s)", (end, [end, kid])).fetchone()[0] >= people.WAS_MAX:
         return False
     return not any(state == "barred" or team.uid_state(conn, uid) == "member" for uid, state in conn.execute(
         "SELECT person, state FROM person_key WHERE id = %s AND state IN ('bound', 'barred') AND by <> 'import'",
@@ -468,6 +481,17 @@ def in_brief(conn: psycopg.Connection, remote, transport, state: dict, *, card: 
         _send_former(conn, remote, transport)
 
 
+# my former ids whose pointers wait for a server where the own card lies already (mine): they lead to it at once or
+# through the pointers of the ids between (chain: people._own_former). Parameters: own, chain
+_FORMER = (
+    "people_there mine JOIN people_card c ON c.signed IS NOT NULL AND c.now_id IS NOT NULL "
+    "AND (c.now_id = mine.id OR c.id = ANY(%(chain)s::text[])) "
+    "JOIN person_key k ON k.id = c.id AND k.crystal IS NULL AND k.state = 'replaced' "
+    "LEFT JOIN people_there t ON t.remote = mine.remote AND t.id = c.id "
+    "WHERE mine.id = %(own)s AND mine.want AND mine.result IN ('kept', 'same', 'seen') "
+    "AND coalesce(t.n, 0) < c.n AND (t.result IS NULL OR t.at < current_date)")
+
+
 def send_in_brief(conn: psycopg.Connection) -> bool:
     """«Показать», «Готово», «Убрать», «Это не я»: сразу после нажатия — на серверы кристаллов «кратко», где своя
     визитка ждёт. Нет связи — строка ждёт дальше, повтор — тем же нажатием. True — такие кристаллы были."""
@@ -563,8 +587,7 @@ def _read(conn, remote, transport, state: dict) -> int:
         if type(nxt) is not int or nxt < start:
             return read
         with conn.transaction():
-            for env in cards[:PAGE]:
-                read += _take_home(conn, remote, env, page=start)
+            read += _take_page(conn, remote, cards[:PAGE], start)
             conn.execute("UPDATE remote SET people_after = %s WHERE id = %s", (nxt, remote.id))
         after = nxt
         if not cards or nxt == start:
@@ -577,6 +600,19 @@ def _read(conn, remote, transport, state: dict) -> int:
     if read:
         with conn.transaction():
             trim_home(conn)
+    return read
+
+
+def _take_page(conn, remote, cards: list, page: int) -> int:
+    """Одна страница списка. «Получать» выключено: новая визитка знакомого стоит в списке раньше указателя, который
+    делает её id знакомым, поэтому не взятое смотрится снова, пока берётся хоть одна."""
+    left, read = cards, 0
+    while left:
+        rest = [env for env in left if not _take_home(conn, remote, env, page=page)]
+        read += len(left) - len(rest)
+        if len(rest) == len(left) or settings(conn)["get"]:
+            break
+        left = rest
     return read
 
 
@@ -658,13 +694,15 @@ def _take_home(conn, remote, env, *, page: int, verdict: list | None = None) -> 
 
 def _known(conn, kid: str) -> bool:
     """Знаком (id назван у uid здесь), назван мной («Имя у меня», «Один человек») или назван новым id такого
-    человека: указатель (`now`) подписан его ключом. Прежний id, запрещённый моим кристаллом, никого не называет."""
+    человека: указатель (`now`) подписан его ключом, и до people.WAS_MAX указателей подряд. Прежний id, запрещённый моим
+    кристаллом, никого не называет."""
     return bool(conn.execute(
-        "SELECT 1 FROM person_key WHERE id = %(k)s UNION ALL SELECT 1 FROM people_note WHERE who = %(k)s "
-        "AND (label IS NOT NULL OR one IS NOT NULL) UNION ALL SELECT 1 FROM people_card c WHERE c.now_id = %(k)s "
-        "AND c.signed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM person_key b WHERE b.id = c.id AND b.state = 'barred') "
-        "AND (EXISTS (SELECT 1 FROM person_key p WHERE p.id = c.id) OR EXISTS (SELECT 1 FROM people_note n "
-        "WHERE n.who = c.id AND (n.label IS NOT NULL OR n.one IS NOT NULL))) LIMIT 1", {"k": kid}).fetchone())
+        "WITH RECURSIVE way (id, step) AS (SELECT %(k)s::text, 0 UNION SELECT c.id, w.step + 1 FROM way w "
+        "JOIN people_card c ON c.now_id = w.id WHERE c.signed IS NOT NULL AND w.step < %(steps)s "
+        "AND NOT EXISTS (SELECT 1 FROM person_key b WHERE b.id = c.id AND b.state = 'barred')) "
+        "SELECT 1 FROM way w WHERE EXISTS (SELECT 1 FROM person_key p WHERE p.id = w.id) OR EXISTS (SELECT 1 "
+        "FROM people_note n WHERE n.who = w.id AND (n.label IS NOT NULL OR n.one IS NOT NULL)) LIMIT 1",
+        {"k": kid, "steps": people.WAS_MAX}).fetchone())
 
 
 def _keep_losing_text(conn, kid: str, env: dict, fields: dict) -> None:
@@ -760,22 +798,18 @@ def _send_own(conn, remote, transport, *, pressed: bool = False) -> int:
 
 def _send_former(conn, remote, transport) -> int:
     """«Нашёлся прежний ключ»: the pointers of my former ids go where my own card lies already, so nobody gets one
-    without the other. The server takes it as mine when it knows the former id for my uid (replaced) or the new one is
-    accepted for it (_own_former), else as any card, by its signature. An answer other than taken is asked for again
-    the next day."""
+    without the other; of a chain the nearest goes first. The server takes it as mine when it knows the former id for
+    my uid (replaced) or the new one is accepted for it (_own_former), else as any card, by its signature. An answer
+    other than taken is asked for again the next day."""
     from .sync import TransportError
 
     kid = people._own_id(conn)
     if kid is None:
         return 0
     rows = conn.execute(
-        "SELECT c.id, c.signed, c.sig, c.public, c.proof, c.n FROM people_card c "
-        "JOIN person_key k ON k.id = c.id AND k.crystal IS NULL AND k.state = 'replaced' "
-        "JOIN people_there mine ON mine.remote = %(r)s AND mine.id = c.now_id AND mine.want "
-        "AND mine.result IN ('kept', 'same', 'seen') "
-        "LEFT JOIN people_there t ON t.remote = mine.remote AND t.id = c.id "
-        "WHERE c.now_id = %(own)s AND c.signed IS NOT NULL AND coalesce(t.n, 0) < c.n "
-        "AND (t.result IS NULL OR t.at < current_date) ORDER BY c.id", {"r": remote.id, "own": kid}).fetchall()
+        f"SELECT c.id, c.signed, c.sig, c.public, c.proof, c.n FROM {_FORMER} AND mine.remote = %(r)s "
+        "ORDER BY c.now_id <> mine.id, array_position(%(chain)s::text[], c.id), c.id",
+        {"r": remote.id, "own": kid, "chain": people._own_former(conn, kid)}).fetchall()
     sent = 0
     for old, signed, sig, public, proof, n in rows:
         env = envelope_of(signed, sig, public, old, proof)

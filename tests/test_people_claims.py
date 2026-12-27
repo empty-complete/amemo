@@ -237,6 +237,70 @@ def test_clearing_and_the_limits_leave_the_new_card_of_a_known_person(kb):
     assert [r["who"] for r in people.listing(kb, None)["met"]] == [new]
 
 
+def _chain(kb, seed: int, *, named=(0, 1)) -> tuple[str, str, str]:
+    """Три id одного человека: первая, названная мной, указывает на вторую, вторая на третью; `was` третьей — named."""
+    ids = _keep(kb, seed), _id(seed + 1), _id(seed + 2)
+    people.set_label(kb, ids[0], "Аня")
+    _keep(kb, seed, now=ids[1], n=N + 1)
+    _keep(kb, seed + 1, now=ids[2])
+    _keep(kb, seed + 2, was=[ids[i] for i in named])
+    return ids
+
+
+@pytest.mark.parametrize("change,left", [
+    (None, {0, 1, 2}), ("unnamed", {1, 2}), ("successor", {1, 2}), ("parted", {1, 2}), ("barred", {2})])
+def test_a_chain_of_former_ids_is_one_person_while_every_step_holds(kb, change, left):
+    """Каждый шаг подписан своим прежним ключом, и последняя визитка называет первую: один человек. Без её слова, с
+    другим преемником, с разделением посередине и с закрытым средним id первая остаётся сама по себе."""
+    ids = _chain(kb, 140, named=(1,) if change == "unnamed" else (0, 1))
+    if change in ("successor", "barred"):
+        kid, state, following = (ids[0], "replaced", _id(149)) if change == "successor" else (ids[1], "barred", None)
+        kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, %s, %s, %s, "
+                   "'import', %s)", (uuid.uuid4(), uuid.uuid4(), kid, state, following))
+    if change == "parted":
+        kb.execute("UPDATE people_note SET apart = ARRAY[%s] WHERE who = %s", (ids[1], ids[0]))
+    assert {i["id"] for i in people.person(kb, ids[2], None)["ids"]} == {ids[i] for i in left}
+
+
+def test_two_pointers_in_a_circle_join_nobody(kb):
+    one, two = _id(144), _id(145)
+    _keep(kb, 144, now=two)
+    _keep(kb, 145, now=one)
+    assert people._own_former(kb, one) == people._own_former(kb, two) == [] == people.of_known(kb)
+
+
+def test_clearing_keeps_the_middle_pointer_of_a_chain(kb):
+    """Без указателя посередине первая визитка перестала бы вести к последней."""
+    from amemo import people_net
+    ids = _chain(kb, 150)
+    _keep(kb, 153)                                                                 # a stranger
+    assert people_net.clear(kb) == {"cleared": 1}
+    held = {r[0] for r in kb.execute("SELECT id FROM people_card WHERE signed IS NOT NULL").fetchall()}
+    assert held == set(ids) == {i["id"] for i in people.person(kb, ids[2], None)["ids"]}
+
+
+def test_without_receiving_the_newest_card_is_read_through_every_pointer(kb):
+    """«Получать» выключено: в списке сервера новая визитка стоит раньше указателей, которые ведут к ней от того, кого я
+    знаю. Прочитана она, а не только указатели; чужая — нет."""
+    from amemo import ids as uuids
+    from amemo import people_net
+    remote = type("R", (), {"id": uuids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    first, second, third = _keep(kb, 154), _id(155), _id(156)
+    people.set_label(kb, first, "Аня")
+
+    def env(seed: int, **kw) -> dict:
+        pair = keys.derive(bytes([seed]) * 16, "identity")
+        signed = people.sign_own(pair, pair.id(), **({"n": N + 1, "today": date.today()} | kw))
+        return {**signed, "public": {pair.id(): keys.b64url(pair.public())}}
+    people_net.set_settings(kb, {"get": False})
+    page = [env(156, name="Анна", was=[first, second]), env(155, now=third), env(154, now=second),
+            env(157, name="Чужая")]
+    assert people_net._take_page(kb, remote, page, 0) == 3
+    assert people._own_former(kb, third) == [second, first]
+
+
 def test_a_former_id_without_a_row_is_parted_at_its_line(kb):
     """read-28 rows-3: обе визитки никому здесь не знакомы: «Разделить» стоит у строки «раньше: …» и остаётся в силе."""
     old, new = _keep(kb, 134), _id(135)
