@@ -214,7 +214,7 @@ export const handlers = [
         if (!row) skip("missing");
         else if (cloud) skip("cloud");
         else if (db.busy.includes(ref)) skip("busy");
-        else if (action === "away" && row.status === "superseded") skip("joined");
+        else if (action === "away" && row.merged && row.status === "superseded") skip("joined");
         else if ((action === "away") === ["deprecated", "superseded", "rejected"].includes(row.status))
           skip("already");
         else {
@@ -225,6 +225,7 @@ export const handlers = [
           } else {
             row.status = db.away[ref]?.before ?? "verified";
             delete db.away[ref];
+            delete row.merged;
           }
           if (view) {
             view.status = row.status;

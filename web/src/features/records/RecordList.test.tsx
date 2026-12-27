@@ -483,7 +483,16 @@ test("put away reports the skipped part, rolls back only done and restores the t
   expect(screen.queryByText("Пропущено: 1")).toBeNull();
 });
 
+test("a superseded record without a merge link is simply put away", async () => {
+  await renderWithApp(<FilterHarness initial={{ away: true }} />);
+  expect(await screen.findByText("Убрана")).toBeVisible();
+  expect(screen.queryByText("Объединена")).toBeNull();
+});
+
 test("put-away rows include joined records, with only Bring back", async () => {
+  const joined = db.records.find((r) => r.status === "superseded");
+  if (!joined) throw new Error("нет образцов");
+  joined.merged = true;
   db.session.local = true;
   const user = userEvent.setup();
   await renderWithApp(<FilterHarness />);
@@ -504,10 +513,12 @@ test("the mock skips a cloud record and separates a joined one in the same reque
   const joined = db.records.find((r) => r.status === "superseded");
   if (!cloud || !joined) throw new Error("нет образцов");
   db.placement[cloud.ref] = TEAM;
+  joined.merged = true;
   const body = { refs: [cloud.ref, joined.ref] };
   expect(data(await api.POST("/records/back", { body }))).toEqual({
     done: [joined.ref],
     skipped: [{ ref: cloud.ref, why: "cloud" }],
   });
   expect(joined.status).toBe("verified");
+  expect(joined.merged).toBeUndefined();
 });

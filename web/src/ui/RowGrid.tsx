@@ -213,7 +213,7 @@ function Row<R extends GridRow>({
     }
     announce();
   };
-  const merged = row.merged || row.state === "superseded";
+  const merged = row.merged;
   const away = merged || ["rejected", "deprecated", "superseded"].includes(row.state ?? "");
   return (
     <li
