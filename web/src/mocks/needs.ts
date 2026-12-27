@@ -205,6 +205,8 @@ const group = (items: Need[]): Need => ({
   ...(items[0] ?? need("file")),
   key: `${items[0]?.kind}:g:cab1e`,
   refs: items.slice(0, 3).flatMap((i) => i.refs.slice(0, 1)),
+  values: {},
+  place: null,
   n: items.length,
   items,
 });

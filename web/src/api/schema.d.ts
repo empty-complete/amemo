@@ -11008,8 +11008,11 @@ export interface components {
             at: string | null;
             who: null | components["schemas"]["NeedWho"];
             crystal: null | {
-                /** Format: uuid */
-                id: string;
+                /**
+                 * Format: uuid
+                 * @description null — a request accepted by a server that did not name its crystal
+                 */
+                id: string | null;
                 name: string | null;
             };
             /** @description The records it is about, at most three of a group or an import */
@@ -11017,6 +11020,7 @@ export interface components {
                 ref: string;
                 title: string | null;
             }[];
+            /** @description As NeedValues says for the kind; empty for a group */
             values: {
                 [key: string]: unknown;
             };
