@@ -17676,6 +17676,8 @@ export interface operations {
                 nested?: boolean;
                 /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
                 about?: string;
+                /** @description Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection */
+                project?: string[];
                 limit?: number;
                 cursor?: string;
                 /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */

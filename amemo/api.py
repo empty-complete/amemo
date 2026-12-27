@@ -612,8 +612,9 @@ def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: s
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
                 cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None,
-                versions=None) -> dict:
-    """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
+                versions=None, project=None) -> dict:
+    """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID);
+    project — записи проекта или любого из нескольких (lookup.project_sql, как у отбора подборки).
     author — one or several authors (authorship) relative to owner, in the query itself (recent Mine before a search
     query); every summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
@@ -621,17 +622,18 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
     for value in tags:
         _str(value, "tag")
+    projects = [_atm(_ref(value, "project")) for value in _codes(project, "project") or ()] or None
     if versions is not None:
         # the row of a summary obeys every other filter of the list: the list, its count and «Выбрать все» agree
         # (flows/F22, show/S14)
         filters = {"folder": folder or None, "kinds": _record_kinds(conn, target, kind),
                    "statuses": _statuses(status), "tag": [t for t in tags if t] or None, "about": about or None,
-                   "nested": _bool(nested, "nested", default=True), "author": _author(author)}
+                   "projects": projects, "nested": _bool(nested, "nested", default=True), "author": _author(author)}
         return _version_list(conn, versions, crystal=crystal, limit=limit, cursor=cursor, owner=owner,
                              filters=filters)
     page = lookup.list_records(conn, folder=folder or None,
                                kinds=_record_kinds(conn, target, kind), statuses=_statuses(status),
-                               tag=[t for t in tags if t] or None, about=about or None,
+                               tag=[t for t in tags if t] or None, about=about or None, projects=projects,
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
                                cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,

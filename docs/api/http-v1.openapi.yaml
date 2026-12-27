@@ -2475,6 +2475,7 @@ paths:
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Теги; у записи должны быть все" }
         - { name: nested, in: query, schema: { type: boolean, default: true }, description: "С папкой — и вложенные папки; false — только сама папка" }
         - { name: about, in: query, schema: { type: string }, description: "Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта)" }
+        - { name: project, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }

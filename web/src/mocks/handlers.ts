@@ -22,10 +22,22 @@ const problem = (status: number, title: string, detail?: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
-/** Фильтры /records, как у службы (И): папка с вложенными, «-» — без папки; статусы и виды — любой из;
- * теги — все сразу. */
+/** Whether a sample record is of one of the projects (atm:…), as the service has it: the project itself, a
+ * record about it or with it in the scope. */
+export function ofProjects(projects: readonly string[]): (r: { ref: string }) => boolean {
+  if (!projects.length) return () => true;
+  return ({ ref }) => {
+    const payload = db.views[ref]?.payload as { about?: string[]; scope?: { project?: string } } | undefined;
+    const names = [ref, payload?.scope?.project, ...(payload?.about ?? [])];
+    return projects.some((project) => names.includes(project));
+  };
+}
+
+/** Фильтры /records, как у службы (И): папка с вложенными, «-» — без папки; статусы, виды и проекты — любой
+ * из; теги — все сразу. */
 export function filterSummaries<
   T extends {
+    ref: string;
     target: string;
     folder?: string | null;
     status: string;
@@ -47,7 +59,7 @@ export function filterSummaries<
   if (status.length) items = items.filter((r) => status.includes(r.status));
   if (kind.length) items = items.filter((r) => kind.includes(r.kind_or_class));
   if (tags.length) items = items.filter((r) => tags.every((t) => r.tags?.includes(t)));
-  return items;
+  return items.filter(ofProjects(url.searchParams.getAll("project").filter(Boolean)));
 }
 
 /** Another person of the sample team (team.ts). Every other sample person is the owner. */
