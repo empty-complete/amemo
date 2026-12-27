@@ -1161,7 +1161,7 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
     cs = as_uuid(changeset_id, "changeset_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
-        row = conn.execute("SELECT state, created_at, check_report->>'format' FROM changeset WHERE id = %s",
+        row = conn.execute("SELECT state, created_at, report_format FROM changeset WHERE id = %s",
                            (cs,)).fetchone()
         if row is None:
             raise RecordNotFound(f"no changeset {cs}")

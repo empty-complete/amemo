@@ -894,7 +894,7 @@ def _authored(conn, person: uuid.UUID) -> int:
     # каждый отчёт импорта разворачивается один раз (а не на каждую запись): тысячи записей — доли секунды
     return conn.execute(
         "SELECT count(*) FROM (SELECT e.key FROM changeset c, jsonb_each_text(c.check_report->'author_persons') e "
-        f"WHERE c.check_report->>'format' = '{authorship.IMPORT_REPORT}' AND e.value = %(t)s UNION "
+        f"WHERE c.report_format = '{authorship.IMPORT_REPORT}' AND e.value = %(t)s UNION "
         "SELECT 'atm:' || r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE c.person = %(p)s) x", {"p": person, "t": str(person)}).fetchone()[0]
 
@@ -1101,7 +1101,7 @@ def authors(conn: psycopg.Connection) -> dict:
     rows = conn.execute(
         "SELECT p.uid, p.name, count(*) FROM (SELECT e.value AS person, e.key AS rec FROM changeset c, "
         "jsonb_each_text(c.check_report->'author_persons') e "
-        f"WHERE c.check_report->>'format' = '{authorship.IMPORT_REPORT}' UNION "
+        f"WHERE c.report_format = '{authorship.IMPORT_REPORT}' UNION "
         "SELECT c.person::text, 'atm:' || r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE c.person IS NOT NULL) x JOIN person p ON p.uid::text = x.person "
         "WHERE NOT EXISTS (SELECT 1 FROM member m WHERE m.person = p.uid) "

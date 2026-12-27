@@ -365,7 +365,7 @@ def _person_hands(conn, record_id) -> bool:
     return conn.execute(
         "SELECT EXISTS (SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "  WHERE r.atom_id = %(id)s AND ((c.agent NOT LIKE 'model:%%' "
-        "  AND coalesce(c.check_report->>'format', '') <> %(rename)s) OR coalesce(r.reviewed_by, 'model:') "
+        "  AND coalesce(c.report_format, '') <> %(rename)s) OR coalesce(r.reviewed_by, 'model:') "
         "  NOT LIKE 'model:%%')) "
         "OR EXISTS (SELECT 1 FROM status_log s WHERE s.record_id = %(id)s AND s.agent NOT LIKE 'model:%%')",
         {"id": record_id, "rename": authorship.TAG_REPORT}).fetchone()[0]

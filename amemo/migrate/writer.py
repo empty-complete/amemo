@@ -213,7 +213,7 @@ def _text_reason_sql(record: str, n: str) -> str:
             "LEFT JOIN LATERAL (SELECT y.id, y.payload FROM atom_revision y WHERE y.atom_id = x.atom_id "
             "AND y.n < x.n AND y.review_state IN ('none', 'accepted') ORDER BY y.n DESC LIMIT 1) y ON true "
             f"WHERE x.atom_id = {record} AND x.n <= {n} AND (x.n = {n} OR x.review_state IN ('none', 'accepted')) "
-            f"AND coalesce(x_cs.check_report->>'format', '') <> '{authorship.TAG_REPORT}' "
+            f"AND NOT {authorship.renamed_sql('x_cs')} "
             f"AND NOT (x_cs.reason IS NOT DISTINCT FROM '{REASON}' AND y.id IS NOT NULL "
             "AND x.payload - 'provenance' - 'attachments' = y.payload - 'provenance' - 'attachments') "
             "ORDER BY x.n DESC LIMIT 1)")
@@ -354,7 +354,7 @@ def renames(conn, record_id: uuid.UUID) -> list[tuple[str, str]]:
     """Переименования тегов, записанные в ревизиях записи (authorship.TAG_REPORT), по порядку."""
     rows = conn.execute(
         "SELECT cs.check_report->>'from', cs.check_report->>'to' FROM atom_revision r "
-        "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = %s AND cs.check_report->>'format' = %s "
+        "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = %s AND cs.report_format = %s "
         "ORDER BY r.n", (record_id, authorship.TAG_REPORT)).fetchall()
     return [(a, b) for a, b in rows if a and b]
 
