@@ -49,6 +49,8 @@ def test_the_unfinished_word_is_one_quoted_word_and_its_stem_may_be_shorter():
     assert lang.beginning("o'k\\:*") == r"'o''k\\:*':*"
     assert lang.stems("calculat") == "'calcula' | 'calcul' | 'calcu' | 'calc'"
     assert lang.stems("runni") == "'runn' | 'run'" and lang.stems("вет") == ""
+    # словарь языка видит слово целиком, а слово из частей — недописанным: первая его часть хранится основой
+    assert lang.stemmed("усил", "'усил':*") == "'усил'" and lang.stemmed("снего-ветр", "asked") == "asked"
 
 
 # --- записи ---
@@ -82,9 +84,15 @@ def test_the_order_is_title_mark_beginning_middle_mark_beginning_words(kb):
 def test_the_last_word_may_be_unfinished_in_both_languages(kb):
     wind = put(kb, "Наблюдение", "Порывы ветра усиливаются у кровли")
     steady = put(kb, "Расчёт", "Проверена устойчивость стойки")
-    english = {"kind": "fact", "label": {"en": "Observation"}, "summary_plain": {"en": "He calculates the GUSTS"}}
-    gusts = f"atm:{write(kb, english)}"
+
+    def english(label, text):
+        return f"atm:{write(kb, {'kind': 'fact', 'label': {'en': label}, 'summary_plain': {'en': text}})}"
+    gusts, force = english("Observation", "He calculates the GUSTS"), english("Load", "The force on a post")
+    frame = put(kb, "Изделие", "Алюминиево-деревянное окно")
+    put(kb, "Условие", "Установка по уставу")
     for q, found in (("порывы вет", wind), ("ВЕТРА УСИЛ", wind), ("calcu", gusts), ("calculates gus", gusts),
+                     # слово ищется по набранным буквам, а не по их основе «ус»; «for» — и предлог, и начало «force»
+                     ("усил", wind), ("for", force), ("алюминиево-дер", frame), ("порывы при", wind),
                      # буква за основой слова: «calculates» хранится как calcul, «устойчивость» — как устойчив
                      ("calculat", gusts), ("устойчивос", steady)):
         assert refs(kb, q) == [found], q

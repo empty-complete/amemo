@@ -99,13 +99,16 @@ def _records(conn, text: str, typing: bool, want: int, *, kinds, owner, crystal,
     head, _, last = text.rpartition(" ")
     # «-слово» исключает его, а закрытая кавычка — конец фразы: такое последнее слово дописано
     typing = typing and not last.startswith("-") and not last.endswith('"')
-    whole = lang.tsquery("%(text)s"), {"text": text}
-    unfinished = lang.tsquery_typing("%(head)s", "%(last)s"), {"head": head, "last": lang.beginning(last)}
+    query = lang.tsquery_typing("%(head)s", "%(last)s", "%(stem)s") if typing else lang.tsquery("%(text)s")
+
+    def unfinished(asked: str) -> dict:
+        return {"head": head, "last": asked, "stem": lang.stemmed(last, asked)}
+
     if len(rows) < want and len(text) > 1:
-        query, words = unfinished if typing else whole
+        words = unfinished(lang.beginning(last)) if typing else {"text": text}
         step(lambda conditions: _words(conditions, query), **words, listed=[row[0] for row in rows])
         if not rows and typing and (shorter := lang.stems(last)):
-            step(lambda conditions: _words(conditions, query), head=head, last=shorter, listed=[])
+            step(lambda conditions: _words(conditions, query), **unfinished(shorter), listed=[])
     return rows[:want]
 
 
