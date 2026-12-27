@@ -1009,6 +1009,8 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
+        # the entrance for programs; a revision the server lost and gets again is an exchange (sync.resend_lost)
+        outside=not (state.team and body.get("resent") is True),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))

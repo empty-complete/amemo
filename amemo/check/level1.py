@@ -20,6 +20,9 @@ submit перечитывает под блокировкой в транзак�
 Запись одна — атом (спецификация objects-as-atoms): предложение с устаревшим target entity переводится в атом
 (legacy_entities.as_atom_payload) со сведением deprecated_target (info: статус не меняет); ссылки ent: — постоянный псевдоним atm:.
 Место замечания — метка записи (@имя, items[i], links[i]) и путь поля через «: »: «@a1: sources[0].selectors».
+
+outside — пакет пришёл от программы через внешний вход (инструмент, HTTP, команда): судится ещё и то, как написана
+запись (writing.py). Человек, обмен, импорт, личная копия, карточка документа и сама служба этого не видят.
 """
 from __future__ import annotations
 
@@ -27,18 +30,19 @@ import functools
 import json
 import re
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from .. import canon, lang, legacy_entities, model_v1, packs
+from .. import canon, cards, lang, legacy_entities, model_v1, packs
 from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
-from . import templates, units
+from . import templates, units, writing
 from .report import Report
 from .templates import Rules
+from .writing import LABEL_MAX
 
 LEVEL = 1
 MODELS = {"atom": model_v1.AtomPayload}
@@ -55,9 +59,6 @@ VALUES = {"atom": ("content.values[]", "content.values[].qualifiers[]", "qualifi
 NAME = re.compile(r"@[a-z0-9_]+")
 UUID7 = re.compile(canon.UUID7)
 WHAT = {"atom": "an atom"}
-# название — предмет записи, а не утверждение целиком: длиннее — замечание «сведения» (статус не меняет, в очередь
-# не ставит), чтобы агент перенёс утверждение в текст
-LABEL_MAX = 80
 # semantic relations between thoughts that a model may only propose for independent review (amemo/link_review.py)
 REVIEWED_RELS = frozenset({"answers", "refines", "example_of", "depends_on", "contradicts", "see_also"})
 
@@ -143,12 +144,14 @@ class _Link:
 
 
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
-          redirects: bool = False, crystal=None) -> Batch:
+          redirects: bool = False, crystal=None, outside: bool = False) -> Batch:
     """Уровень 1 над пачкой: замечания — в report, разобранная пачка — уровням 2–4. В базу ничего не пишет.
 
     proposals — check.Proposal (target, payload, record_id), links — тела связей LinkPayload. agent — кто пишет
-    (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются."""
+    (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются.
+    outside — пакет программы с внешнего входа: судится и то, как написаны записи (writing.py)."""
     run = _Level1(conn, report, agent, crystal)
+    run.outside = outside and not (agent or "").startswith("person:")
     run.redirects = redirects             # подборка переносит объединения как есть (M5 рецензии)
     for i, proposal in enumerate(proposals):
         run.prepare(i, proposal)
@@ -166,6 +169,7 @@ class _Level1:
     def __init__(self, conn, report: Report, agent: str | None = None, crystal=None):
         from ..ontology import registry
         self.conn, self.report, self.agent = conn, report, agent
+        self.outside = False
         self.scoped = registry.available(conn)
         self.home = crystal
         if self.scoped and crystal is None:
@@ -405,6 +409,7 @@ class _Level1:
     # --- записи ---
 
     def check_item(self, item: Prepared) -> None:
+        said = self.written(item) if self.outside and not cards.is_card(item.code, item.payload) else frozenset()
         body, label, target = item.payload, item.label, item.target
         scheme = CODE_FIELD[target]
         if item.code not in self.vocab[scheme]:
@@ -418,12 +423,34 @@ class _Level1:
                     self.resolve(ref, f"{label}: {where}", TARGET[prefixes[0]])
         self.field_rules(label, target, body, item.rules)
         self.hard_rules(label, target, body)
-        self.label_length(label, body)
+        self.label_length(label, body, said)
         self.basis_rules(label, body, kept=item.basis_kept)
 
-    def label_length(self, label: str, body: dict) -> None:
+    def written(self, item: Prepared) -> frozenset[tuple[str, str]]:
+        """Как написана запись (writing.py): текст из description переезжает в body, остальное — замечания. Правка
+        судится по тому, что она меняет. Ответ — (код, путь поля) сказанного, чтобы не повторять."""
+        before = None
+        if item.record_id is not None:
+            row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (item.record_id,)).fetchone()
+            before = row[0] if row else None
+        fields = item.rules.fields
+        moved = writing.to_body(item.payload, fields=fields, before=before)
+        if moved is not None:
+            item.payload = moved
+            self.add("info", "text_place", f"{item.label}: description",
+                     "description was moved to body: all text of a record goes there.")
+        found = writing.judge(item.payload, families=self.families, fields=fields, before=before)
+        for f in found:
+            self.add(f.severity, f.code, f"{item.label}: {f.path}", f.message, **f.details)
+        return frozenset((f.code, f.path) for f in found)
+
+    def label_length(self, label: str, body: dict, said: Collection[tuple[str, str]] = ()) -> None:
+        """Название — предмет записи, а не утверждение целиком: длиннее LABEL_MAX — замечание «сведения» (статус не
+        меняет, в очередь не ставит), чтобы агент перенёс утверждение в текст; said — о чём уже сказано отказом."""
         names = body.get("label")
         for slot, text in (names.items() if isinstance(names, dict) else []):
+            if ("label_long", f"label.{slot}") in said:
+                continue
             if isinstance(text, str) and len(text) > LABEL_MAX:
                 self.add("info", "label_long", f"{label}: label.{slot}",
                          f"the label is {len(text)} characters, more than {LABEL_MAX}: a label names the subject of "
@@ -560,7 +587,10 @@ class _Level1:
                      "Only a person (agent person:) can set basis author — the author's own statement.",
                      basis=basis, agent=self.agent)
         if basis in ("default", "assumed") and not body.get("derived_from"):
-            self.add("warning", "basis_without_rule", f"{label}: basis",
+            # a program writes down a decision or a lesson of a talk: there is no rule to name, and a warning would
+            # send every such record to the person
+            talk = self.outside and self.families.get(body.get("kind")) == "work"
+            self.add("info" if talk else "warning", "basis_without_rule", f"{label}: basis",
                      f"basis {basis} without derived_from: the rule of the method it rests on is not named.",
                      basis=basis)
         if body.get("confidence") is not None and person:
@@ -571,6 +601,7 @@ class _Level1:
 
     def check_link(self, i: int, payload) -> _Link | None:
         """Тело связи, вид, концы и пара их видов; связь, годная для правил шаблонов, — _Link."""
+        from ..ontology.registry import same_relation
         self.select(self.home)
         label = f"links[{i}]"
         if not self.parse(model_v1.LinkPayload, payload, label):
@@ -582,7 +613,7 @@ class _Level1:
         target_concept = self.vocab['rel'].get(rel)
         self.select(self.home_of(src))
         concept = self.vocab["rel"].get(rel)
-        if src and dst and target_concept != concept:
+        if src and dst and target_concept != concept and not same_relation(rel, concept, target_concept):
             self.add('violation', 'link_pair', label, 'The endpoint ontologies disagree on the relation.', rel=rel)
         if concept is None:
             self.add("violation", "unknown_code", f"{label}: rel",
@@ -618,7 +649,16 @@ class _Level1:
                      f"A model does not write the link {rel} between atoms directly: propose it for independent "
                      f"review (amemo_link_propose) with a quote from each revision.", rel=rel, agent=self.agent)
             return None
+        if self.outside:
+            finding = writing.link_sort(rel, self.sort(src), self.sort(dst))
+            if finding is not None:
+                self.add(finding.severity, finding.code, label, finding.message, **finding.details)
         return _Link(label, rel, src, dst, bool(concept.get("symmetric")))
+
+    def sort(self, node: _Node) -> str:
+        """Сорт записи на конце связи (writing.sort_of) — по видам её кристалла."""
+        self.select(self.home_of(node))
+        return writing.sort_of(node.code, self.families.get(node.code))
 
     def node_rules(self, node: _Node) -> Rules | None:
         if node.identity[0] == "item":

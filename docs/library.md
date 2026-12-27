@@ -95,7 +95,7 @@ The sections below cover the rest.
   (`amemo/packs/core` is the kernel itself; more packs via the `AMEMO_PACKS`
   environment variable). Codes used by records are enforced by foreign keys.
   A pack may depend on others (`requires`: pack name → version range); packs load
-  in dependency order, the core (version 2.1.0) first, cycles and unmet ranges are errors,
+  in dependency order, the core (version 2.2.1) first, cycles and unmet ranges are errors,
   and a concept's `broader` must lead to a code of the same scheme in a loaded pack. An atom kind
   has a `family`: `source` (knowledge from a document) or `work` (from the work itself); a kind
   without one counts as `work`.
@@ -196,6 +196,10 @@ writing knowledge: it checks the whole batch, then writes it in one transaction.
    are present in the fragment; works for PDF, Markdown, xlsx and docx;
 3. common sense — value ranges, units, contradictions with existing atoms;
 4. duplicates — by text and by vector.
+
+A batch a program sends through a tool, HTTP or the command line (`outside=True`) is also judged by how its records are
+written (`amemo/check/writing.py`): a short label, one place for the text, short paragraphs, facts apart from the thing,
+numbers that stand in the quotes. An edit is judged only by what it changes; a person is never refused for this.
 
 An error at level 1 or 2 rejects the whole batch with a report; nothing is written. Otherwise each
 record gets a status: `draft`, `needs_review` or `auto_verified` (an edit of a verified record waits

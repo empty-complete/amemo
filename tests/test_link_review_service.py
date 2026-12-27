@@ -70,7 +70,7 @@ def test_model_submit_keeps_structural_links(start, kb):
     client = start()
     body = {"proposals": [
         {"target": "atom", "payload": {"ref": "@site", "kind": "project", "label": {"ru": "Площадка"}}},
-        {"target": "atom", "payload": {"ref": "@st", "kind": "document", "label": {"ru": "Паспорт станции"}}}],
+        {"target": "atom", "payload": {"ref": "@st", "kind": "artifact", "label": {"ru": "Метеостанция"}}}],
         "links": [{"rel": "part_of", "src": "@st", "dst": "@site"}]}
     response = client.post(f"{V1}/submit", json=body)
     assert response.status_code == 200, response.text

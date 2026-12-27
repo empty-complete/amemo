@@ -148,6 +148,15 @@ def test_submit_by_the_model_goes_through_the_check(start, kb):
     assert agent == MODEL
 
 
+def test_a_label_that_retells_the_record_is_refused_to_a_program_only(start):
+    """HTTP — внешний вход: как написана запись, судится у программы (amemo/check/writing.py), а не у человека."""
+    long = fact(label="Кронштейн крепится к закладной одним анкером, а не двумя, потому что плита тонкая и слабая")
+    body = problem(post_submit(start(), batch(long)), 422, "check_rejected", "/submit", "post")
+    refused = [(i["code"], i["path"]) for i in body["issues"] if i["severity"] == "violation"]
+    assert refused == [("label_long", "label.ru")]
+    assert post_submit(start(person=True), batch(long)).status_code == 200
+
+
 def test_submit_by_the_person_is_verified(start):
     body = contract.check(post_submit(start(person=True), batch(fact())), "/submit", "post")
     assert body["records"][0]["status"] == "verified" and body["queued"] == [] and body["complete"] is True

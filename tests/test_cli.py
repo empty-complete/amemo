@@ -602,6 +602,14 @@ def test_submit_rejected_exits_5_with_report(run, kb, tmp_path):
     assert code == 5 and body["code"] == "check_rejected" and body["issues"] and body["changeset_id"]
 
 
+def test_submit_judges_how_a_program_writes(run, kb, tmp_path):
+    path = tmp_path / "long.json"
+    path.write_text(json.dumps({"proposals": [{"target": "atom", "payload": fact(label="К" * 81)}]}), encoding="utf-8")
+    code, _, err = run("submit", str(path), "--agent", "model:author")
+    assert code == 5 and "violation  label_long  @a: label.ru" in err
+    assert run("submit", str(path))[0] == 0                                       # человека не судят
+
+
 def test_submit_text_uses_english_rule_messages_with_russian_records(run, kb, start, tmp_path):
     payload = fact(label="Размер １２ мм")
     del payload["sources"]
@@ -616,7 +624,7 @@ def test_submit_text_uses_english_rule_messages_with_russian_records(run, kb, st
     assert any(issue["message"] == localized for issue in stored["issues"])
     code, out, _ = run("submit", str(path), "--lang", "ru", "--json")
     assert code == 5 and js(out)["code"] == "check_rejected"
-    response = start().post(f"{V1}/submit", json=body, headers={"Accept-Language": "ru"})
+    response = start(person=True).post(f"{V1}/submit", json=body, headers={"Accept-Language": "ru"})
     assert response.status_code == 422 and response.json()["issues"] == js(out)["issues"]
     assert any(issue["message"] == localized for issue in js(out)["issues"])
 

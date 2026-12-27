@@ -839,7 +839,8 @@ def build(runtime: Runtime) -> MCPServer:
                                             bound=runtime.bound(caller.session) if caller.bindable else None)
             result = api.submit(conn, runtime.store, runtime.settings.docs, agent=caller.agent, proposals=proposals,
                                 links=links, reason=reason, activity=runtime.activity(conn, caller.session),
-                                provider=runtime.provider(), crystal=str(where) if where is not None else None)
+                                provider=runtime.provider(), crystal=str(where) if where is not None else None,
+                                outside=caller.run_principal is None)      # запуск службы — своя работа Каталиста
             # куда легли новые записи — агент видит кристалл в ответе (привязка проекта или явный crystal)
             return {**result, **({"crystal": str(where)} if where is not None else {})}
         return await call(ctx, work, write=True)

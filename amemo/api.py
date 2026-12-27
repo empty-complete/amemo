@@ -3932,7 +3932,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
-           together: dict | None = None, room_base: bool = False) -> dict:
+           together: dict | None = None, room_base: bool = False, outside: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -3948,7 +3948,11 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     of a cloud record leaves signed as author.
 
     room_base — a shared text (http_live.save): base_revision was set by its room, not by the request, so the receipt
-    leaves it out (and an atm: before record_id): a repeat of the request is the same batch."""
+    leaves it out (and an atm: before record_id): a repeat of the request is the same batch.
+
+    outside — set by an entrance for programs (the tool amemo_submit, POST /submit, amemo submit): how a program
+    wrote its records is checked too (check/writing.py). A caller inside the service leaves it off. An edit sent on
+    to a team server is checked there, by its own entrance."""
     signatures, proposals = _take_signatures(proposals)
     crystal = _crystal(conn, crystal)
     from . import visibility
@@ -4030,11 +4034,11 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                           activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination,
-                          person_status=person_status, quotes=quotes, typed=typed)
+                          person_status=person_status, quotes=quotes, typed=typed, outside=outside)
     if client_key is None:
         result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                          activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                         quotes=quotes, together=together, room_base=room_base)
+                         quotes=quotes, together=together, room_base=room_base, outside=outside)
         _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         return result
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
@@ -4058,7 +4062,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together, room_base=room_base)
+                             quotes=quotes, together=together, room_base=room_base, outside=outside)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
@@ -4130,7 +4134,7 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
             crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict",
-            together: dict | None = None, room_base: bool = False) -> dict:
+            together: dict | None = None, room_base: bool = False, outside: bool = False) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -4202,7 +4206,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
     same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
                           provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale,
-                          same_thing=same_thing, person_status=person_status, quotes=quotes)
+                          same_thing=same_thing, person_status=person_status, quotes=quotes, outside=outside)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]
