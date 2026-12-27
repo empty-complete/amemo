@@ -76,9 +76,12 @@ def destination(explicit, bound, *, external, defaults, allowed):
     target = explicit if explicit is not None else bound
     if target is None:
         target = defaults.get("agent_inbox" if external else "inbox")
-    if target is None or target not in allowed:
-        raise api.Forbidden("destination unavailable")
-    return target
+    if target is not None and target in allowed:
+        return target
+    if external and explicit is None and bound is None:
+        raise api.Forbidden("the crystal for new records of AI is closed here: name another one in crystal, or ask the "
+                            "person to open it in the amemo settings")
+    raise api.Forbidden("destination unavailable")
 
 
 def for_submit(conn, proposals, explicit, *, bound=None, external, owner):

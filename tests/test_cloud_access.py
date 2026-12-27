@@ -8,6 +8,7 @@ import json
 import re
 import urllib.parse
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -365,6 +366,12 @@ def test_read_only_cannot_write_and_never_gets_maintenance_tools(svc):
     sid = _open_mcp(svc, token)
     refused = _tool(svc, token, sid, "amemo_helpful", {"retrieval_id": "x", "refs": []})
     assert refused["isError"] and refused["structuredContent"]["code"] == "insufficient_scope"
+    # the chat tells the person where the switch is, by its name on the screen
+    for language in ("ru", "en"):
+        words = json.loads((Path(__file__).resolve().parents[1] / "web/src/i18n" / f"{language}.json")
+                           .read_text(encoding="utf-8"))
+        assert f"«{words['cloud']['scope_write']}»" in refused["structuredContent"]["detail"]
+        assert words["connections"]["title"] in refused["structuredContent"]["detail"]
     hook = _tool(svc, token, sid, "amemo_hook", {"event": "SessionStart"})
     assert hook["isError"] and hook["structuredContent"]["code"] == "off_for_cloud"
 
@@ -804,7 +811,8 @@ def test_a_grant_with_two_crystals_sees_both_and_writes_only_where_allowed(svc, 
     assert theirs in {item["ref"] for item in found["structuredContent"]["items"]}
     proposal = [{"target": "atom", "payload": {"kind": "note", "label": {"en": "cloud note"},
                                                "body": {"en": "cloud note"}, "basis": "author"}}]
-    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal})) == "forbidden"
+    nowhere = _tool(svc, token, sid, "amemo_submit", {"proposals": proposal})       # the crystal «From AI» is not given
+    assert _refused(nowhere) == "forbidden" and "name another one" in nowhere["structuredContent"]["detail"]
     assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal, "crystal": other})) == \
         "not_found"
     bad = svc.post(f"{API}/requests/x", json={"decision": "approve", "confirm": "AAA-AAA", "crystals": ["nope"]})
