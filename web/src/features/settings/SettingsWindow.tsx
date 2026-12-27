@@ -3,13 +3,14 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
 import { SettingsView } from "./SettingsView";
-import { settingsWindow, useSettingsWindow } from "./store";
+import { settingsWindow, useSettingsAsks, useSettingsWindow } from "./store";
 import { useTurn } from "./turn";
 import { Up } from "./Up";
 
 export default function SettingsWindow() {
   const { t } = useTranslation();
   const section = useSettingsWindow();
+  const asks = useSettingsAsks();
   return (
     <ModalOverlay
       isOpen={section != null}
@@ -19,14 +20,14 @@ export default function SettingsWindow() {
     >
       <Modal className="modal setwin">
         <Dialog className="setwin__in" aria-label={t("settings.title")}>
-          {section != null && <Inside key={section} section={section} />}
+          {section != null && <Inside key={asks} section={section} />}
         </Dialog>
       </Modal>
     </ModalOverlay>
   );
 }
 
-/** The head and the place asked for: another place asked for starts them anew. */
+/** The head and the place asked for: a place asked for while the window is open starts them anew. */
 function Inside({ section }: { section: string }) {
   const { t } = useTranslation();
   const turn = useTurn(section);

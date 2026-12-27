@@ -11,6 +11,8 @@ const subscribe = (f: () => void) => {
 };
 
 let open: string | null = null;
+/** How many times a place was asked for: asked for again, it is shown again. */
+let asks = 0;
 
 /** The settings with no place asked for: «Профиль» beside the menu, on a phone the menu alone. */
 export const MENU = "menu";
@@ -18,7 +20,10 @@ export const MENU = "menu";
 /** Открыть окно настроек на месте (какие есть и куда ведут прежние имена — places.ts); null — закрыть. */
 export const settingsWindow = {
   open(section: string = MENU) {
+    // the window is open and no place is named (Ctrl+,): the person stays where they are
+    if (section === MENU && open !== null) return;
     open = section;
+    asks += 1;
     emit();
   },
   close() {
@@ -51,6 +56,7 @@ if (typeof window !== "undefined") {
 }
 
 export const useSettingsWindow = () => useSyncExternalStore(subscribe, () => open);
+export const useSettingsAsks = () => useSyncExternalStore(subscribe, () => asks);
 
 /** Плагины ядра — части экрана, которые выключаются в настройках; граф («карта») — тоже плагин. */
 export const CORE_PLUGINS = ["map.home", "map.record"] as const;

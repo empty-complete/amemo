@@ -165,6 +165,17 @@ test("the window opened on a place: its heading has the focus", async () => {
   await waitFor(() => expect(screen.getByRole("heading", { name: "Приложения", level: 2 })).toHaveFocus());
 });
 
+test("the open window: a place asked for again is shown again, Ctrl+, changes nothing", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsWindow />);
+  act(() => settingsWindow.open("styles"));
+  await user.click(await screen.findByRole("button", { name: "Общие" }));
+  act(() => settingsWindow.open());
+  expect(screen.getByRole("region", { name: "Общие" })).toBeInTheDocument();
+  act(() => settingsWindow.open("styles"));
+  expect(screen.getByRole("region", { name: "Библиография" })).toBeInTheDocument();
+});
+
 test("a phone: the list first, then the place alone, «‹ Настройки» brings the list back", async () => {
   phone();
   const user = userEvent.setup();
