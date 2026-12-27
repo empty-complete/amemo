@@ -422,7 +422,7 @@ export const handlersTeam = [
             label: { ru: row?.label ?? "Погрешность" },
             text: { ru: "Ветер 7 м/с." },
           },
-          removed: first ? ["provenance.import_path"] : [],
+          removed: first ? ["provenance.import_path", "folder"] : [],
           refused: row?.person ? ["person_record"] : [],
           new_tags: first ? ["мачта"] : [],
           files: first

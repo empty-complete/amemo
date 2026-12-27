@@ -86,7 +86,8 @@
         },
         "mentions_more_few": "And {{count}} more.",
         "mentions_more_many": "And {{count}} more.",
-        "origin": "where the record came from on import"
+        "origin": "where the record came from on import",
+        "folder": "folder"
       }
     },
     "section": {

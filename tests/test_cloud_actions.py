@@ -16,6 +16,7 @@ from test_sync_service import PERSON, V1
 pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture member_app
 
 FOLDER = "Проекты"
+DIARY = "Мой дневник"               # a folder of the personal crystal: its name never leaves
 
 
 def rid(result) -> uuid.UUID:
@@ -148,11 +149,31 @@ def test_a_folder_gone_from_the_server_does_not_stop_the_exchange(member_app, tw
 
 def test_the_folder_of_the_personal_crystal_does_not_leave_with_a_published_record(two):
     a = two["a"]
-    record = rid(a.write(doc("Из дневника"), crystal=None))
-    api.record_folder(a.conn, f"atm:{record}", "Мой дневник", agent=a.agent)
+    record, plain = rid(a.write(doc("Из дневника"), crystal=None)), rid(a.write(doc("Без папки"), crystal=None))
+    unfiled = sync.publish_preview(a.conn, a.name, [f"atm:{record}"])
+    api.record_folder(a.conn, f"atm:{record}", DIARY, agent=a.agent)
+    # the window names the folder among what stays; the digest is of what leaves, so it is the same
+    preview = sync.publish_preview(a.conn, a.name, [f"atm:{record}", f"atm:{plain}"])
+    stays = {i["record"]: "folder" in i["removed"] for i in preview["outgoing"]}
+    assert stays == {f"atm:{record}": True, f"atm:{plain}": False}
+    assert sync.publish_preview(a.conn, a.name, [f"atm:{record}"])["digest"] == unfiled["digest"]
     publish(a, [record])
+    assert folder_of(a.conn, record) is None
+    assert a.conn.execute("SELECT detail FROM crystal_log WHERE atom_id = %s AND crystal = %s",
+                          (record, a.crystal)).fetchall() == [({"folder": DIARY},)]
     a.exchange()
-    assert moves(a) == [] and "Мой дневник" not in outgoing(a)
+    assert moves(a) == [] and DIARY not in outgoing(a)
+
+
+def test_a_published_record_taken_back_by_hand_lies_in_its_own_folder_again(member_app, two):
+    a = two["a"]
+    record = rid(a.write(doc("Вернётся"), crystal=None))
+    api.record_folder(a.conn, f"atm:{record}", DIARY, agent=a.agent)
+    a.transport.cut = True
+    publish(a, [record])
+    moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    assert folder_of(a.conn, record) == DIARY
 
 
 def test_a_mixed_list_is_split_by_crystal_and_each_record_says_where(member_app, two):

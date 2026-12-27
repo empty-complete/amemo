@@ -1029,7 +1029,7 @@ async function fakeTeam(
               label: { ru: row?.label ?? "Погрешность влажности В-2: ±2 %" },
               summary_plain: { ru: "Погрешность нормируется от 10 до 90 %." },
             },
-            removed: i === 0 ? ["provenance.import_path"] : [],
+            removed: i === 0 ? ["provenance.import_path", "folder"] : [],
             refused: [],
             new_tags: i === 0 ? ["влажность"] : [],
             files:

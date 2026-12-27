@@ -9839,7 +9839,7 @@ export interface components {
             revision: string | null;
             /** @description The text that leaves: without import and origin fields of provenance */
             body: Record<string, never>;
-            /** @description Fields that do not leave, such as provenance.import_path */
+            /** @description Fields that do not leave, such as provenance.import_path; folder — the own folder of the record: it comes back with it */
             removed: string[];
             /** @description Why the record may not leave; empty — it may */
             refused: ("private_record" | "person_record" | "private_mark" | "personal_reference" | "no_record")[];

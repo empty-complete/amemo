@@ -1,7 +1,7 @@
 """Карточка публикуется копией (литература 10.8; lit-14b; П10.30, П10.37). Тесты с базой идут только в CI."""
 import inspect
 
-from amemo import bundle, cards, crystals, outgoing, records, reference_list, sync
+from amemo import bundle, cards, crystals, folders, outgoing, records, reference_list, sync
 from sync_support import publish
 from test_service_write import MD, QUOTE, fact
 
@@ -120,13 +120,16 @@ def test_the_author_edits_a_published_record_that_cites_a_card(two):
 def test_a_card_published_by_itself_leaves_as_a_copy_and_stays_at_home(two):
     a = two["a"]
     card, _ = own_card_and_fact(a)
+    folders.move(a.conn, f"atm:{card}", "Нормы", agent=a.agent)
     preview = sync.publish_preview(a.conn, a.name, [f"atm:{card}"])
     assert [d["ref"] for d in preview["documents"]] == [f"atm:{card}"] and preview["records"] == []
+    assert all("folder" not in i["removed"] for i in preview["outgoing"])      # it does not move, so it keeps its place
     [copy] = [c[4:] for c in publish(a, [card])["documents"]]
     assert copy != card
-    home, keyword = a.conn.execute("SELECT a.crystal, c.payload->'bib'->>'keyword' FROM atom a JOIN atom_current c "
-                                   "ON c.atom_id = a.id WHERE a.id = %s", (card,)).fetchone()
-    assert str(home) == str(a.personal) and keyword == HOME["keyword"]
+    home, folder, keyword = a.conn.execute(
+        "SELECT a.crystal, a.folder, c.payload->'bib'->>'keyword' FROM atom a JOIN atom_current c "
+        "ON c.atom_id = a.id WHERE a.id = %s", (card,)).fetchone()
+    assert (str(home), folder, keyword) == (str(a.personal), "Нормы", HOME["keyword"])
 
 def test_the_road_of_a_record_with_a_card_between_two_computers(two):
     """Автор публикует запись, что цитирует документ с карточкой, правит её; читатель видит запись и карточку; автор

@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, limits, live, private, records
+from . import authorship, canon, cards, folders, limits, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -1588,9 +1588,9 @@ def _send_folders(conn: psycopg.Connection, remote: Remote, transport: Transport
     """The folder a person gave to a record of the cloud crystal before the server knew it. The unit of push holds no
     folder, and the next page would put the server's empty one here, so it goes by the road of a known record (POST
     /records/move) before the first page after the acceptance: such a record is known and has no position of the
-    journal yet. Only a folder given in this crystal leaves: a published record still stands in the folder of its
-    personal crystal, and that name is not sent. Without an answer nothing is read and the folder waits here; a
-    refusal (a folder that is gone from the server) does not stop the exchange."""
+    journal yet. Only a folder given in this crystal leaves: a record published by 0.1.0a19 may still stand in the
+    folder of its personal crystal, and that name is not sent. Without an answer nothing is read and the folder waits
+    here; a refusal (a folder that is gone from the server) does not stop the exchange."""
     from .sync_ids import Ids
     rows = conn.execute(
         "SELECT a.id, a.folder, f.agent FROM sync_known k JOIN atom a ON a.id = k.ref AND a.crystal = %(c)s "
@@ -3502,7 +3502,7 @@ _TWIN_AT_HOME = ("SELECT o.id FROM atom o, atom a WHERE a.id = %(a)s AND o.cryst
 def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, reason: str) -> tuple[bool, str | None]:
     """Move a record of the cloud crystal back to its personal crystal target, in its own savepoint: (moved, note).
     A key the record holds that is taken in target is left off the returning row (the body keeps it), with a note
-    (review life-5, exchange-11, -12): it stops nothing."""
+    (review life-5, exchange-11, -12): it stops nothing. The record lies in its own folder again (folders.come_home)."""
     note = None
     with conn.transaction():
         key = conn.execute("SELECT key FROM atom WHERE id = %s AND crystal = %s", (atom_id, cloud)).fetchone()
@@ -3524,6 +3524,7 @@ def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, rea
         conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s", (target, atom_id, cloud))
         conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
                      "VALUES (%s, 'move', %s, %s, %s, %s)", (agent, target, cloud, atom_id, Jsonb({"reason": reason})))
+        folders.come_home(conn, [atom_id], cloud, agent=agent)
     return True, note
 
 
@@ -3654,10 +3655,14 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     появившаяся после проверки disable, — отказ unsent_records, всё откатывается), а запись, у которой есть ревизия,
     не подтверждённая сервером (ранняя отклонённая, известная до переподключения), остаётся целиком, как якорь.
 
-    home — запись → личный кристалл: такие записи сначала возвращаются туда (тот же id, все ревизии, связи из них и
-    пункты очереди) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
+    home — запись → личный кристалл: такие записи сначала возвращаются туда (тот же id, все ревизии, связи из них,
+    пункты очереди и своя папка) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
     crystal = remote.crystal
     with conn.transaction():
+        if home:
+            # the records go back to their own folders (go_home): the lock of the folders stands before every other
+            # one (amemo/folders.py), so a renaming of a folder and this removal do not wait for each other in a ring
+            folders._lock_folders(conn, exclusive=False)
         # the row of the connection first, then the tables, as apply_batch does: an exchange that is writing a page ends
         # before, the next one finds sync = false, and neither waits for the other in a ring (read-20 brief-0)
         conn.execute("SELECT 1 FROM remote WHERE id = %s FOR NO KEY UPDATE", (remote.id,))
@@ -3810,7 +3815,8 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
 
     Что уходит, решает amemo.outgoing, как и для предпросмотра: личная запись, запись о человеке и метка <private>
     не публикуются и выбранные прямо (отказ 409 с кодом outgoing). Своя запись остаётся как есть (путь импорта,
-    автор, проверки источников, связи): иным уходит только тело на проводе (outgoing.wire, sync.push). digest —
+    автор, проверки источников, связи): иным уходит только тело на проводе (outgoing.wire, sync.push). Папка — своя:
+    в облачный кристалл запись приходит без неё, и она возвращается вместе с записью (crystals._carry). digest —
     отпечаток предпросмотра (publish_preview: digest или digest_with_links), обязателен: другой — отказ
     version_moved. Цепочка, тела, отпечаток и всё, что проверит отправка (файлы, связи), считаются под блокировкой
     записей в той же транзакции, что и перенос: правка в другом окне ждёт её конца или отказывает публикации, и отказ
@@ -4368,6 +4374,11 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
         files = file_choice(conn, remote, chain | docs_chain, files)
         leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain,
                                  files=files)
+    # the own folder stays here (crystals.move) and the person sees it among what stays; an own card is not in chain:
+    # it does not move, only its copy leaves. The digest does not count the folder
+    filed = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND folder IS NOT NULL",
+                                        (sorted(chain, key=str),)).fetchall()}
+    items = [{**i, "removed": [*i["removed"], "folder"]} if i["record"] in filed else i for i in leaving["items"]]
     alone = [i for i in leaving["items"]
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
     # the links that stay at home (asks-second-0): their other end neither leaves nor is there; publish keeps them
@@ -4393,5 +4404,5 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
             "server_cards": ("cards" in server[0]) if server else None,
             # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить файл»
             "server_files": server_has(conn, remote.crystal, "files_optional"),
-            "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
+            "outgoing": [outgoing.as_json(i) for i in items],
             "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}
