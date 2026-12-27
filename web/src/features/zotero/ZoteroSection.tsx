@@ -70,8 +70,10 @@ export function ZoteroSection() {
     qc.setQueryData<View>(SETTINGS, fresh);
     if (fresh.job?.state !== "running") void qc.invalidateQueries({ queryKey: ["documents"] });
   };
-  // the switch, a tick, «Выделения из PDF»: one place for them, so the last refusal is the one that is said
+  // the switch, a tick, «Выделения из PDF»: one place for them, so the last refusal is the one that is said, and one
+  // after another, so an older answer never comes after a newer one
   const save = useMutation({
+    scope: { id: "zotero-settings" },
     mutationFn: async (change: Change) =>
       "whole" in change || "groups" in change
         ? data(await api.POST("/zotero/pick", { body: change }))
@@ -112,7 +114,10 @@ export function ZoteroSection() {
     ) : (
       <RegionState state="loading" />
     );
-  const turning = save.isPending && "enabled" in save.variables ? save.variables.enabled : null;
+  // what is being saved shows at once: a second quick tick adds to the first instead of taking it back
+  const asked = save.isPending ? save.variables : null;
+  const turning = asked && "enabled" in asked ? asked.enabled : null;
+  const own = asked && "whole" in asked ? asked : v;
   const wrong = save.error ?? view.error;
   const running = job?.state === "running" || read.isPending;
   const refused = read.error instanceof ApiError ? lineOfCode(read.error.code) : null;
@@ -149,10 +154,10 @@ export function ZoteroSection() {
           )}
           {ready && (
             <Collections
-              whole={v.whole}
-              picked={v.picked}
-              groups={groups.map((g) => g.library)}
-              notes={v.notes}
+              whole={own.whole}
+              picked={own.picked}
+              groups={asked && "groups" in asked ? asked.groups : groups.map((g) => g.library)}
+              notes={asked && "notes" in asked ? asked.notes : v.notes}
               onPick={(choice) => save.mutate(choice)}
               onNotes={(on) => save.mutate({ notes: on })}
             />

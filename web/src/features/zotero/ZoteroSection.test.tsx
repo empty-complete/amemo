@@ -22,8 +22,9 @@ const base: View = {
   zotero: null,
 };
 
-/** The section over a service that remembers the ticks; the answer is what the page sent to /zotero/pick. */
-async function open(start: Partial<View>, groups: Group[] | null): Promise<Choice[]> {
+/** The section over a service that remembers the ticks; the answer is what the page sent to /zotero/pick. The service
+ * answers a tick after `held`. */
+async function open(start: Partial<View>, groups: Group[] | null, held?: Promise<void>): Promise<Choice[]> {
   let now: View = { ...base, zotero: { state: "ready", version: "10.0.11" }, ...start };
   const sent: Choice[] = [];
   server.use(
@@ -34,6 +35,7 @@ async function open(start: Partial<View>, groups: Group[] | null): Promise<Choic
     http.post("*/api/v1/zotero/pick", async ({ request }) => {
       const body = (await request.json()) as Choice;
       sent.push(body);
+      await held;
       const ticks =
         "groups" in body
           ? { groups: body.groups.map((library) => ({ library, enabled: true, read_at: null })) }
@@ -53,6 +55,26 @@ test("галочка группы шлёт одни группы, и одной 
   await userEvent.click(within(groups).getByRole("checkbox", { name: "Лаборатория" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Прочитать" })).toBeEnabled());
   expect(sent).toEqual([{ groups: ["group:42"] }]);
+});
+
+test("две быстрые галочки: вторая не снимает первую, хотя служба ещё не ответила", async () => {
+  let answer!: () => void;
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  const two = [
+    { library: "group:42", name: "Лаборатория" },
+    { library: "group:43", name: "Кафедра" },
+  ];
+  const sent = await open({}, two, held);
+  const first = await screen.findByRole("checkbox", { name: "Лаборатория" });
+  await userEvent.click(first);
+  await waitFor(() => expect(first).toBeChecked());
+  await userEvent.click(screen.getByRole("checkbox", { name: "Кафедра" }));
+  answer();
+  await waitFor(() => expect(sent).toEqual([{ groups: ["group:42"] }, { groups: ["group:42", "group:43"] }]));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Прочитать" })).toBeEnabled());
+  expect(first).toBeChecked();
 });
 
 test("отмеченные группа и коллекция, которых в Zotero больше нет, видны и снимаются", async () => {
