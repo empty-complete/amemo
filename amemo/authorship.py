@@ -70,12 +70,17 @@ def service_sql(changeset: str, n: str) -> str:
     return f"({changeset}.agent = '{MIGRATION_AGENT}' AND {n} > 1)"
 
 
+def neutral_sql(changeset: str, n: str) -> str:
+    """SQL condition: the changeset left the text of its revision (number n) as it was: a tag rename or a service one."""
+    return f"({renamed_sql(changeset)} OR {service_sql(changeset, n)})"
+
+
 def _text_revision(record: str, n: str, column: str, service: bool = True) -> str:
-    neutral = renamed_sql("t_cs") + (f" OR {service_sql('t_cs', 't_r.n')}" if service else "")
+    neutral = neutral_sql("t_cs", "t_r.n") if service else renamed_sql("t_cs")
     return (f"(SELECT {column} FROM atom_revision t_r JOIN changeset t_cs ON t_cs.id = t_r.changeset_id "
             f"WHERE t_r.atom_id = {record} AND t_r.n <= {n} "
             f"AND (t_r.n = {n} OR t_r.review_state IN ('none', 'accepted')) "
-            f"AND NOT ({neutral}) ORDER BY t_r.n DESC LIMIT 1)")
+            f"AND NOT {neutral} ORDER BY t_r.n DESC LIMIT 1)")
 
 
 def text_revision_sql(record: str, n: str, *, service: bool = True) -> str:

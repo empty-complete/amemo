@@ -81,8 +81,14 @@ def test_the_service_revision_has_the_author_and_the_quote_states_of_the_text_un
     assert (quote["verdict"], quote["page"], datetime.fromisoformat(quote["checked_at"])) == ("moved", 6, v.AT)
     assert review.stats(pg)["sources"]["moved"] == 1 and review.stats(pg)["sources"]["unchecked"] == 0
     assert pg.execute("SELECT verdict FROM source WHERE atom_revision_id = %s", (now[mine],)).fetchone() == (None,)
-    # a later revision that nobody checked: the same quote keeps its state, another one has none
+    # 0.1.0a19 kept «unknown» for a tag renamed over the service revision
     body = pg.execute("SELECT payload FROM atom_revision WHERE id = %s", (now[mine],)).fetchone()[0]
+    tagged = records.commit(pg, [records.Item("atom", body | {"tags": ["b"]}, mine)], agent=model,
+                            check_report=authorship.tag_report("a", "b")).revisions[0]
+    credits.save(pg, tagged.revision_id, {"writer": None})
+    assert credits.current_writer(pg, f"atm:{mine}") == v.OWNER
+    assert credits.revisions(pg, [tagged.revision_id])[str(tagged.revision_id)]["writer"] == v.OWNER
+    # a later revision that nobody checked: the same quote keeps its state, another one has none
     later = records.commit(pg, [records.Item("atom", body | {"sources": [cited | {"quote": "Ветер"}, cited]}, mine)],
                            agent=v.OWNER).revisions[0]
     assert [x.get("verdict") for x in lookup.revision_sources(pg, "atom", later.revision_id)] == [None, "moved"]
