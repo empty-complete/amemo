@@ -173,7 +173,8 @@ On the Capture screen, select the microphone beside the thought field. If there 
 General → Dictation** opens. Download one of the Whisper models: Base (148 MB), Small (486 MB) or Large v3 Turbo
 (1.6 GB). A model you downloaded before, such as Tiny, stays in the list and keeps working. Choose the spoken
 language: automatic, Russian or English. Select the microphone again, dictate the thought and finish the recording.
-The text appears at the cursor, and you can edit it before saving. One recording lasts up to three minutes.
+The text appears at the cursor, and you can edit it before saving. One recording lasts up to three minutes. If the
+speech was not recognised, the sound stays while the page is open: **Again** sends it once more, **Cancel** drops it.
 
 The field under **Another model** takes a public multilingual model in the faster-whisper (CTranslate2) format: a
 Hugging Face link or its short form, for example `Systran/faster-whisper-medium`, or a link to a GitHub project whose

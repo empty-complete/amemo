@@ -119,6 +119,9 @@ export const handlersSpeech = [
     st = { ...st, ...body };
     return HttpResponse.json(st);
   }),
+  http.post("/api/v1/speech/warm", () =>
+    st.model ? HttpResponse.json({ model: st.model }, { status: 202 }) : refused(409, "speech_model_missing"),
+  ),
   http.post("/api/v1/speech/models/check", async ({ request }) => {
     const { link } = (await request.json()) as { link: string };
     const no = REFUSALS.find(([pattern]) => pattern.test(link.trim()));

@@ -126,6 +126,8 @@
     "status_starting": "Готовим микрофон…",
     "status_recording": "Идёт запись…",
     "status_transcribing": "Распознаём…",
+    "status_failed": "Не распозналось",
+    "retry": "Ещё раз",
     "cancel": "Отменить",
     "errors": {
       "speech_unavailable": "Диктовка недоступна. Проверьте связь со службой и повторите.",

@@ -6787,6 +6787,10 @@ async function fxSpeech(page) {
       ],
     }),
   );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/speech/warm"),
+    routeJson({ model: "Systran/faster-whisper-tiny" }),
+  );
   // what has been said so far comes back quickly; once `hang` is set, the final one never answers («обрабатывает»)
   const control = { hang: false };
   await page.route(

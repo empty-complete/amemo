@@ -9,7 +9,7 @@ import { chooseValue, selectTrigger } from "../../test/select";
 import { crystalSignals } from "../../ui/crystal/signals";
 import { resetCanvas2DProbe } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
-import type { SpeechSettings } from "./api";
+import { type SpeechSettings, transcribe } from "./api";
 import { DictationButton } from "./DictationButton";
 import { SpeechSection } from "./SpeechSection";
 
@@ -19,8 +19,12 @@ vi.mock("../../ui/motion/lazy/DictationSceneLive", () => ({
     throw new Error("ring failed");
   },
 }));
+const recognised = vi.hoisted(() => [] as Blob[]);
 vi.mock("./audio", () => ({
-  pcmWav: async () => new Blob(["pcm"], { type: "audio/wav" }),
+  pcmWav: async (sound: Blob) => {
+    recognised.push(sound);
+    return new Blob(["pcm"], { type: "audio/wav" });
+  },
   recordingSeconds: 180,
 }));
 const model = "Systran/faster-whisper-tiny";
@@ -34,7 +38,9 @@ const initial: SpeechSettings = {
   models: [{ id: model, label: "Whisper Tiny", name: null, installed: true, size_mb: 78 }],
 };
 const originalMedia = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
-function device(getUserMedia: () => Promise<unknown>) {
+/** The last recorder made; `said` is what it hands over when it stops, without it nothing was recorded. */
+let made: { onerror?: () => void; stop: () => void } | undefined;
+function device(getUserMedia: () => Promise<unknown>, said = "") {
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
   vi.stubGlobal("OfflineAudioContext", class {});
   vi.stubGlobal(
@@ -43,11 +49,15 @@ function device(getUserMedia: () => Promise<unknown>) {
       state = "inactive";
       mimeType = "audio/webm";
       onstop?: () => void;
+      onerror?: () => void;
+      ondataavailable?: (event: { data: Blob }) => void;
       start() {
         this.state = "recording";
+        made = this;
       }
       stop() {
         this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob([said]) });
         this.onstop?.();
       }
     },
@@ -56,10 +66,30 @@ function device(getUserMedia: () => Promise<unknown>) {
 function state(value = initial) {
   server.use(http.get("/api/v1/speech", () => HttpResponse.json(value)));
 }
+const microphone = async () => ({ getTracks: () => [{ stop: () => {} }] });
+/** The service answers the recognitions in turn: a refusal by its code, or the words. */
+function answers(...list: { code?: string; text?: string }[]) {
+  server.use(
+    http.post("/api/v1/speech/transcribe", () => {
+      const { code, text } = list.shift() ?? {};
+      return code
+        ? HttpResponse.json(
+            { type: "about:blank", title: code, status: 409, code, detail: code },
+            { status: 409, headers: { "content-type": "application/problem+json" } },
+          )
+        : HttpResponse.json({ text, language: "ru" });
+    }),
+  );
+}
+async function dictate() {
+  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Finish dictation" }));
+}
 beforeEach(async () => {
   await changeLocale("en");
 });
 afterEach(() => {
+  recognised.length = 0;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   if (originalMedia) Object.defineProperty(navigator, "mediaDevices", originalMedia);
@@ -115,6 +145,79 @@ it("delivers only the returned text and releases the mic before awaiting transcr
   await userEvent.click(await screen.findByRole("button", { name: "Finish dictation" }));
   await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Оставить исходные слова"));
   expect(busy.mock.calls).toEqual([[true], [false]]);
+});
+
+it("keeps the sound of a failed recognition and sends the same one again", async () => {
+  state();
+  let warmed = 0;
+  server.use(
+    http.post("/api/v1/speech/warm", () => {
+      warmed += 1;
+      return HttpResponse.json({ model }, { status: 202 });
+    }),
+  );
+  answers({ code: "speech_busy" }, { text: "Мысль не пропала" });
+  device(microphone, "voice");
+  const onTranscript = vi.fn();
+  const busy = vi.fn();
+  await renderWithApp(<DictationButton onTranscript={onTranscript} onBusyChange={busy} />);
+  await dictate();
+  const line = await screen.findByText("Not recognised");
+  expect(line).toHaveAttribute("title", en.speech.errors.speech_busy);
+  expect(screen.getByRole("button", { name: "Dictate a thought" })).toBeDisabled();
+  // the field is free while the sound waits
+  expect(busy.mock.calls).toEqual([[true], [false]]);
+  await waitFor(() => expect(warmed).toBe(1));
+  await userEvent.click(screen.getByRole("button", { name: "Again" }));
+  await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Мысль не пропала"));
+  expect(recognised).toHaveLength(2);
+  expect(recognised[1]).toBe(recognised[0]);
+  expect(busy.mock.calls).toEqual([[true], [false], [true], [false]]);
+  expect(screen.queryByText("Not recognised")).toBeNull();
+});
+
+it("lets the kept sound go on Cancel, and keeps nothing when nothing was recorded", async () => {
+  state();
+  answers({ code: "speech_busy" }, { code: "speech_busy" });
+  device(microphone, "voice");
+  await renderWithApp(<DictationButton onTranscript={vi.fn()} />);
+  await dictate();
+  await screen.findByText("Not recognised");
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("button", { name: "Again" })).toBeNull();
+  device(microphone);
+  await dictate();
+  expect(await screen.findByText(en.speech.errors.speech_busy)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Again" })).toBeNull();
+});
+
+it("recognises what was said before the recording broke", async () => {
+  state();
+  answers({ text: "До обрыва" });
+  device(microphone, "voice");
+  const onTranscript = vi.fn();
+  await renderWithApp(<DictationButton onTranscript={onTranscript} />);
+  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await screen.findByRole("button", { name: "Finish dictation" });
+  await act(async () => {
+    made?.onerror?.();
+    made?.stop();
+  });
+  await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("До обрыва"));
+});
+
+it("asks for the words while the person speaks as a part, and for the last ones without it", async () => {
+  const asked: string[] = [];
+  server.use(
+    http.post("/api/v1/speech/transcribe", ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return HttpResponse.json({ text: "", language: "ru" });
+    }),
+  );
+  const { signal } = new AbortController();
+  await transcribe(new Blob(), signal, true);
+  await transcribe(new Blob(), signal);
+  expect(asked).toEqual(["?part=1", ""]);
 });
 
 it("only downloads the custom repository on explicit request and saves the language", async () => {

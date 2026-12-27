@@ -126,6 +126,8 @@
     "status_starting": "Preparing microphone…",
     "status_recording": "Recording…",
     "status_transcribing": "Transcribing…",
+    "status_failed": "Not recognised",
+    "retry": "Again",
     "cancel": "Cancel",
     "errors": {
       "speech_unavailable": "Dictation unavailable. Check the service connection and retry.",
