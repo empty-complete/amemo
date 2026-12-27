@@ -84,6 +84,10 @@ belongs to an agent, the command runs as a model: `CLAUDECODE=1` gives `model:cl
 give `model:codex`, `AMEMO_AS_MODEL=name` gives `model:name`. `--agent` sets the agent explicitly, but never `person:`
 inside an agent's environment.
 
+A command run by a model sees and changes only what you opened to its program: by default it reads and writes your own
+crystals and only reads the cloud ones ([agents.md](agents.md)). Private records and closed crystals do not exist for
+it, in lists and counts too. Your own commands know no such limit.
+
 A model may run `amemo backup create`, but without rotation: `--keep` and `restore` are for people. Only a person
 installs OCR languages, turns on semantic search, changes crystals and issues tokens.
 

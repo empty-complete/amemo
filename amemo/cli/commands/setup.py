@@ -267,7 +267,7 @@ def _run_agent(ctx, credential: str) -> str:
     """A maintenance run's agent comes from its verified credential, never from AMEMO_AS_MODEL or --agent."""
     from ...maintenance import runs
 
-    conn = ctx.connect()
+    conn = ctx.connect(limited=False)
     try:
         principal = runs.principal(conn, credential)
     finally:
@@ -280,7 +280,7 @@ def _run_agent(ctx, credential: str) -> str:
 
 def _base_id(ctx) -> str | None:
     """base_id базы процесса (база подготовлена — иначе CliError); соединение сразу закрывается."""
-    conn = ctx.connect()
+    conn = ctx.connect(limited=False)
     try:
         row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     finally:

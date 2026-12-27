@@ -3,12 +3,13 @@ writing, through each entrance. What the database answers and how the guard stan
 import json
 
 import anyio
+import pytest
 
 import contract
-from amemo import crystals, folders, rights
+from amemo import binding, bundle, crystals, folders, rights
 from amemo.agents import hooks
 from test_mcp import call, connect
-from test_rights import OWNER, choose, note, own_crystal, right
+from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
 from test_service_write import V1, fact
 from versions_support import cloud_crystal, write
 
@@ -115,6 +116,88 @@ def test_the_command_hook_shows_what_the_program_it_runs_for_may_read(kb, env):
     assert told("ВН-71") == "" and str(seen) in told("ВН-70")        # no name, as on Windows: the lowest right of all
     choose(kb, "codex", None, crystal=shut)
     assert str(hidden) in told("ВН-71")
+
+
+# --- the command line ---
+
+@pytest.fixture
+def told(run):
+    """told(*argv, code=0) — what a command run by Codex answers."""
+    def ask(*argv, code=0):
+        got, out, err = run(*argv, "--json", extra={"AMEMO_AS_MODEL": "codex"})
+        assert got == code, (argv, out, err)
+        return json.loads(out)
+    return ask
+
+
+def test_a_command_of_a_program_sees_and_writes_only_what_is_open_to_it(kb, run, told, tmp_path):
+    lab, shut, seen, hidden = frames(kb)
+    team, away = server_crystal(kb, "team"), server_crystal(kb, "away")
+    choose(kb, "codex", "deny", crystal=away)
+
+    def submit(*proposals) -> dict:
+        path = tmp_path / "batch.json"
+        path.write_text(json.dumps({"proposals": list(proposals)}, ensure_ascii=False), encoding="utf-8")
+        return told("submit", str(path), code=2)
+
+    assert {i["ref"] for i in told("search", "рама")["items"]} == {seen}
+    listed = {c["id"]: c["access"] for c in told("crystal", "list")["crystals"]}
+    assert [listed[str(c)] for c in (crystals.main_id(kb), lab, team)] == ["read_write", "read", "read"]
+    assert not {str(shut), str(away)} & set(listed)
+    assert told("base")["counts"]["atoms"] == json.loads(run("base", "--json")[1])["counts"]["atoms"] - 1
+    assert str(shut) not in json.dumps(told("news", "--all"))
+    never = told("get", "atm:018f0000-0000-7000-8000-000000000001", code=4)
+    assert told("get", hidden, code=4) == never and never["code"] == "not_found"
+    assert run("get", hidden, "--agent", CODEX)[0] == 4
+    assert [r["name"] for r in told("remote", "list")] == [r["name"] for r in told("remote", "status")] == ["team"]
+    assert told("remote", "sync", "away", code=4)["detail"] == "no connected crystal 'away': amemo remote list"
+
+    refused = submit({"target": "atom", "record_id": seen[4:], "base_revision": 1, "payload": note("Рама")})
+    assert refused["code"] == "crystal_read_only" and WHERE in refused["detail"]
+    assert told("crystal", "publish", str(team), seen, code=2)["code"] == "forbidden"
+    choose(kb, "codex", "read", crystal=crystals.main_id(kb))
+    assert submit({"target": "atom", "payload": fact()})["code"] == "crystal_read_only"
+    code, _, err = run("submit", str(tmp_path / "batch.json"), extra={"AMEMO_AS_MODEL": "codex"})
+    assert code == 2 and "hint: nothing was written" in err
+    choose(kb, "codex", "deny", crystal=crystals.main_id(kb))
+    shown = submit({"target": "atom", "payload": fact()})
+    assert WHERE in shown["detail"] and str(crystals.main_id(kb)) not in json.dumps(shown)
+
+    for who in ("codex", "*"):                                   # the person's own command knows no limit
+        choose(kb, who, "deny", sort="own")
+        choose(kb, who, "deny", sort="cloud")
+    assert {i["ref"] for i in json.loads(run("search", "рама", "--json")[1])["items"]} == {seen, hidden}
+    assert run("submit", str(tmp_path / "batch.json"))[0] == 0
+
+
+def test_a_folder_bound_to_a_closed_crystal_tells_a_program_only_what_its_file_says(kb, told, tmp_path):
+    shut = own_crystal(kb, "Закрытый")
+    choose(kb, "codex", "deny", crystal=shut)
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    binding.write(root, shut, "frames")
+    shown = told("project", "show", "--dir", str(root))
+    assert (shown["state"], shown["name"], shown["crystal"]) == ("missing", "frames", str(shut))
+    lab = own_crystal(kb, "lab")
+    binding.write(root, lab, "lab", force=True)
+    binding.request(kb, root, lab, "lab")
+    binding.decide(kb, root, lab, "trust", agent=OWNER)
+    choose(kb, "codex", "deny", crystal=crystals.main_id(kb))
+    shown = told("project", "show", "--dir", str(root))
+    assert (shown["state"], shown["personal"]) == ("bound", None)
+    assert "closed to you" in shown["rules"] and str(crystals.main_id(kb)) not in shown["rules"]
+
+
+def test_a_bundle_of_a_program_neither_takes_nor_names_a_closed_record(kb):
+    _, shut, _, hidden = frames(kb)
+    mine = write(kb, note("Рама своя", about=[hidden]))
+    chosen = bundle.Selection(refs=(f"atm:{mine}",))
+    assert len(bundle.gather(kb, chosen)[0]) == 2                                 # the person
+    with rights.using(kb, rights.of(kb, OWNER, ("codex",))):
+        with pytest.raises(bundle.BundleError) as refused:
+            bundle.gather(kb, chosen)
+        assert hidden[4:] not in str(refused.value) and refused.value.details["blocked"] == []
+        assert [r["ref"] for r in refused.value.details["records"]] == [f"atm:{mine}"]
 
 
 # --- the page of the person ---

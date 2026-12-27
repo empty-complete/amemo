@@ -7,12 +7,17 @@ model:codex. --agent задаёт агента явно; person: при узна
 писала бы от имени человека одной опцией. CODEX_HOME признаком не считается — это настройка, которую задают и в
 обычном терминале. Права дальше — те же, что у службы: их проверяют операции amemo/api.py.
 
+Команда модели видит и меняет только то, что человек открыл её программе (amemo/rights.py): предел ставит connect на
+соединение до конца команды, а ответ и ошибка проходят ту же чистку, что у MCP (emit, refusal). Команда человека — без
+предела.
+
 Соединение — db.connect (autocommit) с коротким таймаутом входа. База должна быть подготовлена: все миграции
 применены (иначе код 1 с подсказкой amemo init); счётчик UUIDv7 продолжается после самых поздних id базы
 (db.seed_ids) — новый процесс не выдаёт id меньше уже выданных, даже если часы ушли назад.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -84,6 +89,8 @@ class Context:
         self._settings = None
         self._agent = None
         self._conns = []
+        self._limited = None                    # соединение, на котором стоит предел программы (connect)
+        self._limits = contextlib.ExitStack()
 
     # --- настройки и агент ---
 
@@ -130,8 +137,10 @@ class Context:
             raise CliError("the database is not set", exit=ENV, code="no_dsn")
         return self.settings.dsn
 
-    def connect(self, *, ready: bool = True):
-        """Соединение с базой (закрывается в close). ready — база подготовлена (миграции); продолжить счётчик id."""
+    def connect(self, *, ready: bool = True, limited: bool = True):
+        """Соединение с базой (закрывается в close). ready — база подготовлена (миграции); продолжить счётчик id.
+        limited=False — только для служебного вопроса, ответ на который не показывается: процесс, который живёт дальше
+        (amemo mcp, amemo serve), ставит предел каждому вызову сам."""
         from .. import db
 
         conn = db.connect(self.dsn(), connect_timeout=CONNECT_TIMEOUT)
@@ -144,6 +153,12 @@ class Context:
                 raise CliError(f"the database is not prepared: migrations are not applied: {', '.join(pending)}", exit=ENV,
                                code="not_ready")
             db.seed_ids(conn)
+            if limited and not self.is_person:
+                from .. import rights
+
+                program = rights.of(conn, self.settings.agent, rights.program_of(self.agent))
+                self._limits.enter_context(rights.using(conn, program))
+                self._limited = conn
         return conn
 
     def store(self):
@@ -161,20 +176,55 @@ class Context:
             return None
 
     def close(self) -> None:
+        import psycopg
+
+        with contextlib.suppress(psycopg.Error):        # соединение оборвалось: настройка ушла вместе с ним
+            self._limits.close()
+        self._limited = None
         for conn in self._conns:
             conn.close()
         self._conns.clear()
 
     # --- вывод ---
 
-    def emit(self, data, text: Callable[[object], str] | str | None = None) -> None:
-        """--json — data как есть (то же, что отдаёт операция api и HTTP); иначе текст для человека."""
+    def emit(self, data, text: Callable[[object], str] | str | None = None, *, clean: bool = True) -> None:
+        """--json — data как есть (то же, что отдаёт операция api и HTTP); иначе текст для человека. clean=False —
+        ответ называет только то, что программа прочла сама (файл привязки в её папке)."""
+        if clean:
+            data = self._shown(data)
         if self.json:
             print(dumps(data), file=self.out)
             return
         rendered = text(data) if callable(text) else text if text is not None else plain(data)
         if rendered:
             print(rendered, file=self.out)
+
+    def _shown(self, data):
+        """Ответ программе без записей и кристаллов, которых она не видит; остальным — тот же объект."""
+        if self._limited is None:
+            return data
+        from .. import visibility
+
+        plain_ = json.loads(json.dumps(data, ensure_ascii=False, default=str))
+        shown = visibility.clean(self._limited, plain_)
+        return data if shown is plain_ else shown
+
+    def refusal(self, exc: BaseException) -> BaseException:
+        """Ошибка команды программы — тоже без того, чего она не видит (problems.cleaned). Своя ошибка CLI и
+        внутренняя — как есть."""
+        if self._limited is None or isinstance(exc, CliError):
+            return exc
+        from .. import cloud_scope, visibility
+        from ..service import problems
+
+        problem = problems.to_problem(exc)
+        if problem.code == "internal":
+            return exc
+        try:
+            shown = problems.cleaned(self._limited, cloud_scope.Scope(visibility.current()), problem)
+        except Exception as e:            # noqa: BLE001 — база не ответила: ошибка — о ней
+            return e
+        return exc if shown is problem else shown
 
     def note(self, line: str) -> None:
         """Строка для человека в stderr (не мешает --json и конвейерам)."""

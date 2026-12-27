@@ -8,7 +8,8 @@ add АДРЕС [КОД] [--name ИМЯ] — принять приглашени�
 
 sync [ИМЯ] — обменяться сейчас (без имени — со всеми); --on — включить синхронизацию (копия скачивается), --off
 --confirm [--move-to КРИСТАЛЛ] — выключить и удалить копию (неотправленные — в личный кристалл). status — состояние
-связи, неотправленные, отклонённые и расхождения (amemo/sync.py).
+связи, неотправленные, отклонённые и расхождения (amemo/sync.py). Программа видит и обменивает только кристаллы,
+которые человек ей открыл (amemo/rights.py): прочие обменивает служба.
 """
 from __future__ import annotations
 
@@ -89,11 +90,19 @@ def run_add(ctx, args) -> int:
     return 0
 
 
+def _shown(conn) -> list[dict]:
+    """The connections of the crystals this caller sees."""
+    from ... import remote, visibility
+
+    seen = visibility.current()
+    return [r for r in remote.listing(conn) if seen is None or r["crystal"] in {str(c) for c in seen}]
+
+
 def run_list(ctx, args) -> int:
     from ... import remote
 
     conn = ctx.connect()
-    found = remote.listing(conn)
+    found = _shown(conn)
     if args.check:
         found = [remote.check(conn, r["name"]) for r in found]
     ctx.emit(found, lambda rows: "\n".join(map(_line, rows)) or "No team crystals.")
@@ -133,7 +142,7 @@ def run_status(ctx, args) -> int:
 
 
 def run_sync(ctx, args) -> int:
-    from ... import sync
+    from ... import remote, sync
 
     conn = ctx.connect()
     if args.resend_lost:
@@ -156,6 +165,12 @@ def run_sync(ctx, args) -> int:
         return 0
     names = [args.name] if args.name else [n for (n,) in conn.execute(
         "SELECT name FROM remote WHERE sync ORDER BY name").fetchall()]
+    if not ctx.is_person:
+        shown = {r["name"] for r in _shown(conn)}
+        if args.name and args.name not in shown:         # closed to this program: as one that was never connected
+            raise remote.RemoteError(f"no connected crystal {args.name!r}: amemo remote list", code="not_found",
+                                     status=404)
+        names = [n for n in names if n in shown]
     results = [sync.exchange(conn, name, store=ctx.store()) for name in names]
     ctx.emit(results, lambda rs: "\n".join(
         f"{r['name']}: sent {r.get('sent', 0)}, accepted {r.get('accepted', 0)}, refused {r.get('rejected', 0)}, "
