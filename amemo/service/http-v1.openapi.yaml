@@ -2575,7 +2575,7 @@ paths:
     get:
       tags: [read]
       operationId: getFolders
-      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит)"
+      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит). Убранные, отклонённые и объединённые записи не считаются"
       parameters:
         - { $ref: "#/components/parameters/Crystal" }
         - { $ref: "#/components/parameters/AuthorScope" }
@@ -10796,7 +10796,7 @@ components:
         name: { type: string }
         main: { type: boolean }
         purpose: { type: string, enum: [inbox, agent_inbox, catalyst], description: Stable personal destination for this owner }
-        atoms: { type: integer, description: "Records in the crystal" }
+        atoms: { type: integer, description: "Records in use in the crystal: without those put away, refuted or joined with another" }
         created_at: { type: string, format: date-time }
         unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown" }
         remote:
@@ -11033,7 +11033,7 @@ components:
         changed_at: { type: [string, "null"], format: date-time }
         upgraded_at: { type: [string, "null"], format: date-time, description: "The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. A queued record of a kind outside the list is rejected and stays with its author" }
         defaults: { type: object, required: [allowed, personal], properties: { allowed: { type: array, items: { type: string } }, personal: { type: array, items: { type: string } } } }
-        counts: { type: object, additionalProperties: { type: integer }, description: "Records of the crystal by kind (every status but rejected); only with ?counts=true" }
+        counts: { type: object, additionalProperties: { type: integer }, description: "Records in use in the crystal, by kind; only with ?counts=true" }
 
     ProjectList:
       type: object
@@ -11378,8 +11378,8 @@ components:
       required: [folders, unfiled, total, keeper]
       properties:
         folders: { type: array, items: { $ref: "#/components/schemas/Folder" } }
-        unfiled: { type: integer, description: "Records without a folder, under the author filter" }
-        total: { type: integer, description: "Records of the tree, under the author filter" }
+        unfiled: { type: integer, description: "Records in use without a folder, under the author filter" }
+        total: { type: integer, description: "Records in use (not put away, refuted or joined with another) of the tree, under the author filter" }
         keeper: { type: integer, description: "The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own" }
 
     SourceView:
@@ -12216,7 +12216,7 @@ components:
         body: { type: string, enum: [wanted, required, none] }
         widgets: { type: array, items: { type: string, enum: [sources, links, around, values_table, similar, children] } }
         editable: { type: boolean }
-        records: { type: integer, description: "Сколько записей этого вида" }
+        records: { type: integer, description: "Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых" }
         links:
           type: array
           description: "Links the kind requires (required) or recommends, one record picker each in the form"

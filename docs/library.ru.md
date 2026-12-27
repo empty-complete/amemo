@@ -339,7 +339,8 @@ bundle.import_(conn, store, Path("out/shared"), agent="person:boris", trust="kee
   в ревизию он не входит. Реестр хранит папки (`create`, `delete`, `rename`; у нового кристалла четыре:
   Проекты, Области, Ресурсы, Архив); `move(conn, ref, folder, agent=...)` переносит запись
   без новой ревизии и пишет перенос в журнал; `tree(conn)` отдаёт дерево со счётчиками (запись
-  в `a/b` учтена и в `a`) и число записей без папки. `lookup.get` показывает `folder` записи.
+  в `a/b` учтена и в `a`; выведенные из оборота и `rejected` не считаются) и число записей без папки.
+  `lookup.get` показывает `folder` записи.
 - **Ссылки** — `atm:` принимает UUID или ключ `key` (`atm:sp20_13330`); `ent:` — постоянный псевдоним того же адреса; старый ключ не находится
   (`records.resolve`, `RecordNotFound`). У кристалла есть имя: `db.set_base_name` / `db.base_name`.
 - **Списки** — `lookup.list_records(conn, folder=, kinds=, statuses=, tag=, about=, limit=, cursor=)`

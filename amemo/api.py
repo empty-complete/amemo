@@ -1788,7 +1788,8 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {mine.format('a')}) AS atoms, "
+            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {records.in_use_sql('a')} "
+            f"AND {mine.format('a')}) AS atoms, "
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
             f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {link_review.shown_sql()} "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "

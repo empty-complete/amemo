@@ -187,7 +187,7 @@ def as_id(value, what: str = "crystal") -> uuid.UUID:
 
 
 _VIEW = ("SELECT c.id, c.name, c.created_at, c.id = amemo_main_crystal() AS main, "
-         "(SELECT count(*) FROM atom a WHERE a.crystal = c.id) AS atoms FROM crystal c")
+         f"(SELECT count(*) FROM atom a WHERE a.crystal = c.id AND {records.in_use_sql('a')}) AS atoms FROM crystal c")
 
 
 def _view(row) -> dict:

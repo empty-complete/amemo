@@ -395,7 +395,8 @@ def test_deprecated_entity_target_lists_object_kinds(serve, wind):
     tile = next(t for t in templates if t["code"] == "artifact")
     first = listed(target="atom", limit=200)
     second = listed(target="atom", limit=200, cursor=first["next_cursor"])
-    assert tile["records"] == first["total"] == second["total"] == 205
+    assert first["total"] == second["total"] == 205
+    assert tile["records"] == 204                           # the number leaves out a record that is out of use
     assert len(first["items"]) == 200 and len(second["items"]) == 5 and second["next_cursor"] is None
     assert {item["ref"] for item in first["items"] + second["items"]} == {*result.refs.values(), wind.station,
                                                                           wind.sensor}

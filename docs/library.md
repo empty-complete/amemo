@@ -347,7 +347,8 @@ level 1 report. The returned `Imported` also carries `changeset_id`, `queued` an
   and is not part of a revision. The registry holds the folders (`create`, `delete`, `rename`;
   a new crystal gets four: Projects, Areas, Resources, Archive); `move(conn, ref, folder, agent=...)`
   moves a record without a new revision and logs the move; `tree(conn)` returns the tree
-  with counts (a record in `a/b` counts in `a` too) and the number of records with no folder.
+  with counts (a record in `a/b` counts in `a` too; retired and `rejected` records are not counted) and the
+  number of records with no folder.
   `lookup.get` shows the record's `folder`.
 - **References** — `atm:` takes a UUID or a `key` (`atm:sp20_13330`); `ent:` is a permanent alias of the same
   address. An old key does not

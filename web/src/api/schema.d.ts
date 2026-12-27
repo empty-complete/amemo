@@ -2752,7 +2752,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит) */
+        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит). Убранные, отклонённые и объединённые записи не считаются */
         get: operations["getFolders"];
         put?: never;
         /** folders.create: пустая папка в реестре вместе с родителями; уже есть — 409 folder_exists, неверный путь — 422 folder_invalid; структуру папок меняет только человек (person:), модель — 403 forbidden */
@@ -10662,7 +10662,7 @@ export interface components {
              * @enum {string}
              */
             purpose?: "inbox" | "agent_inbox" | "catalyst";
-            /** @description Records in the crystal */
+            /** @description Records in use in the crystal: without those put away, refuted or joined with another */
             atoms: number;
             /** Format: date-time */
             created_at: string;
@@ -11011,7 +11011,7 @@ export interface components {
                 allowed: string[];
                 personal: string[];
             };
-            /** @description Records of the crystal by kind (every status but rejected); only with ?counts=true */
+            /** @description Records in use in the crystal, by kind; only with ?counts=true */
             counts?: {
                 [key: string]: number;
             };
@@ -11590,9 +11590,9 @@ export interface components {
         };
         FolderTree: {
             folders: components["schemas"]["Folder"][];
-            /** @description Records without a folder, under the author filter */
+            /** @description Records in use without a folder, under the author filter */
             unfiled: number;
-            /** @description Records of the tree, under the author filter */
+            /** @description Records in use (not put away, refuted or joined with another) of the tree, under the author filter */
             total: number;
             /** @description The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own */
             keeper: number;
@@ -12494,7 +12494,7 @@ export interface components {
             body: "wanted" | "required" | "none";
             widgets: ("sources" | "links" | "around" | "values_table" | "similar" | "children")[];
             editable: boolean;
-            /** @description Сколько записей этого вида */
+            /** @description Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых */
             records?: number;
             /** @description Links the kind requires (required) or recommends, one record picker each in the form */
             links?: {

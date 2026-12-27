@@ -248,6 +248,12 @@ def present_sql(atom: str) -> str:
             "AND r.review_state <> 'declined' ORDER BY (r.review_state = 'pending'), r.n DESC LIMIT 1)")
 
 
+def in_use_sql(atom: str) -> str:
+    """SQL: запись в обороте — не убрана, не отклонена и не заменена другой. Только такие считают папки, кристаллы,
+    виды, теги и карта. atom — таблица atom или её псевдоним в запросе."""
+    return f"{atom}.status NOT IN ('rejected', 'deprecated', 'superseded')"
+
+
 def _last_change_sql(target: Target) -> str:
     """Время последнего изменения записей вида target из массива %(ids)s: статус, ревизия, решение проверки,
     перенос в папку (folder_log, amemo/folders.py). Новое изменение — не раньше его."""
