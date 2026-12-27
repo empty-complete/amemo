@@ -1,9 +1,17 @@
 """Authorization of references embedded in maintenance inputs and durable queue entries."""
 from __future__ import annotations
 
+import psycopg
 from psycopg.types.json import Jsonb
 
 from .. import visibility
+
+# What the database answers to a write it does not take, by code: P0001 — the guard of a connected cloud crystal
+# (0036, 0059), 23503 — a record, kind or relation that is no longer there (0051). Any other error is a fault.
+REFUSED = (psycopg.errors.RaiseException, psycopg.errors.ForeignKeyViolation)
+# Why an item of the pass was put aside for good: its record is in a connected cloud crystal, or the database did not
+# take it for another reason. Such an item is not work done: no counter of the pass has it (counted_sql).
+PUT_ASIDE = ("cloud_record", "not_written")
 
 
 def references_sql(value: str) -> str:
@@ -31,3 +39,35 @@ def revision_sql(revision: str, atom: str | None = None) -> str:
     return (f"EXISTS (SELECT 1 FROM atom_revision pinned WHERE pinned.id={revision} {target}"
             f"AND {visibility.revision_sql('pinned')} "
             f"AND {references_sql('pinned.payload')})")
+
+
+def writable_sql(alias: str) -> str:
+    """The one place that says which records Catalyst may change: own crystals and copies that were left. A record of
+    a connected cloud crystal is read, compared and linked to, and changed only by the exchange. alias — a row with
+    the column crystal."""
+    return f"NOT EXISTS (SELECT 1 FROM remote wr WHERE wr.crystal = {alias}.crystal)"
+
+
+def writable_record_sql(record: str) -> str:
+    """writable_sql for an SQL expression with the id of a record."""
+    return f"NOT EXISTS (SELECT 1 FROM atom wa WHERE wa.id = {record} AND NOT {writable_sql('wa')})"
+
+
+def writable(conn, atoms) -> frozenset:
+    """Those of the atoms that Catalyst may change."""
+    return frozenset(row[0] for row in conn.execute(
+        f"SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND {writable_sql('a')}",
+        ([str(a) for a in atoms],)))
+
+
+def refusal(conn, atoms) -> str:
+    """The reason in the journal of an item with these atoms that the database refused (REFUSED)."""
+    cloud = conn.execute(f"SELECT 1 FROM atom a WHERE a.id = ANY(%s::uuid[]) AND NOT {writable_sql('a')} LIMIT 1",
+                         ([str(a) for a in atoms],)).fetchone()
+    return "cloud_record" if cloud else "not_written"
+
+
+def counted_sql(reason: str) -> str:
+    """The rows a counter of Catalyst's work takes: not those that were put aside. reason — the column with why."""
+    codes = ", ".join(f"'{code}'" for code in PUT_ASIDE)
+    return f"coalesce({reason}, '') NOT IN ({codes})"

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from maintenance_support import run_id
+from maintenance_support import before_the_rule, cloud, run_id
 
 from amemo import db, link_review, records
 from amemo.records import Item
@@ -501,6 +501,48 @@ def test_publication_with_real_maintenance_runs(kb, pair, reviewer_model, review
     link_review.complete_run(kb, Run(rev_id, "reviewer", reviewer_model, "observed"))
     assert (len(active_links(kb)) == 1) is published
     assert proposal_state(kb, pid)[0] == ("published" if published else "pending")
+
+
+# --- a record of a connected cloud crystal ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("theirs", [0, 1])
+def test_a_link_with_a_cloud_record_starts_in_the_own_one(kb, pair, theirs):
+    """The ends of a symmetric proposal are stored in the order of their ids. Its link is turned round when it would
+    start in the cloud record, and an edit of the own record still finds it."""
+    ends = sorted(pair)
+    own = ends[1 - theirs]
+    cloud(kb, ends[theirs])
+    lnk, rev = running(kb, "linker"), running(kb)
+    q, a = pair
+    pid = link_review.propose(kb, principal=lnk, rel="see_also", src=end(kb, a, "закладке"), dst=end(kb, q, "в книге"),
+                              reason="the same reading habit", rules_version="linking/1")["proposal_id"]
+    staged_accept(kb, pid, rev)
+    assert seal_both(kb, lnk, rev)["published"] == 1
+    [(link_id, _rel, src, dst, _agent)] = active_links(kb, "see_also")
+    assert (src, dst) == (uuid.UUID(own[4:]), uuid.UUID(ends[theirs][4:]))
+    edit(kb, own, "Теперь о другом.")
+    assert active_links(kb) == [] and proposal_state(kb, pid)[:3] == ("stale", "stale_revision", link_id)
+
+
+def test_a_directed_link_from_a_cloud_record_is_not_offered(kb, pair):
+    cloud(kb, pair[1])
+    with pytest.raises(link_review.Conflict) as e:
+        propose(kb, pair)
+    assert e.value.code == "cloud_record"
+    with before_the_rule():
+        pid = propose(kb, pair)["proposal_id"]
+        assert claims.waiting(kb)
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+
+
+def test_a_relation_that_left_the_vocabulary_holds_up_no_reviewer(kb, pair, monkeypatch):
+    propose(kb, pair)
+
+    def gone(_conn, rel):
+        raise link_review.Invalid("rel_not_allowed", rel)
+
+    monkeypatch.setattr(link_review, "_concept", gone)
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
 
 
 # --- stale reconciliation, waiting, owner withdrawal, history ---------------------------------------------------
