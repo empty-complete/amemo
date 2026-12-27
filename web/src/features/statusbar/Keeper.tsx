@@ -208,8 +208,11 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
       setPending(false);
     }
   };
-  const word =
-    problem ? t(`statusbar.${problem}`) : working && motion !== "all" ? t("statusbar.working") : "";
+  const word = problem
+    ? t(`statusbar.${problem}`)
+    : working && motion !== "all"
+      ? t("statusbar.working")
+      : "";
   const text = line();
   const title = t("statusbar.catalyst");
   const hint = problem || working || result || paused || high || pass.line ? text : "";

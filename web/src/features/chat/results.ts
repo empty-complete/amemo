@@ -29,9 +29,7 @@ export function followJob(owner: string, job: { id: string; thread: string }, ti
 
 // Include jobs that started and finished between two polls.
 export const pendingJobs = (owner: string) =>
-  [...pending.values()]
-    .filter((job) => job.owner === owner)
-    .map((job) => job.id);
+  [...pending.values()].filter((job) => job.owner === owner).map((job) => job.id);
 
 export function finishJob(id: string, state: string) {
   const job = pending.get(id);

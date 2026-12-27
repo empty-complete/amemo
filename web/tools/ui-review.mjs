@@ -4809,14 +4809,18 @@ const scenes = {
     const crystal = { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Метеостанция" };
     const modeOf = { 1: "revoked", 2: "history_changed", 4: "offline", 6: "partial", 7: "offline" };
     const answer = (path, body) =>
-      page.route((url) => url.pathname.endsWith("/api/v1/" + path), (route) =>
-        route.fulfill({ json: body() }),
+      page.route(
+        (url) => url.pathname.endsWith("/api/v1/" + path),
+        (route) => route.fulfill({ json: body() }),
       );
     const amend = (path, change) =>
-      page.route((url) => url.pathname.endsWith("/api/v1/" + path), async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, json: change(await response.json()) });
-      });
+      page.route(
+        (url) => url.pathname.endsWith("/api/v1/" + path),
+        async (route) => {
+          const response = await route.fetch();
+          await route.fulfill({ response, json: change(await response.json()) });
+        },
+      );
     await amend("session", (s) => ({ ...s, local: true }));
     await answer("chat/agents", () =>
       agents(mode === "failure" ? "background_error" : mode === "pass" ? "organizing" : "idle"),
@@ -4924,7 +4928,10 @@ const scenes = {
     await win.getByText("Fable", { exact: false }).waitFor();
     await shot(page, "40-status-bar-usage");
     await close();
-    for (const [next, line] of [["pass", /Ищет связи, 43 из 120/], ["failure", /не ответил вовремя/]]) {
+    for (const [next, line] of [
+      ["pass", /Ищет связи, 43 из 120/],
+      ["failure", /не ответил вовремя/],
+    ]) {
       await show(next);
       await figure.click();
       await win.getByText(line).waitFor();
