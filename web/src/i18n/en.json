@@ -1915,6 +1915,8 @@
       "merge_text": "The record needs a name.",
       "merge_invalid": "Does not pass the check of its kind.",
       "bad_crystals": "Choose the crystals.",
+      "bad_name": "This name cannot be used.",
+      "too_many_keys": "There are 20 keys already. Delete one.",
       "address_private": "The address leads into a private network.",
       "too_long": "Too long.",
       "too_many_chosen": "Too many are chosen.",
