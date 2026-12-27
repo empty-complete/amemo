@@ -28,6 +28,7 @@ if (!["light", "dark"].includes(theme)) throw new Error(`нет темы ${theme
 const phone = viewportName === "phone";
 const TIMEOUT = 15_000;
 const KEY_PASSWORD = "липа-Кедр-47-ольха"; // the password of the sample key in scenes 81 and 82
+const OWNER = "Мария Лунина"; // the name on the Pass Card scene 00 signs: the sample's own person from then on
 
 const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
 // Include the dictionaries that load when their respective panels open.
@@ -58,7 +59,13 @@ merge(
   dict,
   JSON.parse(readFileSync(join(here, "..", "src", "features", "people", "i18n", "ru.json"), "utf8")),
 );
-// «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
+// the Pass Card and the first step that asks for it (a20)
+for (const texts of [
+  ["features", "people", "pass-i18n"],
+  ["app", "first", "i18n"],
+])
+  merge(dict, JSON.parse(readFileSync(join(here, "..", "src", ...texts, "ru.json"), "utf8")));
+// «Личный ключ» (net-5) loads its own texts with the settings
 merge(
   dict,
   JSON.parse(
@@ -181,6 +188,7 @@ async function open(page, path, settle = 1200) {
   await page.locator(".shell").waitFor();
   await idle(page);
   await page.waitForTimeout(settle);
+  if (await firstCard(page)) await page.waitForTimeout(settle);
   await skipWizard(page);
 }
 
@@ -189,10 +197,10 @@ const DOORS = /^\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\
 
 /** The requests that need the private key carry the door of the keys folder, as in the desktop app: the state
  * folder of each service comes in REVIEW_STATES («address=folder …»), and the service makes the file at the first
- * refused request. */
+ * refused request. False — the folder is not named, and nothing can be signed. */
 async function withDoor(page) {
   const pair = (process.env.REVIEW_STATES ?? "").split(/\s+/).find((v) => v.startsWith(`${base}=`));
-  if (!pair) return;
+  if (!pair) return false;
   const file = join(pair.slice(base.length + 1), "keys", "door");
   await page.route(
     (u) => DOORS.test(u.pathname),
@@ -202,6 +210,38 @@ async function withDoor(page) {
       return route.continue({ headers: { ...route.request().headers(), ...door } });
     },
   );
+  return true;
+}
+
+/** «Ваша Pass Card» stands before everything on a fresh service: scene 00 shoots it before and after the signature;
+ * any scene that still meets it signs the same card. Without the door (a run by hand) the person goes on, as after a
+ * failure. */
+async function firstCard(page, shoot = false) {
+  const step = page.locator(".first__in");
+  if (!(await step.isVisible().catch(() => false))) return false;
+  if (!(await withDoor(page))) {
+    await page.evaluate(() =>
+      fetch("/api/v1/people/me/step", { method: "POST", credentials: "same-origin" }).then((r) => r.ok),
+    );
+    await page.reload();
+    await page.locator(".shell").waitFor();
+    await idle(page);
+    return true;
+  }
+  const field = (line) => step.getByRole("textbox", { name: t(`pcard.${line}`), exact: true });
+  await field("name").fill(OWNER);
+  if (shoot) await shot(page, "00-first-card", { card: await box(step.locator(".pcard")) });
+  await field("about").fill("Метеоролог, датчики ветра");
+  await field("site").fill("meteo.example.org");
+  await field("link").fill("lunina@example.org");
+  if (shoot) await shot(page, "00-first-card-filled");
+  await step.getByRole("button", { name: t("first.done"), exact: true }).click();
+  await step.getByRole("heading", { name: t("first.signed") }).waitFor({ timeout: 60_000 });
+  if (shoot) await shot(page, "00-first-card-signed", { card: await box(step.locator(".pcard")) });
+  await step.getByRole("button", { name: t("first.next"), exact: true }).click();
+  await step.waitFor({ state: "detached" });
+  await idle(page);
+  return true;
 }
 
 /** The connection wizard opens by itself on a fresh service: scene 00 shoots it; any scene that still meets it
@@ -1992,14 +2032,17 @@ const stripVersions =
 // постоянная громкость сцены диктовки (amemo.effects.still.voice)
 const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
 const scenes = {
-  // 00. мастер подключения на свежей службе CI: программ нет, доступа из облака нет — мастер не открывается сам
+  // 00. первый запуск на свежей службе CI: «Ваша Pass Card» до подписи и после (имя и ключ образца — отсюда), потом
+  // мастер подключения: программ нет, доступа из облака нет — он не открывается сам
   async "00-connection-wizard-quiet"(page) {
     await page.goto(`${base}/ui/`);
     await page.locator(".shell").waitFor();
     await idle(page);
+    await page.waitForTimeout(1500);
+    const asked = await firstCard(page, true);
     await page.waitForTimeout(3000);
     const opened = await page.getByRole("dialog", { name: t("connections.wizard.title") }).count();
-    await shot(page, "00-connection-wizard-quiet", { wizardOpened: opened > 0 });
+    await shot(page, "00-connection-wizard-quiet", { cardAsked: asked, wizardOpened: opened > 0 });
     if (opened) await skipWizard(page);
   },
   // 39. «Приложения»: строки в каждом состоянии, не найденные раскрыты
@@ -5877,8 +5920,8 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "106-person");
   },
-  // 107. Визитки (net-12, net-13): «Показать визитку» в окне подключения — выключен, включён — «О себе»; ответы
-  // сервера подменены (RemotePreview с people), секрет «открыт», визитки ещё нет
+  // 107. Pass Card (net-12, net-13): «Показать Pass Card» в окне подключения — выключен, включён — сама карточка;
+  // ответ сервера подменён (RemotePreview с people), карточка своя, из сцены 00
   async "107-people-connect-card"(page) {
     await fakeTeam(page, { states: [] });
     await page.route("**/api/v1/remotes/preview", (route) =>
@@ -5895,27 +5938,6 @@ const scenes = {
         people: true,
       }),
     );
-    await page.route(
-      (u) => u.pathname === "/api/v1/identity",
-      async (route) => {
-        if (route.request().method() !== "GET") return route.fallback();
-        const got = await route.fetch();
-        const body = await got.json();
-        return route.fulfill({
-          response: got,
-          json: { ...body, key: { ...(body.key ?? {}), state: "open" } },
-        });
-      },
-    );
-    await page.route(
-      (u) => u.pathname === "/api/v1/people/me",
-      async (route) => {
-        if (route.request().method() !== "GET") return route.fallback();
-        const got = await route.fetch();
-        const body = await got.json();
-        return route.fulfill({ response: got, json: { ...body, card: null } });
-      },
-    );
     await openStorage(page);
     await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
@@ -5927,28 +5949,79 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "107-people-connect-card", { dialog: await box(dialog) });
     await sw.click();
-    await dialog.getByRole("textbox", { name: t("people.card.about") }).waitFor();
+    const card = dialog.locator(".pcard");
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
-    await shot(page, "107-people-connect-card-on", { dialog: await box(dialog) });
+    await shot(page, "107-people-connect-card-on", { dialog: await box(dialog), card: await box(card) });
   },
-  // 108. «Люди» без своей строки: «Вас здесь нет» и строка визитки (список подменён: me — null)
-  async "108-people-not-here"(page) {
+  // 108. Чужая Pass Card (a20): малые портреты в «Людях» и страница человека с его карточкой, лицо и оборот; карточку
+  // даёт только сервер команды, поэтому оба ответа подменены
+  async "108-person-card"(page) {
+    const who = "0193b7c2-0000-7000-8000-00000000b001";
+    const id = "Zk3vQ8mX1rT5yB7nC2dF9gH4jL6pS0wEaUoIiKtRqMx";
+    const row = (n, name, portrait) => ({
+      who: n ? `0193b7c2-0000-7000-8000-00000000b00${n + 1}` : who,
+      portrait,
+      name,
+      num: null,
+      label: null,
+      met: [{ crystal: "Метеостанция", host: null }],
+      removed: false,
+      also: [],
+    });
+    const boris = row(0, "Борис Крылов", id);
     await page.route(
       (u) => u.pathname === "/api/v1/people",
       async (route) => {
         const got = await route.fetch();
         const body = await got.json();
-        return route.fulfill({ response: got, json: { ...body, me: null } });
+        const met = [boris, row(1, "Вера Соколова", `${id.slice(5)}${id.slice(0, 5)}`), row(2, "Глеб", null)];
+        return route.fulfill({ response: got, json: { ...body, met, met_count: met.length } });
       },
     );
+    notTimed.add(`/api/v1/people/${who}`);
+    await page.route(
+      (u) => u.pathname === `/api/v1/people/${who}`,
+      (route) =>
+        json(route, {
+          ...boris,
+          me: false,
+          ids: [{ id, now: true, by: "Метеостанция" }],
+          like: null,
+          same_id: null,
+          signed: { n: 40, all: 52 },
+          card: {
+            id,
+            name: boris.name,
+            about: "Монтаж мачт. Проверяю крепления после ветра.",
+            site: "krylov.example.org",
+            link: "boris@example.org",
+            at: "2026-12-24",
+            gone: false,
+            by: null,
+            sig: id.repeat(78).slice(0, 3312),
+            verified: true,
+          },
+          claim: null,
+          claims: 0,
+        }),
+    );
     await openPlace(page, "profile/people");
-    const win = page.locator(".setwin");
-    const here = win.locator(".people__nothere");
-    await here.waitFor();
+    const people = page.locator(".setwin .people");
+    await people.getByRole("button", { name: /Борис Крылов/ }).waitFor();
     await page.waitForTimeout(300);
-    await shot(page, "108-people-not-here", { row: await box(here) });
+    await shot(page, "108-people-portraits", { list: await box(people) });
+    await people.getByRole("button", { name: /Борис Крылов/ }).click();
+    const card = page.locator(".people__page .pcard");
+    await card.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "108-person-card", { card: await box(card) });
+    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click();
+    await page.waitForTimeout(400);
+    await shot(page, "108-person-card-back");
   },
-  // 109. Команда облачного кристалла, администратор: «Чужие визитки: 1 240» с переключателем
+  // 109. Команда облачного кристалла, администратор: «Чужие Pass Card: 1 240» с переключателем
   async "109-team-outside-cards"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     let brought = true;
@@ -5963,15 +6036,35 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие визитки: / });
+    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие Pass Card: / });
     await sw.waitFor();
     await sw.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     await shot(page, "109-team-outside-cards", { checked: await sw.isChecked() });
   },
-  // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
+  // 84. Своя Pass Card в «Профиле» (a20): лицо, оборот и окно «Изменить» с новым словом: печать бледная, рисунок тот же.
+  // Окно закрыто «Отменой»: слово ждёт в черновике, подпись прежняя
+  async "84-pass-card"(page) {
+    await openPlace(page, "profile");
+    const win = page.locator(".setwin");
+    const card = win.locator(".people__own .pcard[data-signed]");
+    await card.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "84-pass-card", { card: await box(card) });
+    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click();
+    await page.waitForTimeout(400);
+    await shot(page, "84-pass-card-back");
+    await win.getByRole("button", { name: t("people.card.edit"), exact: true }).click();
+    const edit = page.locator(".people__cardwin");
+    await edit.getByRole("textbox", { name: t("pcard.about"), exact: true }).fill("Метеоролог");
+    await page.waitForTimeout(400);
+    await shot(page, "84-pass-card-edit", { dialog: await box(edit) });
+    await edit.getByRole("button", { name: t("people.card.cancel"), exact: true }).click();
+    await edit.waitFor({ state: "detached" });
+  },
+  // 80–83. «Личный ключ» (net-5): строка с ключом (его сделала подпись в сцене 00), окно «Сохранить ключ» (окно системы
   // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
-  // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
+  // Ключ делается, только если его нет; пароль у всех один
   async "80-key-profile"(page) {
     await withDoor(page);
     await openPlace(page, "profile");
@@ -5980,12 +6073,12 @@ const scenes = {
     await row.waitFor();
     const make = row.getByRole("button", { name: t("identity.make"), exact: true });
     if (await make.isVisible()) {
-      await shot(page, "80-key-profile-none", { row: await box(row) });
       await make.click();
-      await win.locator(".settings__id code").waitFor();
+      await make.waitFor({ state: "detached", timeout: 60_000 });
     }
+    await row.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
-    await shot(page, "80-key-profile", { id: await box(win.locator(".settings__id")), row: await box(row) });
+    await shot(page, "80-key-profile", { row: await box(row) });
   },
   async "81-key-save"(page) {
     await withDoor(page);
@@ -6010,7 +6103,7 @@ const scenes = {
     await shot(page, "81-key-save", { dialog: await box(dialog) });
     await dialog.getByRole("button", { name: t("identity.save"), exact: true }).click();
     await dialog.waitFor({ state: "detached", timeout: 60_000 });
-    await row.getByText(/^сохранён /).waitFor();
+    await row.getByText(/^Сохранён /).waitFor();
     await shot(page, "81-key-save-done", { row: await box(row) });
   },
   async "82-key-words"(page) {
@@ -6034,7 +6127,7 @@ const scenes = {
     await openPlace(page, "profile");
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
-    await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.enter_other"), exact: true }).click();
     const dialog = page.locator(".modal__in");
     await dialog.waitFor();
     await page.waitForTimeout(300);

@@ -262,6 +262,7 @@ for (const theme of ["light", "dark"]) {
     [lang, theme],
   );
   const page = await ctx.newPage();
+  // The first step «Ваша Pass Card» is marked as passed in the state folder (readme-shots.yml).
   // On a fresh service the connection wizard opens by itself: a modal, and the page under it is inert (the click
   // on «Хранилище» waited for it in vain). README pictures show the program after it: mark it seen without steps,
   // as its gate does when there is nothing to offer (ui-review.mjs presses through it instead, scene 00 shoots it).

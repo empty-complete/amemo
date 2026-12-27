@@ -42,15 +42,15 @@ const TOGETHER = [
   ["63-deviation-empty", "68-decision-page"],
   // the profile name (changed and put back), a bundle import, a second migration, projects
   ["70-profile-name", "72-migration-folder-dialog"],
-  // the person's key: made in 80, saved with a password in 81, its words shown by that password in 82
+  // the person's key: made by the card of scene 00, saved with a password in 81, its words shown by that password in 82
   ["80-key-profile", "83-key-enter"],
 ];
-/** Scenes whose changes to the base the later scenes show: the wizard's first start, the crystals of the sample
- * (ensureCrystals moves records into them; 45-crystal and others only read them), the Obsidian vault moved into
- * «Заметки Obsidian» (74-migration-again moves the same vault into it again), the group accept and its undo in the
- * review queue (the items come back as the newest), the duplicate scan (it queues the Лебедев pair). A part, or the
- * scenes run alone, that begin after one of these first run it on their base into a folder whose pictures are
- * thrown away; its failures are kept. */
+/** Scenes whose changes to the base the later scenes show: the first start (the signed Pass Card with the name and the
+ * key of the sample's person, the wizard), the crystals of the sample (ensureCrystals moves records into them;
+ * 45-crystal and others only read them), the Obsidian vault moved into «Заметки Obsidian» (74-migration-again moves
+ * the same vault into it again), the group accept and its undo in the review queue (the items come back as the
+ * newest), the duplicate scan (it queues the Лебедев pair). A part, or the scenes run alone, that begin after one of
+ * these first run it on their base into a folder whose pictures are thrown away; its failures are kept. */
 const PRELUDE = [
   "00-connection-wizard-quiet",
   "30-crystal-search",
@@ -63,9 +63,9 @@ const PRELUDE = [
 const SECONDS = {
   "107-people-connect-card": 8,
   "99-about-link": 5,
-  "108-people-not-here": 5,
+  "108-person-card": 7,
   "109-team-outside-cards": 7,
-  "00-connection-wizard-quiet": 5,
+  "00-connection-wizard-quiet": 13,
   "39-connections": 6,
   "39-connection-wizard": 9,
   "40-connections-cloud": 5,
