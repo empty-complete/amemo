@@ -3693,19 +3693,11 @@ def verify_queue(conn: psycopg.Connection, *, principal) -> dict:
 
 
 def verify_record(conn: psycopg.Connection, *, principal, item, outcome, confidence, reason, place=None) -> dict:
-    """amemo_verify_record: вердикт Каталиста по смысловому пункту; применяется после конца запуска."""
+    """amemo_verify_record: вердикт Каталиста по пункту порции; применяется после конца запуска."""
     from .maintenance import verify
 
     return verify.record(conn, principal=principal, item=item, outcome=outcome, confidence=confidence,
                          reason=reason, place=place)
-
-
-def review_recommend(conn: psycopg.Connection, *, principal, item, recommendation, sure, reason) -> dict:
-    """amemo_review_recommend: рекомендация Каталиста по пункту человека; ничего не меняет."""
-    from .maintenance import verify
-
-    return verify.recommend(conn, principal=principal, item=item, recommendation=recommendation, sure=sure,
-                            reason=reason)
 
 
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---

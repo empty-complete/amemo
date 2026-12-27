@@ -129,7 +129,8 @@ def synthetic(kind: str) -> dict:
     pub = {"enabled": True, "reason": None}
     out = {"allow_clarity": False, "keeper_writes": True, "auto_merge": False, "catalyst_verifies": False,
            "verification": {"enabled": False, "budget": 100, "open_semantic": 586 if kind != "off" else 0,
-                            "open_other": 310 if kind != "off" else 0, "last_handled": 0, "last_runs": 0}, "independent_review": kind == "waiting", "enabled": kind != "off",
+                            "open_other": 0, "last_handled": 0, "last_runs": 0},
+           "independent_review": kind == "waiting", "enabled": kind != "off",
            "paused": kind == "paused", "state": kind if kind in ("off", "running", "paused") else "idle",
            "checkpoint": None, "last_success": None, "last_run": None, "executors": executors, "pending": {},
            "schedule": {"installed": kind != "off", "name": schedule.NAME, "platform": "systemd", "error": None},
