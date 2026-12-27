@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
@@ -42,6 +43,7 @@ for (const feature of [
   "chat",
   "crystals",
   "crystals/about",
+  "crystals/far",
   "settings",
   "review",
   "documents",
@@ -6459,7 +6461,7 @@ const scenes = {
               topics: ["ветер", "осадки", "поверка приборов"],
               records: 410,
               moved: null,
-              features: ["asks"],
+              features: ["ask"],
               key_sets: [],
             }),
           })
@@ -7560,6 +7562,28 @@ const STORAGE = {
     ]),
   ),
 };
+
+// crystals that are not here, requests for access, computers and keys, after the others (crystal-scenes.mjs)
+Object.assign(
+  scenes,
+  crystalScenes({
+    base,
+    t,
+    open,
+    openPlace,
+    openStorage,
+    shot,
+    json,
+    problemJson,
+    find,
+    fakeTeam,
+    remoteOf,
+    teamId,
+    names: NAMES,
+    me: ME_UID,
+  }),
+);
+Object.assign(STORAGE, crystalStorage);
 
 // the scenes of the literature parts, after the others (literature-scenes/index.mjs)
 const literature = await literatureScenes({
