@@ -505,7 +505,10 @@ class _Level1:
                     if node is None or node.target != "atom":
                         continue
                     other = self.items[node.identity[1]]
-                    if not other.ok or other.crystal not in allowed or \
+                    if not other.ok:                 # ошибка в самой записи уже отклоняет пачку
+                        seen.add(ref)
+                        continue
+                    if other.crystal not in allowed or \
                             (other.payload.get("scope") or {}).get("visibility") == "private":
                         continue
                     if other.record_id is None:

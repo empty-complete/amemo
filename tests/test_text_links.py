@@ -169,6 +169,16 @@ def test_batch_link_in_the_stored_text_hash_exact_copy_and_undo(kb, store, docs)
     stored()
 
 
+def test_an_invalid_batch_item_needs_repair_without_a_second_refusal_for_its_links(kb):
+    gate = Proposal("atom", {"ref": "@gate", "kind": "artifact", "label": 17})
+    plan = Proposal("atom", {"kind": "note", "label": {"en": "Service"}, "summary_plain": {"en": "Inspect."},
+                             "body": {"en": "[[@gate|G-4]]"}, "about": ["@gate"], "basis": "assumed"})
+    report = Report()
+    level1.check(kb, [plan, gate], [], report, agent=BOT, outside=True)
+    assert any(i.code == "schema" and i.where.startswith("@gate") for i in report.violations())
+    assert all(i.code != "ref_unknown" for i in report.issues)
+
+
 def test_missing_batch_link_is_refused_only_to_a_program(kb, store, docs):
     payload = {"kind": "note", "label": {"en": "Service"}, "summary_plain": {"en": "Inspect the gate."},
                "body": {"en": "[[@gate|G-4]]"}, "basis": "assumed"}
