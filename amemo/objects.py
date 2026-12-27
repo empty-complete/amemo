@@ -1606,9 +1606,13 @@ def sheet(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | s
     if row[0] is None:
         raise ObjectError(f"obj:{object_id}: version {n} has no file", code="invalid")
     file = locate(conn, store, object_id, n)      # StoreError — не «не книга»: _BAD_FILE ловит и RuntimeError
+    source = None
     try:
-        wb = load_workbook(file, read_only=True, data_only=True)
+        source = open(file, "rb")                 # the open file: openpyxl refuses held bytes, their name has no .xlsx
+        wb = load_workbook(source, read_only=True, data_only=True)
     except (InvalidFileException, *extract._BAD_FILE) as e:
+        if source is not None:
+            source.close()
         raise ObjectError(f"obj:{object_id}: version {n} is not an xlsx workbook", code="invalid") from e
     try:
         wanted = _nfc(name).casefold()
@@ -1628,6 +1632,7 @@ def sheet(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | s
             raise ObjectError(f"obj:{object_id}: version {n} is not readable as xlsx", code="invalid") from e
     finally:
         wb.close()
+        source.close()
     # окно целиком, даже за краем данных: пустые ячейки — ""; каждая строка — свой список
     rows = [(r + [""] * width)[:width] for r in rows] + [[""] * width for _ in range(height - len(rows))]
     if default:                                     # обрезка по данным: пустой хвост строк и столбцов не отдаётся

@@ -428,9 +428,10 @@ def _upload_files(conn, store, writer: _Writer, jobs: list, library: str, result
                 at = _now()
                 places.note_zotero(conn, object_id, n, library, job["attachment"], at=at)
                 status = "stored"
-                # the row keeps the path Zotero names, so the file is found while Zotero is closed, too
+                # the row keeps the path Zotero names, so the file is found while Zotero is closed, too; no version:
+                # the first reading of this item still compares it with what was sent (read._card_and_version)
                 read._item_row(conn, library, job["key"], job["attachment"], job["atom"], (object_id, n),
-                               theirs.get("version"), md5, "imported_file", at)
+                               None, md5, "imported_file", at)
                 if held.file_of(digest) is not None and zfiles.reach(
                         conn, digest, among=[object_id], forbidden=(store.root,), base=writer.base) is not None:
                     held.release(conn, digest)                  # П9.24: the bytes held «Без места» have a place now

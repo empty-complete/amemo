@@ -14,6 +14,7 @@ const field: FormField = {
   type: "record",
 };
 const ONE = "atm:01a292a2-77b1-7888-8989-000000000009";
+const TWO = "atm:01a292a2-77b1-7888-8989-000000000010";
 
 function Host() {
   const [value, setValue] = useState<string[]>([]);
@@ -49,4 +50,23 @@ test("after a pick the empty list closes and the rest of the page stays readable
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   // nothing hides the page from a screen reader: the button after the field is still in the tree
   expect(screen.getByRole("button", { name: "После поля" })).toBeInTheDocument();
+});
+
+test("a pick closes the list, so Tab adds nothing from under the pointer", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("*/api/v1/suggest", () =>
+      HttpResponse.json([
+        { ref: ONE, target: "atom", kind_or_class: "hypothesis", label: "Клей держит" },
+        { ref: TWO, target: "atom", kind_or_class: "hypothesis", label: "Клей не держит" },
+      ]),
+    ),
+  );
+  await renderWithApp(<Host />);
+  await user.type(screen.getByRole("combobox", { name: "Проверяет" }), "Кле");
+  await user.click(await screen.findByRole("option", { name: "Клей держит" }));
+  expect(await screen.findByRole("button", { name: "Убрать Клей держит" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  await user.tab();
+  expect(screen.queryByRole("button", { name: "Убрать Клей не держит" })).toBeNull();
 });

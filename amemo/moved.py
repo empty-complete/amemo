@@ -356,7 +356,9 @@ def questions(conn: psycopg.Connection, object_id: uuid.UUID, old: int, n: int, 
         review.on_new_version(conn, object_id, n, agent=agent, at=at)
 
 
-def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> dict:
+def look_again(conn: psycopg.Connection, store: ObjectStore, *, agent: str, only: uuid.UUID | None = None) -> int:
+    """Live places whose file now holds other bytes: each becomes a new version (new_version). only — of one object:
+    an attachment of a note is opened before anybody pressed «Проверить файлы» (read-18 files-1). How many."""
     changed = 0
     rows = conn.execute(
         "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p JOIN "
@@ -365,7 +367,8 @@ def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> di
         # that version, and its next edit is a new version too (documents-pages-6)
         # an object of a cloud crystal never gets a version here: the server refuses it (object_conflict); the
         # changed file becomes an object of its own when it is cited or added (read-4 moved-select-3)
-        "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = p.object_id)").fetchall()
+        "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = p.object_id) "
+        "AND (%s::uuid IS NULL OR p.object_id = %s)", (only, only)).fetchall()
     for row in rows:
         place = places.Place(*row)
         if places.reach(place) is not None:
@@ -378,6 +381,11 @@ def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> di
                 changed += 1
         except (OSError, objects.ObjectError):
             continue
+    return changed
+
+
+def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> dict:
+    changed = look_again(conn, store, agent=agent)
     not_found = 0
     for object_id, n, _, _, _ in _not_found(conn, store):
         if relocate(conn, store, object_id, n, agent=agent) is None:

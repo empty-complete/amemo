@@ -1373,9 +1373,13 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n, *
     try:
         path = _copy(conn, store, oid, n, online=online)
     except CopyMissing:
+        if not now:
+            raise
+        from . import moved
+        moved.look_again(conn, store, agent="person:local", only=oid)
         last = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s AND digest IS NOT NULL",
-                            (oid,)).fetchone()[0] if now else None
-        if last is None or last == n:
+                            (oid,)).fetchone()[0]
+        if last == n:
             raise
         return object_content(conn, store, object_id, last, online=online)
     media = (media_type or "").partition(";")[0].strip().lower()

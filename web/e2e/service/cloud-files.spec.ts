@@ -49,6 +49,9 @@ async function documentPage(page: Page, name: string, extra: Record<string, unkn
   return page.getByRole("region", { name: "Файл", exact: true });
 }
 
+// the page reads the object again after a press; that answer may still be on its way when a test ends
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("the sender takes a file back after the line about copies", async ({ page }) => {
   const block = await documentPage(page, "cloud-sent", { mine: true, sender: null, may_take_back: true });
   let taken = 0;

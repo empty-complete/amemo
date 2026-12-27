@@ -1,8 +1,9 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import {
   ComboBox,
+  ComboBoxStateContext,
   Dialog,
   Heading,
   Input,
@@ -37,6 +38,19 @@ const ICON: Record<FormField["type"], IconName> = {
   tags: "tag",
   text: "dash",
 };
+
+/** A pick closes the list. Nothing stays selected in the field, so React Aria would keep the list open under the
+ *  pointer, and the next Tab would take the option the pointer happens to lie on. */
+function CloseOnPick({ picked }: { picked: number }) {
+  const state = useContext(ComboBoxStateContext);
+  const seen = useRef(picked);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only one more chip closes the list
+  useEffect(() => {
+    if (picked > seen.current) state?.close();
+    seen.current = picked;
+  }, [picked]);
+  return null;
+}
 
 /** Ссылки на объекты или записи: плашки с крестиком и поле с подсказками (React Aria ComboBox). */
 export function RefField({
@@ -131,6 +145,7 @@ export function RefField({
         }}
         className="refs__box"
       >
+        <CloseOnPick picked={value.length} />
         <Input
           ref={input}
           onKeyDown={(e) => {

@@ -480,12 +480,18 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
 
 def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | None, int | None, bool]:
     """Карточка элемента, версия, которую amemo видел в последний раз (строка элемента или вложения без родителя), и
-    True, когда строки ещё нет и карточку amemo сам отправил этим элементом."""
-    row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s "
-                       "AND atom_id IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
+    True, когда amemo этот элемент ещё не читал (строки нет, или её записала отправка — без версии) и карточку сам
+    отправил этим элементом."""
+    row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s AND atom_id "
+                       "IS NOT NULL AND version IS NOT NULL ORDER BY attachment_key LIMIT 1",
+                       (library, item_key)).fetchone()
     if row is None:
         atom = _sent_card(conn, library, item_key)
-        return atom, None, atom is not None
+        if atom is not None:
+            return atom, None, True
+        row = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND item_key = %s AND atom_id "
+                           "IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
+        return (records.follow(conn, row[0]) if row else None), None, False
     return records.follow(conn, row[0]), row[1], False
 
 
