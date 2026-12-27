@@ -405,6 +405,37 @@ test("«Объединить» over an open «Исходник» takes what is t
   await compared();
 });
 
+test("a place in dispute does not close the form of a card opened meanwhile", async () => {
+  const card = { kind: "document", label: { ru: "Отчёт" }, body: { ru: "Текст отчёта." } };
+  const seen = service({ sources: [], about: [] }, [card]);
+  let answer: () => void = () => {};
+  const asked = new Promise<void>((done) => {
+    answer = done;
+  });
+  server.use(
+    http.post("/api/v1/records/:ref/versions/draft/preview", async () => {
+      await asked;
+      return HttpResponse.json({ base: null, heads: { other: revisionId(2) }, places: [{ id: "label.ru" }] });
+    }),
+  );
+  const { user } = await openPage();
+  const form = () => screen.findByRole("region", { name: "Ссылка" });
+  await form();
+  await user.click(await pencil());
+  await user.clear(await title());
+  await user.type(await title(), TYPED);
+  seen.revisions.push({ ...card, label: { ru: "Отчёт об осмотре" } });
+  await user.click(await pencil());
+  await press(user, "Править", await form());
+  await user.clear(within(await form()).getByLabelText("Название"));
+  await user.type(within(await form()).getByLabelText("Название"), "Осмотр");
+  await act(async () => answer());
+  await line("Запись изменилась");
+  expect(within(await form()).getByLabelText("Название")).toHaveValue("Осмотр");
+  await press(user, "Отмена", await form());
+  await compared();
+});
+
 test("a copy and the talk take the typed text, as words that no revision holds yet", async () => {
   service({ crystal: { id: MAIN_CRYSTAL, name: "Основной" } });
   leave({ ...HELD, body: "Хомуты затянуты." });

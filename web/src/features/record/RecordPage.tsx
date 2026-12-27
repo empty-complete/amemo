@@ -669,7 +669,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     // the pencil was pressed meanwhile: it opens what there is to compare itself. Whoever left the page finds a line
     if (pressed.current !== mine) return null;
     setRejected({ draft: found.ask, issues: null });
-    setEditing(true);
+    if (!cardForm.current) setEditing(true); // else the line over the note says it
     return null;
   };
   useEffect(() => {
