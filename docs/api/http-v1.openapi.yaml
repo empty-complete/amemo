@@ -6429,7 +6429,7 @@ paths:
                 name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
                 everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
                 member: { type: [string, "null"], format: uuid, description: "The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent" }
-                keep: { type: string, enum: [full, brief], default: full, description: "«Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks" }
+                keep: { type: string, enum: [full, brief], default: full, description: "«Хранить целиком» (on: full, off: brief; net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks" }
       responses:
         "201":
           description: Connected

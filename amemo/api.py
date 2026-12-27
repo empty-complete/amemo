@@ -2204,9 +2204,10 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     изменится везде.», новое имя уходит и на другие серверы. Сервер ответил другим именем (приглашение устройства
     имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»).
 
-    keep — «Хранить: целиком · кратко» (net-9): brief keeps no copy (remote.sync = false, no first exchange); the
-    page of the crystal is read once and the key is presented, as part of this click. None — nobody chose (a link of
-    another computer, an accepted request): a crystal kept in brief here stays so, a new one is kept in full."""
+    keep — «Хранить целиком» (on: full, off: brief; net-9): brief keeps no copy (remote.sync = false, no first
+    exchange); the page of the crystal is read once and the key is presented, as part of this click. None — nobody
+    chose (a link of another computer, an accepted request): a crystal kept in brief here stays so, a new one is kept
+    in full."""
     from . import crystals, far, identity, remote, sync
 
     _person_crystals(agent, "connects a team crystal")
@@ -2318,7 +2319,7 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
 def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str, moved: bool = False) -> dict:
     from . import far, key_join, remote, sync
 
-    # «Перейти» and «Подключить» by key change the address or the token, not the choice «Хранить: кратко» (net-9): no
+    # «Перейти» and «Подключить» by key change the address or the token, not the choice «Хранить кратко» (net-9): no
     # copy starts by itself
     brief = conn.execute(f"SELECT 1 FROM remote r WHERE r.crystal = %s AND {far.BRIEF}",
                          (crystal,)).fetchone() is not None

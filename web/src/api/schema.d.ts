@@ -26076,7 +26076,7 @@ export interface operations {
                      */
                     member?: string | null;
                     /**
-                     * @description «Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
+                     * @description «Хранить целиком» (on: full, off: brief; net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
                      * @default full
                      * @enum {string}
                      */
