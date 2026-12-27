@@ -62,6 +62,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "catalyst_turn_job": (LOCAL, None), "catalyst_text_proposal": (LOCAL, None),
     "catalyst_job": (LOCAL, None), "catalyst_request": (LOCAL, None), "catalyst_step": (LOCAL, None),
     "catalyst_decision": (LOCAL, None), "catalyst_usage": (LOCAL, None), "catalyst_settings": (LOCAL, None),
+    # what Catalyst's work costs and what it has to say (0091): this computer only, never sent; the notices are part of
+    # the backup, the runs and the readings are not (backup.NO_DATA)
+    "model_run": (LOCAL, None), "limit_reading": (LOCAL, None), "catalyst_notice": (LOCAL, None),
     # доступ из облачных чатов (0044): вход OAuth своей службы — только это устройство
     "cloud_access": (LOCAL, None), "oauth_client": (LOCAL, None), "oauth_grant": (LOCAL, None),
     "oauth_request": (LOCAL, None), "oauth_token": (LOCAL, None),

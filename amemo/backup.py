@@ -106,10 +106,13 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # The copy itself stays in the dump with crystal.mirror (0059), origin and parents of its rows, and the local
 # version_pair and version_answer, and mirror_object (the objects of the copy with the server's ids, what
 # sync_object knew): restore adopts it again as a detached connection (remote.adopt).
+# model_run and limit_reading are numbers about this computer's programs (0091); catalyst_notice stays in the dump, or a
+# restore would ask again what the person already refused.
 NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attachment",
            "catalyst_team", "catalyst_team_commit", "catalyst_team_preview", "catalyst_role_state",
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
            "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
+           "model_run", "limit_reading",
            "run_credential", "keeper_account", "remote", "asked", "sync_known", "sync_outbox", "sync_object", "sync_parked",
            "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page", "cloud_file")      # токены и коды облачных чатов в копию не идут
 # One line for amemo backup create: the person's secret (<state>/keys) is not in a copy of the base.
