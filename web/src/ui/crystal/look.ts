@@ -3,9 +3,9 @@
 // ни цвета по состоянию. crystal.css рисует позы по data-state и берёт периоды из переменных --cr-*.
 import type { CrystalState } from "./state";
 
-/** Глаза: открыты, смотрят вверх, опущены (к тексту ответа), довольные дуги, широко, скошены друг к другу
- * («брови»), закрыты (короткие черты). */
-export type Eyes = "open" | "up" | "low" | "happy" | "wide" | "slant" | "closed";
+/** Глаза: открыты, опущены (к тексту ответа), довольные дуги, широко, скошены друг к другу («брови»), закрыты
+ * (короткие черты). */
+export type Eyes = "open" | "low" | "happy" | "wide" | "slant" | "closed";
 
 export type Look = {
   eyes: Eyes;
@@ -17,10 +17,10 @@ export type Look = {
   float: number;
   blink: number;
   glance: number;
-  /** Глаза ходят из стороны в сторону («думает»). */
-  scan: number;
-  /** Короткая черта света бежит по рёбрам («думает»). */
-  spark: number;
+  /** Кристалл поворачивается, глаза на месте («думает»): секунды на половину оборота. */
+  turn: number;
+  /** Поворот без движения, градусы: поза «думает» в неподвижном кадре. */
+  angle: number;
   nod: number;
   /** Глаза живые: лёгкое биение («отвечает»). */
   pulse: number;
@@ -35,8 +35,8 @@ const still: Look = {
   float: 0,
   blink: 0,
   glance: 0,
-  scan: 0,
-  spark: 0,
+  turn: 0,
+  angle: 0,
   nod: 0,
   pulse: 0,
   breathe: 0,
@@ -47,7 +47,8 @@ export const LOOKS: Record<CrystalState, Look> = {
   idle: { ...still, float: 4, blink: 6, glance: 13 },
   // наклон к полю ввода (оно ниже и левее), глаза растут с громкостью голоса
   listening: { ...still, tilt: -8, blink: 6 },
-  thinking: { ...still, eyes: "up", scan: 3.2, spark: 2.4, blink: 7 },
+  // поворачиваются грани, а не рисунок: вершина, низ и глаза стоят (решение владельца 27 декабря 2026)
+  thinking: { ...still, turn: 2.4, angle: 34, blink: 7 },
   // глаза опущены к тексту ответа; лёгкий кивок
   answering: { ...still, eyes: "low", nod: 1.2, pulse: 0.9, blink: 5 },
   // довольные глаза-дуги; один подскок (HOP_S) при входе

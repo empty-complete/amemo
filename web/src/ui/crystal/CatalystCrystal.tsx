@@ -1,6 +1,6 @@
 // Каталист — публичный компонент. Интерфейс: `state` (без него — из данных приложения), `size` в px, `level` —
 // громкость голоса 0…1 («слушает»: глаза растут), `decorative` — внутри подписанной кнопки. Рисунок владельца
-// контуром в цвете текста; движение только CSS (transform, opacity, stroke-dashoffset). Решение 22 декабря 2026 —
+// контуром в цвете текста; движение — CSS (transform, opacity) и поворот граней (turn.ts). Решение 22 декабря 2026 —
 // в начале docs/superpowers/specs/2026-12-14-amemo-catalyst-crystal-design.md.
 import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { CrystalGlyph } from "./CrystalGlyph";
 import { useCrystalMotion, useCrystalStill, useWindowVisible } from "./effects";
 import { blinkEase, floatUnits, HOP_S, LOOKS, strokes, tierOf } from "./look";
 import type { CrystalState } from "./state";
+import { HALF } from "./turn";
 import { useCatalystCrystalState } from "./useCatalystCrystalState";
 import "./crystal.css";
 
@@ -46,6 +47,10 @@ function CrystalView({
   const look = LOOKS[state];
   const tier = tierOf(size);
   const stroke = strokes(size);
+  // поворот — только «все» и живой кадр; иначе «думает» узнаётся по повёрнутой позе
+  const turn = motion === "all" && still == null ? look.turn : 0;
+  const drawn = still != null && look.turn ? (look.angle + (still * HALF) / look.turn) % HALF : look.angle;
+  const angle = turn ? 0 : drawn;
   const label = t("crystal.label", { state: t(`crystal.state.${state}`) });
   // без движения и глаза не меняются с голосом: постоянная громкость
   const voice = motion === "off" ? 0.5 : Math.max(0, Math.min(1, level));
@@ -61,8 +66,6 @@ function CrystalView({
     "--cr-blink": sec(look.blink),
     "--cr-blink-ease": blinkEase(look.blink),
     "--cr-glance": sec(look.glance),
-    "--cr-scan": sec(look.scan),
-    "--cr-spark": sec(look.spark),
     "--cr-nod": sec(look.nod),
     "--cr-pulse": sec(look.pulse),
     "--cr-breathe": sec(look.breathe),
@@ -79,11 +82,19 @@ function CrystalView({
       data-dim={look.dim || undefined}
       data-tier={tier}
       data-motion={motion}
+      data-turned={turn || angle ? "" : undefined}
       data-hidden={visible ? undefined : ""}
       data-still={still != null ? "" : undefined}
       style={style}
     >
-      <CrystalGlyph tier={tier} edges={stroke.edges} eyes={stroke.eyes} happy={look.eyes === "happy"} />
+      <CrystalGlyph
+        tier={tier}
+        edges={stroke.edges}
+        eyes={stroke.eyes}
+        happy={look.eyes === "happy"}
+        angle={angle}
+        turn={turn}
+      />
     </span>
   );
 }

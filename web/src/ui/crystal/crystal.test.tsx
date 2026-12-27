@@ -6,6 +6,7 @@ import { CrystalEnv } from "./effects";
 import { BLINK_S, blinkEase, HOP_S, LOOKS, strokes, tierOf } from "./look";
 import { crystalSignals } from "./signals";
 import { CRYSTAL_STATES, crystalState, DONE_MS, nextChangeIn, SLEEP_AFTER_MS } from "./state";
+import { HALF, turned } from "./turn";
 import { inputFromActivity } from "./useCatalystCrystalState";
 
 afterEach(() => {
@@ -21,7 +22,8 @@ describe("рисунок", () => {
     expect(svg).toHaveAttribute("stroke", "currentColor");
     expect(svg).toHaveAttribute("stroke-linecap", "round");
     expect(svg).toHaveAttribute("stroke-linejoin", "round");
-    expect(container.querySelector(".cr__edges")?.getAttribute("d")).toContain("M64 11 91 80 64 118 37 80 Z");
+    expect(container.querySelector(".cr__edges")).toHaveAttribute("d", OUTLINE);
+    expect(container.querySelector(".cr__inner")?.getAttribute("d")).toContain("M64 11 91 80 64 118 37 80 Z");
     expect(container.querySelector(".cr__eye--l")).toHaveAttribute("d", "M58 60 V66");
     expect(container.querySelector(".cr__eye--r")).toHaveAttribute("d", "M70 60 V66");
     // ни градиентов, ни заливок, ни свечения
@@ -48,9 +50,9 @@ describe("рисунок", () => {
     const [flat, full] = [...container.querySelectorAll<HTMLElement>(".cr")];
     expect(tierOf(20)).toBe("flat");
     expect(flat?.querySelector(".cr__edges")).toHaveAttribute("d", OUTLINE);
-    expect(flat?.querySelector(".cr__spark")).toBeNull();
+    expect(flat).not.toHaveAttribute("data-turned");
     expect(flat?.querySelectorAll(".cr__eye")).toHaveLength(2);
-    expect(full?.querySelector(".cr__edges")?.getAttribute("d")).not.toBe(OUTLINE);
+    expect(full).toHaveAttribute("data-tier", "full");
   });
 });
 
@@ -99,8 +101,7 @@ describe("состояния", () => {
       for (const period of [
         look.blink,
         look.glance,
-        look.scan,
-        look.spark,
+        look.turn,
         look.nod,
         look.pulse,
         look.breathe,
@@ -129,15 +130,16 @@ describe("состояния", () => {
     expect(img.style.getPropertyValue("--cr-blink-ease")).toBe(blinkEase(LOOKS.idle.blink));
   });
 
-  test("каждое из восьми состояний узнаётся и стоя: глазами, наклоном или яркостью", () => {
+  test("каждое из восьми состояний узнаётся и стоя: глазами, наклоном, поворотом или яркостью", () => {
     // только то, что нарисовано без движения
-    const poses = Object.values(LOOKS).map((l) => `${l.eyes}|${l.tilt}|${l.dim}`);
+    const poses = Object.values(LOOKS).map((l) => `${l.eyes}|${l.tilt}|${l.angle}|${l.dim}`);
     expect(new Set(poses).size).toBe(8);
     expect(LOOKS.sleeping.eyes).toBe("closed");
     expect(LOOKS.error.eyes).toBe("slant");
     expect(LOOKS.error.float).toBe(0);
     expect(LOOKS.attention.eyes).toBe("wide");
-    expect(LOOKS.thinking.eyes).toBe("up");
+    expect(LOOKS.thinking).toMatchObject({ eyes: "open", glance: 0 });
+    expect(LOOKS.thinking.angle).toBeGreaterThan(0);
     expect(LOOKS.answering.eyes).toBe("low");
     expect(LOOKS.done.eyes).toBe("happy");
     expect(LOOKS.listening.tilt).toBeLessThan(0);
@@ -146,6 +148,61 @@ describe("состояния", () => {
   test("«готово» — довольные глаза-дуги", () => {
     const { container } = render(<CatalystCrystal state="done" size={128} />);
     expect(container.querySelector(".cr__eye--l")?.getAttribute("d")).toMatch(/Q/);
+  });
+});
+
+describe("поворот", () => {
+  const points = (d: string) => d.match(/[\d.]+ [\d.]+/g) ?? [];
+
+  test("в покое и через половину оборота — рисунок владельца", () => {
+    expect(turned(0).outline).toBe(OUTLINE);
+    expect(turned(HALF)).toEqual(turned(0));
+    expect(new Set(points(turned(0).inner))).toEqual(
+      new Set(["64 11", "37 80", "64 118", "91 80", "21 77", "107 77"]),
+    );
+  });
+
+  test("поворачиваются грани: вершина, низ и глаза стоят", () => {
+    const { container } = render(
+      <CrystalEnv.Provider value={{ motion: "off" }}>
+        <CatalystCrystal state="thinking" size={128} />
+      </CrystalEnv.Provider>,
+    );
+    const outline = container.querySelector(".cr__edges")?.getAttribute("d") ?? "";
+    expect(outline).toBe(turned(LOOKS.thinking.angle).outline);
+    expect(outline).not.toBe(OUTLINE);
+    expect(points(outline)).toEqual(expect.arrayContaining(["64 11", "64 118"]));
+    expect(container.querySelector(".cr__eye--l")).toHaveAttribute("d", "M58 60 V66");
+  });
+
+  test("живой «думает» пишет кадры в линии, а перестав — возвращается в позу покоя", () => {
+    const frames: FrameRequestCallback[] = [];
+    const ask = vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => frames.push(f));
+    const drop = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => frames.splice(0));
+    const run = (now: number) => {
+      for (const f of frames.splice(0)) f(now);
+    };
+    try {
+      const view = (state: "thinking" | "idle") => (
+        <CrystalEnv.Provider value={{ motion: "all" }}>
+          <CatalystCrystal state={state} size={128} />
+        </CrystalEnv.Provider>
+      );
+      const { container, rerender } = render(view("thinking"));
+      const line = () => container.querySelector(".cr__edges")?.getAttribute("d");
+      run(1000);
+      run(1040);
+      run(1080);
+      expect(line()).not.toBe(OUTLINE);
+      rerender(view("idle"));
+      run(1100);
+      run(3000);
+      expect(line()).toBe(OUTLINE);
+      expect(frames).toHaveLength(0);
+    } finally {
+      ask.mockRestore();
+      drop.mockRestore();
+    }
   });
 });
 
