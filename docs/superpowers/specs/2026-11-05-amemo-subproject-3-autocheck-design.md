@@ -119,7 +119,7 @@ check.submit(conn, store, docs, proposals, links=(), *, agent, activity=None, re
 |---|---|---|---|
 | `schema` | 1 | violation | Тело не проходит Pydantic; `details.loc`, `details.msg` |
 | `unknown_code` | 1 | violation | Нет кода `kind`, `entity_class`, `rel` или типа селектора в загруженных пакетах |
-| `ref_unknown` | 1 | violation | Ссылка на запись, которой нет или которую нельзя прочитать, в том числе новая ссылка `[[atm:…]]` или `[[@имя|слова]]` в тексте программы |
+| `ref_unknown` | 1 | violation | Ссылка на запись, которой нет или которую нельзя прочитать, в том числе новая ссылка `[[atm:…]]` или `[[@имя\|слова]]` в тексте программы |
 | `template` | 1 | из правила | Не выполнено правило поля; `details`: шаблон, путь правила, вид правила |
 | `ucum` | 1 | из правила | Единица — не код UCUM |
 | `unit_required` | 1 | violation | Есть `amount` или границы, нет `unit` |
