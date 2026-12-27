@@ -9,6 +9,9 @@ function together(over: Partial<Together> = {}): Together {
   return {
     shared: null,
     showing: false,
+    body: null,
+    typed: { current: null },
+    settle: vi.fn(),
     tick: 0,
     question: null,
     waiting: false,
@@ -27,6 +30,8 @@ function together(over: Partial<Together> = {}): Together {
     ...over,
   };
 }
+
+const kept = { ref: "r", room: "R", key: "K", state: "", payload: {} };
 
 const room = (over: Partial<SharedText>) =>
   ({
@@ -97,9 +102,7 @@ describe("TogetherBar", () => {
   it("an unsaved shared text: «Продолжить», and «Удалить» asks first", async () => {
     const goOn = vi.fn();
     const drop = vi.fn();
-    await renderWithApp(
-      <TogetherBar together={together({ unsaved: { ref: "r", payload: {} }, goOn, drop })} />,
-    );
+    await renderWithApp(<TogetherBar together={together({ unsaved: kept, goOn, drop })} />);
     expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Удалить" }));
     expect(drop).not.toHaveBeenCalled();
@@ -112,7 +115,7 @@ describe("TogetherBar", () => {
   it("a refused «Продолжить»: the reason, and «Скопировать» gives the text of the draft (read-10 live-asks-keys-2)", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
-    const unsaved = { ref: "r", payload: { body: { ru: "строка", en: "line" } }, slot: "ru" };
+    const unsaved = { ...kept, payload: { body: { ru: "строка", en: "line" } }, slot: "ru" };
     await renderWithApp(<TogetherBar together={together({ unsaved, failed: "other_tab" })} />);
     expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
     expect(screen.getByText("Открыто в другой вкладке")).toBeTruthy();
@@ -136,6 +139,26 @@ describe("TogetherBar", () => {
     await renderWithApp(<TogetherBar together={together({ failed: "full" })} />);
     expect(await screen.findByText("Мест нет")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Вместе" })).toBeNull();
+  });
+
+  it("while the room opens: who said yes, or nothing, never an empty line", async () => {
+    const shared = room({ state: "joining", people: [] });
+    const { unmount } = await renderWithApp(<TogetherBar together={together({ shared, agreed: "Анна" })} />);
+    expect(await screen.findByText("Анна: да")).toBeTruthy();
+    unmount();
+    await renderWithApp(<TogetherBar together={together({ shared })} />);
+    expect(document.querySelector(".together")).toBeNull();
+  });
+
+  it("a text a shared one cannot take: why, and «Вместе» again after it is mended", async () => {
+    const { unmount } = await renderWithApp(
+      <TogetherBar together={together({ failed: "private", ask: vi.fn() })} />,
+    );
+    expect(await screen.findByText("Личное сюда нельзя")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Вместе" })).toBeTruthy();
+    unmount();
+    await renderWithApp(<TogetherBar together={together({ failed: "too_long" })} />);
+    expect(await screen.findByText("Текст слишком длинный")).toBeTruthy();
   });
 
   it("a refused «Вместе» keeps its button: asked again at once (read-10 live-asks-keys-1)", async () => {

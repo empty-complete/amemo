@@ -1,98 +1,78 @@
 // «Вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, and the
 // line of the shared text above the editor. The shared text itself is collab.ts, loaded only when a room opens.
 // Nothing of a person's text goes to the server before both said «Вместе».
+//
+// The ordinary editor stays until the room opened; then what was typed there goes into the shared text as this
+// person's own typing, and the shared editor takes its place in the same moment (show). From then on the text is kept
+// as one copy (kept.ts), and the ordinary draft holds the body it was opened with: neither ever goes in twice.
 import { Button } from "@heroui/react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { draftFile } from "../write/drafts";
-import type { SharedText } from "./collab";
+import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
+import { slotText } from "./fields";
+import { findKept, Keeper, type Kept } from "./kept";
 import { Left } from "./Left";
 import { liveStream, useLive } from "./stream";
 import "./i18n/load";
 
 /** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
 export const SHOWN = true;
-const RETRY = 5000; // ms: offline, the room is asked again this often
-const KEEP = 1000;
 const SAVED_FOR = 5000; // ms: «Записано: Борис, 14:32» stands this long
+const COMES_BACK = 6000; // ms: a save waits this long for a room that was lost
 /** The words of a «Вместе» that did not open. */
 const FAILED: Record<string, string> = {
   full: "live.full",
   offline: "live.offline",
   other_tab: "live.other_tab",
+  read_only: "live.read_only",
+  record_closed: "live.record_closed",
+  private: "live.private",
+  too_long: "live.too_long",
+  id: "live.link_by_name",
   failed: "live.not_together",
 };
-const REBUILD = 1000; // ms between building the editor again and joining the room made again // ms: the draft of this computer follows the text this often
-
-/** The draft of a shared text on this computer (GET/PUT/DELETE /api/v1/live/drafts/{ref}). */
-export interface SharedDraft {
-  ref: string;
-  crystal?: string | null;
-  room?: string | null;
-  key?: string | null;
-  base?: { id: string; n: number } | null;
-  payload: Record<string, unknown>;
-  slot?: string | null;
-  version?: number | null;
-  dirty?: boolean | null;
-  left?: unknown[] | null;
-  at?: string | null;
-}
-
-/** The live text of the ordinary editor that needs not go into the room again: the room took it, or showed it here
- * with nothing unsent (read-11 live-documents-0). In the browser, beside the ordinary draft, so a closed tab keeps it. */
-const SEEN = (record: string) => `amemo.live.seen:${record}`;
-const memory = new Map<string, string>(); // no storage in this browser: for the open page
-function loadSeen(record: string): string | null {
-  try {
-    return window.localStorage.getItem(SEEN(record));
-  } catch {
-    return memory.get(record) ?? null;
-  }
-}
-function keepSeen(record: string, text: string | null) {
-  try {
-    if (text === null) window.localStorage.removeItem(SEEN(record));
-    else window.localStorage.setItem(SEEN(record), text);
-  } catch {
-    try {
-      window.localStorage.removeItem(SEEN(record)); // full: an older value never stands for this one
-    } catch {
-      // no storage at all
-    }
-    if (text === null) memory.delete(record);
-    else memory.set(record, text);
-  }
-}
 
 type Question = { conn: string; name: string | null };
 type Base = { id: string; n: number };
 /** The revision the text in the editor began from, with its payload: asking, answering, the return after a break,
  * the kept draft and a save alone all count from it, never from a newer revision read meanwhile. */
 type From = Base & { payload?: Record<string, unknown> };
+/** The text and the cursor of the ordinary editor that is on the screen. */
+export type Typed = Landing & { text: string };
 
 export interface TogetherInput {
   crystal: string | undefined;
   record: string; // atm:… or a bare id, local
   base: From | null;
   slot: string;
-  /** The draft as it is now: the payload of base with the typed text — the first text of a room, or the text merged
-   * after a break. */
+  /** The ordinary draft as it is now: the payload of base with the typed text. */
   draft: () => Record<string, unknown>;
   enabled: boolean;
-  /** The text in the editor began from base. false (another saved meanwhile, the merge not taken yet): a room
-   * made from it would take every line of the newer revision as deleted, so «Вместе» waits for the merge. */
+  /** The text in the editor began from base. false (another saved meanwhile, the merge not taken yet): counted from
+   * base it would take every line of the newer revision as deleted, so «Вместе» waits for the merge. */
   fresh?: boolean;
+  /** The typed text is in the shared one now: the ordinary draft in the browser keeps this body instead. */
+  keepBody?: (body: string) => void;
+  /** The service keeps the copy of a shared text (the own amemo). false: the server page, in the browser alone. */
+  service?: boolean;
 }
 
 export interface Together {
   shared: SharedText | null;
   /** The shared text is on the screen: its room opened and holds what was typed in the ordinary editor. Until then
-   * the ordinary editor stays, and what is typed there goes into the room when it opens (read-11 live-documents-2). */
+   * the ordinary editor stays, and what is typed there goes in when the room opens (read-11 live-documents-2). */
   showing: boolean;
+  /** While the shared text is on the screen: the body the ordinary draft keeps. */
+  body: string | null;
+  /** The editor puts here how its text is read; null from it: no text on the screen now («Исходник»). */
+  typed: RefObject<(() => Typed | null) | null>;
+  /** The ordinary editor is on the screen (again): a shared text that waits for it may take its place. */
+  settle: () => void;
   /** Changes with every event of the room: the editor and the line read it. */
   tick: number;
   question: Question | null;
@@ -101,7 +81,7 @@ export interface Together {
   asked: string | null;
   /** «Анна: да»: the yes came, the shared text is opening or waits for the merge. */
   agreed: string | null;
-  /** Why «Вместе» did not open: full, offline, other_tab or failed. */
+  /** Why «Вместе» did not open (FAILED). */
   failed: string | null;
   apart: string | null;
   ask: (() => void) | null;
@@ -112,31 +92,30 @@ export interface Together {
   ) => Promise<"saved" | "same" | "moved" | "failed">;
   leave: () => void;
   refused: string | null;
-  /** A draft of a shared text left on this computer: «Есть незаписанный текст». */
-  unsaved: SharedDraft | null;
+  /** A shared text left on this computer: «Есть незаписанный текст». */
+  unsaved: Kept | null;
   goOn: () => void;
   drop: () => void;
 }
 
 const id = (record: string) => record.replace(/^(atm|ent):/, "");
 
-/** The live text of the ordinary draft (the editor's text in the browser). */
-function typed(i: TogetherInput): string {
-  const text = (i.draft().body as Record<string, unknown> | undefined)?.[i.slot];
-  return typeof text === "string" ? text : "";
-}
-
 /** Why «Вместе» did not open, in the words of the bar (spec «Сейчас», «Слова»). */
-export function failure(a: { status: number; code?: string }): string {
+export function failure(a: { status: number; code?: string } | null): string {
+  if (!a || a.status === 0 || a.code === "no_stream") return "offline";
   if (a.code === "open_elsewhere") return "other_tab";
   if (a.code === "live_full" || a.code === "room_full") return "full";
-  if (a.status === 0 || a.status >= 500) return "offline";
-  return "failed";
+  if (a.code === "forbidden") return "read_only";
+  if (a.code === "base_unknown" || a.code === "not_found" || a.code === "gone") return "record_closed";
+  if (a.code === "private_mark") return "private";
+  if (a.code === "too_large") return "too_long";
+  return a.status >= 500 ? "offline" : "failed";
 }
 
 export function useTogether(i: TogetherInput): Together {
   const { t } = useTranslation();
   const [shared, setShared] = useState<SharedText | null>(null);
+  const [onScreen, setOnScreen] = useState<{ text: SharedText; body: string } | null>(null);
   const [tick, setTick] = useState(0);
   const [question, setQuestion] = useState<Question | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -145,144 +124,131 @@ export function useTogether(i: TogetherInput): Together {
   const [asked, setAsked] = useState<string | null>(null);
   const [agreed, setAgreed] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [unsaved, setUnsaved] = useState<SharedDraft | null>(null);
-  const key = useRef<{ room: string; key: string } | null>(null);
+  const [unsaved, setUnsaved] = useState<Kept | null>(null);
   const input = useRef(i);
   input.current = i;
+  // the shared text of this editor, and the one that is on the screen: true at once, before React renders
   const current = useRef<SharedText | null>(null);
-  current.current = shared;
-  const version = useSyncExternalStore(liveStream.subscribe, liveStream.getVersion);
+  const shown = useRef<SharedText | null>(null);
+  const typed = useRef<(() => Typed | null) | null>(null);
   const liveNow = useLive(i.crystal);
   const you = liveNow?.you?.name ?? null;
   const youRef = useRef(you);
   youRef.current = you;
   const crystal = i.crystal;
   const record = id(i.record);
+  const service = i.service !== false;
   const can = !!crystal && i.enabled && liveStream.together(crystal);
   const fresh = i.fresh !== false;
-  // the shared text whose editor is on the screen (see showing)
-  const [onScreen, setOnScreen] = useState<SharedText | null>(null);
-  const shownRef = useRef<SharedText | null>(null);
-  // a share of the ordinary text is on its way for this shared text: its room.open waits for the answer
-  const giving = useRef<SharedText | null>(null);
+  const keeper = useMemo(() => new Keeper(record, service), [record, service]);
   // a second press of «Продолжить» before the bar is gone makes no second shared text
   const going = useRef(false);
-  // the room opened: the shared editor takes the place of the ordinary one only when the room holds what was typed
-  // there; text typed since it was last given goes in first by room.resume, merged, never put in place of the room's
-  const settle = useRef<(inst: SharedText) => void>(() => {});
-  settle.current = (inst) => {
-    if (current.current !== inst || shownRef.current === inst || giving.current === inst) return;
-    if (!inst.opened || inst.state !== "open" || inst.entering) return;
-    const now = typed(input.current);
-    const seen = loadSeen(record);
-    if (seen === null || seen === now) {
-      shownRef.current = inst;
-      setOnScreen(inst);
-      return;
-    }
-    giving.current = inst;
-    const payload = input.current.draft();
-    // in the room's slot; the other slots of the body stay as the editor opened them
-    const body = { ...((payload.body as Record<string, unknown> | undefined) ?? {}) };
-    const opened = (input.current.base?.payload?.body ?? {}) as Record<string, unknown>;
-    if (input.current.slot !== inst.slot) {
-      if (input.current.slot in opened) body[input.current.slot] = opened[input.current.slot];
-      else delete body[input.current.slot];
-    }
-    body[inst.slot] = now;
-    const share = {
-      // from the revision the ordinary editor began from: a line of a newer one it lacks is not taken as deleted
-      base: input.current.base?.id ?? inst.base?.id ?? "",
-      payload: { ...payload, body },
-      slot: inst.slot,
-      client: inst.doc.clientID,
-    };
-    void inst.o.post({ type: "room.resume", record, key: inst.o.key, share }).then((back) => {
-      giving.current = null;
-      if (back.ok) {
-        keepSeen(record, now);
-        if (typeof back.json?.room === "string") inst.o.room = back.json.room;
-        settle.current(inst);
-      } else if (back.status === 0 || back.status >= 500) {
-        // asked again with the room (join, then this again), as after any break; the text stays in the editor
-        inst.state = "offline";
-        setTick((n) => n + 1);
-      } else if (current.current === inst) {
-        // refused (a private mark, the length, the key): the room goes, the ordinary editor keeps the text
-        inst.leave();
-        setShared(null);
-        setFailed(failure(back));
-      }
+
+  /** Out of the shared text: the ordinary editor is on the screen again. */
+  const leave = useCallback(() => {
+    current.current?.leave();
+    current.current = null;
+    shown.current = null;
+    setShared(null);
+    setOnScreen(null);
+    setAgreed(null);
+  }, []);
+
+  /** A shared text left on this computer is offered: when the editor opens, and again after a «Продолжить» that did
+   * not open. */
+  const offer = useCallback(() => {
+    void findKept(record, service, input.current.base?.payload).then((kept) => {
+      if (current.current || !input.current.enabled || id(input.current.record) !== record) return;
+      going.current = false;
+      setUnsaved(kept);
     });
+  }, [record, service]);
+
+  const giveUp = (why: string) => {
+    leave();
+    setFailed(why);
+    offer();
   };
 
-  const make = useCallback(
-    async (room: string, roomKey: string) => {
-      const { SharedText } = await import("./collab");
-      const me = userOf(youRef.current, 0, t("live.someone"));
-      const inst: SharedText = new SharedText({
-        crystal: crystal ?? "",
-        record,
-        room,
-        key: roomKey,
-        me,
-        post: (body) => liveStream.room(crystal ?? "", body),
-        share: () => ({
-          base: input.current.base?.id ?? "",
-          payload: input.current.draft(),
+  /** The room is open: what was typed in the ordinary editor goes in as this person's typing, and the shared editor
+   * takes its place, all in one step, so that no letter falls between the two. */
+  const show = (inst: SharedText) => {
+    const now = input.current;
+    if (current.current !== inst || shown.current === inst || inst.state !== "open") return;
+    if (!now.enabled || now.fresh === false) return;
+    const opened = slotText(now.base?.payload, now.slot);
+    const text = slotText(now.draft(), now.slot);
+    // no editor on the screen yet: the ordinary draft is all there is
+    const here = typed.current ? typed.current() : { text, anchor: 0, head: 0, focused: false };
+    if (!here) return; // «Исходник» is open: once it closes
+    shown.current = inst;
+    // a room in another language of the body: this text is another field, and goes with the other ones at the save
+    const own = inst.slot === now.slot ? opened : here.text;
+    if (inst.slot === now.slot) {
+      const why = inst.carry(opened, here.text);
+      if (why) return giveUp(why);
+    }
+    inst.land(here.text, here);
+    // first the copy with these letters, then the ordinary draft without them
+    if (keeper.now(inst.kept())) now.keepBody?.(own);
+    setAgreed(null);
+    flushSync(() => setOnScreen({ text: inst, body: own }));
+  };
+
+  /** Every change of a shared text. */
+  const follow = useRef<(inst: SharedText) => void>(() => {});
+  follow.current = (inst) => {
+    if (current.current !== inst) return;
+    if (shown.current !== inst) {
+      // refused at the door, or the room never opened: the bar says why, the editor stays as it was
+      if (inst.state === "closed" || (inst.state === "offline" && !inst.opened))
+        return giveUp(failure(inst.refusal));
+      show(inst);
+    } else if (inst.mine) keeper.soon(() => (current.current === inst ? inst.kept() : null));
+    setTick((n) => n + 1);
+  };
+  const settle = useCallback(() => {
+    if (current.current) follow.current(current.current);
+  }, []);
+
+  const enterRoom = useCallback(
+    async (room: string, key: string, kept?: Kept) => {
+      setFailed(null); // an old refusal never comes back after this text is closed
+      setRefused(null);
+      let made: SharedText | null = null;
+      try {
+        const { SharedText } = await import("./collab");
+        if (current.current || !input.current.enabled) return;
+        const inst: SharedText = new SharedText({
+          crystal: crystal ?? "",
+          record,
+          room,
+          key,
+          me: userOf(youRef.current, 0, t("live.someone")),
           slot: input.current.slot,
-        }),
-        from: () => input.current.base?.payload,
-        onChange: () => {
-          // the room's id can change (room.open of a room made again): the draft and the save follow it
-          if (current.current === inst) key.current = { room: inst.o.room, key: inst.o.key };
-          // on the screen, all taken: the room holds this text, and the ordinary draft follows it
-          if (shownRef.current === inst && inst.state === "open" && !inst.dirty)
-            keepSeen(record, inst.text.toString());
-          settle.current(inst);
-          setTick((n) => n + 1);
-        },
-        onGiven: (text) => keepSeen(record, text),
-        onRefused: (code) => setRefused(code),
-        // the room was made again (a restart, a closed room): its new id, after a pause, so a refusal never loops
-        onRebuild: (again) => {
-          setTimeout(() => {
-            void make(again, roomKey).then((next) => {
-              setShared(next);
-              void next.enter("join");
-            });
-          }, REBUILD);
-        },
-      });
-      key.current = { room, key: roomKey };
-      current.current = inst; // a room.open that comes before the next render reaches it
-      return inst;
+          kept,
+          post: (body) => liveStream.room(crystal ?? "", body),
+          from: () => input.current.base?.payload,
+          onChange: () => follow.current(inst),
+          onRefused: (code) => setRefused(code === "private_mark" ? "private" : code),
+        });
+        made = inst;
+      } catch {
+        // the copy cannot be read, or this part of the app did not load
+        setAgreed(null);
+        setFailed("failed");
+        offer();
+        return;
+      }
+      current.current = made; // a room.open that comes before the next render reaches it
+      setShared(made);
+      void made.enter();
     },
-    [crystal, record, t],
+    [crystal, record, t, offer],
   );
 
   // a yes that came while the text was not fresh: entered once the merge is taken (read-6 live-moved-2)
   const later = useRef<{ room: string; key: string } | null>(null);
-  const enterRoom = useCallback(
-    (room: string, roomKey: string) =>
-      void make(room, roomKey).then(async (inst) => {
-        setShared(inst);
-        setFailed(null); // an old refusal never comes back after this text is closed
-        await inst.enter("resume");
-        setAgreed(null);
-        // refused at the door (another tab, no place, any other refusal but the end of access, which has its own
-        // line): the bar says why in a few words, the editor stays as it was
-        const why = inst.refusal ? failure(inst.refusal) : null;
-        const door =
-          why === "full" || why === "other_tab" || (inst.state === "closed" && inst.ended === "closed");
-        if (!inst.opened && why && door) {
-          setFailed(why);
-          inst.leave();
-          setShared(null);
-        }
-      }),
-    [make],
-  );
 
   // the events of shared texts for this record
   useEffect(() => {
@@ -294,128 +260,89 @@ export function useTogether(i: TogetherInput): Together {
         setQuestion({ conn: String(data.conn ?? ""), name: from?.name ?? null });
       } else if (event === "answer" && same) {
         setWaiting(false);
+        if (!input.current.enabled) return; // the editor is closed: there is no text to go in with
         const from = data.from as { name?: string | null } | undefined;
         if (data.yes === true && typeof data.room === "string" && typeof data.key === "string") {
           setAgreed(from?.name ?? t("live.someone"));
-          // a text begun on an older revision than its base would take every newer line as deleted: it waits
           if (input.current.fresh === false) later.current = { room: data.room, key: data.key };
-          else enterRoom(data.room, data.key);
+          else void enterRoom(data.room, data.key);
         } else setApart(from?.name ?? t("live.someone"));
-      } else if (current.current && (data.room === key.current?.room || same)) {
+      } else if (current.current && (same || data.room === current.current.o.room)) {
         current.current.receive(event, data);
       }
     });
   }, [crystal, record, enterRoom, t]);
 
+  // the merge is taken: the text on the screen may go into a shared one. Not from inside React's own step (flushSync)
   useEffect(() => {
-    const wait = later.current;
-    if (!fresh || !wait || shared) return;
-    later.current = null;
-    enterRoom(wait.room, wait.key);
-  }, [fresh, shared, enterRoom]);
-
-  // back after a break: the stream is open again, or every few seconds while offline
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick (a failed try) and version (the stream) ask again
-  useEffect(() => {
-    const inst = shared;
-    if (inst?.state !== "offline" || !crystal) return;
-    const timer = setTimeout(
-      () => void inst.enter(inst.retryMode()),
-      liveStream.get(crystal)?.open ? 1000 : RETRY,
-    );
-    return () => clearTimeout(timer);
-  }, [shared, tick, version, crystal]);
-
-  // leaving the page: the room is told; the text stays in the draft of this computer
-  useEffect(() => () => current.current?.leave(), []);
-
-  // the draft of this computer: a closed tab, a lost connection or a restart do not lose a letter
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is every change of the shared text
-  useEffect(() => {
-    const inst = shared;
-    if (!inst || !key.current?.room || !inst.keepable()) return;
+    if (!fresh) return;
     const timer = setTimeout(() => {
-      // saved and left meanwhile: the text is written, nothing is kept again (read-6 live-moved-3)
-      if (current.current !== inst || inst.state === "closed") return;
-      // the room's base and text (read-8 live-witness-1); from an older server, the editor's start and its draft
-      const room = inst.roomShare();
-      const start = input.current.base ? { id: input.current.base.id, n: input.current.base.n } : null;
-      const body: SharedDraft = {
-        ref: record,
-        crystal: crystal ?? null,
-        room: key.current?.room ?? null,
-        key: key.current?.key ?? null,
-        base: room && inst.base ? { id: room.base, n: inst.base.n } : start,
-        payload: room?.payload ?? inst.payload({ payload: input.current.draft() }),
-        slot: inst.slot,
-        version: inst.version,
-        dirty: inst.dirty,
-        left: inst.left,
-        at: new Date().toISOString(),
-      };
-      // a refused keeping (no service, a private mark): the text is still in the editor and in the browser
-      void api
-        .PUT("/live/drafts/{ref}", { params: { path: { ref: record } }, body: body as never })
-        .catch(() => undefined);
-    }, KEEP);
+      const wait = later.current;
+      later.current = null;
+      if (wait) void enterRoom(wait.room, wait.key);
+      else settle();
+    }, 0);
     return () => clearTimeout(timer);
-  }, [shared, tick, record, crystal]);
+  }, [fresh, enterRoom, settle]);
 
-  // a draft left here before: offered once the editor opens
+  // the stream opened anew: with the old one the server took this editor out of its room
+  const hellos = liveNow?.hellos ?? 0;
+  const heard = useRef(hellos);
   useEffect(() => {
-    if (!i.enabled || shared) return;
-    let gone = false;
-    void api
-      .GET("/live/drafts/{ref}", { params: { path: { ref: record } } })
-      .then(({ data }) => {
-        if (gone || !data || typeof data !== "object") return;
-        // the text of the ordinary editor now is in the room or the draft, unless known otherwise: taken once, never
-        // again after a refused «Продолжить», so what is typed after it still goes in (read-11 live-documents-0)
-        if (loadSeen(record) === null) keepSeen(record, typed(input.current));
-        going.current = false;
-        setUnsaved(data as unknown as SharedDraft);
-      })
-      .catch(() => undefined); // 404: no unsaved shared text here
+    if (heard.current === hellos) return;
+    heard.current = hellos;
+    current.current?.broken();
+  }, [hellos]);
+
+  /** The last letters are kept, then the room is told. */
+  const close = useCallback(() => {
+    const inst = current.current;
+    if (!inst) return;
+    if (shown.current === inst) keeper.hurry(() => inst.kept());
+    leave();
+  }, [keeper, leave]);
+
+  // the editor opened: a text left here is offered. It closed, or the page goes away: out of the room, nothing lost
+  useEffect(() => {
+    if (!i.enabled) return;
+    offer();
     return () => {
-      gone = true;
+      later.current = null;
+      setUnsaved(null);
+      setWaiting(false);
+      setAgreed(null);
+      setApart(null);
+      setFailed(null);
+      close();
     };
-  }, [i.enabled, record, shared]);
+  }, [i.enabled, offer, close]);
+
+  useEffect(() => {
+    const keep = () => {
+      const inst = current.current;
+      if (inst && shown.current === inst) keeper.hurry(() => inst.kept());
+    };
+    const hidden = () => document.hidden && keep();
+    window.addEventListener("pagehide", keep);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [keeper]);
 
   const goOn = () => {
-    const d = unsaved;
-    if (going.current) return;
-    setUnsaved(null);
-    setFailed(null);
-    if (!d?.room || !d.key) return;
+    if (!unsaved || going.current || current.current) return;
     going.current = true;
-    const saved = { payload: d.payload, slot: d.slot ?? input.current.slot };
-    void make(d.room, d.key).then(async (inst) => {
-      // the text of the draft is merged on the server, never put in place of the room's; it is the kept draft, not
-      // the ordinary text, so what was typed in the ordinary editor goes in when the room opened (settle)
-      inst.o.share = () => ({ base: d.base?.id ?? input.current.base?.id ?? "", ...saved });
-      inst.o.onGiven = undefined;
-      // the ordinary editor stays on the screen until the room opened (showing): its letters are never lost
-      setShared(inst);
-      // a draft with nothing unsent is an older copy of the room's own text: a live room is joined, so it is never
-      // merged in again (read-10 live-asks-keys-0); no room, and the join falls back to room.resume with the draft
-      await inst.enter(d.dirty === false ? "join" : "resume");
-      // refused (another tab, another key, no connection, an older server): the ordinary editor comes back and the
-      // draft is offered again with the reason, never an empty shared text (read-10 live-asks-keys-2)
-      if (!inst.opened && inst.refusal && (inst.state === "closed" || inst.state === "offline")) {
-        setFailed(failure(inst.refusal));
-        inst.leave();
-        setShared(null);
-        going.current = false;
-        setUnsaved(d); // its file is untouched: a document the room never opened is not kept
-      }
-    });
+    setUnsaved(null);
+    void enterRoom(unsaved.room, unsaved.key, unsaved);
   };
 
   const drop = () => {
+    const origin = unsaved?.origin ?? null;
     setUnsaved(null);
-    keepSeen(record, null);
-    setFailed(null); // the reason of a refused «Продолжить» goes with its draft
-    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
+    setFailed(null); // the reason of a refused «Продолжить» goes with its text
+    void keeper.drop(origin);
   };
 
   const ask =
@@ -442,43 +369,16 @@ export function useTogether(i: TogetherInput): Together {
       void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: false });
       return;
     }
-    const open = current.current;
-    if (open && open.state !== "closed") {
-      // already in the room: a yes only lets the third one in; this text stays, whatever the answer (another
-      // member may have let her in first: 409 no_question changes nothing here)
-      void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: true });
-      return;
-    }
-    if (!input.current.fresh && input.current.fresh !== undefined) return; // after the merge only
-    // the first yes makes the room from this draft: the server opens it to this stream (room.open)
-    void make("", "").then(async (inst) => {
-      setShared(inst);
-      setFailed(null);
-      const text = typed(input.current);
-      giving.current = inst; // its room.open comes before this answer: the room is shown once it is here
-      const a = await liveStream.room(crystal, {
-        type: "answer",
-        record,
-        to: q.conn,
-        yes: true,
-        share: {
-          base: input.current.base?.id ?? "",
-          payload: input.current.draft(),
-          slot: input.current.slot,
-          client: inst.doc.clientID,
-        },
-      });
-      if (giving.current === inst) giving.current = null;
-      if (a.ok && a.json && typeof a.json.room === "string" && typeof a.json.key === "string") {
-        key.current = { room: a.json.room, key: a.json.key };
-        Object.assign(inst.o, { room: a.json.room, key: a.json.key });
-        keepSeen(record, text);
-        settle.current(inst);
-      } else {
-        inst.leave();
-        setShared(null);
-        setFailed(failure(a));
-      }
+    // already in the room: a yes only lets the third one in; this text stays, whatever the answer (another member
+    // may have let her in first: 409 no_question changes nothing here)
+    const inside = !!current.current;
+    if (!inside && input.current.fresh === false) return; // after the merge only
+    const slot = input.current.slot;
+    void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: true, slot }).then((a) => {
+      if (inside) return;
+      const { room, key } = a.json ?? {};
+      if (a.ok && typeof room === "string" && typeof key === "string") void enterRoom(room, key);
+      else setFailed(failure(a));
     });
   };
 
@@ -488,14 +388,20 @@ export function useTogether(i: TogetherInput): Together {
     links: { src: string; dst: string; rel: string }[] = [],
   ) => {
     const inst = current.current;
-    const room = key.current?.room;
-    if (!inst || !room) return "failed" as const;
+    if (!inst) return "failed" as const;
     // the editor wrote the live text into the slot of its own language: the text goes only as the room's slot, and
-    // the body otherwise stays as the editor opened it (read-8 live-witness-0)
+    // the body otherwise stays as the editor opened it (read-8 live-witness-0), with what was typed in the language
+    // of this screen before the shared text opened
     const opened = input.current.base?.payload;
     const own = { ...payload };
-    if (opened && opened.body !== undefined) own.body = opened.body;
-    else if (opened) delete own.body;
+    if (opened) {
+      const body = { ...((opened.body as Record<string, unknown> | undefined) ?? {}) };
+      const slot = input.current.slot;
+      if (onScreen?.text === inst && inst.slot !== slot && onScreen.body !== slotText(opened, slot))
+        body[slot] = onScreen.body;
+      if (Object.keys(body).length) own.body = body;
+      else delete own.body;
+    }
     // the client throws on every refusal (ApiError): caught here, so the editor never stays busy
     const submit = (proposal: Record<string, unknown>) =>
       api
@@ -512,13 +418,18 @@ export function useTogether(i: TogetherInput): Together {
       const no = refusal(sent);
       if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
       // saved: this editor leaves the room first, so no later event keeps the written text again as unsaved
-      // (read-6 live-moved-3); then the draft of this computer goes (the service applies the same rule)
+      // (read-6 live-moved-3); then the copy of this computer goes (the service applies the same rule)
       leave();
-      keepSeen(record, null);
-      void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
+      void keeper.drop(inst.origin);
       return (sent as { data?: { same?: string } }).data?.same === "main"
         ? ("same" as const)
         : ("saved" as const);
+    };
+    // a room lost meanwhile (a restart, a new stream) opens again by itself: the same step once more then
+    const frozen = async () => {
+      let a = await inst.freeze();
+      if (!a.ok && (await inst.opens(COMES_BACK))) a = await inst.freeze();
+      return a.ok && typeof a.json?.version === "number" ? a.json.version : null;
     };
     // a plain edit from the room's base, without a signature (room): a field the room never takes, or the text
     // moved under the save twice. Its payload is the room's with only this person's changes over it, so it holds
@@ -528,9 +439,8 @@ export function useTogether(i: TogetherInput): Together {
     const alone = async () => {
       let version: number | null = null;
       if (liveStream.get(crystal ?? "")?.features?.includes("together_alone")) {
-        const frozen = await inst.freeze();
-        if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
-        version = frozen.json.version;
+        version = await frozen();
+        if (version === null) return "failed" as const;
       }
       return done(
         await submit({
@@ -538,43 +448,43 @@ export function useTogether(i: TogetherInput): Together {
           record_id: record,
           payload: inst.alonePayload(own),
           ...(inst.baseN ? { base_revision: inst.baseN } : {}),
-          room,
+          room: inst.o.room,
           ...(version !== null ? { room_version: version } : {}),
         }),
       );
     };
     // the title, tags and properties changed here go into the room first: the frozen version holds them
-    const fields = await inst.putFields(own);
+    let fields = await inst.putFields(own);
+    if (fields === "lost" && (await inst.opens(COMES_BACK))) fields = await inst.putFields(own);
+    if (fields === "lost") return "failed" as const;
     if (fields === "moved") return "moved" as const;
     if (fields === "plain") return alone();
     for (let tries = 0; tries < 2; tries++) {
-      const frozen = await inst.freeze();
-      if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
+      const version = await frozen();
+      if (version === null) return "failed" as const;
       const sent = await submit({
         target: "atom",
         record_id: record,
         payload: inst.roomPayload(), // the room's fields and text: what the other one changed stays
-        together: { room, version: frozen.json.version },
+        together: { room: inst.o.room, version },
       });
       const no = refusal(sent);
-      if (!(no?.status === 409 && no.code === "room_text")) return done(sent);
+      // the text moved after the freeze, or the room was made again: frozen again
+      if (!(no?.status === 409 && (no.code === "room_text" || no.code === "room_moved"))) return done(sent);
     }
     return alone();
   };
 
-  const leave = () => {
-    current.current?.leave();
-    setShared(null);
-    key.current = null;
-  };
-
-  // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
-  const shown = question && (fresh || (shared && shared.state !== "closed")) ? question : null;
+  const showing = !!shared && onScreen?.text === shared;
   return {
     shared,
-    showing: !!shared && onScreen === shared,
+    showing,
+    body: showing ? (onScreen?.body ?? null) : null,
+    typed,
+    settle,
     tick,
-    question: shown,
+    // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
+    question: question && (fresh || showing) ? question : null,
     waiting,
     asked,
     agreed,
@@ -592,7 +502,7 @@ export function useTogether(i: TogetherInput): Together {
 }
 
 /** The live text of a kept draft: its slot of the body, or the only text it holds. */
-function draftText(d: SharedDraft): string {
+function draftText(d: Kept): string {
   const body = (d.payload.body ?? {}) as Record<string, unknown>;
   const text = d.slot ? body[d.slot] : Object.values(body).find((v) => typeof v === "string");
   return typeof text === "string" ? text : "";
@@ -671,6 +581,7 @@ export function TogetherBar({ together }: { together: Together }) {
             ? t("live.agreed", { name: agreed })
             : others.map((p) => p.name || t("live.someone")).join(", ");
     const saved = shared.saved && Date.now() - shared.saved.at < SAVED_FOR ? shared.saved : null;
+    if (!line && !refused && !saved && !shared.variants && !shared.left.length) return null;
     return (
       <div className="recsync together" aria-live="polite">
         <span>{line}</span>

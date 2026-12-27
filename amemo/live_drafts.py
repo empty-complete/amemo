@@ -1,8 +1,14 @@
 """The unsaved shared text on this computer (spec 2026-12-24-amemo-live-editing-design, «Черновик и разрывы»).
 
-One file per record: <state>/live/<record>.json, mode 0600, {crystal, room, key, base {id, n}, payload, slot, version,
-dirty, left, at}. It is in no database, search, backup, selection or log. While it lies there, any edit of this
-record from this computer goes out without a signature (the text was written with others).
+One file per record: <state>/live/<record>.json, mode 0600, {crystal, room, key, origin, base {id, n}, payload, state,
+synced, slot, version, dirty, left, at}. state is the whole Yjs document (base64): with it the text goes back into the
+room exactly, each letter once; payload is the same text to read, to copy and for the rule below. synced is the text
+the server is known to have, given only when something here is unsent. It is in no database, search, backup, selection
+or log. While it lies there, any edit of this record from this computer goes out without a signature (the text was
+written with others).
+
+A new copy of the same lineage (origin) is joined with the kept one, never put in its place. A copy of another lineage
+does not replace unsent text (409 other_text).
 
 A draft is deleted by one rule, the same as the app's:
 1. the record has a revision with together.room equal to the draft's room and together.version not below the draft's
@@ -18,9 +24,11 @@ import os
 import uuid
 from pathlib import Path
 
-from . import private
+import pycrdt
 
-MAX = 1 << 20                                   # bytes of one draft file
+from . import limits, live_room, private
+
+MAX = 3 << 20                                   # bytes of one draft file
 
 
 class DraftError(Exception):
@@ -44,35 +52,76 @@ def path(state: Path, ref) -> Path:
     return folder(state) / f"{_id(ref)}.json"
 
 
+KEYS = ("crystal", "room", "key", "origin", "base", "payload", "state", "synced", "slot", "version", "dirty", "left",
+        "at")
+
+
 def save(state: Path, ref, body) -> dict:
     if not isinstance(body, dict) or not isinstance(body.get("payload"), dict):
         raise DraftError(400, "bad_request", "payload: the body of the draft is required")
-    if private.marked_fields(body["payload"]):
+    try:
+        doc = live_room.unb64(body.get("state"), "state", limits.LIVE_DOC)
+        text = live_room.text_of(doc)
+    except live_room.Refused as e:
+        raise DraftError(e.status, "bad_request" if e.status == 400 else e.code, str(e)) from None
+    except Exception:                             # noqa: BLE001 — whatever the library says: not a document
+        raise DraftError(400, "bad_request", "state: not a Yjs document") from None
+    if private.marked_fields(body["payload"]) or private.marked(text):
         raise DraftError(422, "private_mark", "a private mark cannot go into a shared text")
-    keep = {k: body.get(k) for k in ("crystal", "room", "key", "base", "payload", "slot", "version", "dirty",
-                                     "left", "at")}
+    keep = {k: body.get(k) for k in KEYS}
+    old = load(state, ref)
+    if old is not None:
+        if old.get("origin") == keep["origin"]:
+            _join(keep, old, doc, text)
+        elif old.get("dirty"):
+            raise DraftError(409, "other_text", "another unsaved text of this record is kept here")
     keep["ref"] = f"atm:{_id(ref)}"
-    text = json.dumps(keep, ensure_ascii=False, separators=(",", ":"))
-    if len(text.encode("utf-8")) > MAX:
+    out = json.dumps(keep, ensure_ascii=False, separators=(",", ":"))
+    if len(out.encode("utf-8")) > MAX:
         raise DraftError(413, "too_large", f"a draft of at most {MAX} bytes")
     target = path(state, ref)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = target.with_suffix(".tmp")
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
+        f.write(out)
     os.replace(temp, target)
     return keep
 
 
-def load(state: Path, ref) -> dict | None:
+def _join(keep: dict, old: dict, doc: bytes, text: str) -> None:
+    """The kept document may hold letters the new one lacks (a second tab, a page closed before the server had them):
+    they stay, and the draft stays unsent."""
     try:
-        return json.loads(path(state, ref).read_text("utf-8"))
+        both = pycrdt.merge_updates(live_room.unb64(old["state"], "state", limits.LIVE_DOC), doc)
+        joined = live_room.text_of(both)
+    except Exception:                             # noqa: BLE001 — a kept file that cannot be read holds nothing
+        return
+    if joined == text:
+        return
+    slot = keep.get("slot") or old.get("slot") or "ru"
+    payload = keep["payload"]
+    body = payload.get("body") if isinstance(payload.get("body"), dict) else {}
+    keep.update(state=live_room.b64(both), payload={**payload, "body": {**body, slot: joined}})
+    if old.get("dirty"):
+        keep["dirty"] = True
+        if not isinstance(keep.get("synced"), str):
+            keep["synced"] = text
+
+
+def load(state: Path, ref) -> dict | None:
+    """The kept draft; None without one, and for a file without its document (nothing can come back from it)."""
+    try:
+        draft = json.loads(path(state, ref).read_text("utf-8"))
     except (OSError, ValueError):
         return None
+    return draft if isinstance(draft, dict) and isinstance(draft.get("state"), str) else None
 
 
-def delete(state: Path, ref) -> bool:
+def delete(state: Path, ref, origin: str | None = None) -> bool:
+    """origin — only the draft of that lineage: a text that was just saved never takes another one with it."""
+    if origin is not None and (load(state, ref) or {}).get("origin", origin) != origin:
+        return False
     try:
         path(state, ref).unlink()
         return True
@@ -121,6 +170,8 @@ def listing(conn, state: Path) -> list[dict]:
         try:
             draft = json.loads(file.read_text("utf-8"))
         except (OSError, ValueError):
+            continue
+        if not isinstance(draft, dict) or not isinstance(draft.get("state"), str):
             continue
         if done(conn, draft):
             file.unlink(missing_ok=True)

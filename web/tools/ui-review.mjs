@@ -769,8 +769,8 @@ async function tagMocks(page, tags) {
 }
 
 /** A cloud record in the editor with a shared text open (scenes 113-115): the stream brings Борис's question,
- * «Вместе» answers it, and the next connection of the stream opens the room with his name; left: fields of a
- * revision that could not join; revoked: the next letter is refused with 401. */
+ * «Вместе» answers it, the editor asks to enter, and the next connection of the stream opens the room with his name;
+ * left: fields of a revision that could not join; revoked: the next letter is refused with 401. */
 async function sharedRoom(page, { left = [], revoked = false } = {}) {
   const Y = await import("yjs");
   const ref = await find("Проверить крепление мачты");
@@ -785,7 +785,8 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
     { uid: "u-me", name: "Я", n: 1, color: 0 },
     { uid: "u-boris", name: "Борис Петров", n: 2, color: 3 },
   ];
-  let answered = false;
+  let asked = false;
+  let entered = false;
   let opened = false;
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/live"),
@@ -793,45 +794,36 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
       const request = route.request();
       if (request.method() !== "GET") {
         const body = request.postDataJSON() ?? {};
-        if (body.type === "answer") {
-          answered = true;
+        if (body.type === "answer")
           return route.fulfill({ status: 200, json: { room: "room-1", key: "key-1" } });
+        if (body.type === "room.join" || body.type === "room.resume") {
+          entered = true;
+          return route.fulfill({ status: 200, json: { room: "room-1" } });
         }
         if (body.type === "room.change" && revoked)
           return route.fulfill({ status: 401, json: { title: "revoked", status: 401, code: "revoked" } });
         return route.fulfill({ status: 204 });
       }
       if (opened) return route.abort(); // the room is open: the stream waits, the client tries again later
+      // the question came: this connection waits for the entry, as the one open stream of a real server does
+      for (let i = 0; asked && !entered && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
       const crystals = new URL(request.url()).searchParams.getAll("crystal");
       const events = [["tab", { tab: "t1" }]];
       for (const crystal of crystals) {
-        events.push([
-          "hello",
-          {
-            crystal,
-            live: true,
-            open: true,
-            features: ["together"],
-            you: { uid: "u-me", name: "Я" },
-            editing: [],
-          },
-        ]);
-        if (!answered)
-          events.push([
-            "ask",
-            { crystal, record, conn: "c-boris", from: { uid: "u-boris", name: "Борис Петров" } },
-          ]);
-        else {
-          opened = true;
+        // no second hello with the room: a new one says that the server took the editor out of it
+        if (entered)
           events.push([
             "room.open",
             {
               crystal,
               record,
               room: "room-1",
+              origin: "origin-1",
+              slot: "ru",
               update,
               version: 1,
               base: 1,
+              base_id: "revision-1",
               people,
               you: 1,
               held: {},
@@ -839,10 +831,28 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
               fields: {},
             },
           ]);
-        }
+        else
+          events.push(
+            [
+              "hello",
+              {
+                crystal,
+                live: true,
+                open: true,
+                features: ["together"],
+                you: { uid: "u-me", name: "Я" },
+                editing: [],
+              },
+            ],
+            ["ask", { crystal, record, conn: "c-boris", from: { uid: "u-boris", name: "Борис Петров" } }],
+          );
       }
+      const opens = entered;
       const text = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
-      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: text });
+      const headers = { "Content-Type": "text/event-stream" };
+      await route.fulfill({ status: 200, headers, body: text }).catch(() => {});
+      asked = true;
+      opened = opens;
     },
   );
   // the draft of the shared text stays out of the real service: the next scene would be offered it, and the list of

@@ -1,7 +1,7 @@
 """One text for two people through breaks (net-16), with requests as the app of the shared editor makes them: a break
-of 10 s catches up without losing a letter; a break longer than the room lives brings the text back alone, whole;
-a role taken away while typing ends the text for that person and the room goes on. The Yjs edits are made by
-tests/cloud/yhelp.py with pycrdt of the member's venv, as in s23.
+of 10 s catches up without losing a letter; a break longer than the room lives brings the text back whole, and the
+second one who comes back doubles no letter of it; a role taken away while typing ends the text for that person and
+the room goes on. The Yjs edits are made by tests/cloud/yhelp.py with pycrdt of the member's venv, as in s23.
 
 The long break needs the short times of the stand (AMEMO_LIVE_TIMES with room=…); without them that step is skipped
 and the report says so.
@@ -24,6 +24,14 @@ def _times() -> dict[str, float]:
     return out
 
 
+def _back(stream, record: str, base: str, key: str, opened: dict, state: str, client: int):
+    """room.resume with the whole document, as the app comes back into a room it had open (opened: its room.open)."""
+    return stream.post({"type": "room.resume", "record": record, "key": key, "origin": opened["origin"],
+                        "client": client, "share": {"state": state, "base": base, "fields": opened["fields"],
+                                                    "slot": opened["slot"], "room": opened["room"],
+                                                    "version": opened["version"]}})
+
+
 def run(world):
     team = world.team("Анна", "Борис")
     anna, boris = team.members
@@ -40,36 +48,35 @@ def run(world):
         b.post({"type": "editing", "record": record, "on": True})
         b.post({"type": "ask", "record": record})
         wait("Anna is asked", lambda: a.last("ask"), timeout=5, every=0.1)
-        share = {"base": base, "payload": {"kind": "note", **SHORT, "label": {"ru": "Через разрывы"},
-                                           "body": {"ru": "Начало."}}, "slot": "ru", "client": 31}
-        room = a.post({"type": "answer", "record": record, "to": b.conn, "yes": True, "share": share})
-        b.post({"type": "room.join", "room": room["room"], "key": room["key"], "client": 32})
-        wait("the room opens for Boris", lambda: b.last("room.open"), timeout=5, every=0.1)
+        room = a.post({"type": "answer", "record": record, "to": b.conn, "yes": True, "slot": "ru"})
+        for stream, client in ((a, 31), (b, 32)):
+            stream.post({"type": "room.join", "room": room["room"], "key": room["key"], "client": client})
+        wait("the room opens for both", lambda: a.last("room.open") and b.last("room.open"), timeout=5, every=0.1)
+        opened = b.last("room.open")
     with step("Boris loses the connection for 10 s and types meanwhile; he catches up, nothing is lost"):
-        start = b.last("room.open")["update"]
         b.response.close()
         anna_edit = _edit(anna, a.last("room.open")["update"], 31, len("Начало."), " Анна без Бориса.")
         a.post({"type": "room.change", "room": room["room"], "update": anna_edit["update"]})
-        offline = _edit(boris, start, 32, 0, "Борис офлайн. ")
+        offline = _edit(boris, opened["update"], 32, 0, "Борис офлайн. ")
         time.sleep(10)
         b = Stream(tokens[boris.key])
         b.post({"type": "editing", "record": record, "on": True})
-        b.post({"type": "room.join", "room": room["room"], "key": room["key"], "client": 32})
+        _back(b, record, base, room["key"], opened, offline["state"], 32)
         wait("the room opens again for Boris", lambda: b.last("room.open"), timeout=5, every=0.1)
-        b.post({"type": "room.change", "room": room["room"], "update": offline["update"]})
-        wait("Anna has Boris's offline letters", lambda: any(e == "room.change" for e, _ in a.events[-5:]),
+        # from 0: a document that came back
+        wait("Anna has Boris's offline letters", lambda: (a.last("room.change") or {}).get("from") == 0,
              timeout=5, every=0.1)
         frozen = b.post({"type": "room.freeze", "room": room["room"]})
-        merged = _edit(boris, b.last("room.open")["update"], 32, 0, take=[offline["update"]])
-        check("Борис офлайн." in merged["text"] and "Анна без Бориса." in merged["text"],
-              "a letter was lost in the break", merged)
+        merged = _edit(boris, b.last("room.open")["update"], 32, 0)
+        check(merged["text"] == "Борис офлайн. Начало. Анна без Бориса.",
+              "a letter was lost or doubled in the break", merged)
         check(frozen["version"] >= 2, "the room did not count both changes", frozen)
         world.report.append("- shared text: a break of 10 s caught up, both sides' letters kept")
     times, client = _times(), 32
     if "room" not in times:
         world.report.append("- shared text: the long break was skipped (no AMEMO_LIVE_TIMES room= on this stand)")
     else:
-        with step("both gone longer than the room lives: Boris comes back alone with his whole text"):
+        with step("both gone longer than the room lives: Boris comes back with his whole text, then Anna with hers"):
             text = merged["text"]
             a.response.close()
             b.response.close()
@@ -78,13 +85,17 @@ def run(world):
             gone = b.post({"type": "room.join", "room": room["room"], "key": room["key"], "client": 33},
                           ok=(404,))
             check(gone and gone.get("code") == "no_room", "the room outlived its time", gone)
-            again = {**share, "payload": {**share["payload"], "body": {"ru": text}}, "client": 33}
-            b.post({"type": "room.resume", "record": record, "key": room["key"], "share": again})
+            _back(b, record, base, room["key"], opened, merged["state"], 33)
             wait("a room again from Boris's text", lambda: b.last("room.open"), timeout=5, every=0.1)
             back = _edit(boris, b.last("room.open")["update"], 33, 0)
             check(back["text"] == text, "the text that came back is not whole", back)
             a, client = Stream(tokens[anna.key]), 33
-            world.report.append("- shared text: after the room closed Boris went on alone with the full text")
+            # an older copy: Boris's words are not in it
+            _back(a, record, base, room["key"], opened, anna_edit["state"], 34)
+            wait("the room opens for Anna", lambda: a.last("room.open"), timeout=5, every=0.1)
+            hers = _edit(anna, a.last("room.open")["update"], 34, 0)
+            check(hers["text"] == text, "an older copy that came back changed the text", hers)
+            world.report.append("- shared text: after the room closed both came back, each letter once")
     with step("Boris's role is taken away while typing: his changes are refused, the room goes on for Anna"):
         current = b.last("room.open")
         admin = team.admin

@@ -6266,7 +6266,7 @@ export interface paths {
         /** The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader */
         get: operations["getLive"];
         put?: never;
-        /** A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 512 KB — 413 */
+        /** A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 3 MiB — 413 */
         post: operations["postLive"];
         delete?: never;
         options?: never;
@@ -6317,9 +6317,9 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The own amemo: the unsaved shared text of a record: {payload, slot, room, key, base {id, n}, version, dirty, left, at}. Person only */
+        /** The own amemo: the unsaved shared text of a record: {state: the whole Yjs document, base64, origin, synced, payload, slot, room, key, base {id, n}, version, dirty, left, at}. Person only */
         get: operations["getLiveDraft"];
-        /** The own amemo: keep the unsaved shared text of a record in <state>/live/<record>.json (0600), at most 1 MiB. Person only */
+        /** The own amemo: keep the unsaved shared text of a record in <state>/live/<record>.json (0600), at most 3 MiB. A copy of the same lineage (origin) is joined with the kept one; one of another lineage does not replace unsent text — 409 other_text. Person only */
         put: operations["putLiveDraft"];
         post?: never;
         /** The own amemo: «Удалить» the unsaved shared text of a record. Person only */
@@ -6939,15 +6939,19 @@ export interface components {
             room?: string;
             /** @description room.join, room.resume: the key of the room */
             key?: string;
-            /** @description room.join, room.resume, answer: the Yjs client id of the editor */
+            /** @description room.join, room.resume: the Yjs client id of the editor */
             client?: number;
+            /** @description room.resume: the lineage of the text (room.open gives it) */
+            origin?: string;
+            /** @description answer: the body language of this screen; a new room opens with it */
+            slot?: string;
             /** @description room.change, room.freeze: a Yjs update, base64 */
             update?: string;
             /** @description answer: the stream that asked */
             to?: string;
             /** @description answer */
             yes?: boolean;
-            /** @description answer (the first yes), room.resume: {base: revision id, payload, slot, client} */
+            /** @description room.resume: the whole text that comes back: {state: the Yjs document, base64, at most 1 MiB, base: the id of the revision it is based on, fields: the other fields of the room, slot, room, version: the last step known here, synced: the text the server had then, when something is unsent} */
             share?: Record<string, never>;
             /** @description room.at: the fields this editor holds */
             hold?: string[];
@@ -6972,21 +6976,23 @@ export interface components {
             crystal?: string | null;
             room?: string | null;
             key?: string | null;
+            origin?: string | null;
             base?: {
                 id?: string;
-                n?: number;
+                n?: number | null;
             } | null;
             payload: Record<string, never>;
+            state: string;
+            synced?: string | null;
             slot?: string | null;
             version?: number | null;
             dirty?: boolean | null;
             left?: unknown[] | null;
             at?: string | null;
         };
-        /** @description POST /live answer, room.resume and room.freeze: {room, key}, {room, left} or {room, version, base, with, touched, unknown} */
+        /** @description POST /live answer, room.join, room.resume and room.freeze: {room, key}, {room} or {room, version, base, with, touched, unknown} */
         LiveRoomAnswer: {
             room?: string;
-            left?: string[];
             key?: string;
             version?: number;
             base?: number;
@@ -24902,7 +24908,10 @@ export interface operations {
     };
     deleteLiveDraft: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the text of this lineage */
+                origin?: string;
+            };
             header?: never;
             path: {
                 ref: string;

@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 
-from .. import limits, live, private, remote, sync, sync_ids
+from .. import limits, live, live_room, private, remote, sync, sync_ids
 
 log = logging.getLogger("amemo.service.live")
 RETRY = (1.0, 2.0, 4.0, 8.0, 15.0)
@@ -207,6 +207,16 @@ class Reader:
             self.watch.kill()
 
 
+def _marked(state) -> bool:
+    """A private mark in the text of a whole document; one that cannot be read is left to the server to refuse."""
+    if state is None:
+        return False
+    try:
+        return private.marked(live_room.text_of(live_room.unb64(state, "share.state", limits.LIVE_DOC)))
+    except Exception:                                     # noqa: BLE001 — not a document
+        return False
+
+
 def _people(value) -> list:
     out = []
     for p in value if isinstance(value, list) else []:
@@ -226,6 +236,7 @@ class Relay:
         self.clock = clock
         self.tabs: dict[str, Tab] = {}
         self.room_tabs: dict[str, str] = {}               # local record of an open room → the tab that has it
+        self.room_held: dict[str, tuple] = {}             # … → (the Yjs client id of its editor, the room)
         self.room_ids: dict[str, str] = {}                # room id → local record (room.open names both)
         self.readers: dict[str, Reader] = {}             # connection name → reader
         self.lock = threading.Lock()
@@ -257,7 +268,13 @@ class Relay:
     def close_tab(self, tab: Tab) -> None:
         with self.lock:
             self.tabs.pop(tab.id, None)
+            left = [r for r, t in self.room_tabs.items() if t == tab.id]
             self.room_tabs = {r: t for r, t in self.room_tabs.items() if t != tab.id}
+            rooms = [held[1] for r in left if (held := self.room_held.pop(r, None)) and held[1]]
+        for reader in list(self.readers.values()):
+            if rooms and reader.crystal in tab.crystals:   # a closed tab types no more: the others see it leave
+                for room in rooms:
+                    reader.send({"type": "room.leave", "room": room})
         for name, wire in sorted(tab.marks):
             reader = self.readers.get(name)
             if reader is not None and wire in reader.marks and not self._marked_elsewhere(name, wire):
@@ -404,9 +421,10 @@ class Relay:
     # --- the shared text: messages of a tab, events of the server ---
 
     def room(self, body: dict):
-        """A room message of a tab: the record goes out in the server's id; a share is checked for a private mark
-        here, before anything leaves this computer. One room is open in one tab (409 open_elsewhere). The answer
-        of the server comes back as it is (freeze, answer)."""
+        """A room message of a tab: the record goes out in the server's id; a document that comes back (share) is
+        checked for a private mark here, before anything leaves this computer. One room is open in one tab (409
+        open_elsewhere); the same editor in a tab whose stream was made again is not another one. The answer of the
+        server comes back as it is (freeze, answer)."""
         crystal, kind = body.get("crystal"), body.get("type")
         row = self._remote(crystal) if isinstance(crystal, str) else None
         reader = self.readers.get(row[0]) if row is not None else None
@@ -421,16 +439,18 @@ class Relay:
                 raise live.Refused(409, "base_unknown", "the server does not know this record yet")
             out["record"] = wire
         share = body.get("share")
-        if isinstance(share, dict) and private.marked_fields(share.get("payload")):
+        if isinstance(share, dict) and (private.marked_fields(share.get("fields")) or _marked(share.get("state"))):
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
         if kind in ("room.set",) and private.marked_fields(body.get("value")):
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
         if any(k in out for k in ("share", "value", "incoming")):
             out = self.ids(reader, out, inward=False)  # share.base and references go as the server's ids
         tab = body.get("tab") if isinstance(body.get("tab"), str) else None
+        client = body.get("client")
         if local is not None and kind in ("answer", "room.resume", "room.join"):
             holder = self.room_tabs.get(local)
-            if holder is not None and holder != tab and holder in self.tabs:
+            same = client is not None and client == self.room_held.get(local, (None,))[0]
+            if holder is not None and holder != tab and holder in self.tabs and not same:
                 raise live.Refused(409, "open_elsewhere", "this shared text is open in another tab")
         if kind == "room.leave" and tab is not None and isinstance(body.get("room"), str):
             # the tab leaves its room (also after a save): the record is open in no tab, its questions go to all
@@ -438,15 +458,17 @@ class Relay:
             gone = self.room_ids.get(body["room"])
             if gone is not None and self.room_tabs.get(gone) == tab:
                 del self.room_tabs[gone]
+                self.room_held.pop(gone, None)
         status, answer = reader.ask(out)
         if status >= 400:
             code = answer.get("code") if isinstance(answer, dict) else None
             raise live.Refused(status, code if isinstance(code, str) else "live_failed",
                                (answer or {}).get("detail", "the server refused") if isinstance(answer, dict)
                                else "the server refused")
-        if local is not None and tab is not None and kind in ("answer", "room.resume", "room.join"):
-            self.room_tabs[local] = tab
+        # an answer opens nothing yet: the one who said yes enters by room.join
+        if local is not None and tab is not None and kind in ("room.resume", "room.join"):
             room = answer.get("room") if isinstance(answer, dict) else None
+            self.room_tabs[local], self.room_held[local] = tab, (client, room)
             if isinstance(room, str):
                 self.room_ids[room] = local              # so that its room.leave frees the tab
         return answer if isinstance(answer, dict) else status

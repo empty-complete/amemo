@@ -1,26 +1,18 @@
 // lit-10a. «Хранить копию» beside «Только в файле» on the source panel: every source of the record reads as a file
 // without text (a scan), so the button stands at the first one.
 // lit-10b. «Копии: …» and «Убрать копии» with its count in the settings; the backup with «С файлами» and the notice.
-const noText = (value) => {
-  if (Array.isArray(value)) return value.map(noText);
-  if (value && typeof value === "object") {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) out[k] = k === "verdict" && v ? "no_text" : noText(v);
-    return out;
-  }
-  return value;
-};
-
 export default ({ t, open, shot, find }) => ({
   async "lit10-only-in-file"(page) {
     await page.route(
-      (url) => url.pathname.startsWith("/api/v1/"),
+      // the record alone: a session asked through the test gets no cookie of the person, and the button is hers
+      (url) => decodeURIComponent(url.pathname).startsWith("/api/v1/records/"),
       async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         const response = await route.fetch();
-        const text = await response.text();
-        if (!text.includes('"verdict"')) return route.fulfill({ response, body: text });
-        return route.fulfill({ response, json: noText(JSON.parse(text)) });
+        const body = await response.json();
+        if (!Array.isArray(body.sources)) return route.fulfill({ response, json: body });
+        const sources = body.sources.map((x) => ({ ...x, verdict: "no_text" }));
+        return route.fulfill({ response, json: { ...body, sources } });
       },
     );
     // a record with a quote from a file of the sample: the first of the list may have no source at all

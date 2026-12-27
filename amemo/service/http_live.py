@@ -96,12 +96,13 @@ async def message(request: Request) -> Response:
     principal = _principal(request)
     body = await _json(request)
     base = None
-    if body.get("type") in ("answer", "room.resume") and isinstance(body.get("share"), dict):
+    share = body.get("share") if isinstance(body.get("share"), dict) else None
+    if (body.get("type") == "answer" and body.get("yes") is True) or (body.get("type") == "room.resume" and share):
         try:
             record = str(live.uuid.UUID(str(body.get("record"))))
         except ValueError:
             raise problems.Problem(400, "bad_message", "record: the id of a record is required") from None
-        base = await anyio.to_thread.run_sync(_base, request.app, record, body["share"].get("base"))
+        base = await anyio.to_thread.run_sync(_base, request.app, record, (share or {}).get("base"))
     try:
         out = request.app.state.live.message(body.get("conn"), principal, body, base)
     except live.Refused as e:
@@ -304,7 +305,7 @@ async def delete_draft(request: Request) -> Response:
     from .. import live_drafts
     state = _drafts_state(request)
     try:
-        live_drafts.delete(state, request.path_params["ref"])
+        live_drafts.delete(state, request.path_params["ref"], request.query_params.get("origin"))
     except live_drafts.DraftError as e:
         raise _draft_refused(e) from None
     return Response(status_code=204)

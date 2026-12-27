@@ -1,78 +1,149 @@
-// One text for two people in the browser (spec «Сейчас», «Общий текст», «Черновик и разрывы»): two SharedText over a
-// fake room that passes changes on as the server does; a break keeps every letter; Ctrl+Z undoes only own changes.
+// One text for two people in the browser (spec «Сейчас», «Общий текст», «Черновик и разрывы»): SharedTexts over a
+// fake room that takes documents and passes changes on as the server does. Every letter goes in once, an erased one
+// never comes back, after a break, a restart of the server or a closed tab; Ctrl+Z undoes only own changes.
 import { EditorState } from "@codemirror/state";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { addedIds, endOf, fieldPlan, PRIVATE, SharedText } from "./collab";
+import { addedIds, endOf, type SharedOptions, SharedText } from "./collab";
+import type { Kept } from "./kept";
 import samples from "./liveSamples.json";
 import type { RoomAnswer } from "./stream";
 
-const ok = (json: Record<string, unknown> | null = null): RoomAnswer => ({ ok: true, status: 200, json });
-const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+type Body = Record<string, unknown>;
+const ok = (json: Body | null = null): RoomAnswer => ({ ok: true, status: 200, json });
+const no = (status: number, code: string): RoomAnswer => ({ ok: false, status, json: null, code });
+const b64 = (u: Uint8Array) => btoa(Array.from(u, (x) => String.fromCharCode(x)).join(""));
+const unb64 = (s: unknown) => Uint8Array.from(atob(String(s)), (c) => c.charCodeAt(0));
+/** The update of a new document that holds this text. */
+const docOf = (text: string) => {
+  const doc = new Y.Doc();
+  if (text) doc.getText("body").insert(0, text);
+  return b64(Y.encodeStateAsUpdate(doc));
+};
+const textOf = (state: unknown) => {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, unb64(state));
+  return doc.getText("body").toString();
+};
 
-/** The room of the server, in short: one Y.Doc; a change is applied and passed on to the others. */
+const made: SharedText[] = [];
+afterEach(() => {
+  for (const e of made.splice(0)) e.leave(); // no timer of a finished test goes on
+});
+
+function shared(over: Partial<SharedOptions> = {}): SharedText {
+  const e = new SharedText({
+    crystal: "c",
+    record: "r",
+    room: "room-1",
+    key: "k",
+    me: { name: "Анна", color: "#000", colorLight: "#0003" },
+    slot: "ru",
+    post: async () => ok(),
+    ...over,
+  });
+  made.push(e);
+  return e;
+}
+
+/** The room of the server, in short: one document; a change goes to everyone in the room, its sender too. */
 class FakeRoom {
   doc = new Y.Doc();
-  editors: SharedText[] = [];
+  id = "room-1";
+  origin = "origin-1";
+  inside = new Set<SharedText>();
   down = new Set<SharedText>();
   refuse: string | null = null;
   version = 0;
+  sent: Body[] = [];
 
-  add(): SharedText {
-    const e: SharedText = new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "room-1",
-      key: "k",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: { body: { ru: "" } }, slot: "ru" }),
-      post: async (body) => this.post(e, body),
-    });
-    this.editors.push(e);
+  constructor(start = "") {
+    if (start) this.doc.getText("body").insert(0, start);
+  }
+
+  get text() {
+    return this.doc.getText("body").toString();
+  }
+
+  add(over: Partial<SharedOptions> = {}): SharedText {
+    const e: SharedText = shared({ post: (body) => this.post(e, body), ...over });
     return e;
   }
 
-  async post(from: SharedText, body: Record<string, unknown>): Promise<RoomAnswer> {
-    if (this.down.has(from)) return { ok: false, status: 0, json: null, code: "offline" };
-    if (body.type === "room.join") {
+  /** The server starts again: the room lived in its memory only, the first who comes back makes it again. */
+  restart() {
+    this.doc = new Y.Doc();
+    this.id = "room-2";
+    this.version = 0;
+    this.inside.clear();
+  }
+
+  private pass(update: unknown) {
+    this.version += 1;
+    for (const e of this.inside)
+      if (!this.down.has(e)) e.receive("room.change", { room: this.id, update, version: this.version });
+  }
+
+  async post(from: SharedText, body: Body): Promise<RoomAnswer> {
+    if (this.down.has(from)) return no(0, "offline");
+    this.sent.push(body);
+    if (body.type === "room.join" || body.type === "room.resume") {
+      if (this.refuse) return no(422, this.refuse);
+      if (body.type === "room.resume") {
+        if (body.origin !== this.origin) return no(409, "other_text");
+        const { state } = body.share as { state: string };
+        Y.applyUpdate(this.doc, unb64(state));
+        this.pass(state);
+      }
+      this.inside.add(from);
       from.receive("room.open", {
+        room: this.id,
+        origin: this.origin,
         update: b64(Y.encodeStateAsUpdate(this.doc)),
         version: this.version,
+        base: 5,
+        base_id: "rev5",
+        slot: "ru",
+        fields: {},
         you: 1,
       });
-      return ok();
+      return ok({ room: this.id });
     }
+    if (!this.inside.has(from)) return no(409, "not_in_room");
     if (body.type === "room.change") {
-      if (this.refuse) return { ok: false, status: 422, json: null, code: this.refuse };
-      const update = Uint8Array.from(atob(String(body.update)), (c) => c.charCodeAt(0));
-      Y.applyUpdate(this.doc, update);
-      this.version += 1;
-      for (const e of this.editors)
-        if (e !== from && !this.down.has(e))
-          e.receive("room.change", { update: body.update, version: this.version });
+      if (this.refuse) return no(422, this.refuse);
+      Y.applyUpdate(this.doc, unb64(body.update));
+      this.pass(body.update);
       return ok();
     }
     if (body.type === "room.freeze") return ok({ version: this.version });
+    if (body.type === "room.leave") this.inside.delete(from);
     return ok();
   }
 }
 
 const type = (e: SharedText, at: number, text: string) => e.text.insert(at, text);
 
+/** Two people in one room. */
+async function two(start = "") {
+  const room = new FakeRoom(start);
+  const a = room.add();
+  const b = room.add();
+  await a.enter();
+  await b.enter();
+  return { room, a, b };
+}
+
 describe("SharedText", () => {
   it("two editors write one text, each sees the other's letters", async () => {
-    const room = new FakeRoom();
-    const a = room.add();
-    const b = room.add();
-    await a.enter("join");
-    await b.enter("join");
+    const { room, a, b } = await two();
     type(a, 0, "Привет");
     await a.flush();
     type(b, b.text.length, ", мир");
     await b.flush();
     expect(a.text.toString()).toBe("Привет, мир");
     expect(b.text.toString()).toBe("Привет, мир");
-    expect(room.doc.getText("body").toString()).toBe("Привет, мир");
+    expect(room.text).toBe("Привет, мир");
   });
 
   it("the shared samples come out the same on both sides", async () => {
@@ -81,12 +152,7 @@ describe("SharedText", () => {
       start: string;
       edits: [number, number, string][];
     }[]) {
-      const room = new FakeRoom();
-      room.doc.getText("body").insert(0, s.start ?? "");
-      const a = room.add();
-      const b = room.add();
-      await a.enter("join");
-      await b.enter("join");
+      const { a, b } = await two(s.start ?? "");
       for (const [i, [at, del, ins]] of (s.edits ?? []).entries()) {
         const e = i % 2 ? b : a;
         const len = e.text.length;
@@ -99,35 +165,23 @@ describe("SharedText", () => {
     }
   });
 
-  it("a break keeps every letter: what was typed offline goes after the room opens again", async () => {
-    const room = new FakeRoom();
-    const a = room.add();
-    const b = room.add();
-    await a.enter("join");
-    await b.enter("join");
-    room.down.add(a);
-    type(a, 0, "буквы без связи");
-    expect(await a.flush()).toBe(false);
-    expect(a.state).toBe("offline");
-    expect(a.dirty).toBe(true);
-    type(b, 0, "Б: ");
-    await b.flush();
-    room.down.delete(a);
-    await a.enter("join");
-    await new Promise((r) => setTimeout(r, 10));
-    await a.flush();
-    expect(a.dirty).toBe(false);
-    expect(b.text.toString()).toBe(a.text.toString());
-    expect(a.text.toString()).toContain("буквы без связи");
-    expect(a.text.toString()).toContain("Б: ");
+  it("the first entry brings nothing: the room gives its text", async () => {
+    const { room, a } = await two("Мачта стоит.");
+    expect(room.sent[0]).toEqual({
+      type: "room.join",
+      record: "r",
+      room: "room-1",
+      key: "k",
+      client: a.doc.clientID,
+    });
+    expect(a.text.toString()).toBe("Мачта стоит.");
+    expect(a.kept()).toBeNull(); // nothing of this person yet: no copy on this computer
   });
 
   it("a refused change stays on this screen and is reported", async () => {
-    const room = new FakeRoom();
-    const a = room.add();
+    const { room, a } = await two();
     const seen: string[] = [];
     a.o.onRefused = (c) => seen.push(c);
-    await a.enter("join");
     room.refuse = "too_large";
     type(a, 0, "длинно");
     expect(await a.flush()).toBe(false);
@@ -137,11 +191,7 @@ describe("SharedText", () => {
   });
 
   it("Ctrl+Z undoes only own changes", async () => {
-    const room = new FakeRoom();
-    const a = room.add();
-    const b = room.add();
-    await a.enter("join");
-    await b.enter("join");
+    const { a, b } = await two();
     type(a, 0, "моё");
     await a.flush();
     a.undo.stopCapturing();
@@ -152,20 +202,16 @@ describe("SharedText", () => {
   });
 
   it("freezing sends everything first, then gives the version of the room", async () => {
-    const room = new FakeRoom();
-    const a = room.add();
-    await a.enter("join");
+    const { room, a } = await two();
     type(a, 0, "текст");
     const f = await a.freeze();
     expect(f.ok).toBe(true);
     expect(f.json?.version).toBe(room.version);
-    expect(room.doc.getText("body").toString()).toBe("текст");
+    expect(room.text).toBe("текст");
   });
 
   it("freezing offline answers offline and keeps the text", async () => {
-    const room = new FakeRoom();
-    const a = room.add();
-    await a.enter("join");
+    const { room, a } = await two();
     room.down.add(a);
     type(a, 0, "текст");
     const f = await a.freeze();
@@ -174,71 +220,204 @@ describe("SharedText", () => {
   });
 
   it("the editor does not take a private mark into a shared text", () => {
-    const room = new FakeRoom();
-    const a = room.add();
+    const a = shared();
     const seen: string[] = [];
     a.o.onRefused = (c) => seen.push(c);
     const state = EditorState.create({ doc: "", extensions: a.extension() });
-    const after = state.update({ changes: { from: 0, insert: "a < Private >b" } }).state;
-    expect(after.doc.toString()).toBe("");
-    expect(seen).toEqual(["private"]);
-    expect(PRIVATE.test("</ private>")).toBe(true);
-    expect(PRIVATE.test("privately")).toBe(false);
+    const put = (insert: string) => state.update({ changes: { from: 0, insert } }).state.doc.toString();
+    expect(put("a < Private >b")).toBe("");
+    expect(put("</ private>")).toBe("");
+    expect(seen).toEqual(["private", "private"]);
+    expect(put("privately")).toBe("privately");
+  });
+});
+
+describe("back into the room (read-13 live-0, live-1)", () => {
+  it("a break keeps every letter once, and an erased one does not come back", async () => {
+    const { room, a, b } = await two("один два");
+    room.down.add(a);
+    type(a, a.text.length, " три");
+    expect(await a.flush()).toBe(false);
+    expect(a.state).toBe("offline");
+    expect(a.dirty).toBe(true);
+    b.text.delete(0, "один ".length);
+    type(b, 0, "Б: ");
+    await b.flush();
+    room.down.delete(a);
+    await a.enter();
+    expect(a.state).toBe("open");
+    expect(a.dirty).toBe(false);
+    expect(room.text).toBe("Б: два три");
+    expect(a.text.toString()).toBe(room.text);
+    expect(b.text.toString()).toBe(room.text);
   });
 
-  it("back with a draft: the text of the draft goes to room.resume, the document waits for the room", async () => {
-    const sent: Record<string, unknown>[] = [];
-    const e = new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "room-1",
-      key: "k",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: { body: { ru: "черновик" } }, slot: "ru" }),
+  it("the server started again: each brings the whole document, no letter doubles", async () => {
+    const { room, a, b } = await two("Мачта.");
+    type(a, a.text.length, " Анна.");
+    await a.flush();
+    type(b, b.text.length, " Борис.");
+    await b.flush();
+    room.restart();
+    type(a, a.text.length, " Ещё.");
+    await a.enter();
+    await b.enter();
+    expect(a.o.room).toBe("room-2");
+    expect(room.text).toBe("Мачта. Анна. Борис. Ещё.");
+    expect(a.text.toString()).toBe(room.text);
+    expect(b.text.toString()).toBe(room.text);
+    const back = room.sent.filter((m) => m.type === "room.resume");
+    expect(back).toHaveLength(2);
+    expect(back[0]).toMatchObject({ key: "k", origin: "origin-1", share: { base: "rev5", slot: "ru" } });
+  });
+
+  it("a copy kept on this computer goes on, however old it is", async () => {
+    const { room, a, b } = await two("Мачта.");
+    type(a, a.text.length, " Раз.");
+    await a.flush();
+    const old = a.kept() as Kept;
+    expect(old).toMatchObject({ ref: "r", room: "room-1", key: "k", origin: "origin-1", dirty: false });
+    type(a, a.text.length, " Два.");
+    await a.flush();
+    a.leave();
+    b.text.delete(0, "Мачта. ".length);
+    await b.flush();
+    const again = room.add({ kept: old });
+    expect(again.text.toString()).toBe("Мачта. Раз.");
+    await again.enter();
+    expect(again.text.toString()).toBe("Раз. Два.");
+    expect(room.text).toBe("Раз. Два.");
+  });
+
+  it("the copy says what is unsent, and what the server has", async () => {
+    const { room, a } = await two("Мачта.");
+    room.down.add(a);
+    type(a, a.text.length, " Ещё.");
+    const kept = a.kept() as Kept;
+    expect(kept).toMatchObject({ dirty: true, synced: "Мачта.", payload: { body: { ru: "Мачта. Ещё." } } });
+    expect(textOf(kept.state)).toBe("Мачта. Ещё.");
+    room.down.delete(a);
+    await a.enter();
+    expect(a.kept()).toMatchObject({ dirty: false, synced: null });
+  });
+
+  it("a room of another text of the record is not taken in", async () => {
+    const { a } = await two("Мачта.");
+    a.receive("room.open", { room: "room-9", origin: "origin-9", update: docOf("Чужое."), version: 1 });
+    expect(a.text.toString()).toBe("Мачта.");
+    expect(a.o.room).toBe("room-1");
+  });
+
+  it("a room that never opened is asked for again, with nothing to bring", async () => {
+    const sent: Body[] = [];
+    let up = false;
+    const a = shared({
       post: async (body) => {
         sent.push(body);
-        return ok();
+        return up ? ok({ room: "room-1" }) : no(503, "live_off");
       },
     });
-    await e.enter("resume");
-    const share = sent[0]?.share as { payload: { body: { ru: string } } };
-    expect(sent[0]?.type).toBe("room.resume");
-    expect(share.payload.body.ru).toBe("черновик");
-    expect(e.text.toString()).toBe("");
+    await a.enter();
+    expect(a.state).toBe("offline");
+    expect(a.opened).toBe(false);
+    expect(a.kept()).toBeNull();
+    up = true;
+    await a.enter();
+    expect(sent.map((m) => m.type)).toEqual(["room.join", "room.join"]);
+    expect(sent.some((m) => "share" in m)).toBe(false);
   });
 
-  it("the room gone after a break: own letters resume and the editor is built again", async () => {
-    const sent: Record<string, unknown>[] = [];
-    let rebuilt = 0;
-    const e = new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "room-1",
-      key: "k",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: { body: { ru: "старое" } }, slot: "ru" }),
-      post: async (body) => {
-        sent.push(body);
-        return body.type === "room.join" ? { ok: false, status: 404, json: null, code: "no_room" } : ok();
-      },
-      onRebuild: () => {
-        rebuilt += 1;
-      },
-    });
-    e.receive("room.open", { room: "room-1", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
-    e.text.insert(0, "набрано"); // the room was open before the break: these are its letters
-    await e.enter("join");
-    const share = sent[1]?.share as { payload: { body: { ru: string } } };
-    expect(sent.map((b) => b.type)).toEqual(["room.join", "room.resume"]);
-    expect(share.payload.body.ru).toBe("набрано");
-    expect(rebuilt).toBe(1);
+  it("a new stream while it enters: it enters once more", async () => {
+    const waiting: ((a: RoomAnswer) => void)[] = [];
+    const a = shared({ post: () => new Promise((done) => waiting.push(done)) });
+    void a.enter();
+    a.broken();
+    expect(waiting).toHaveLength(1);
+    waiting[0]?.(ok());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(waiting).toHaveLength(2);
   });
 
-  it("the end of access names why, and the text stays", () => {
+  it("a change too long for one message goes with the whole document", async () => {
+    const { room, a } = await two();
+    room.sent = [];
+    type(a, 0, "x".repeat(210 * 1024));
+    expect(await a.flush()).toBe(true);
+    expect(room.sent.map((m) => m.type)).toEqual(["room.resume"]);
+    expect(room.text).toHaveLength(210 * 1024);
+  });
+
+  it("the end of access names why, and the text stays", async () => {
     expect(endOf({ status: 403, code: "forbidden" })).toBe("read_only");
     expect(endOf({ status: 409, code: "base_unknown" })).toBe("record_closed");
     expect(endOf({ status: 401, code: "unauthorized" })).toBe("closed");
-    expect(endOf({ status: 403, code: "bad_key" })).toBe("closed");
+    expect(endOf({ status: 403, code: "bad_key" })).toBe("not_together");
+    expect(endOf({ status: 409, code: "other_text" })).toBe("not_together");
+    expect(endOf({ status: 409, code: "open_elsewhere" })).toBe("other_tab");
+    const { a } = await two("Мачта.");
+    type(a, a.text.length, " Моё.");
+    a.o.post = async () => no(403, "bad_key");
+    await a.enter();
+    expect(a.state).toBe("closed");
+    expect(a.ended).toBe("not_together");
+    expect(a.text.toString()).toBe("Мачта. Моё.");
+  });
+});
+
+describe("what was typed before (read-13 live-3)", () => {
+  it("goes in as own typing over what the others changed, and reaches the room", async () => {
+    const { room, a, b } = await two("Нагрузка 6 кПа.\nВторая строка.");
+    expect(a.carry("Нагрузка 5 кПа.\nВторая строка.", "Нагрузка 5 кПа.\nВторая. Моё.")).toBeNull();
+    await a.flush();
+    expect(room.text).toBe("Нагрузка 6 кПа.\nВторая. Моё.");
+    expect(b.text.toString()).toBe(room.text);
+    expect(a.mine).toBe(true);
+  });
+
+  it("a word added to the last line stays in it when another added a line after it", async () => {
+    const { a } = await two("строка\nчужое");
+    a.carry("строка", "строка и ещё");
+    const at = "строка и ещё".length;
+    a.land("строка и ещё", { anchor: at, head: at, focused: false });
+    expect(a.text.toString()).toBe("строка и ещё\nчужое");
+    expect(a.landed()).toEqual({ anchor: at, head: at, focused: false });
+  });
+
+  it("nothing typed: nothing goes in; a text of Windows is the same text", async () => {
+    const { room, a } = await two("один\nдва");
+    room.sent = [];
+    expect(a.carry("один\r\nдва", "один\nдва")).toBeNull();
+    await a.flush();
+    expect(a.mine).toBe(false);
+    expect(room.sent).toEqual([]);
+  });
+
+  it("a private mark, an id of this computer or a text too long: a word, and nothing goes in", async () => {
+    const { a } = await two("текст");
+    const id = "atm:22222222-2222-7222-8222-222222222222";
+    expect(a.carry("текст", "текст <private>тайна</private>")).toBe("private");
+    expect(a.carry("текст", `текст ${id}`)).toBe("id");
+    expect(a.carry("текст", `текст ${"x".repeat(513 * 1024)}`)).toBe("too_long");
+    expect(a.text.toString()).toBe("текст");
+    expect(a.mine).toBe(false);
+  });
+
+  it("the cursor stays at its word, and is taken once", async () => {
+    const { a } = await two("Новое. один два");
+    a.carry("один два", "один два три");
+    const at = "один два три".length;
+    a.land("один два три", { anchor: at, head: at, focused: true });
+    expect(a.text.toString()).toBe("Новое. один два три");
+    expect(a.landed()).toEqual({ anchor: a.text.length, head: a.text.length, focused: true });
+    expect(a.landed()).toBeNull();
+  });
+
+  it("Ctrl+Z after it takes away what is typed in the shared text, not all of it", async () => {
+    const { a } = await two("один");
+    a.carry("один", "один два");
+    type(a, a.text.length, " три");
+    a.undo.undo();
+    expect(a.text.toString()).toBe("один два");
   });
 });
 
@@ -248,8 +427,7 @@ describe("ids in a shared text", () => {
 
   it("an id typed or pasted here does not go in; the room's ids and [[links]] do, and nothing is rewritten", async () => {
     const { ySyncAnnotation } = await import("y-codemirror.next");
-    const room = new FakeRoom();
-    const a = room.add();
+    const a = shared();
     const seen: string[] = [];
     a.o.onRefused = (c) => seen.push(c);
     const state = EditorState.create({ doc: `см. ${SERVER}`, extensions: a.extension() });
@@ -273,132 +451,23 @@ describe("ids in a shared text", () => {
   });
 });
 
-describe("a room made again (read-3 together-send-0)", () => {
-  it("takes the new id of the room and never sends an unopened document as the text", async () => {
-    const sent: Record<string, unknown>[] = [];
-    let rebuiltWith: string | null = null;
-    const e = new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "old-room",
-      key: "k",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: { body: { ru: "текст черновика" } }, slot: "ru" }),
-      post: async (body) => {
-        sent.push(body);
-        if (body.type === "room.join") return { ok: false, status: 404, json: null, code: "no_room" };
-        return ok({ room: "new-room", left: [] });
-      },
-      onRebuild: (room) => {
-        rebuiltWith = room;
-      },
-    });
-    await e.enter("join"); // never opened: the server restarted before room.open came
-    const share = sent[1]?.share as { payload: { body: { ru: string } } };
-    expect(share.payload.body.ru).toBe("текст черновика");
-    expect(e.o.room).toBe("new-room");
-    expect(rebuiltWith).toBe("new-room");
-  });
-
-  it("room.open of a room made again gives its id", () => {
-    const room = new FakeRoom();
-    const a = room.add();
-    a.receive("room.open", { room: "room-2", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
-    expect(a.o.room).toBe("room-2");
-  });
-});
-
-describe("a refused entry (read-3 together-send-3)", () => {
-  it("keeps the draft and brings it again: no empty text goes into the draft, the retry resumes", async () => {
-    const sent: Record<string, unknown>[] = [];
-    let up = false;
-    const e = new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "room-1",
-      key: "k",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: { body: { ru: "только в черновике" } }, slot: "ru" }),
-      post: async (body) => {
-        sent.push(body);
-        return up
-          ? ok({ room: "room-1", left: [] })
-          : { ok: false, status: 503, json: null, code: "live_off" };
-      },
-    });
-    await e.enter("resume");
-    expect(e.state).toBe("offline");
-    expect(e.keepable()).toBe(false); // the draft is not overwritten with the empty document
-    expect(e.retryMode()).toBe("resume");
-    up = true;
-    await e.enter(e.retryMode());
-    const share = sent[1]?.share as { payload: { body: { ru: string } } };
-    expect(sent[1]?.type).toBe("room.resume");
-    expect(share.payload.body.ru).toBe("только в черновике");
-    e.receive("room.open", { room: "room-1", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
-    expect(e.keepable()).toBe(true);
-    expect(e.retryMode()).toBe("join");
-  });
-});
-
-describe("fields of a shared text (read-3 together-send-2)", () => {
-  const start = { kind: "note", ref: "x", label: { ru: "Старое" }, tags: ["a"] };
-
-  it("sends what this person changed; an edit without ref changes nothing; both changed: a plain edit", () => {
-    expect(fieldPlan({ kind: "note", label: { ru: "Новое" }, tags: ["a"] }, start, start)).toEqual({
-      set: { label: { ru: "Новое" } },
-      clash: [],
-      plain: [],
-    });
-    const room = { ...start, label: { ru: "Аннино" } };
-    expect(fieldPlan({ kind: "note", label: { ru: "Старое" }, tags: ["a"] }, start, room)).toEqual({
-      set: {},
-      clash: [],
-      plain: [],
-    }); // unchanged here: the room's title stays
-    expect(fieldPlan({ kind: "note", label: { ru: "Борино" }, tags: ["a"] }, start, room).clash).toEqual([
-      "label",
-    ]);
-    expect(fieldPlan({ ...start, kind: "task" }, start, start).plain).toEqual(["kind"]);
-  });
-
-  it("compares by value: a source in another key order is no change; lists changed on both sides keep both (read-6 live-moved-0)", () => {
-    const was = { ...start, sources: [{ quote: "q", object: "obj:1", role: "cites" }] };
-    const typed = { ...was, sources: [{ role: "cites", selectors: [], object: "obj:1", quote: "q" }] };
-    expect(fieldPlan(typed, was, was)).toEqual({ set: {}, clash: [], plain: [] });
-    const room = { ...was, tags: ["a", "b"] };
-    expect(fieldPlan({ ...typed, tags: ["a", "new"] }, was, room)).toEqual({
-      set: { tags: ["a", "b", "new"] },
-      clash: [],
-      plain: [],
-    });
-  });
+describe("the fields of a shared text (read-3 together-send-2)", () => {
+  const fields = { kind: "note", label: { ru: "Старое" }, about: ["atm:1"] };
+  const open = { room: "R", origin: "O", update: docOf(""), version: 1, base: 5, base_id: "rev5" };
+  const own = { kind: "note", label: { ru: "Новое" }, about: ["atm:1"], body: { ru: "текст" } };
 
   it("holds and sets the changed fields, then freezes the room's own payload", async () => {
-    const sent: Record<string, unknown>[] = [];
-    const e = new SharedText({
-      crystal: "c",
-      record: "r",
-      room: "R",
-      key: "k",
-      me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+    const sent: Body[] = [];
+    const e = shared({
       post: async (body) => {
         sent.push(body);
         return ok({});
       },
     });
-    e.receive("room.open", {
-      room: "R",
-      update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
-      version: 1,
-      base: 5,
-      fields: { kind: "note", label: { ru: "Старое" }, about: ["atm:1"] },
-    });
+    e.receive("room.open", { ...open, fields: structuredClone(fields) });
     e.receive("room.set", { room: "R", key: "about", value: ["atm:2"], version: 2 });
     e.text.insert(0, "текст");
-    const payload = { kind: "note", label: { ru: "Новое" }, about: ["atm:1"], body: { ru: "текст" } };
-    expect(await e.putFields(payload)).toBe("together");
+    expect(await e.putFields(own)).toBe("together");
     expect(sent.map((b) => b.type)).toEqual(["room.at", "room.set", "room.at"]);
     expect(sent[1]).toMatchObject({ key: "label", value: { ru: "Новое" } });
     expect(e.roomPayload()).toEqual({
@@ -409,76 +478,47 @@ describe("fields of a shared text (read-3 together-send-2)", () => {
     });
     expect(e.baseN).toBe(5);
   });
+
+  it("the room lost on the way: the save says so and nothing goes as a plain edit", async () => {
+    const e = shared({ post: async () => no(0, "offline") });
+    e.receive("room.open", { ...open, fields: structuredClone(fields) });
+    expect(await e.putFields(own)).toBe("lost");
+    expect(e.state).toBe("offline");
+  });
 });
 
-it("a room made again after another's save starts from that save, with the room's text (read-8 live-witness-1)", async () => {
-  const sent: Record<string, unknown>[] = [];
-  const e = new SharedText({
-    crystal: "c",
-    record: "r",
-    room: "R",
-    key: "k",
-    me: { name: "Борис", color: "#000", colorLight: "#0003" },
-    // the editor opened revision 5
-    share: () => ({
-      base: "rev5",
-      payload: { kind: "note", label: "Старое", body: { ru: "C old" } },
-      slot: "ru",
-    }),
+it("a room made again after another's save starts from that save, with the room's fields and slot (read-8 live-witness-1, read-9 live-screens-1)", async () => {
+  const sent: Body[] = [];
+  const e = shared({
+    slot: "en", // an English screen
     post: async (body) => {
       sent.push(body);
-      if (body.type === "room.join") return { ok: false, status: 404, json: null, code: "no_room" };
       return ok({ room: "R2" });
     },
   });
   e.receive("room.open", {
     room: "R",
-    update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
+    origin: "O",
+    update: docOf("старый"),
     version: 1,
     base: 5,
     base_id: "rev5",
     slot: "ru",
-    fields: { kind: "note", label: "Старое" },
+    fields: { kind: "note", label: "Старое", body: { en: "old" } },
   });
   e.receive("room.set", { key: "label", value: "Аннино", version: 2 });
   e.receive("room.saved", { revision: 6, base_id: "rev6", version: 2 });
-  e.text.insert(0, "C changed and more");
-  await e.enter("join"); // the server restarted: no room
-  const resume = sent.find((b) => b.type === "room.resume") as { share: Record<string, unknown> };
-  expect(resume.share).toMatchObject({
+  e.text.insert(e.text.length, " и новое");
+  await e.enter(); // the server started again: no room
+  const share = sent.find((b) => b.type === "room.resume")?.share as Body;
+  expect(share).toMatchObject({
     base: "rev6",
-    payload: { kind: "note", label: "Аннино", body: { ru: "C changed and more" } },
-  });
-  expect(e.baseN).toBe(6);
-});
-
-it("a room made again keeps the room's slot, not the one of this screen (read-9 live-screens-1)", async () => {
-  const sent: Record<string, unknown>[] = [];
-  const e = new SharedText({
-    crystal: "c",
-    record: "r",
-    room: "R",
-    key: "k",
-    me: { name: "Boris", color: "#000", colorLight: "#0003" },
-    // an English screen: its own slot is en
-    share: () => ({ base: "rev5", payload: { body: { ru: "старый", en: "old" } }, slot: "en" }),
-    post: async (body) => {
-      sent.push(body);
-      if (body.type === "room.join") return { ok: false, status: 404, json: null, code: "no_room" };
-      return ok({ room: "R2" });
-    },
-  });
-  e.receive("room.open", {
-    room: "R",
-    update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
-    version: 1,
-    base: 5,
-    base_id: "rev5",
     slot: "ru",
-    fields: { body: { en: "old" } },
+    room: "R",
+    version: 2,
+    synced: "старый",
+    fields: { kind: "note", label: "Аннино", body: { en: "old" } },
   });
-  e.text.insert(0, "общий текст");
-  await e.enter("join"); // the server restarted: no room
-  const resume = sent.find((b) => b.type === "room.resume") as { share: Record<string, unknown> };
-  expect(resume.share).toMatchObject({ slot: "ru", payload: { body: { ru: "общий текст", en: "old" } } });
+  expect(textOf(share.state)).toBe("старый и новое");
+  expect(e.baseN).toBe(6);
 });

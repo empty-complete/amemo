@@ -272,16 +272,23 @@ export function RecordEditor(p: RecordEditorProps) {
   const allowed = p.writeTo ? writeKinds : chosenKinds;
   const tpl = templates.data?.find((x) => x.code === d.kind);
 
-  const change = useCallback(
-    (next: Draft, l?: Record<string, string>) => {
-      dirty.current = true;
-      latest.current = next;
-      setD(next);
-      if (l) setLabels(l);
-      saveDraft(p.draftKey, next);
-    },
-    [p.draftKey],
-  );
+  // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
+  // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
+  const together = p.together;
+  const sharedText = (together?.showing && together.shared) || null;
+  // the ordinary draft in the browser. While the shared text is on the screen it keeps the body of before: the shared
+  // text has a copy of its own, and must not go into the room a second time from here (read-13 live-0, live-2)
+  const persist = useRef<(next: Draft) => void>(() => {});
+  persist.current = (next) =>
+    saveDraft(p.draftKey, sharedText ? { ...next, body: together?.body ?? "" } : next);
+
+  const change = useCallback((next: Draft, l?: Record<string, string>) => {
+    dirty.current = true;
+    latest.current = next;
+    setD(next);
+    if (l) setLabels(l);
+    persist.current(next);
+  }, []);
 
   // подсказки @, # и [[: выбор запоминает, на какую запись ссылается [[подпись]] (связь при записи), а @объект
   // ещё и кладёт в «О чём», если у вида есть такое поле
@@ -298,7 +305,7 @@ export function RecordEditor(p: RecordEditorProps) {
       let next: Draft = { ...prev, wiki: { ...prev.wiki, [key]: hit.ref } };
       if (addAbout && aboutKey) next = { ...next, values: { ...next.values, [aboutKey]: [...cur, hit.ref] } };
       latest.current = next;
-      saveDraft(p.draftKey, next);
+      persist.current(next);
       return next;
     });
   };
@@ -398,20 +405,42 @@ export function RecordEditor(p: RecordEditorProps) {
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
   const [sharedNote, setSharedNote] = useState<string | null>(null);
-  // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
-  // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
-  const sharedText = (p.together?.showing && p.together.shared) || null;
   // the editor binds the shared text once per room: its key changes with the shared text, not with each letter
   const shared = useMemo(
-    () => (sharedText ? { text: sharedText.text.toString(), extension: sharedText.extension() } : undefined),
+    () =>
+      sharedText
+        ? {
+            text: () => sharedText.text.toString(),
+            extension: () => sharedText.extension(),
+            landed: () => sharedText.landed(),
+          }
+        : undefined,
     [sharedText],
   );
-  // the ordinary draft follows the shared text from the start, so a closed tab finds the room's text in it
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per shared text on the screen
+  // the text of this screen (the #tags and [[links]] of a save) follows the shared one; nothing is written from it
+  const follow = useCallback((body: string, mine: boolean) => {
+    if (mine) dirty.current = true;
+    if (body === latest.current.body) return;
+    latest.current = { ...latest.current, body };
+    setD(latest.current);
+  }, []);
   useEffect(() => {
-    const text = sharedText?.text.toString();
-    if (text !== undefined && text !== latest.current.body) change({ ...latest.current, body: text });
-  }, [sharedText]);
+    if (sharedText) follow(sharedText.text.toString(), sharedText.mine);
+  }, [sharedText, follow]);
+  // a shared text that opens takes over the text and the cursor from here; none on the screen («Исходник»): it waits
+  const typed = together?.typed;
+  const settle = together?.settle;
+  useEffect(() => {
+    if (!typed) return;
+    typed.current = () => editor.current?.state() ?? null;
+    return () => {
+      typed.current = null;
+    };
+  }, [typed]);
+  // not at once: the editor may be on its way to the screen inside a step of React
+  const ready = useCallback(() => {
+    if (settle) setTimeout(settle, 0);
+  }, [settle]);
   const save = async () => {
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
     let draft: Draft | null = source ? fromSource() : latest.current;
@@ -519,7 +548,7 @@ export function RecordEditor(p: RecordEditorProps) {
       } else if (mod && e.code === "Backslash") {
         e.preventDefault();
         if (source) fromSource();
-        else toSource();
+        else if (!sharedText) toSource();
       } else if (e.key === "Escape" && !document.querySelector("[data-rac][role=dialog], .palette")) {
         cancel();
       }
@@ -586,15 +615,18 @@ export function RecordEditor(p: RecordEditorProps) {
               change({ ...d, kind: nt.code, values: keep });
             }}
           />
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-pressed={source}
-            onPress={() => (source ? fromSource() : toSource())}
-          >
-            <Icon name="code" />
-            {t("record.mode_source")}
-          </Button>
+          {/* not in a shared text: what is typed there would not reach the others */}
+          {!sharedText && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={source}
+              onPress={() => (source ? fromSource() : toSource())}
+            >
+              <Icon name="code" />
+              {t("record.mode_source")}
+            </Button>
+          )}
         </div>
 
         {source ? (
@@ -638,7 +670,10 @@ export function RecordEditor(p: RecordEditorProps) {
                     ref={editor}
                     value={d.body}
                     onSelection={p.onBodySelection}
-                    onChange={(v) => change({ ...d, body: v })}
+                    onReady={ready}
+                    onChange={(v) =>
+                      sharedText ? follow(v, sharedText.mine) : change({ ...latest.current, body: v })
+                    }
                     label={t("edit.body")}
                     placeholder={
                       tpl?.body === "required"

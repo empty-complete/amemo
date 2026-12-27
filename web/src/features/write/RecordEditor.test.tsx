@@ -17,6 +17,7 @@ import { rememberCrystal } from "../crystals/choice";
 import { SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
+import { loadDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
@@ -626,7 +627,7 @@ test("a shared text once written reads the record again (read-6 live-moved-4)", 
       room: "R",
       key: "K",
       me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      slot: "ru",
       post: async () => ({ ok: true, status: 200, json: null }),
     }),
     showing: true,
@@ -669,7 +670,7 @@ test("while its room has not opened, the ordinary editor stays with its text (re
       room: "R",
       key: "K",
       me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      slot: "ru",
       post: async () => ({ ok: true, status: 200, json: null }),
     }),
     showing: false,
@@ -703,6 +704,58 @@ test("while its room has not opened, the ordinary editor stays with its text (re
   expect(together.save).not.toHaveBeenCalled();
 });
 
+test("beside a shared text the ordinary draft keeps the body of before, and «Исходник» is away (read-13 live-0)", async () => {
+  const shared = new SharedText({
+    crystal: "c",
+    record: "r",
+    room: "R",
+    key: "K",
+    me: { name: "Анна", color: "#000", colorLight: "#0003" },
+    slot: "ru",
+    post: async () => ({ ok: true, status: 200, json: null }),
+  });
+  shared.text.insert(0, "общий текст");
+  const typed = { current: null as (() => { text: string } | null) | null };
+  const settle = vi.fn();
+  const together = {
+    shared,
+    showing: true,
+    body: "до общего",
+    typed,
+    settle,
+    tick: 0,
+    question: null,
+    waiting: false,
+    apart: null,
+    ask: null,
+    answer: vi.fn(),
+    save: vi.fn(),
+    leave: vi.fn(),
+    refused: null,
+    unsaved: null,
+    goOn: vi.fn(),
+    drop: vi.fn(),
+  } as unknown as Together;
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "до общего" }}
+      draftKey="shared-draft"
+      recordId={N1}
+      together={together}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  const body = await screen.findByRole("textbox", { name: "Текст записи" });
+  expect(body).toHaveTextContent("общий текст");
+  expect(typed.current?.()?.text).toBe("общий текст");
+  await waitFor(() => expect(settle).toHaveBeenCalled());
+  expect(screen.queryByRole("button", { name: "Исходник" })).toBeNull();
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
+  await waitFor(() => expect(loadDraft("shared-draft")).toMatchObject({ label: "Мачта", body: "до общего" }));
+  shared.leave();
+});
+
 test("nothing can be typed while a shared text is saved; «Отмена» stays (read-9 live-screens-3)", async () => {
   let finish: (v: string) => void = () => {};
   const together = {
@@ -712,7 +765,7 @@ test("nothing can be typed while a shared text is saved; «Отмена» stays 
       room: "R",
       key: "K",
       me: { name: "Анна", color: "#000", colorLight: "#0003" },
-      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      slot: "ru",
       post: async () => ({ ok: true, status: 200, json: null }),
     }),
     showing: true,

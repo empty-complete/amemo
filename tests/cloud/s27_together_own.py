@@ -31,7 +31,6 @@ def run(world):
         anna.exchange()
         boris.exchange()
         ra, rb = _local(anna, anna.team_id, "Вместе через своё"), _local(boris, boris.team_id, "Вместе через своё")
-        base_a = anna.record(f"atm:{ra}")["revision_id"]
         ta, tb = Tab(anna, anna.team_id), Tab(boris, boris.team_id)
         wait("both tabs have their id", lambda: ta.tab and tb.tab, timeout=10, every=0.1)
         wait("both own amemos hold the channel", lambda: (_last(ta, "hello") or {}).get("live")
@@ -45,16 +44,17 @@ def run(world):
         wait("Boris sees Anna edit", lambda: tb.editing(rb), timeout=10, every=0.2)
         say(boris, tb, {"type": "ask", "record": f"atm:{rb}"})
         wait("Anna's tab is asked", lambda: _last(ta, "ask"), timeout=5, every=0.1)
-        share = {"base": base_a, "payload": {"kind": "note", **SHORT, "label": {"ru": "Вместе через своё"},
-                                             "body": {"ru": "Начало."}}, "slot": "ru", "client": 41}
         room = say(anna, ta, {"type": "answer", "record": f"atm:{ra}", "to": _last(ta, "ask")["conn"], "yes": True,
-                              "share": share})
+                              "slot": "ru"})
         check(isinstance(room, dict) and room.get("room") and room.get("key"),
               "the own amemo lost the answer of the server", room)
         wait("Boris's tab has the answer", lambda: _last(tb, "answer"), timeout=5, every=0.1)
         check(_last(tb, "answer").get("key") == room["key"], "the asker got another key", _last(tb, "answer"))
-        say(boris, tb, {"type": "room.join", "room": room["room"], "key": room["key"], "client": 42})
-        wait("the room opens in Boris's tab", lambda: _last(tb, "room.open"), timeout=5, every=0.1)
+        for member, tab, record, client in ((anna, ta, ra, 41), (boris, tb, rb, 42)):
+            say(member, tab, {"type": "room.join", "record": f"atm:{record}", "room": room["room"],
+                              "key": room["key"], "client": client})
+        wait("the room opens in both tabs", lambda: _last(ta, "room.open") and _last(tb, "room.open"), timeout=5,
+             every=0.1)
         refused = say(boris, tb, {"type": "room.join", "room": room["room"], "key": "wrong", "client": 42},
                       ok=(403,))
         check((refused or {}).get("code") == "bad_key", "a refusal of the server lost its code", refused)
@@ -85,7 +85,7 @@ def run(world):
         frozen = say(boris, tb, {"type": "room.freeze", "room": room["room"]})
         check(isinstance(frozen, dict) and isinstance(frozen.get("version"), int),
               "the own amemo lost the frozen version", frozen)
-        payload = {**share["payload"], "body": {"ru": his["text"]}}
+        payload = {"kind": "note", **SHORT, "label": {"ru": "Вместе через своё"}, "body": {"ru": his["text"]}}
         boris.request("POST", "/api/v1/submit", {"proposals": [{
             "target": "atom", "record_id": rb, "payload": payload,
             "together": {"room": room["room"], "version": frozen["version"]}}],

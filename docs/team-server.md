@@ -677,26 +677,30 @@ exchange and its own pause, so a silent server holds back no other. Caddy passes
 Two members may write one record together (feature `together`). One asks («Вместе?»), the one who edits answers, and
 the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
 fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
-`POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive
-them; a reader never enters one. The writer freezes a version (`room.freeze`) and sends it with
-`together {room, version}` in `POST /api/v1/submit`: the revision is the writer's, and `atom_revision.together` names
-who typed with them (`with`) and whether letters of unknown people are in it (`more`, after a break). Someone who
-typed and erased is not named. A model or a token for AI gets 403 `person_required`.
+`POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive them; a
+reader never enters one. A message of at most 3 MiB: a person who comes back sends the document whole. The writer
+freezes a version (`room.freeze`) and sends it with `together {room, version}` in `POST /api/v1/submit`: the revision
+is the writer's, and `atom_revision.together` names who typed with them (`with`) and whether letters of unknown people
+are in it (`more`, after a break). Someone who typed and erased is not named. A model or a token for AI gets 403
+`person_required`.
 
-A room lives only in the memory of the server process: nothing of it is written to the database, the log or a
-backup. It closes 15 minutes after its last person left, and with every restart of the server; the own amemo then
-makes it again from the text on the screen, merged, never put in place of the room's. A revision written from
-outside while a room is open is merged into it; a single field in dispute keeps the room's value and every editor
-sees «Не вошло». Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per stream.
-A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
+A room lives only in the memory of the server process: nothing of it is written to the database, the log or a backup.
+It is made from the current revision of the record; what each person typed before goes in as their own typing. It
+closes 15 minutes after its last person left, and with every restart of the server; the first one who comes back then
+makes it again from the whole document of their editor. A document that comes back adds each letter once, however old
+it is, and an erased letter does not return. A revision written from outside while a room is open is merged into it; a
+single field in dispute keeps the room's value and every editor sees «Не вошло». Limits: 50 rooms per server, 20
+people per room, 512 KiB of text, 30 changes a second per stream. A text with a `<private>` mark is refused before the
+room keeps or sends it (422 `private_mark`).
 
 In the app, «Вместе» appears in the open editor of a record of a cloud crystal whose server announced `together`,
 while another person edits the same record. Nothing of the text leaves the computer before both said «Вместе». The
 editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own typing. The own amemo keeps the
-shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second;
-after a closed tab, a restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить». The
-draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a closed
-record), the text stays on the screen with «Скопировать» and «Скачать».
+shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second, with
+the whole document, and on the server's own page the browser keeps it; after a closed tab, a restart or a lost
+connection the record says «Есть незаписанный текст» · «Продолжить». The draft goes when the shared text is saved.
+When access ends while typing (a removed member, a reader now, a closed record), the text stays on the screen with
+«Скопировать» and «Скачать».
 
 ## Documents in a cloud crystal
 

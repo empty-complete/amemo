@@ -1,6 +1,7 @@
 """The room of a shared text (spec 2026-12-24-amemo-live-editing-design, «Комната», «Правки», «Личное», «Времена»):
 the shared samples give one text, random editors with losses and a restart end with one text and no lost word,
-nobody writes letters in another's name, and a room without people is closed after 15 minutes by the test clock.
+nobody writes letters in another's name, a document that comes back adds each letter once, and a room without people
+is closed after 15 minutes by the test clock.
 No database: amemo/live_room.py and the Hub of amemo/live.py are pure."""
 import json
 import random
@@ -15,6 +16,7 @@ SAMPLES = json.loads((Path(__file__).parents[1] / "web/src/features/live/liveSam
 RECORD = "11111111-1111-7111-8111-111111111111"
 BASE = {"id": "22222222-2222-7222-8222-222222222222", "n": 3,
         "payload": {"kind": "fact", "label": {"ru": "Мачта"}, "body": {"ru": ""}}}
+ORIGIN = "99999999-9999-7999-8999-999999999999"
 
 
 class Editor:
@@ -223,6 +225,27 @@ def _stream(hub, person, token, role="member"):
     return hub.open(live.Who(person, person.capitalize(), role, token)), Principal(person, token)
 
 
+def _based(text: str, **extra) -> dict:
+    """What the route reads for a yes and room.resume: the current revision with this text, and share.base is it."""
+    current = {**BASE, "payload": {**BASE["payload"], "body": {"ru": text}}, **extra}
+    return {"current": current, "ancestor": current["payload"]}
+
+
+def _typed(client: int, text: str) -> Editor:
+    editor = Editor(client)
+    editor.edit(0, 0, text)
+    return editor
+
+
+def _back(hub, stream, principal, into, editor, base=None, **share):
+    """room.resume, as the app sends it: the whole document of the editor. into — a Room, or (key, origin)."""
+    key, origin = into if isinstance(into, tuple) else (into.key, into.origin)
+    return hub.message(stream.id, principal, {
+        "type": "room.resume", "record": RECORD, "key": key, "origin": origin, "client": editor.client,
+        "share": {"state": live_room.b64(editor.doc.get_update()), "base": BASE["id"], "slot": "ru",
+                  "fields": {"kind": "fact", "label": {"ru": "Мачта"}}, **share}}, base)
+
+
 def _events(stream):
     out = []
     while not stream.queue.empty():
@@ -244,26 +267,32 @@ def test_question_answer_entry_and_a_room_closed_after_fifteen_minutes_without_p
     hub.message(b.id, pb, {"type": "ask", "record": RECORD})
     (event, ask), = [x for x in _events(a) if x[0] == "ask"]
     assert ask["from"]["name"] == "Boris" and ask["conn"] == b.id
-    base = {"current": BASE, "ancestor": BASE["payload"]}
-    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "черновик Анны"}}, "client": 1}
-    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "share": share}, base)
+    # the yes brings no text: the room is made from the revision of the server
+    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "slot": "ru"},
+                      _based("Мачта стоит."))
     room = hub.rooms[RECORD]
-    assert got == {"room": room.id, "key": room.key} and str(room.text) == "черновик Анны"
-    assert any(e == "room.open" for e, _ in _events(a))
+    assert got == {"room": room.id, "key": room.key} and str(room.text) == "Мачта стоит."
+    assert room.conns() == set() and not any(e == "room.open" for e, _ in _events(a))
     answer = next(d for e, d in _events(b) if e == "answer")
     assert answer["key"] == room.key
     with pytest.raises(live.Refused) as e:
         hub.message(b.id, pb, {"type": "room.join", "room": room.id, "key": "wrong", "client": 2})
     assert e.value.code == "bad_key"
-    hub.message(b.id, pb, {"type": "room.join", "room": room.id, "key": room.key, "client": 2})
-    opened = next(d for e, d in _events(b) if e == "room.open")
-    boris = Editor(2)
-    boris.take(live_room.unb64(opened["update"]))
-    assert str(boris) == "черновик Анны"
+    editors = {}
+    for stream, principal, client in ((a, pa, 1), (b, pb, 2)):       # both enter alike, with an empty document
+        hub.message(stream.id, principal, {"type": "room.join", "room": room.id, "key": room.key, "client": client})
+        opened = next(d for e, d in _events(stream) if e == "room.open")
+        assert opened["origin"] == room.origin and opened["base_id"] == BASE["id"]
+        editors[client] = Editor(client)
+        editors[client].take(live_room.unb64(opened["update"]))
+        assert str(editors[client]) == "Мачта стоит."
+    _events(a)
     hub.message(b.id, pb, {"type": "room.change", "room": room.id,
-                           "update": live_room.b64(boris.edit(0, 0, "Общий "))})
-    change = next(d for e, d in _events(a) if e == "room.change")
-    assert change["from"] == 2 and str(room.text) == "Общий черновик Анны"
+                           "update": live_room.b64(editors[2].edit(0, 0, "Общее. "))})
+    for stream in (a, b):                                            # the sender too: his own events tell the version
+        change = next(d for e, d in _events(stream) if e == "room.change")
+        assert change["from"] == 2 and change["version"] == room.version
+    assert str(room.text) == "Общее. Мачта стоит."
     frozen = hub.message(a.id, pa, {"type": "room.freeze", "room": room.id})
     assert frozen["with"] == ["boris"] and frozen["touched"] and frozen["base"] == 3
     hub.close(a.id), hub.close(b.id)
@@ -308,15 +337,107 @@ def test_a_reader_never_enters_and_a_revoked_member_leaves_the_room():
 def test_a_resume_without_a_room_makes_one_with_the_same_key():
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
-    base = {"current": BASE, "ancestor": BASE["payload"]}
-    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "после разрыва"}}, "client": 7}
-    hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "old-key", "share": share}, base)
+    anna = _typed(7, "после разрыва")
+    got = _back(hub, a, pa, ("old-key", ORIGIN), anna, _based(""))
     room = hub.rooms[RECORD]
-    assert room.key == "old-key" and str(room.text) == "после разрыва" and room.freeze(a.id, 0).unknown
+    assert got == {"room": room.id} and (room.key, room.origin) == ("old-key", ORIGIN)
+    assert str(room.text) == "после разрыва" and room.freeze(a.id, 0).unknown
+    assert next(d for e, d in _events(a) if e == "room.open")["room"] == room.id
+    hub.rooms.clear()
     with pytest.raises(live.Refused) as e:
-        hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "old-key", "share": share},
-                    {"current": BASE, "ancestor": None})
-    assert e.value.code == "base_unknown"
+        _back(hub, a, pa, ("old-key", ORIGIN), anna, {**_based(""), "ancestor": None})
+    assert e.value.code == "base_unknown" and hub.rooms == {}
+
+
+def test_a_document_that_comes_back_adds_each_letter_once_and_an_erased_one_stays_away():
+    """read-13 live-0, live-1: the whole document goes in by itself, never line by line against the room's text."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    room = _room("один два")
+    hub.rooms[RECORD] = room
+    anna, boris = _in(room, "anna", a.id, 1), _in(room, "boris", b.id, 2)
+    room.leave(a.id, clock())                                  # her stream broke
+    anna.edit(len("один два"), 0, " три")
+    room.change(b.id, boris.edit(0, len("один "), ""))
+    _events(b)
+    assert _back(hub, a, pa, room, anna) == {"room": room.id}
+    assert str(room.text) == "два три"
+    event = next(d for e, d in _events(b) if e == "room.change")
+    boris.take(live_room.unb64(event["update"]))
+    assert event["from"] == 0 and str(boris) == "два три"
+    version = room.version
+    _back(hub, a, pa, room, anna)                              # the same document again: nothing is new
+    assert str(room.text) == "два три" and room.version == version
+    assert not any(e == "room.change" for e, _ in _events(b))
+    assert room.freeze(b.id, 0).with_ == ["anna"]              # the letters are hers, not of an unknown person
+
+
+def test_a_document_of_another_text_is_refused():
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    room = _room("Мачта")
+    hub.rooms[RECORD] = room
+    anna = _typed(1, "Мачта Анны")
+    for where, code in (((room.key, ORIGIN), "other_text"), (("wrong", room.origin), "bad_key"),
+                        ((room.key, "no uuid"), "bad_message")):
+        with pytest.raises(live.Refused) as e:
+            _back(hub, a, pa, where, anna)
+        assert e.value.code == code
+    assert str(room.text) == "Мачта" and room.conns() == set()
+
+
+def test_a_refused_document_leaves_its_sender_outside_the_room():
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    room = _room("текст")
+    hub.rooms[RECORD] = room
+    boris = _in(room, "boris", b.id, 2)
+    secret = _typed(1, "<private>тайна</private>")
+    with pytest.raises(live.Refused) as e:
+        _back(hub, a, pa, room, secret)
+    assert e.value.code == "private_mark"
+    forged = Editor(2)                                         # letters under the id of Boris, who is here
+    forged.take(room.doc.get_update())
+    forged.edit(0, 0, "чужое ")
+    forged.client = 1
+    with pytest.raises(live.Refused) as e:
+        _back(hub, a, pa, room, forged)
+    assert e.value.code == "bad_change"
+    assert str(room.text) == "текст" and room.conns() == {b.id}
+    room.change(b.id, boris.edit(0, 0, "мой "))                 # and Boris goes on
+    assert str(room.text) == "мой текст"
+
+
+def test_a_room_made_again_takes_the_revision_written_meanwhile():
+    """The server restarted, and the base of the document is no longer current. A revision written from this very
+    room holds the text the document had in common with it; any other one is merged from share.base."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    anna = _typed(7, "A\nB\n")
+    anna.edit(4, 0, "C\n")                                       # typed after the version that was saved
+    old = {**BASE["payload"], "body": {"ru": "A\n"}}
+    saved = {"id": "55555555-5555-7555-8555-555555555555", "n": 4, "by": "boris",
+             "payload": {**BASE["payload"], "body": {"ru": "A\nB\n"}}, "together": {"room": "R", "version": 3}}
+    _back(hub, a, pa, ("k", ORIGIN), anna, {"current": saved, "ancestor": old}, room="R", version=3,
+          synced="A\nB\n")
+    room = hub.rooms.pop(RECORD)
+    assert str(room.text) == "A\nB\nC\n" and room.variants == 0 and room.left == {}
+    assert room.base["n"] == 4
+    other = {**saved, "payload": {**BASE["payload"], "body": {"ru": "X\nA\n"}}, "together": None}
+    _back(hub, a, pa, ("k", ORIGIN), anna, {"current": other, "ancestor": old}, room="R", version=3)
+    assert str(hub.rooms[RECORD].text) == "X\nA\nB\nC\n"
+
+
+def test_a_text_of_windows_is_the_text_of_the_editor():
+    """The editor holds \\n alone: with \\r\\n in the room every place after the first line would be off by one."""
+    room = _room("одна\r\nдве\r\n")
+    assert str(room.text) == "одна\nдве\n"
+    _in(room, "anna", "c1", 1)
+    room.merge_in({**BASE["payload"], "body": {"ru": "одна\r\nдве\r\nтри\r\n"}},
+                  {**BASE["payload"], "body": {"ru": "одна\r\nдве\r\n"}}, live_room.BASE)
+    assert str(room.text) == "одна\nдве\nтри\n" and room.variants == 0
 
 
 def test_a_revision_from_outside_is_merged_and_says_what_was_left():
@@ -340,21 +461,22 @@ def test_a_revision_from_outside_is_merged_and_says_what_was_left():
 
 
 def test_a_line_both_changed_keeps_the_words_of_both_by_resume_and_by_a_revision():
-    """read-9 live-screens-0: one base line changed on both sides: both lines stand, the incoming first, nothing is
-    «Не вошло»; by room.resume of the one who enters and by a revision from outside."""
+    """read-9 live-screens-0: one line changed on both sides. By room.resume the words of both stand in it, each once;
+    by a revision from outside both lines stand, the incoming first; nothing is «Не вошло»."""
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
-    old = {**BASE["payload"], "body": {"ru": "Нагрузка 5 кПа.\n"}}
-    room = _room("Нагрузка 5 кПа. Борис дописал\n")
+    room = _room("Нагрузка 5 кПа.\n")
     hub.rooms[RECORD] = room
-    room.join("boris", "Boris", "b1", 2)
-    share = {"base": BASE["id"], "payload": {**old, "body": {"ru": "Нагрузка 5 кПа. нужен запас 10 %\n"}}, "client": 1}
-    got = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": room.key, "share": share},
-                      {"current": BASE, "ancestor": old})
-    assert str(room.text) == "Нагрузка 5 кПа. нужен запас 10 %\n\nНагрузка 5 кПа. Борис дописал\n"
-    assert got["left"] == [] and room.left == {} and room.variants == 1
-    opened = next(d for e, d in _events(a) if e == "room.open")
-    assert opened["mine_left"] == [] and opened["variants"] == 1
+    anna, boris = _in(room, "anna", a.id, 1), _in(room, "boris", "b1", 2)
+    room.leave(a.id, clock())
+    end = len("Нагрузка 5 кПа.")
+    room.change("b1", boris.edit(end, 0, " Борис дописал."))
+    anna.edit(end, 0, " Нужен запас 10 %.")
+    _back(hub, a, pa, room, anna)
+    text = str(room.text)
+    assert text.count("\n") == 1 and room.left == {} and room.variants == 0
+    for words in ("Нагрузка 5 кПа.", " Борис дописал.", " Нужен запас 10 %."):
+        assert text.count(words) == 1
 
     room = _room("строка Анны\n")
     hub.rooms[RECORD] = room
@@ -457,9 +579,9 @@ def test_nothing_of_a_room_is_kept_after_saving():
     assert room.snapshots == {} and set(room.marks) == {live_room.BASE}
 
 
-
 def test_nobody_lets_herself_into_a_room_and_an_empty_room_of_others_is_not_given_out():
-    """read-2 live-0: the answer «yes» comes only from one in the room; never from the asker, not from her second stream."""
+    """read-2 live-0: the answer «yes» comes only from one in the room; never from the asker, not from her second
+    stream."""
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
     b, pb = _stream(hub, "boris", "t2")
@@ -479,30 +601,28 @@ def test_nobody_lets_herself_into_a_room_and_an_empty_room_of_others_is_not_give
     with pytest.raises(live.Refused) as e:
         hub.message(v.id, pv, {"type": "answer", "record": RECORD, "to": m.id, "yes": True}, None)
     assert e.value.code == "not_in_room"
-    # the room's people left; Vera edits alone and says yes with her own draft: a new room, not the old key
+    # the room's people left; Vera edits alone and says yes: a new room from the revision, not the old key and text
     room.leave(a.id, clock()), room.leave(b.id, clock())
-    _events(v)
-    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "черновик Веры"}}, "client": 5}
-    base = {"current": BASE, "ancestor": BASE["payload"]}
-    got = hub.message(v.id, pv, {"type": "answer", "record": RECORD, "to": m.id, "yes": True, "share": share}, base)
-    assert got["key"] != room.key and str(hub.rooms[RECORD].text) == "черновик Веры"
-    assert any(e == "room.open" for e, _ in _events(v))
+    got = hub.message(v.id, pv, {"type": "answer", "record": RECORD, "to": m.id, "yes": True}, _based("записано"))
+    made = hub.rooms[RECORD]
+    assert got["key"] != room.key and str(made.text) == "записано" and made.origin != room.origin
 
 
-def test_one_of_the_room_comes_back_into_its_empty_room_with_her_draft():
+def test_one_of_the_room_comes_back_into_its_empty_room_with_her_text():
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
     b, pb = _stream(hub, "boris", "t2")
     room = _room("общий")
     hub.rooms[RECORD] = room
-    room.join("anna", "Anna", "old", 1)
+    anna = _in(room, "anna", "old", 1)
     room.leave("old", clock())
+    anna.edit(len("общий"), 0, " текст")
     hub.mark(a, RECORD, True)
     hub.message(b.id, pb, {"type": "ask", "record": RECORD})
-    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "общий текст"}}, "client": 1}
-    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "share": share},
-                      {"current": BASE, "ancestor": {**BASE["payload"], "body": {"ru": "общий"}}})
-    assert got["key"] == room.key and a.id in room.conns() and str(room.text) == "общий текст"
+    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True}, _based("другой"))
+    assert got == {"room": room.id, "key": room.key} and hub.rooms[RECORD] is room      # it waited for its people
+    _back(hub, a, pa, room, anna)
+    assert a.id in room.conns() and str(room.text) == "общий текст"
 
 
 def test_a_field_of_a_wrong_type_is_refused_and_a_broken_merge_leaves_the_room_going():
@@ -610,23 +730,37 @@ def test_nobody_writes_letters_in_another_name_also_after_his_first_change():
 
 
 def test_a_co_author_of_fields_only_is_named_and_returned_fields_are_unknown():
-    """read-2 live-7, case 1: Anna changed only the title and the tags in her draft; Boris's freeze named nobody."""
+    """read-2 live-7, case 1: Anna changed only the title and the tags; Boris's freeze named nobody."""
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
     b, pb = _stream(hub, "boris", "t2")
-    hub.mark(a, RECORD, True)
-    hub.message(b.id, pb, {"type": "ask", "record": RECORD})
-    share = {"base": BASE["id"], "payload": {**BASE["payload"], "label": {"ru": "Мачта Анны"}, "tags": ["мачта"]},
-             "client": 1}
-    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "share": share},
-                      {"current": BASE, "ancestor": BASE["payload"]})
-    hub.message(b.id, pb, {"type": "room.join", "room": got["room"], "key": got["key"], "client": 2})
-    frozen = hub.message(b.id, pb, {"type": "room.freeze", "room": got["room"]})
-    assert frozen["with"] == ["anna"] and frozen["touched"]
     room = _room("т")
-    _in(room, "vera", "v", 5)
-    room.merge_in({**room.payload(), "label": {"ru": "после разрыва"}}, room.payload(), live_room.UNKNOWN)
-    assert room.freeze("v", 0).unknown
+    hub.rooms[RECORD] = room
+    _in(room, "anna", a.id, 1), _in(room, "boris", b.id, 2)
+    hub.message(a.id, pa, {"type": "room.at", "room": room.id, "hold": ["label", "tags"]})
+    for key, value in (("label", {"ru": "Мачта Анны"}), ("tags", ["мачта"])):
+        hub.message(a.id, pa, {"type": "room.set", "room": room.id, "key": key, "value": value})
+    frozen = hub.message(b.id, pb, {"type": "room.freeze", "room": room.id})
+    assert frozen["with"] == ["anna"] and frozen["touched"]
+    # made again by Boris after a restart: the title he brings is of someone this server does not know
+    hub.rooms.clear()
+    boris = _typed(2, "т")
+    _back(hub, b, pb, ("k", ORIGIN), boris, _based("т"), fields={"kind": "fact", "label": {"ru": "Мачта Анны"}})
+    room = hub.rooms[RECORD]
+    assert room.payload()["label"] == {"ru": "Мачта Анны"} and room.freeze(b.id, 0).unknown
+
+
+def test_the_fields_that_come_back_are_checked_as_room_set_checks_them():
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    anna = _typed(7, "т")
+    for fields, code in (({"label": "Мачта"}, "bad_message"), ({"tags": 5}, "bad_message"),
+                         ({"summary_plain": {"ru": "<private>x</private>"}}, "private_mark"), (None, "bad_message")):
+        with pytest.raises(live.Refused) as e:
+            _back(hub, a, pa, ("k", ORIGIN), anna, _based("т"), fields=fields)
+        assert e.value.code == code and hub.rooms == {}
+    _back(hub, a, pa, ("k", ORIGIN), anna, _based("т"), fields={"kind": "norm", "tags": ["мачта"]})
+    assert hub.rooms[RECORD].fields == {"kind": "fact", "tags": ["мачта"]}       # a kind is never set in a room
 
 
 def test_letters_typed_between_the_freeze_and_the_save_keep_their_person():
@@ -648,34 +782,29 @@ def test_a_resume_answers_the_id_of_the_room_also_when_it_was_made_again():
     and the app never took it from there."""
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
-    base = {"current": BASE, "ancestor": BASE["payload"]}
-    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "после рестарта"}}, "client": 7}
-    made = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": share}, base)
-    assert made == {"room": hub.rooms[RECORD].id, "left": []}
-    again = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": share}, base)
-    assert again["room"] == hub.rooms[RECORD].id
+    anna = _typed(7, "после рестарта")
+    made = _back(hub, a, pa, ("k", ORIGIN), anna, _based(""))
+    assert made == {"room": hub.rooms[RECORD].id}
+    assert _back(hub, a, pa, ("k", ORIGIN), anna) == made
 
 
-def test_the_copy_a_room_was_made_from_is_not_merged_again_and_a_newer_one_is():
-    """read-11 live-documents-1: both left with the same kept draft, the room closed; Boris made it again and typed on;
-    Anna's same copy joins and doubles nothing, a newer copy of hers is still merged."""
+def test_the_copy_a_room_was_made_from_adds_nothing_again_and_a_newer_one_does():
+    """read-11 live-documents-1: both left with the same kept copy, the room closed; Boris made it again and typed on;
+    Anna's same copy doubles nothing, and what she typed since comes in once."""
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
     b, pb = _stream(hub, "boris", "t2")
-    old = {**BASE["payload"], "body": {"ru": "One.\nTwo.\nThree.\n"}}
-    base = {"current": {**BASE, "payload": old}, "ancestor": old}
-    kept = {"base": BASE["id"], "payload": {**old, "body": {"ru": "One a.\nTwo a.\nThree.\n"}}}
-    hub.message(b.id, pb, {"type": "room.resume", "record": RECORD, "key": "k", "share": {**kept, "client": 7}}, base)
+    shared = _typed(5, "One a.\nTwo a.\nThree.\n")
+    anna, boris = Editor(8), Editor(7)
+    anna.take(shared.doc.get_update()), boris.take(shared.doc.get_update())
+    base = _based("One.\nTwo.\nThree.\n")
+    _back(hub, b, pb, ("k", ORIGIN), boris, base)
     room = hub.rooms[RECORD]
-    boris = Editor(7)
-    boris.take(room.doc.get_update())
-    text = str(room.text)
-    room.change(b.id, boris.edit(text.index("One a.") + 5, 0, " and more"))   # he types on in the same paragraph
+    room.change(b.id, boris.edit(len("One a"), 0, " and more"))   # he types on in the same paragraph
     typed = str(room.text)
-    got = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": {**kept, "client": 8}},
-                      base)
-    assert got == {"room": room.id, "left": []} and str(room.text) == typed      # no older paragraph above his
+    assert _back(hub, a, pa, ("k", ORIGIN), anna, base) == {"room": room.id}
+    assert str(room.text) == typed == "One a and more.\nTwo a.\nThree.\n"
     assert any(e == "room.open" for e, _ in _events(a))
-    newer = {**kept, "payload": {**old, "body": {"ru": "One a.\nTwo a.\nThree.\nFour.\n"}}, "client": 8}
-    hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": newer}, base)
-    assert "Four." in str(room.text)
+    anna.edit(len(str(anna)), 0, "Four.\n")
+    _back(hub, a, pa, ("k", ORIGIN), anna, base)
+    assert str(room.text) == typed + "Four.\n"

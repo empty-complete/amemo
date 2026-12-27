@@ -136,21 +136,6 @@ def _now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
-def _plain(value):
-    """A value as it means, not as it is spelled (collab.ts plain): empty values (None, "", [], {}) as absent."""
-    if isinstance(value, dict):
-        out = {k: _plain(v) for k, v in value.items()}
-        return {k: v for k, v in out.items() if v not in (None, "", [], {})}
-    if isinstance(value, list):
-        return [_plain(v) for v in value]
-    return value
-
-
-def seed_of(share: dict) -> str:
-    """A copy of a text with its base, compared by value: a room remembers the one it was made from."""
-    return json.dumps([share.get("base"), _plain(share.get("payload"))], sort_keys=True, ensure_ascii=False)
-
-
 def _record(value) -> str:
     try:
         return str(uuid.UUID(str(value)))
@@ -225,7 +210,8 @@ class Hub:
 
     def _put(self, stream: Stream, event: str, data: dict, *, force: bool = False) -> None:
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        if not force and (stream.queue.qsize() >= limits.LIVE_QUEUE or stream.size + len(text) > limits.LIVE_QUEUE_BYTES):
+        if not force and (stream.queue.qsize() >= limits.LIVE_QUEUE
+                          or stream.size + len(text) > limits.LIVE_QUEUE_BYTES):
             self.close(stream.id, "behind")
             return
         stream.size += len(text)
@@ -298,8 +284,8 @@ class Hub:
 
     def message(self, stream_id: str, principal, body, base: dict | None = None) -> int | dict:
         """POST /live: the message of a stream of the same token. Answer: the HTTP status (204) or a JSON body.
-        base — for answer and room.resume, what the route read from the database: {"current": {id, n, payload} of
-        the record's main revision, "ancestor": the payload of share.base} (None when either is unknown)."""
+        base — for a yes and room.resume, what the route read from the database (base_rows): {"current": the
+        record's main revision, "ancestor": the payload of share.base} (None when either is unknown)."""
         stream = self.streams.get(stream_id) if isinstance(stream_id, str) else None
         if stream is None or stream.who.token != str(principal.token_id):
             raise Refused(409, "no_stream", "no open stream of this token has this conn: open GET /api/v1/live first")
@@ -386,97 +372,119 @@ class Hub:
         if stream.who.person == asker.who.person:
             raise Refused(409, "no_question", "nobody else asks you about this record")
         room = self.rooms.get(record)
-        share = body.get("share")
         if room is not None and room.conns():
             if stream.id not in room.conns():
                 raise Refused(409, "not_in_room", "only one who is in the room lets another in")
-        elif room is not None and stream.who.person in {p.uid for p in room.people.values()}:
-            self._back_in(stream, room, share, base)       # the room waits for its people: she comes back first
-        else:
+        elif room is None or stream.who.person not in room.people:     # an empty room waits for its own people
             if stream.id not in self.editing.get(record, {}):
                 raise Refused(409, "no_question", "you do not edit this record now")
-            if not isinstance(share, dict):
-                raise Refused(400, "bad_message", "share: {base, payload, slot, client} of the first yes is required")
-            if room is not None:
-                self.rooms.pop(record, None)               # an empty room of others: its text is not given out
-            room = self._new_room(stream, record, share, base)
+            room = self._new_room(record, base, body.get("slot"))      # of others: its text is not given out
         self.asks.pop((asker.id, record), None)
         self._put(asker, "answer", {"record": record, "yes": True, "room": room.id, "key": room.key, "from": who})
         return {"room": room.id, "key": room.key}
 
-    def _new_room(self, stream: Stream, record: str, share: dict, base: dict | None, *,
-                  key: str | None = None, mark: int | None = None) -> live_room.Room:
-        if len(self.rooms) >= limits.LIVE_ROOMS:
-            raise Refused(503, "live_full", "the server has as many shared texts open as it allows")
-        payload = share.get("payload")
-        if not isinstance(payload, dict):
-            raise Refused(400, "bad_message", "share.payload: the body of the draft is required")
-        if not base or not base.get("current") or base.get("ancestor") is None:
-            raise Refused(409, "base_unknown", "share.base: the server does not know this revision of the record")
-        current = base["current"]
-        slot = live_room.slot_of(payload, share.get("slot"))
-        room = live_room.Room(record, current, current["payload"], slot, self.clock(), key=key)
-        person = room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
-        room.merge_in(payload, base["ancestor"], person.n if mark is None else mark)
-        room.seed = seed_of(share)
-        room.version = 0
+    def _new_room(self, record: str, base: dict | None, slot) -> live_room.Room:
+        """A room from the current revision of the record. Nobody is in it yet: the one who said yes and the one who
+        asked both enter by room.join, and what each typed before comes in as their own typing."""
+        self._place()
+        current = (base or {}).get("current")
+        if not current:
+            raise Refused(409, "base_unknown", "the server does not know this record")
+        room = live_room.Room(record, current, current["payload"], live_room.slot_of(current["payload"], slot),
+                              self.clock())
         self.rooms[record] = room
-        self._put(stream, "room.open", {**room.state(stream.id), "variants": room.variants})
         return room
 
-    def _back_in(self, stream: Stream, room: live_room.Room, share, base: dict | None) -> None:
-        """One of the room's people enters its empty room again; her draft is merged as room.resume merges it."""
-        share = share if isinstance(share, dict) else {}
-        room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
-        left = []
-        if isinstance(share.get("payload"), dict) and base and base.get("ancestor") is not None:
-            _update, left = room.merge_in(share["payload"], base["ancestor"], live_room.UNKNOWN)
-        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left, "variants": room.variants})
+    def _place(self) -> None:
+        if len(self.rooms) >= limits.LIVE_ROOMS:
+            raise Refused(503, "live_full", "the server has as many shared texts open as it allows")
 
-    def join(self, stream: Stream, body) -> None:
+    def _enter(self, stream: Stream, room: live_room.Room, client) -> None:
+        if len({p.uid for p in room.people.values() if p.conns} | {stream.who.person}) > limits.LIVE_ROOM_PEOPLE:
+            raise Refused(503, "room_full", "the room has as many people as it allows")
+        room.join(stream.who.person, stream.who.name, stream.id, client)
+
+    def join(self, stream: Stream, body) -> dict:
+        """In with an empty document: the room gives its whole state."""
         room = next((r for r in self.rooms.values() if r.id == body.get("room")), None)
         key = body.get("key")
         if room is None:
             raise Refused(404, "no_room", "no such room: it closed, or the server restarted (room.resume)")
         if not isinstance(key, str) or not secrets.compare_digest(key, room.key):
             raise Refused(403, "bad_key", "the key of the room does not fit")
-        if len({p.uid for p in room.people.values() if p.conns} | {stream.who.person}) > limits.LIVE_ROOM_PEOPLE:
-            raise Refused(503, "room_full", "the room has as many people as it allows")
-        room.join(stream.who.person, stream.who.name, stream.id, body.get("client"))
+        self._enter(stream, room, body.get("client"))
         self._put(stream, "room.open", room.state(stream.id))
         self._people_of(room)
+        return {"room": room.id}
 
     def resume(self, stream: Stream, body, base: dict | None) -> dict:
-        """Back after a break, or in with the own text on the screen: the text is merged, never put in place of the
-        room's; letters of it are «прежний набор» (unknown). No room: a new one with the same key."""
+        """Back with the whole document (share.state): after a break, from the draft of this computer, after a
+        restart of the server. The room is there: the document goes in exactly (Room.take). The room is gone: it is
+        made again from the document with the same key, and has a new id, which the client must take."""
         record = _record(body.get("record"))
-        key = body.get("key")
-        share = body.get("share")
-        if not isinstance(key, str) or not isinstance(share, dict):
-            raise Refused(400, "bad_message", "key and share {base, payload, client} are required")
+        key, origin, share = body.get("key"), body.get("origin"), body.get("share")
+        if not isinstance(key, str) or not 1 <= len(key) <= 100 or not isinstance(share, dict):
+            raise Refused(400, "bad_message", "key, origin and share {state, base, fields, slot} are required")
+        try:
+            origin = str(uuid.UUID(str(origin)))
+        except ValueError:
+            raise Refused(400, "bad_message", "origin: the lineage of the room is required") from None
+        state = live_room.unb64(share.get("state"), "share.state", limits.LIVE_DOC)
         room = self.rooms.get(record)
-        if room is None:                               # a new room: a new id, which the client must take
-            room = self._new_room(stream, record, share, base, key=key, mark=live_room.UNKNOWN)
-            return {"room": room.id, "left": []}
-        if not secrets.compare_digest(key, room.key):
+        if room is None:
+            room = self._again(record, key, origin, share, state, base)
+            self._enter(stream, room, body.get("client"))
+            self.rooms[record] = room
+        elif not secrets.compare_digest(key, room.key):
             raise Refused(403, "bad_key", "the key of the room does not fit")
-        payload = share.get("payload")
-        if not isinstance(payload, dict) or not base or base.get("ancestor") is None:
-            raise Refused(409, "base_unknown", "share.base: the server does not know this revision of the record")
-        if room.seed is not None and room.seed == seed_of(share):
-            # the very copy the room was made from (read-11 live-documents-1): both left after the last change and
-            # the other one came back first; its text is in the room already, so it is joined, never merged again
-            room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
-            self._put(stream, "room.open", {**room.state(stream.id), "mine_left": [], "variants": room.variants})
-            self._people_of(room)
-            return {"room": room.id, "left": []}
-        room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
-        update, left = room.merge_in(payload, base["ancestor"], live_room.UNKNOWN)
-        self._to_room(room, "room.change", {"room": room.id, "update": live_room.b64(update),
-                                            "version": room.version, "from": 0}, but=stream.id)
-        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left, "variants": room.variants})
+        elif room.origin != origin:
+            raise Refused(409, "other_text", "this text is not of the room that is open now")
+        else:
+            self._enter(stream, room, body.get("client"))
+            try:
+                update = room.take(stream.id, state)
+            except Refused:
+                self.leave(stream, {"room": room.id})
+                raise
+            if update is not None:
+                self._to_room(room, "room.change", {"room": room.id, "update": live_room.b64(update),
+                                                    "version": room.version, "from": 0}, but=stream.id)
+        self._put(stream, "room.open", room.state(stream.id))
         self._people_of(room)
-        return {"room": room.id, "left": left}
+        return {"room": room.id}
+
+    def _again(self, record: str, key: str, origin: str, share: dict, state: bytes,
+               base: dict | None) -> live_room.Room:
+        self._place()
+        current = (base or {}).get("current")
+        if not current or base.get("ancestor") is None:
+            raise Refused(409, "base_unknown", "share.base: the server does not know this revision of the record")
+        start = {"id": str(share.get("base")), "n": None, "payload": base["ancestor"]}
+        if start["id"] == str(current["id"]):
+            start = current
+        slot = live_room.slot_of(start["payload"], share.get("slot"))
+        room = live_room.Room.again(record, start, state, share.get("fields"), slot, self.clock(), key=key,
+                                    origin=origin)
+        if start is not current:                           # another revision was written since: it comes in
+            room.merge_in(current["payload"], self._held(room, share, current), live_room.BASE,
+                          revision=current.get("n"), by=current.get("by"))
+            room.base = current
+            room.version = 0
+        return room
+
+    @staticmethod
+    def _held(room: live_room.Room, share: dict, current: dict) -> dict:
+        """The text the new revision and the document that comes back both began from. A revision written from the
+        very room of this document, no earlier than the document was in step with it (share.synced; absent — nothing
+        is unsent), holds all of that text. Any other one counts from share.base."""
+        made, version = current.get("together"), share.get("version")
+        if (isinstance(made, dict) and made.get("room") == share.get("room") and isinstance(version, int)
+                and isinstance(made.get("version"), int) and made["version"] >= version):
+            whole = room.payload()
+            if isinstance(share.get("synced"), str):
+                whole = {**whole, "body": {**(whole.get("body") or {}), room.slot: share["synced"]}}
+            return whole
+        return room.base["payload"]
 
     def change(self, stream: Stream, body) -> None:
         room = self._room(stream, body)
@@ -638,11 +646,15 @@ def device_of(conn, token) -> str | None:
     return row[0] if row else None
 
 
-def base_rows(conn, record: str, share_base) -> dict:
-    """For answer and room.resume: the current main revision of the record and the body of share.base (a revision of
-    this record the server knows). Either unknown — None in its place (409 base_unknown)."""
-    row = conn.execute("SELECT id::text, n, payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
-    current = {"id": row[0], "n": row[1], "payload": row[2]} if row else None
+def base_rows(conn, record: str, share_base=None) -> dict:
+    """For a yes and room.resume: the current main revision of the record (with who wrote it and the room it came
+    from) and the body of share.base (a revision of this record the server knows). Either unknown — None in its
+    place (409 base_unknown)."""
+    # together from the table: the view atom_current was made before the column (0065)
+    row = conn.execute("SELECT r.id::text, r.n, r.payload, a.together, c.person::text FROM atom_current r "
+                       "JOIN atom_revision a ON a.id = r.id JOIN changeset c ON c.id = r.changeset_id "
+                       "WHERE r.atom_id = %s", (record,)).fetchone()
+    current = dict(zip(("id", "n", "payload", "together", "by"), row)) if row else None
     ancestor = None
     try:
         wanted = str(uuid.UUID(str(share_base)))

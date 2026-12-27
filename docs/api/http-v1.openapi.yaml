@@ -6510,7 +6510,7 @@ paths:
     post:
       tags: [sync]
       operationId: postLive
-      summary: "A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 512 KB — 413"
+      summary: "A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 3 MiB — 413"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/LiveMessage" } } }
@@ -6545,14 +6545,14 @@ paths:
     get:
       tags: [sync]
       operationId: getLiveDraft
-      summary: "The own amemo: the unsaved shared text of a record: {payload, slot, room, key, base {id, n}, version, dirty, left, at}. Person only"
+      summary: "The own amemo: the unsaved shared text of a record: {state: the whole Yjs document, base64, origin, synced, payload, slot, room, key, base {id, n}, version, dirty, left, at}. Person only"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LiveDraft" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       tags: [sync]
       operationId: putLiveDraft
-      summary: "The own amemo: keep the unsaved shared text of a record in <state>/live/<record>.json (0600), at most 1 MiB. Person only"
+      summary: "The own amemo: keep the unsaved shared text of a record in <state>/live/<record>.json (0600), at most 3 MiB. A copy of the same lineage (origin) is joined with the kept one; one of another lineage does not replace unsent text — 409 other_text. Person only"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/LiveDraft" } } }
@@ -6563,6 +6563,8 @@ paths:
       tags: [sync]
       operationId: deleteLiveDraft
       summary: "The own amemo: «Удалить» the unsaved shared text of a record. Person only"
+      parameters:
+        - { name: origin, in: query, required: false, schema: { type: string }, description: "Only the text of this lineage" }
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Problem" }
@@ -7289,11 +7291,13 @@ components:
         conn: { type: string, description: "The open stream (a team server)" }
         room: { type: string, description: "room.*: the id of the room" }
         key: { type: string, description: "room.join, room.resume: the key of the room" }
-        client: { type: integer, description: "room.join, room.resume, answer: the Yjs client id of the editor" }
+        client: { type: integer, description: "room.join, room.resume: the Yjs client id of the editor" }
+        origin: { type: string, description: "room.resume: the lineage of the text (room.open gives it)" }
+        slot: { type: string, description: "answer: the body language of this screen; a new room opens with it" }
         update: { type: string, description: "room.change, room.freeze: a Yjs update, base64" }
         to: { type: string, description: "answer: the stream that asked" }
         "yes": { type: boolean, description: "answer" }
-        share: { type: object, description: "answer (the first yes), room.resume: {base: revision id, payload, slot, client}" }
+        share: { type: object, description: "room.resume: the whole text that comes back: {state: the Yjs document, base64, at most 1 MiB, base: the id of the revision it is based on, fields: the other fields of the room, slot, room, version: the last step known here, synced: the text the server had then, when something is unsent}" }
         hold: { type: array, items: { type: string }, description: "room.at: the fields this editor holds" }
         value: { description: "room.set: the whole value of the field" }
         state: { type: string, description: "room.aware: cursor and selection, base64, at most 4 KiB" }
@@ -7303,14 +7307,17 @@ components:
         "on": { type: boolean, description: "editing: true — I edit it, false — I stopped" }
     LiveDraft:
       type: object
-      required: [payload]
+      required: [payload, state]
       properties:
         ref: { type: string }
         crystal: { type: [string, "null"] }
         room: { type: [string, "null"] }
         key: { type: [string, "null"] }
-        base: { type: [object, "null"], properties: { id: { type: string }, n: { type: integer } } }
+        origin: { type: [string, "null"] }
+        base: { type: [object, "null"], properties: { id: { type: string }, n: { type: [integer, "null"] } } }
         payload: { type: object }
+        state: { type: string }
+        synced: { type: [string, "null"] }
         slot: { type: [string, "null"] }
         version: { type: [integer, "null"] }
         dirty: { type: [boolean, "null"] }
@@ -7318,10 +7325,9 @@ components:
         at: { type: [string, "null"] }
     LiveRoomAnswer:
       type: object
-      description: "POST /live answer, room.resume and room.freeze: {room, key}, {room, left} or {room, version, base, with, touched, unknown}"
+      description: "POST /live answer, room.join, room.resume and room.freeze: {room, key}, {room} or {room, version, base, with, touched, unknown}"
       properties:
         room: { type: string }
-        left: { type: array, items: { type: string } }
         key: { type: string }
         version: { type: integer }
         base: { type: integer }

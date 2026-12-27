@@ -81,22 +81,21 @@ def run(world):
         anna.write("Общий текст", crystal=anna.team_id, kind="note", body={"ru": "Мачта стоит."}, **SHORT)
         anna.exchange()
         boris.exchange()
-        record, base = server.sql("SELECT r.atom_id, r.id FROM atom_current r WHERE "
-                                  "r.payload->'label'->>'ru' = 'Общий текст'").strip().split("|")
+        record = server.sql("SELECT r.atom_id FROM atom_current r WHERE "
+                            "r.payload->'label'->>'ru' = 'Общий текст'").strip()
         tokens = {m.key: m.sql("SELECT token FROM remote LIMIT 1").strip() for m in (anna, boris)}
         a, b = Stream(tokens[anna.key]), Stream(tokens[boris.key])
         a.post({"type": "editing", "record": record, "on": True})
         b.post({"type": "editing", "record": record, "on": True})
-    with step("Boris asks, Anna answers yes with her text; Boris enters"):
+    with step("Boris asks, Anna answers yes; both enter the room made from the revision"):
         b.post({"type": "ask", "record": record})
         wait("Anna is asked", lambda: a.last("ask"), timeout=5, every=0.1)
-        share = {"base": base, "payload": {"kind": "note", **SHORT, "label": {"ru": "Общий текст"},
-                                           "body": {"ru": "Мачта стоит."}}, "slot": "ru", "client": 11}
-        room = a.post({"type": "answer", "record": record, "to": b.conn, "yes": True, "share": share})
+        room = a.post({"type": "answer", "record": record, "to": b.conn, "yes": True, "slot": "ru"})
         wait("Boris has the answer", lambda: b.last("answer"), timeout=5, every=0.1)
         check(b.last("answer")["key"] == room["key"], "the key did not reach the asker", b.last("answer"))
-        b.post({"type": "room.join", "room": room["room"], "key": room["key"], "client": 22})
-        wait("the room opens for Boris", lambda: b.last("room.open"), timeout=5, every=0.1)
+        for stream, client in ((a, 11), (b, 22)):
+            stream.post({"type": "room.join", "room": room["room"], "key": room["key"], "client": client})
+        wait("the room opens for both", lambda: a.last("room.open") and b.last("room.open"), timeout=5, every=0.1)
     with step("both type at once; one text on both sides"):
         start = b.last("room.open")["update"]
         mine = _edit(anna, a.last("room.open")["update"], 11, 0, "Северная ")
@@ -111,7 +110,7 @@ def run(world):
     with step("Boris writes: the revision is his, with Anna"):
         frozen = b.post({"type": "room.freeze", "room": room["room"]})
         check(frozen["with"] == [anna.uid] and frozen["touched"], "the freeze does not name Anna", frozen)
-        payload = {**share["payload"], "body": {"ru": final["text"]}}
+        payload = {"kind": "note", **SHORT, "label": {"ru": "Общий текст"}, "body": {"ru": final["text"]}}
         written = _call("POST", "/api/v1/submit", tokens[boris.key], {"proposals": [{
             "target": "atom", "record_id": record, "payload": payload,
             "together": {"room": room["room"], "version": frozen["version"]}}]})

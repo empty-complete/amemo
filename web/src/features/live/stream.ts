@@ -5,8 +5,8 @@
 //
 // Nothing about reading goes out: opening a record sends nothing. The pencil sends the id of the record and on
 // (mark), never its text. A crystal kept in brief, a disconnected one and a server without live answer hello with
-// live false, and the app shows nothing for them. A stream that does not open (503: four tabs, a proxy that holds
-// the answer) is replaced by a read of /live/editing every 10 s while the record is open.
+// live false, and the app shows nothing for them. A stream that does not open (503: four tabs, a server that starts)
+// is replaced by a read of /live/editing every 10 s while the record is open, and asked for again every 30 s.
 import { useEffect, useSyncExternalStore } from "react";
 import { authHeaders } from "../../api/auth";
 import type { LivePerson } from "./state";
@@ -19,6 +19,8 @@ export interface CrystalLive {
   editing: Record<string, LivePerson[]>;
   /** What the server offers beyond the channel (together: the shared text). */
   features?: string[];
+  /** How many times its stream opened: with a new one the server has taken this tab out of its shared texts. */
+  hellos?: number;
 }
 
 export type RoomListener = (event: string, data: Record<string, unknown>) => void;
@@ -31,6 +33,7 @@ export interface RoomAnswer {
 
 const RETRY = [1000, 2000, 4000, 8000, 15000];
 const POLL = 10_000;
+const STREAM_AGAIN = 3; // every third read of the list the stream is asked for again
 const BEAT = 30_000;
 const HIDDEN = 60_000;
 const SERVER = "*"; // the crystal key of the server page: one crystal, no crystal field
@@ -45,6 +48,7 @@ class LiveStream {
   private abort: AbortController | null = null;
   private tab: string | null = null;
   private conn: string | null = null;
+  private direct = false; // the server page: this tab holds the stream of the server itself
   private tries = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private poller: ReturnType<typeof setInterval> | null = null;
@@ -116,6 +120,7 @@ class LiveStream {
     this.stopBeat();
     this.abort?.abort();
     this.abort = null;
+    this.conn = null; // its stream is gone: a message with it would be refused
     this.opened = "";
     if (this.poller) clearInterval(this.poller);
     this.poller = null;
@@ -148,6 +153,10 @@ class LiveStream {
     }
     if (response.status === 503) {
       this.poll(key);
+      return;
+    }
+    if (response.status >= 500) {
+      if (!abort.signal.aborted) this.retry(key); // a proxy whose server starts
       return;
     }
     if (!response.ok || !response.body) {
@@ -186,10 +195,12 @@ class LiveStream {
   private retry(key: string) {
     this.stopBeat();
     this.abort = null;
+    this.conn = null;
     for (const s of this.state.values()) s.open = false;
     this.emit();
-    const wait = RETRY[Math.min(this.tries, RETRY.length - 1)];
+    const wait = RETRY[Math.min(this.tries, RETRY.length - 1)] ?? POLL;
     this.tries += 1;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       if (this.key() === key) this.reopen(true);
     }, wait);
@@ -209,7 +220,7 @@ class LiveStream {
           const editing: Record<string, LivePerson[]> = {};
           for (const row of body.editing ?? []) editing[row.record] = row.people;
           const was = this.state.get(crystal);
-          this.state.set(crystal, { live: true, open: false, you: was?.you, editing });
+          this.state.set(crystal, { live: true, open: false, you: was?.you, editing, hellos: was?.hellos });
         } catch {
           // no connection: the next turn
         }
@@ -217,7 +228,12 @@ class LiveStream {
       this.emit();
     };
     void once();
-    this.poller = setInterval(() => void once(), POLL);
+    let reads = 0;
+    this.poller = setInterval(() => {
+      reads += 1;
+      if (reads % STREAM_AGAIN) void once();
+      else this.reopen(true);
+    }, POLL);
   }
 
   private handle(event: string, raw: string) {
@@ -242,16 +258,19 @@ class LiveStream {
         // the server page: the stream of the server itself
         if (data.format !== "amem.live/1") return;
         this.conn = data.conn;
+        this.direct = true;
         this.startBeat();
       }
       const editing: Record<string, LivePerson[]> = {};
       for (const row of (data.editing as { record: string; people: LivePerson[] }[] | undefined) ?? [])
         editing[row.record] = row.people;
+      const opened = data.live !== false && data.open !== false;
       this.state.set(crystal, {
         live: data.live !== false,
         open: data.open !== false,
         you: data.you as CrystalLive["you"],
         editing,
+        hellos: (this.state.get(crystal)?.hellos ?? 0) + (opened ? 1 : 0),
         features: Array.isArray(data.features)
           ? (data.features as unknown[]).filter((f): f is string => typeof f === "string")
           : undefined,
@@ -277,6 +296,7 @@ class LiveStream {
   }
 
   private async send(crystal: string, record: string, on: boolean) {
+    if (this.direct && !this.conn) return; // the mark goes again with the next hello
     const body = this.conn
       ? { conn: this.conn, type: "editing", record, on }
       : { crystal, tab: this.tab, type: "editing", record, on };
@@ -308,6 +328,7 @@ class LiveStream {
 
   /** A message of a shared text to the server of the crystal: the answer (JSON or status) or a refusal. */
   async room(crystal: string, body: Record<string, unknown>): Promise<RoomAnswer> {
+    if (this.direct && !this.conn) return { ok: false, status: 0, json: null, code: "offline" };
     const sent = this.conn ? { conn: this.conn, ...body } : { crystal, tab: this.tab, ...body };
     try {
       const r = await globalThis.fetch(`${base()}/live`, {

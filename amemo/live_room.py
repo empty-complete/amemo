@@ -6,7 +6,13 @@ person left (TIMES["room"]) or when the server restarts.
 
 The text is a Yjs document (pycrdt here, yjs with y-codemirror.next in the app): the body text of the language of
 the room (`slot`) is the root Text "body". Its changes are Yjs updates; any order of them gives one text on every
-side, so the room needs no order of its own and a person who comes back sends their whole state again without harm.
+side, so the room needs no order of its own.
+
+One rule keeps every letter once: a text a person sends is never compared with the room's and merged line by line.
+Only documents and changes of the room's own lineage (`origin`) come in. A person who comes back (a break, a closed
+tab, a server that restarted) brings the whole document (Room.take), and a room that is gone is made again from it
+(Room.again): a letter goes in once, an erased one never comes back. What a person typed outside the room goes in as
+their own typing, by the app. Lines are merged only for a revision written outside the room (merge_in).
 (The brief of line L4 chose Yjs and pycrdt over the spec's @codemirror/collab: the version count below is only a
 count of accepted changes, for freezing, not an order the editors depend on.)
 
@@ -57,9 +63,12 @@ def b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
-def unb64(value, what: str = "update") -> bytes:
-    if not isinstance(value, str) or len(value) > limits.LIVE_CHANGE * 4 // 3 + 8:
-        raise Refused(400, "bad_change", f"{what}: base64 of at most {limits.LIVE_CHANGE} bytes")
+def unb64(value, what: str = "update", most: int | None = None) -> bytes:
+    most = limits.LIVE_CHANGE if most is None else most
+    if not isinstance(value, str):
+        raise Refused(400, "bad_change", f"{what}: base64 is required")
+    if len(value) > most * 4 // 3 + 8:
+        raise Refused(413, "too_large", f"{what}: at most {most} bytes")
     try:
         return base64.b64decode(value, validate=True)
     except (binascii.Error, ValueError):
@@ -78,17 +87,6 @@ def _uint(data: bytes, at: int) -> tuple[int, int]:
         if byte < 0x80:
             return value, at
         shift += 7
-
-
-def clients(update: bytes) -> dict[int, int]:
-    """The state vector of an update: client ids with the clock reached. An update whose blocks of a client do not
-    start at clock 0 leaves that client out (yrs), so a guard decides on the document after it (Room._try)."""
-    try:
-        return _vector(pycrdt.get_state(update))
-    except Refused:
-        raise
-    except Exception:
-        raise Refused(400, "bad_change", "update: not a Yjs update") from None
 
 
 def _vector(state: bytes) -> dict[int, int]:
@@ -140,6 +138,12 @@ def follow(marks: list[int], old: str, new: str, mark: int) -> list[int]:
     return out
 
 
+def lines(text) -> str:
+    """The text as the editor of the app holds it: a line ends with \\n alone. The positions of the editor and of the
+    document are the same only then (a body written on Windows may have \\r\\n)."""
+    return text.replace("\r\n", "\n").replace("\r", "\n") if isinstance(text, str) else ""
+
+
 def _offset(text: str, i: int) -> int:
     """pycrdt counts positions of a Text in UTF-8 bytes."""
     return len(text[:i].encode("utf-8"))
@@ -171,16 +175,19 @@ class Snapshot:
 
 
 class Room:
-    """One shared text of one record. base: {"id", "n", "payload"} of the current main revision on the server."""
+    """One shared text of one record. base: {"id", "n", "payload"} of the current main revision on the server.
+    origin — the lineage of the document: a room made again keeps it, a room made from a revision has a new one."""
 
-    def __init__(self, record: str, base: dict, payload: dict, slot: str, now: float, *, key: str | None = None):
+    def __init__(self, record: str, base: dict, payload: dict, slot: str, now: float, *, key: str | None = None,
+                 origin: str | None = None):
         self.id = str(uuid.uuid4())
         self.key = key or secrets.token_urlsafe(16)
+        self.origin = origin or str(uuid.uuid4())
         self.record = record
         self.base = base
         self.slot = slot
         body = payload.get("body") if isinstance(payload.get("body"), dict) else {}
-        text = body.get(slot) if isinstance(body.get(slot), str) else ""
+        text = lines(body.get(slot))
         self.doc = pycrdt.Doc()
         self.text = pycrdt.Text()
         self.doc[TEXT] = self.text
@@ -193,10 +200,43 @@ class Room:
         self.held: dict[str, str] = {}            # field → conn
         self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None}
         self.variants = 0                         # text places of the last merge where both variants stand
-        self.seed: str | None = None              # the copy the room was made from (Hub.seed_of): taken, never again
         self.snapshots: dict[int, Snapshot] = {}
         self.empty_since: float | None = now
         self.numbers = 0
+
+    @classmethod
+    def again(cls, record: str, base: dict, state: bytes, fields, slot: str, now: float, *, key: str,
+              origin: str) -> "Room":
+        """A room that is gone, made again from the document of one who was in it: the same key and lineage, a new id.
+        base — the revision that document is based on. Letters and fields it does not have are of people this server
+        no longer knows (UNKNOWN)."""
+        room = cls(record, base, base["payload"], slot, now, key=key, origin=origin)
+        old, room.doc, room.text = str(room.text), pycrdt.Doc(), pycrdt.Text()
+        room.doc[TEXT] = room.text
+        new, _ = room._try(state)
+        room.doc.apply_update(state)
+        room.marks = follow([BASE] * len(old), old, new, UNKNOWN)
+        before, room.fields = room.fields, room._given(fields)
+        for name in {*before, *room.fields}:
+            if before.get(name) != room.fields.get(name):
+                room._field(name, UNKNOWN)
+        return room
+
+    def _given(self, fields) -> dict:
+        """The fields of a document that comes back, checked as room.set checks them; the ones a room never takes
+        stay the base's."""
+        if not isinstance(fields, dict):
+            raise Refused(400, "bad_message", "share.fields: the fields of the room are required")
+        out = {k: v for k, v in _without_slot(fields, self.slot).items() if k not in NOT_SET and v is not None}
+        for name, value in out.items():
+            shape = _SHAPES.get(merge_.RULES.get(name, "single"))
+            if shape is not None and not isinstance(value, shape):
+                raise Refused(400, "bad_message", f"{name}: a {shape.__name__} is expected")
+        if private.marked_fields(out):
+            raise Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        if len(json.dumps(out, ensure_ascii=False).encode("utf-8")) > limits.LIVE_FIELDS:
+            raise Refused(413, "too_large", f"the fields of a shared text of at most {limits.LIVE_FIELDS} bytes")
+        return {k: v for k, v in self.fields.items() if k in NOT_SET} | out
 
     # --- people ---
 
@@ -248,16 +288,36 @@ class Room:
         if len(update) > limits.LIVE_CHANGE:
             raise Refused(413, "too_large", f"a change of at most {limits.LIVE_CHANGE} bytes")
         old = str(self.text)
-        new = self._try(update, person.clients)
+        new, writers = self._try(update)
+        if writers - person.clients:                       # nobody writes letters in another's name
+            raise Refused(400, "bad_change", "the change adds letters under the client id of another editor")
         self.doc.apply_update(update)
         self._follow(old, new, person.n)
         self.version += 1
         return update
 
-    def _try(self, update: bytes, own=()) -> str:
-        """The text after the update, on a copy: refused before the room keeps or sends anything. Nobody writes
-        letters in another's name: decided by the clocks of the copy before and after, not by the update's own
-        state vector, which leaves out every change after a client's first."""
+    def take(self, conn: str, state: bytes) -> bytes | None:
+        """The whole document of a person who comes back, with what they typed meanwhile. It is of the room's lineage,
+        so a letter the room has is not added again and one erased here stays erased. The update for the others; None
+        when nothing in it was new. Letters under ids this room does not know are an earlier typing (UNKNOWN); under
+        the id of another person who is in the room now they are refused."""
+        person = self.who(conn)
+        old = str(self.text)
+        new, writers = self._try(state)
+        if any(writers & p.clients for p in self.people.values() if p is not person and p.conns):
+            raise Refused(400, "bad_change", "the text adds letters under the client id of another editor")
+        if not writers and new == old:
+            return None
+        before = self.doc.get_state()
+        self.doc.apply_update(state)
+        self._follow(old, new, person.n if writers <= person.clients else UNKNOWN)
+        self.version += 1
+        return self.doc.get_update(before)
+
+    def _try(self, update: bytes) -> tuple[str, set[int]]:
+        """The text after the update and the client ids that have new letters in it, on a copy: refused before the
+        room keeps or sends anything. The ids are found by the clocks of the copy before and after, not by the
+        update's own state vector, which leaves out every change after a client's first."""
         copy = pycrdt.Doc()
         copy[TEXT] = text = pycrdt.Text()
         copy.apply_update(self.doc.get_update())
@@ -266,9 +326,7 @@ class Room:
             copy.apply_update(update)
         except Exception:
             raise Refused(400, "bad_change", "update: the document cannot take it") from None
-        for client, clock in _vector(copy.get_state()).items():
-            if clock > before.get(client, 0) and client not in own:
-                raise Refused(400, "bad_change", "the change adds letters under the client id of another editor")
+        writers = {c for c, clock in _vector(copy.get_state()).items() if clock > before.get(c, 0)}
         if set(copy.keys()) != {TEXT}:
             raise Refused(400, "bad_change", f"update: only the text {TEXT!r} is shared")
         if len(copy.get_update()) > limits.LIVE_DOC:
@@ -278,7 +336,7 @@ class Room:
             raise Refused(413, "too_large", f"a shared text of at most {limits.LIVE_TEXT} bytes")
         if private.marked(new):
             raise Refused(422, "private_mark", "a private mark cannot go into a shared text")
-        return new
+        return new, writers
 
     def hold(self, conn: str, keys) -> None:
         self.who(conn)
@@ -373,13 +431,15 @@ class Room:
             self.field_by = {}
         self.snapshots.clear()
         self.left.clear()
+        self.variants = 0
 
-    # --- a text that comes in: a person back after a break, a revision from outside ---
+    # --- a revision written outside the room ---
 
     def merge_in(self, body: dict, ancestor: dict | None, mark: int, *, revision: int | None = None,
                  by: str | None = None) -> tuple[bytes, list[str]]:
         """merge3(ancestor, room, incoming): text lines of both stay, the incoming first; a single field in dispute
         keeps the room's value and is listed (left). The update that brings the room's text to the result."""
+        body, ancestor = _lined(body, self.slot), _lined(ancestor, self.slot)
         result = merge_.merge3(ancestor, self.payload(), body)
         both = {p.path: "both" for p in result.places if p.text}
         if both:                                         # a line both changed: both stay, nobody's words are lost
@@ -427,7 +487,8 @@ class Room:
                 me = self.who(conn).n
             except Refused:
                 me = None
-        return {"room": self.id, "record": self.record, "version": self.version, "slot": self.slot,
+        return {"room": self.id, "origin": self.origin, "record": self.record, "version": self.version,
+                "slot": self.slot, "variants": self.variants,
                 "base": self.base.get("n"), "base_id": id_of(self.base), "update": b64(self.doc.get_update()),
                 "fields": self.fields,
                 "people": [{"uid": p.uid, "name": p.name, "n": p.n, "color": p.color} for p in self.people.values()
@@ -447,6 +508,14 @@ def id_of(revision: dict) -> str | None:
     the typed text, read-8 live-witness-1)."""
     value = revision.get("id")
     return str(value) if value is not None else None
+
+
+def _lined(payload: dict | None, slot: str) -> dict | None:
+    """The payload with the live text as the editor holds it (lines)."""
+    body = payload.get("body") if isinstance(payload, dict) else None
+    if not isinstance(body, dict) or "\r" not in str(body.get(slot) or ""):
+        return payload
+    return {**payload, "body": {**body, slot: lines(body[slot])}}
 
 
 def _without_slot(payload: dict, slot: str) -> dict:

@@ -97,7 +97,7 @@ def test_a_hostile_server_is_cut_to_the_limits():
     assert reader.reason == "format"
 
 
-def test_an_event_over_a_megabyte_closes_the_stream(monkeypatch):
+def test_an_event_over_the_limit_closes_the_stream(monkeypatch):
     relay = _relay(Conn(ROW))
     reader, _ = _reader(relay)
     big = b"event: editing\ndata: " + b"x" * (limits.LIVE_EVENT_IN + 10) + b"\n\n"
@@ -180,12 +180,12 @@ def test_a_room_message_gives_the_tab_the_answer_of_the_server_and_speaks_its_id
         return 200, b'{"room": "r1", "key": "k1"}'
     monkeypatch.setattr(remote, "send", send)
     record = "44444444-4444-7444-8444-444444444444"
-    share = {"base": LOCAL_BASE, "payload": {"body": {"ru": "текст"}, "see_also": [f"atm:{LOCAL_REF}"]},
-             "slot": "ru", "client": 1}
-    got = relay.post({"crystal": CRYSTAL, "tab": "t", "type": "answer", "record": f"atm:{record}", "to": "c9",
-                      "yes": True, "share": share})
+    share = {"base": LOCAL_BASE, "state": "AAA=", "fields": {"see_also": [f"atm:{LOCAL_REF}"]}, "slot": "ru"}
+    got = relay.post({"crystal": CRYSTAL, "tab": "t", "type": "room.resume", "record": f"atm:{record}", "key": "k1",
+                      "origin": record, "client": 1, "share": share})
     assert got == {"room": "r1", "key": "k1"}
-    assert sent[0]["share"]["base"] == WIRE_BASE and sent[0]["share"]["payload"]["see_also"] == [f"atm:{WIRE_REF}"]
+    assert sent[0]["share"]["base"] == WIRE_BASE and sent[0]["share"]["fields"]["see_also"] == [f"atm:{WIRE_REF}"]
+    assert sent[0]["share"]["state"] == "AAA=" and sent[0]["origin"] == record       # the lineage is not an id of ours
     with pytest.raises(live.Refused) as e:
         relay.post({"crystal": CRYSTAL, "tab": "t", "type": "room.join", "room": "r1", "key": "k1", "client": 1})
     assert (e.value.status, e.value.code) == (404, "no_room")

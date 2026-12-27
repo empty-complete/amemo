@@ -3,95 +3,30 @@
 // channel (POST /api/v1/live, room.change), the others' come back through its stream. Loaded only when a shared text
 // opens (a lazy chunk).
 //
-// No letter is lost: a change stays in `pending` until the server took it; after a break the whole room state comes
-// with room.open and the pending changes go again (Yjs takes a change twice without harm). The room gone (404),
-// the text goes to room.resume and is merged on the server, never put in place of the room's.
-import { EditorState, type Extension } from "@codemirror/state";
+// One rule keeps every letter once: a text is never compared with the room's and merged line by line. The first
+// entry brings nothing (room.join, the room gives its whole state). Every later one, after a break, a restart of the
+// server or a closed tab, brings the whole document (room.resume): a letter goes in once, an erased one never comes
+// back. What was typed in the ordinary editor before goes in as this person's own typing (carry). A change stays in
+// `pending` until the server took it.
+import { EditorState, type Extension, Text } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
+import { fieldPlan, withoutSlot } from "./fields";
+import type { Kept } from "./kept";
 import type { RoomAnswer } from "./stream";
+import { changesOf, lines } from "./textChange";
 
 /** The private mark, as amemo/private.py marks it: any case, spaces inside the brackets. */
-export const PRIVATE = /<\s*\/?\s*private\s*>/i;
+const MARK = /<\s*\/?\s*private\s*>/gi;
+const marks = (text: string) => text.match(MARK)?.length ?? 0;
 
 /** An id of a record or a file written as text. In a shared text only the server's ids stand (those the room
  * brought); one typed or pasted here is an id of this computer, which leads nowhere for the others. */
 const ID = /\b(?:atm|ent|obj):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 /** Ids the new text has more often than the old one: added by this change. */
-/** Fields the room never takes by room.set: a change of one is saved as a plain edit. */
-const NOT_SET = new Set(["kind", "scope", "ref", "key", "provenance", "confidence"]);
-/** A value as it means, not as it is spelled: keys in order, empty values (null, "", []) as absent. The editor
- * builds a source with its keys in another order and with selectors: [] (proposal.ts); the room keeps the jsonb. */
-function plain(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(plain);
-  if (v && typeof v === "object") {
-    const out: Record<string, unknown> = {};
-    for (const k of Object.keys(v).sort()) {
-      const x = plain((v as Record<string, unknown>)[k]);
-      if (x == null || x === "" || (Array.isArray(x) && !x.length)) continue;
-      out[k] = x;
-    }
-    return out;
-  }
-  return v === "" || (Array.isArray(v) && !v.length) ? null : v;
-}
-const canon = (v: unknown) => JSON.stringify(plain(v) ?? null);
-export const same = (a: unknown, b: unknown) => canon(a) === canon(b);
-const list = (v: unknown): unknown[] | null => (v == null ? [] : Array.isArray(v) ? v : null);
-
-/** A list changed here and in the room: the room's items, without those removed here, with those added here. */
-function mergeList(own: unknown[], start: unknown[], room: unknown[]): unknown[] {
-  const keys = (l: unknown[]) => new Set(l.map(canon));
-  const was = keys(start);
-  const now = keys(own);
-  const removed = new Set([...was].filter((k) => !now.has(k)));
-  const kept = room.filter((x) => !removed.has(canon(x)));
-  const there = keys(kept);
-  return [...kept, ...own.filter((x) => !was.has(canon(x)) && !there.has(canon(x)))];
-}
-
-/** The payload without the live text: what the room holds as its fields. */
-export function withoutSlot(payload: Record<string, unknown>, slot: string): Record<string, unknown> {
-  const out = { ...payload };
-  const body = { ...((out.body as Record<string, unknown> | undefined) ?? {}) };
-  delete body[slot];
-  if (Object.keys(body).length) out.body = body;
-  else delete out.body;
-  return out;
-}
-
-/** What a save sends into the room before the freeze (together-send-2): the fields this person changed since the
- * editor opened (start), compared by value. A list changed here and in the room is merged (tags, sources: both
- * stay). clash: a single value changed here and, otherwise, in the room meanwhile; the save stops and says so.
- * plain: a field the room never takes, changed here only; such a save goes as a plain edit. */
-export function fieldPlan(
-  own: Record<string, unknown>,
-  start: Record<string, unknown>,
-  room: Record<string, unknown>,
-): { set: Record<string, unknown>; clash: string[]; plain: string[] } {
-  const set: Record<string, unknown> = {};
-  const clash: string[] = [];
-  const plainKeys: string[] = [];
-  for (const key of new Set([...Object.keys(own), ...Object.keys(start)])) {
-    if (same(own[key], start[key]) || same(own[key], room[key])) continue;
-    if (NOT_SET.has(key) && own[key] === undefined) continue; // an edit leaves ref out: not a change
-    if (same(room[key], start[key])) {
-      if (NOT_SET.has(key)) plainKeys.push(key);
-      else set[key] = own[key] ?? null;
-      continue;
-    }
-    const [o, s, r] = [list(own[key]), list(start[key]), list(room[key])];
-    if (!NOT_SET.has(key) && o && s && r) {
-      const merged = mergeList(o, s, r);
-      if (!same(merged, r)) set[key] = merged;
-    } else clash.push(key);
-  }
-  return { set, clash, plain: plainKeys };
-}
-
 export function addedIds(before: string, after: string): string[] {
   const count = (t: string) => {
     const out = new Map<string, number>();
@@ -103,18 +38,35 @@ export function addedIds(before: string, after: string): string[] {
 }
 
 const REMOTE = Symbol("remote");
+const CARRIED = Symbol("carried"); // typed before the shared text opened: Ctrl+Z does not take it away at once
 const FLUSH = 60; // ms: typing goes in small batches
 const AWARE = 100; // ms between two cursor messages
+const PAUSE = 500; // ms after «too many messages»
+const OPENS = 10_000; // ms: an entry was taken, and its room.open must come
+const AGAIN = [1000, 2000, 5000]; // ms before the next try to come back
+const LARGE = 200 << 10; // bytes of one change (the server takes 256 KB); a larger one goes with the whole document
+const LONG = 512 << 10; // bytes of a shared text (amemo/limits.py LIVE_TEXT)
 
 export type SharedState = "joining" | "open" | "offline" | "closed";
-export type Ended = "closed" | "read_only" | "record_closed";
+export type Ended = "closed" | "read_only" | "record_closed" | "other_tab" | "not_together";
 
-/** The refusal that ended a shared text, in the words of the screen: a reader now, the record gone, or no access. */
+/** The refusal that ended a shared text, in the words of the screen. */
 export function endOf(a: { status: number; code?: string }): Ended {
-  if (a.status === 403 && a.code === "forbidden") return "read_only";
+  if (a.status === 401) return "closed";
+  if (a.code === "forbidden") return "read_only";
   if (a.code === "base_unknown" || a.code === "not_found" || a.code === "gone") return "record_closed";
-  return "closed";
+  if (a.code === "open_elsewhere") return "other_tab";
+  return a.status === 403 && a.code !== "bad_key" ? "closed" : "not_together";
 }
+
+/** The connection or the room was lost, not the right to be in it: the text comes back by itself. */
+const lost = (a: RoomAnswer) =>
+  a.status === 0 ||
+  a.status >= 500 ||
+  a.status === 429 ||
+  a.status === 404 ||
+  a.code === "no_stream" ||
+  a.code === "not_in_room";
 
 export interface RoomPerson {
   uid: string;
@@ -123,34 +75,40 @@ export interface RoomPerson {
   color: number;
 }
 
+/** The place of the cursor in the editor that takes over, and whether it takes the focus. */
+export interface Landing {
+  anchor: number;
+  head: number;
+  focused: boolean;
+}
+
 export interface SharedOptions {
   crystal: string;
   record: string;
   room: string;
   key: string;
   me: { name: string; color: string; colorLight: string };
+  /** The body slot of this screen; the room gives its own when it opens. */
+  slot: string;
   /** The message to the server (liveStream.room). */
   post: (body: Record<string, unknown>) => Promise<RoomAnswer>;
-  /** The draft to merge when the room is gone: its body and base. */
-  share: () => { base: string; payload: Record<string, unknown>; slot: string };
   /** The payload the editor opened with (the revision its text began from): the fields this person changed are
    * counted from it. Absent: from the room's fields when it first opened. */
   from?: () => Record<string, unknown> | null | undefined;
+  /** The copy kept on this computer: the document goes on from it. */
+  kept?: Kept | null;
   onChange?: () => void;
   /** A change refused for a private mark or the length: the text stays on this screen. */
   onRefused?: (code: string) => void;
-  /** The room was made again from this text: build the editor again from the room (join). */
-  onRebuild?: (room: string) => void;
-  /** A room.resume was taken: the live text it brought (the room holds it now, merged). */
-  onGiven?: (text: string) => void;
 }
 
 const b64 = (u: Uint8Array) => {
   let s = "";
-  for (const c of u) s += String.fromCharCode(c);
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
   return btoa(s);
 };
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export class SharedText {
   readonly doc = new Y.Doc();
@@ -164,78 +122,99 @@ export class SharedText {
   left: { field: string; revision?: number | null; by?: string | null }[] = [];
   you: number | null = null;
   saved: { revision: number; at: number; by: string | null } | null = null;
-  /** «Два варианта: N» after the last merge into the room (a text that came back, a revision from outside). */
+  /** «Два варианта: N» after the last merge of a revision written outside the room. */
   variants = 0;
   /** Why the shared text ended for this person (spec «Доступ кончился»); the text stays on this screen. */
   ended: Ended | null = null;
-  private pending: Uint8Array[] = [];
-  private rebuild = false;
-  /** The room opened for this editor once (room.open): only then its document holds the text. */
+  /** The last refusal of the server, for the words of the bar. */
+  refusal: { status: number; code?: string } | null = null;
+  /** The room opened for this editor once (room.open). */
   opened = false;
+  /** Something here is of this person (typed, or a kept copy): only then a copy is kept on this computer. */
+  mine = false;
+  /** The lineage of the document: the server takes it back only into a room of the same one. */
+  origin: string | null = null;
   /** The fields of the room (all but the live text) now, and those this person's editor began from (see from). */
   fields: Record<string, unknown> = {};
   start: Record<string, unknown> = {};
   /** The revision the room's text is based on, the one value every later step counts from (read-8 live-witness-1):
-   * set by room.open, room.saved (own or another's) and room.revision. A room made again, the kept draft and a save
-   * alone read it; until the room opens, the editor's own start is the base. id is null from an older server. */
-  base: { id: string | null; n: number } | null = null;
-  get baseN(): number | null {
-    return this.base?.n ?? null;
-  }
-  /** The base and the text a room made again, or the kept draft, start from: the room's base with the room's text;
-   * never an older draft with a newer base, or its old title and tags would count as changes. null: an older server
-   * gives no id of the base. */
-  roomShare(): { base: string; payload: Record<string, unknown> } | null {
-    return this.opened && this.base?.id ? { base: this.base.id, payload: this.roomPayload() } : null;
-  }
-  private moveBase(n: unknown, id: unknown) {
-    if (typeof n === "number") this.base = { n, id: typeof id === "string" ? id : null };
-  }
-  /** The body slot of the live text: the room's (room.open), whatever the language of this screen; until the room
-   * opens, the one this draft gives (read-8 live-witness-0). */
+   * set by room.open, room.saved (own or another's) and room.revision. */
+  base: { id: string; n: number | null } | null = null;
+  /** The body slot of the live text: the room's, whatever the language of this screen; until the room opens, the
+   * one of the kept copy or of the screen (read-8 live-witness-0). */
   slot: string;
-  private flushing = false;
+  private pending: Uint8Array[] = [];
+  /** What the server is known to have, with the version of the same moment: fed only by its own events. */
+  private readonly known = new Y.Doc();
+  /** The document is one of the room: it opened here, or came from the kept copy. */
+  private whole = false;
+  private entering = false;
+  private stale = false;
+  private gone = false;
+  private tries = 0;
+  private sending: Promise<boolean> | null = null;
+  private landing: Landing | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private back: ReturnType<typeof setTimeout> | null = null;
   private awareTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly o: SharedOptions) {
-    this.slot = o.share().slot;
+    this.slot = o.slot;
+    const kept = o.kept;
+    if (kept) {
+      Y.applyUpdate(this.doc, unb64(kept.state), REMOTE);
+      this.slot = kept.slot ?? o.slot;
+      this.origin = kept.origin ?? null;
+      this.base = kept.base ?? null;
+      this.version = kept.version ?? 0;
+      this.fields = withoutSlot(kept.payload, this.slot);
+      this.whole = true;
+      this.mine = true;
+    }
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
-      if (origin === REMOTE) return;
+      if (origin === REMOTE || this.gone) return;
+      this.mine = true;
       this.pending.push(update);
       this.schedule();
       o.onChange?.();
     });
     this.awareness.setLocalStateField("user", o.me);
     this.awareness.on("update", (_: unknown, origin: unknown) => {
-      if (origin === REMOTE || this.awareTimer) return;
+      if (origin === REMOTE || this.awareTimer || this.gone) return;
       this.awareTimer = setTimeout(() => {
         this.awareTimer = null;
-        if (this.state !== "open") return;
+        if (!this.is("open")) return;
         const state = b64(encodeAwarenessUpdate(this.awareness, [this.doc.clientID]));
-        void o.post({ type: "room.aware", room: o.room, state });
+        void this.tell({ type: "room.aware", state });
       }, AWARE);
     });
   }
 
-  /** The editor's extension: the shared text, the others' cursors, Ctrl+Z of own changes only, no private mark. */
+  private is(state: SharedState) {
+    return this.state === state;
+  }
+
+  get baseN(): number | null {
+    return this.base?.n ?? null;
+  }
+
+  /** The editor's extension, new for each editor that shows this text: the shared text, the others' cursors, Ctrl+Z
+   * of own changes only, no private mark. */
   extension(): Extension {
     return [
       yCollab(this.text, this.awareness, { undoManager: this.undo }),
       keymap.of(yUndoManagerKeymap),
       EditorState.transactionFilter.of((tr) => {
-        if (!tr.docChanged) return tr;
-        if (PRIVATE.test(tr.newDoc.toString())) {
+        // the room's own changes go in as they are: nothing is rewritten, so no cursor moves, no letter becomes the
+        // reader's, and the editor never parts from the document
+        if (!tr.docChanged || tr.annotation(ySyncAnnotation)) return tr;
+        const [before, after] = [tr.startState.doc.toString(), tr.newDoc.toString()];
+        if (marks(after) > marks(before)) {
           this.o.onRefused?.("private");
           return [];
         }
-        // the room's own changes bring the server's ids and go in as they are: nothing is rewritten, so no cursor
-        // moves and no letter becomes the reader's; an id typed or pasted by this person does not go in
-        if (
-          !tr.annotation(ySyncAnnotation) &&
-          addedIds(tr.startState.doc.toString(), tr.newDoc.toString()).length
-        ) {
-          this.o.onRefused?.("id");
+        if (addedIds(before, after).length) {
+          this.o.onRefused?.("id"); // an id typed or pasted by this person does not go in
           return [];
         }
         return tr;
@@ -243,101 +222,195 @@ export class SharedText {
     ];
   }
 
-  /** Into the room. A new editor (a fresh document) resumes: its text is merged on the server, or makes the room
-   * again with the same key. The same editor back after a short break joins: the room sends its whole state and the
-   * unsent changes go again. The room gone meanwhile: the text resumes and the editor is built again from the room
-   * (onRebuild, «Текст собран заново») — a document with letters the room never saw cannot take the room's state. */
-  async enter(mode: "join" | "resume"): Promise<void> {
+  // --- into the room and back ---
+
+  /** Into the room. The first time with nothing: the room gives its whole state. A document that is one of the room
+   * already goes with all it holds, and what was unsent is in it. No connection or no room: again by itself, after a
+   * pause; any other refusal ends the shared text here. */
+  async enter(): Promise<void> {
+    if (this.entering || this.gone || this.is("closed")) return;
     this.entering = true;
-    try {
-      await this.enterOnce(mode);
-    } finally {
-      this.entering = false;
+    this.stale = false;
+    this.later(null);
+    this.state = "joining";
+    this.o.onChange?.();
+    const sent = this.whole ? this.pending.slice() : [];
+    const { record, key, room } = this.o;
+    const client = this.doc.clientID;
+    const answer = await this.o.post(
+      this.whole
+        ? { type: "room.resume", record, key, origin: this.origin, client, share: this.share() }
+        : { type: "room.join", record, room, key, client },
+    );
+    this.entering = false;
+    if (this.gone) {
+      // closed here meanwhile: the server took this editor in, and lets it go
+      if (answer.ok) void this.o.post({ type: "room.leave", room: answer.json?.room ?? this.o.room });
+      return;
+    }
+    if (!answer.ok) return this.fail(answer);
+    this.pending = this.pending.filter((u) => !sent.includes(u));
+    if (this.stale) void this.enter();
+    else {
+      if (this.is("joining")) this.later(OPENS);
+      if (this.pending.length) this.schedule();
       this.o.onChange?.();
     }
   }
 
-  /** An entry is on its way: a room.open that came meanwhile is not the end of it (the answer may still bring the
-   * room's new id or the text it took). */
-  entering = false;
-
-  private async enterOnce(mode: "join" | "resume"): Promise<void> {
-    this.state = "joining";
-    this.o.onChange?.();
-    if (mode === "join") {
-      const join = await this.o.post({
-        type: "room.join",
-        // first entry («Продолжить», a room made again): with the record, so the own service holds the room to this
-        // tab (open_elsewhere), as for room.resume; a return after a break joins as before, so a stream not yet seen
-        // closed never refuses its own tab
-        ...(this.opened ? {} : { record: this.o.record }),
-        room: this.o.room,
-        key: this.o.key,
-        client: this.doc.clientID,
-      });
-      if (join.ok) return;
-      if (join.code !== "no_room" && join.status !== 404) return this.fail(join);
-      this.rebuild = true;
-    }
-    // a fresh editor brings the text of its draft; one whose room is gone brings its own letters
-    const given = this.o.share();
-    const share = {
-      ...given,
-      // a document the room never opened is empty: its text is the draft's, never ""
-      payload: this.rebuild && this.opened ? this.payload(given) : given.payload,
-      // one the room opened brings the room's text from the room's base, also after another's save
-      ...(this.rebuild ? (this.roomShare() ?? {}) : {}),
-      // and in the room's slot, not the one of this screen's language (read-9 live-screens-1)
-      ...(this.rebuild && this.opened ? { slot: this.slot } : {}),
-      client: this.doc.clientID,
+  /** The document as room.resume brings it: the state, the revision and the fields it is based on, and what the
+   * server had of it (synced), so that a revision written meanwhile from this very room is not taken twice. */
+  private share(): Record<string, unknown> {
+    const synced = this.synced();
+    return {
+      state: b64(Y.encodeStateAsUpdate(this.doc)),
+      base: this.base?.id ?? "",
+      fields: this.fields,
+      slot: this.slot,
+      room: this.o.room,
+      // without a known step in common no revision counts as one that holds this text
+      ...(synced === null ? {} : { version: this.version }),
+      ...(synced === null || synced === this.text.toString() ? {} : { synced }),
     };
-    const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });
-    if (!back.ok) return this.fail(back);
-    const text = (share.payload.body as Record<string, unknown> | undefined)?.[share.slot];
-    this.o.onGiven?.(typeof text === "string" ? text : "");
-    // a room made again has a new id: the next messages and the save go to it
-    if (typeof back.json?.room === "string") this.o.room = back.json.room;
-    if (this.rebuild) {
-      this.pending = [];
-      this.state = "closed";
-      this.o.onRebuild?.(this.o.room);
-    }
   }
 
-  /** The last refusal of the server, for the words of the bar. */
-  refusal: { status: number; code?: string } | null = null;
+  /** The text the server is known to have; null when that is not known. */
+  private synced(): string | null {
+    if (this.opened) return this.known.getText("body").toString();
+    const kept = this.o.kept;
+    if (!kept) return null;
+    return kept.dirty ? (kept.synced ?? null) : this.text.toString();
+  }
 
   private fail(a: RoomAnswer) {
     this.refusal = { status: a.status, code: a.code };
-    this.state = a.status === 0 || a.status >= 500 ? "offline" : "closed";
-    if (this.state === "closed") this.ended = endOf(a);
+    if (a.code === "private_mark" || a.code === "too_large") this.o.onRefused?.(a.code);
+    else if (!lost(a)) {
+      this.state = "closed";
+      this.ended = endOf(a);
+      this.later(null);
+      this.o.onChange?.();
+      return;
+    }
+    this.offline();
+  }
+
+  private offline() {
+    this.state = "offline";
+    this.later(AGAIN[Math.min(this.tries, AGAIN.length - 1)] ?? PAUSE);
+    this.tries += 1;
     this.o.onChange?.();
   }
 
-  /** Again after a refused entry: a document the room never opened brings its draft again (resume); one that was
-   * open joins and gets the whole room. */
-  retryMode(): "join" | "resume" {
-    return this.opened ? "join" : "resume";
+  private later(ms: number | null) {
+    if (this.back) clearTimeout(this.back);
+    this.back = ms === null ? null : setTimeout(() => void this.enter(), ms);
   }
 
-  /** Its text may go into the draft of this computer: only a document the room has opened holds the text; an
-   * empty one waiting for the room would overwrite the draft with "". */
-  keepable() {
-    return this.opened && this.state !== "joining";
+  /** The stream of the crystal opened anew: with the old one the server took this editor out of the room. */
+  broken() {
+    if (this.entering) this.stale = true;
+    else void this.enter();
   }
 
-  /** The body of the draft with the live text in the room's slot. */
-  payload(share: { payload: Record<string, unknown> }) {
-    const body = { ...((share.payload.body as Record<string, string> | undefined) ?? {}) };
-    body[this.slot] = this.text.toString();
-    return { ...share.payload, body };
+  /** The room is open, or opens again within ms. */
+  async opens(ms: number): Promise<boolean> {
+    for (let past = 0; past < ms && !this.is("open") && !this.is("closed"); past += 100) await pause(100);
+    return this.is("open");
   }
 
-  /** An event of the stream for this room. */
+  /** A message to the room this editor is in. The room or the connection lost: the text goes back by itself. */
+  private async tell(body: Record<string, unknown>): Promise<RoomAnswer> {
+    const room = this.o.room;
+    let a = await this.o.post({ ...body, room });
+    for (let n = 0; n < 3 && a.status === 429 && body.type !== "room.aware"; n++) {
+      await pause(PAUSE);
+      a = await this.o.post({ ...body, room });
+    }
+    if (!a.ok && a.status !== 429 && lost(a) && this.is("open") && room === this.o.room) {
+      this.refusal = { status: a.status, code: a.code };
+      this.offline();
+    }
+    return a;
+  }
+
+  // --- what was typed before ---
+
+  /** What was typed in the ordinary editor (base → typed) goes in as this person's own typing, over what the room
+   * changed since. The word of a refusal, and nothing is changed, when a shared text cannot take it. */
+  carry(base: string, typed: string): "private" | "id" | "too_long" | null {
+    const [from, to, now] = [lines(base), lines(typed), this.text.toString()];
+    if (from === to) return null;
+    if (marks(to) > marks(from)) return "private";
+    if (addedIds(from, to).length) return "id";
+    // each text with one more line end: a word added to the last line and a line added after it stay apart
+    const own = changesOf(`${from}\n`, `${to}\n`).map(changesOf(`${from}\n`, `${now}\n`));
+    const room = Text.of([...now.split("\n"), ""]);
+    const next = own.apply(room).toString().replace(/\n$/, "");
+    if (new TextEncoder().encode(next).length > LONG) return "too_long";
+    this.doc.transact(() => {
+      changesOf(now, next).iterChanges((fromA, toA, at, _to, inserted) => {
+        if (toA > fromA) this.text.delete(at, toA - fromA);
+        if (inserted.length) this.text.insert(at, inserted.toString());
+      });
+    }, CARRIED);
+    return null;
+  }
+
+  /** The cursor of the ordinary editor, at the same place of the shared text: after the letter typed last. */
+  land(typed: string, at: Landing) {
+    const change = changesOf(lines(typed), this.text.toString());
+    const place = (pos: number) => change.mapPos(Math.min(pos, change.length), -1);
+    this.landing = { ...at, anchor: place(at.anchor), head: place(at.head) };
+  }
+
+  /** Taken once, by the editor that takes over. */
+  landed(): Landing | null {
+    const at = this.landing;
+    this.landing = null;
+    return at;
+  }
+
+  // --- the copy of this computer ---
+
+  /** The whole text as it is kept on this computer; null while nothing here is of this person. */
+  kept(): Kept | null {
+    if (!this.whole || !this.mine) return null;
+    const synced = this.synced();
+    const dirty = synced !== this.text.toString();
+    return {
+      ref: this.o.record,
+      crystal: this.o.crystal,
+      room: this.o.room,
+      key: this.o.key,
+      origin: this.origin,
+      base: this.base,
+      payload: this.roomPayload(),
+      state: b64(Y.encodeStateAsUpdate(this.doc)),
+      synced: dirty ? synced : null,
+      slot: this.slot,
+      version: this.version,
+      dirty,
+      left: this.left,
+      at: new Date().toISOString(),
+    };
+  }
+
+  // --- the events of the stream ---
+
   receive(event: string, data: Record<string, unknown>) {
-    if (this.rebuild) return; // this editor is built again from the room
+    if (this.gone) return;
+    const take = () => {
+      if (typeof data.update !== "string") return;
+      const update = unb64(data.update);
+      Y.applyUpdate(this.known, update);
+      Y.applyUpdate(this.doc, update, REMOTE);
+    };
     if (event === "room.open") {
-      if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
+      const origin = typeof data.origin === "string" ? data.origin : null;
+      if (this.whole && this.origin && origin && origin !== this.origin) return; // of another text of this record
+      take();
+      this.origin = origin ?? this.origin;
       if (typeof data.room === "string") this.o.room = data.room;
       this.fields = (data.fields as Record<string, unknown> | undefined) ?? {};
       if (typeof data.slot === "string" && data.slot) this.slot = data.slot;
@@ -347,17 +420,22 @@ export class SharedText {
         this.start = from ? withoutSlot(structuredClone(from), this.slot) : structuredClone(this.fields);
       }
       this.moveBase(data.base, data.base_id);
-      this.opened = true;
-      this.state = "open";
       this.version = Number(data.version ?? 0);
       this.people = (data.people as RoomPerson[] | undefined) ?? [];
       this.held = (data.held as Record<string, number | null> | undefined) ?? {};
       this.left = (data.left as SharedText["left"] | undefined) ?? [];
       this.you = typeof data.you === "number" ? data.you : null;
       this.variants = Number(data.variants ?? 0) || 0;
-      this.schedule(0); // what was typed during the break goes again
+      this.whole = true;
+      this.opened = true;
+      if (!this.is("closed")) {
+        this.state = "open";
+        this.tries = 0;
+        this.later(null);
+        this.schedule(0); // what was typed during the break goes again
+      }
     } else if (event === "room.change" || event === "room.revision") {
-      if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
+      take();
       this.version = Number(data.version ?? this.version);
       if (event === "room.revision") {
         this.variants = Number(data.variants ?? 0) || 0;
@@ -375,7 +453,9 @@ export class SharedText {
       else this.fields[key] = data.value;
       this.version = Number(data.version ?? this.version);
     } else if (event === "room.aware") {
+      // the editor draws the cursors itself
       if (typeof data.state === "string") applyAwarenessUpdate(this.awareness, unb64(data.state), REMOTE);
+      return;
     } else if (event === "room.people") {
       this.people = (data.people as RoomPerson[] | undefined) ?? this.people;
       this.held = (data.held as Record<string, number | null> | undefined) ?? this.held;
@@ -385,11 +465,18 @@ export class SharedText {
         at: Date.now(),
         by: typeof data.by === "string" ? data.by : null,
       };
-      this.moveBase(Number(data.revision), data.base_id);
+      this.moveBase(data.revision, data.base_id);
       this.left = [];
+      this.variants = 0;
     } else return;
     this.o.onChange?.();
   }
+
+  private moveBase(n: unknown, id: unknown) {
+    if (typeof id === "string") this.base = { id, n: typeof n === "number" ? n : null };
+  }
+
+  // --- the changes of this person ---
 
   private schedule(delay = FLUSH) {
     if (this.timer) return;
@@ -399,49 +486,59 @@ export class SharedText {
     }, delay);
   }
 
-  /** Send what the server has not taken yet; kept on any failure (no letter is lost). */
-  async flush(): Promise<boolean> {
-    if (this.flushing || !this.pending.length || this.state !== "open") return !this.pending.length;
-    this.flushing = true;
-    const batch = this.pending.slice();
-    const update = Y.mergeUpdates(batch);
-    try {
-      const a = await this.o.post({ type: "room.change", room: this.o.room, update: b64(update) });
-      if (a.ok) {
-        this.pending.splice(0, batch.length);
-        if (!this.pending.length) this.o.onChange?.(); // all taken: the text of the room is the text here
-        return true;
-      }
-      if (a.code === "private_mark" || a.code === "too_large") this.o.onRefused?.(a.code);
-      else if (a.status === 401 || a.status === 403) this.fail(a);
-      else if (a.status === 0 || a.status >= 500 || a.code === "not_in_room" || a.status === 404) {
-        this.state = "offline";
-        this.o.onChange?.();
-      }
-      return false;
-    } finally {
-      this.flushing = false;
-      if (this.pending.length > batch.length && this.state === "open") this.schedule();
-    }
+  /** Send what the server has not taken yet; kept on any failure (no letter is lost). true: all taken. */
+  flush(): Promise<boolean> {
+    if (this.sending) return this.sending;
+    if (!this.pending.length) return Promise.resolve(true);
+    if (!this.is("open")) return Promise.resolve(false);
+    this.sending = this.send().finally(() => {
+      this.sending = null;
+    });
+    return this.sending;
   }
 
-  /** Unsent changes: the draft keeps them as «dirty». */
+  private async send(): Promise<boolean> {
+    const batch = this.pending.slice();
+    const update = Y.mergeUpdates(batch);
+    if (update.length > LARGE) {
+      await this.enter(); // too long for one change: with the whole document
+      return !this.pending.length;
+    }
+    const a = await this.o.post({ type: "room.change", room: this.o.room, update: b64(update) });
+    if (this.gone) return a.ok;
+    if (a.ok) {
+      this.pending = this.pending.filter((u) => !batch.includes(u));
+      if (this.pending.length) this.schedule();
+      else this.o.onChange?.(); // all taken: the text of the room is the text here
+      return !this.pending.length;
+    }
+    if (a.code === "private_mark" || a.code === "too_large") {
+      this.o.onRefused?.(a.code);
+      if (this.pending.length > batch.length) this.schedule(); // typed meanwhile: it may have mended the text
+    } else if (a.status === 429) this.schedule(PAUSE);
+    else if (a.status === 400 && this.is("open")) this.offline(); // it goes with the whole document instead
+    else this.fail(a);
+    return false;
+  }
+
+  /** Unsent changes. */
   get dirty() {
     return this.pending.length > 0;
   }
 
   /** Step 1 of saving: everything sent, then the version frozen on the server. */
   async freeze(): Promise<RoomAnswer> {
-    await this.flush();
-    if (this.pending.length)
-      return { ok: false, status: 0, json: null, code: this.state === "open" ? "behind" : "offline" };
-    return this.o.post({ type: "room.freeze", room: this.o.room });
+    for (let n = 0; n < 5 && this.pending.length && this.is("open"); n++) if (!(await this.flush())) break;
+    if (!this.is("open")) return { ok: false, status: 0, json: null, code: "offline" };
+    if (this.pending.length) return { ok: false, status: 0, json: null, code: "behind" };
+    return this.tell({ type: "room.freeze" });
   }
 
   /** Sends the fields this person changed into the room (held for the while). together: the save goes on together;
    * plain: a field the room never takes, or a refused set, so the save goes as a plain edit (alonePayload); moved: a
-   * value changed here and by another meanwhile, nothing written: the person is told and saves again, now over it. */
-  async putFields(payload: Record<string, unknown>): Promise<"together" | "plain" | "moved"> {
+   * value changed here and by another meanwhile, nothing written: the person is told and saves again, now over it;
+   * lost: the room went meanwhile, the same again once it is open. */
+  async putFields(payload: Record<string, unknown>): Promise<"together" | "plain" | "moved" | "lost"> {
     const own = withoutSlot(payload, this.slot);
     const plan = fieldPlan(own, this.start, this.fields);
     if (plan.clash.length) {
@@ -451,11 +548,11 @@ export class SharedText {
     if (plan.plain.length) return "plain";
     const keys = Object.keys(plan.set);
     if (!keys.length) return "together";
-    const room = this.o.room;
-    let ok = (await this.o.post({ type: "room.at", room, hold: keys })).ok;
+    if (!this.is("open")) return "lost";
+    let ok = (await this.tell({ type: "room.at", hold: keys })).ok;
     for (const key of keys) {
       if (!ok) break;
-      ok = (await this.o.post({ type: "room.set", room, key, value: plan.set[key] })).ok;
+      ok = (await this.tell({ type: "room.set", key, value: plan.set[key] })).ok;
       if (ok) {
         if (plan.set[key] == null) delete this.fields[key];
         else this.fields[key] = plan.set[key];
@@ -463,7 +560,8 @@ export class SharedText {
         this.start[key] = structuredClone(own[key]);
       }
     }
-    await this.o.post({ type: "room.at", room, hold: [] });
+    if (!this.is("open")) return "lost";
+    await this.tell({ type: "room.at", hold: [] });
     return ok ? "together" : "plain";
   }
 
@@ -491,17 +589,22 @@ export class SharedText {
     return this.roomPayload(fields);
   }
 
-  /** The whole document, for the draft of this computer. */
-  stateB64() {
-    return b64(Y.encodeStateAsUpdate(this.doc));
-  }
-
+  /** Out of the room: the last letters go first. */
   leave() {
-    if (this.state === "open") void this.o.post({ type: "room.leave", room: this.o.room });
+    if (this.gone) return;
+    const room = this.o.room;
+    const rest = this.is("open") && this.pending.length ? Y.mergeUpdates(this.pending) : null;
+    if (this.is("open")) {
+      const out = () => void this.o.post({ type: "room.leave", room });
+      if (rest && rest.length <= LARGE)
+        void this.o.post({ type: "room.change", room, update: b64(rest) }).then(out);
+      else out();
+    }
+    this.gone = true;
     this.state = "closed";
-    if (this.timer) clearTimeout(this.timer);
-    if (this.awareTimer) clearTimeout(this.awareTimer);
+    for (const timer of [this.timer, this.back, this.awareTimer]) if (timer) clearTimeout(timer);
     this.awareness.destroy();
     this.doc.destroy();
+    this.known.destroy();
   }
 }

@@ -20,6 +20,8 @@ export interface BodyEditorApi {
   /** Заменить выделение (или вставить в курсор) текстом. */
   insert: (text: string) => void;
   selectAll: () => void;
+  /** The text with the cursor as they are now: the shared editor takes both over (live/Together.tsx). */
+  state: () => { text: string; anchor: number; head: number; focused: boolean } | null;
 }
 
 /** Подсказка-запись: ссылка и подпись; выбор вставляет [[подпись]] и сообщает ссылку (onPick). */
@@ -107,9 +109,16 @@ const BodyEditor = forwardRef<
     onMenu?: (at: { x: number; y: number }) => void;
     /** Живой предпросмотр: разметка скрыта вне строки с курсором (тело записи, не исходник). */
     live?: boolean;
-    /** A shared text (live/collab.ts): its text and extension; the document is not replaced by value then, and
-     * Ctrl+Z undoes only own changes. Set at mount: the editor is built again (key) when it comes or goes. */
-    shared?: { text: string; extension: Extension };
+    /** A shared text (live/collab.ts), read when the editor is built: a text of an earlier moment would put every
+     * letter in a wrong place (read-13 live-4). The document is not replaced by value then, and Ctrl+Z undoes only
+     * own changes. The editor is built again (key) when it comes or goes. landed: the cursor of the editor before. */
+    shared?: {
+      text: () => string;
+      extension: () => Extension;
+      landed: () => { anchor: number; head: number; focused: boolean } | null;
+    };
+    /** The editor is on the screen. */
+    onReady?: () => void;
   }
 >(function BodyEditor(p, ref) {
   const box = useRef<HTMLDivElement>(null);
@@ -152,12 +161,14 @@ const BodyEditor = forwardRef<
         };
       return null;
     };
+    const landed = p.shared?.landed();
     const v = new EditorView({
       parent: box.current,
       state: EditorState.create({
-        doc: p.shared ? p.shared.text : p.value,
+        doc: p.shared ? p.shared.text() : p.value,
+        selection: landed ? { anchor: landed.anchor, head: landed.head } : undefined,
         extensions: [
-          p.shared ? p.shared.extension : history(),
+          p.shared ? p.shared.extension() : history(),
           EditorView.lineWrapping,
           markdown(),
           syntaxHighlighting(defaultHighlightStyle),
@@ -199,6 +210,8 @@ const BodyEditor = forwardRef<
       }),
     });
     view.current = v;
+    if (landed?.focused) v.focus();
+    live.current.onReady?.();
     return () => {
       view.current = null;
       v.destroy();
@@ -245,6 +258,12 @@ const BodyEditor = forwardRef<
       v.focus();
     },
     focus: () => view.current?.focus(),
+    state: () => {
+      const v = view.current;
+      if (!v) return null;
+      const { anchor, head } = v.state.selection.main;
+      return { text: v.state.doc.toString(), anchor, head, focused: v.hasFocus };
+    },
   }));
 
   return <div ref={box} className="cm cm--edit" />;

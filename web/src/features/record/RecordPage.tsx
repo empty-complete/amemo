@@ -412,7 +412,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setMergeNow(false);
   }, [editing]);
   // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
-  const bodySlot: string = slotOf(view.payload.body as never, lang) ?? lang ?? "ru";
+  // the language of the text the editor opened, whatever another has added to the record since
+  const bodySlot: string = slotOf((from?.payload ?? view.payload).body as never, lang) ?? lang ?? "ru";
   const together = useTogether({
     crystal: liveCrystal,
     record: view.ref,
@@ -428,6 +429,20 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       const old = (payload.body as Record<string, string> | undefined) ?? {};
       return { ...payload, body: { ...old, [bodySlot]: typed.body } };
     },
+    // the typed text is in the shared one: a draft that says nothing more than the record goes, or the next opening
+    // of the editor would ask to merge it
+    keepBody: (body) => {
+      const left = loadDraft(editKey);
+      if (!left) return;
+      const opened = {
+        ...fromPayload((from?.payload ?? view.payload) as never, tpl, view.target),
+        revision: from?.n ?? view.revision,
+      };
+      const next = { ...left, body };
+      if (JSON.stringify(next) === JSON.stringify(opened)) dropDraft(editKey);
+      else saveDraft(editKey, next);
+    },
+    service: !serverPage,
   });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
@@ -732,7 +747,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   record={view.versions.other.ref}
                 />
               )}
-              {changedMeanwhile && !conflict && (
+              {/* a shared text takes the other's save in by itself */}
+              {changedMeanwhile && !conflict && !together.showing && (
                 <ChangedLine name={creditName(view.credit, t)} onMerge={() => setMergeNow(true)} />
               )}
             </>

@@ -55,3 +55,76 @@ test("the server page beats every 30 s while its stream is open", async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+const hello = (data: Record<string, unknown>) =>
+  (liveStream as unknown as { handle: (e: string, d: string) => void }).handle("hello", JSON.stringify(data));
+
+test("each stream that opened is counted: with a new one a shared text goes back into its room", () => {
+  hello({ crystal: "again", live: true, open: true, editing: [] });
+  hello({ crystal: "again", live: true, open: false, editing: [] }); // the server of the crystal is away
+  expect(liveStream.get("again")?.hellos).toBe(1);
+  hello({ crystal: "again", live: true, open: true, editing: [] });
+  expect(liveStream.get("again")?.hellos).toBe(2);
+});
+
+/** The stream of a fresh module: its own state, wanted for one crystal. */
+async function fresh(answer: (url: string, init?: RequestInit) => Response) {
+  vi.resetModules();
+  const { liveStream: stream } = await import("./stream");
+  vi.useFakeTimers();
+  const asked: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      asked.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
+      return answer(url, init);
+    }),
+  );
+  const done = stream.want("c1");
+  await vi.advanceTimersByTimeAsync(250);
+  return {
+    stream,
+    asked,
+    end: async () => {
+      done();
+      await vi.advanceTimersByTimeAsync(250); // it closes
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    },
+  };
+}
+
+test("a proxy whose server starts (502) is asked again; a refusal (404) is not", async () => {
+  let status = 502;
+  const { asked, end } = await fresh(() => new Response(null, { status }));
+  expect(asked).toHaveLength(1);
+  status = 404;
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(asked).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toHaveLength(2);
+  await end();
+});
+
+test("a stream refused for the count of tabs (503): the list is read, and the stream is asked for again", async () => {
+  const { asked, end } = await fresh((url) =>
+    url.includes("/live/editing") ? Response.json({ editing: [] }) : new Response(null, { status: 503 }),
+  );
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(asked.filter((a) => a === "GET /api/v1/live")).toHaveLength(2);
+  expect(asked.filter((a) => a === "GET /api/v1/live/editing").length).toBeGreaterThan(2);
+  await end();
+});
+
+test("the server page without its stream sends nothing: the message waits for the next one", async () => {
+  const first = { format: "amem.live/1", conn: "s1", live: true, open: true, editing: [] };
+  const body = `event: hello\ndata: ${JSON.stringify(first)}\n\n`;
+  const { stream, asked, end } = await fresh((_url, init) =>
+    init?.method === "POST" ? new Response(null, { status: 204 }) : new Response(body, { status: 200 }),
+  );
+  // the stream ended at once: the server has let this tab go
+  await vi.waitFor(() => expect(stream.get("c1")).toMatchObject({ hellos: 1, open: false }));
+  expect(await stream.room("c1", { type: "room.join" })).toMatchObject({ ok: false, code: "offline" });
+  expect(asked.filter((a) => a.startsWith("POST"))).toEqual([]);
+  await end();
+});
