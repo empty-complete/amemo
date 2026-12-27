@@ -16,7 +16,10 @@ from __future__ import annotations
 import re
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
+
+from psycopg.types.json import Jsonb
 
 from . import cards, page_text, places, visibility
 from .catalyst.dispatch import Refused
@@ -26,6 +29,7 @@ SCAN, SCAN_SECONDS = 200, 2.0       # «Не найдены»: строк за �
 FILTERS = ("all", "drafts", "not_found", "copy", "proposals", "no_place", "removed")
 RETIRED = list(cards.RETIRED)
 REMOVED = "removed from Documents"  # причина в status_log: карточку убрал человек, «Вернуть» возвращает её
+REMOVED_AT = "documents_removed_at"   # meta: {id файла: когда его убрали}, если этого не помнит ни одно его место
 
 
 class Cited(Exception):
@@ -525,8 +529,16 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
             # an attachment of a note keeps its place: the document leaves the list, the note still opens its file
             attached = {r[0] for r in conn.execute("SELECT o.id FROM object o WHERE o.id = ANY(%s) AND o.id IN ("
                                                    + ATTACHED + ")", (objects_,))}
-            conn.execute("UPDATE object_place SET gone_at = %s WHERE object_id = ANY(%s) AND gone_at IS NULL",
-                         (at, [o for o in objects_ if o not in attached]))
+            away = {r[0] for r in conn.execute(
+                "UPDATE object_place SET gone_at = %s WHERE object_id = ANY(%s) AND gone_at IS NULL "
+                "RETURNING object_id", (at, [o for o in objects_ if o not in attached]))}
+            # «Вернуть» takes this moment from the status of the card or from a place that went now; a file with
+            # neither (its places were gone before, an attachment) has it written down
+            _forget_moments(conn, files)
+            untold = {str(o): at.isoformat() for o in files if o in objects_ and o not in away}
+            if untold:
+                conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE "
+                             "SET value = meta.value || excluded.value", (REMOVED_AT, Jsonb(untold)))
             # текст страниц забывается у байтов, которые больше ни у какого объекта в списке не лежат
             digests = [r[0] for r in conn.execute(
                 "SELECT DISTINCT v.digest FROM object_version v WHERE v.object_id = ANY(%s) AND v.digest IS NOT NULL "
@@ -537,6 +549,10 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
             # only it, not the mark of «Забыть текст» the person pressed before
             page_text._forget_digests(conn, [d for d in digests if not page_text.forgotten(conn, d)], at=at)
     return {"removed": len(cards_) + len(files), "kept": {"files": files_, "copies": copies, "waiting": waiting}}
+
+
+def _forget_moments(conn, files: list) -> None:
+    conn.execute("UPDATE meta SET value = value - %s::text[] WHERE key = %s", ([str(o) for o in files], REMOVED_AT))
 
 
 def restore(conn, ids: list[str], *, agent: str) -> dict:
@@ -559,22 +575,29 @@ def restore(conn, ids: list[str], *, agent: str) -> dict:
             ([u for u in wanted if u not in cards_],))]
         if len(cards_) + len(files) != len(set(wanted)):
             raise Refused("not_found", 404)
-        removed_at: dict = {}                               # file → the moment of «Убрать»; None — not known
+        last = {atom_id: records_mod._lock(conn, "atom", atom_id) for atom_id in cards_}
+        # file → the moment it was put away; None — not known. The file of several cards went with the last of them
+        removed_at: dict = dict(conn.execute(
+            "SELECT s.object_id, max(ta.status_changed_at) FROM source s JOIN atom_revision tr "
+            "ON tr.id = s.atom_revision_id JOIN atom ta ON ta.id = tr.atom_id WHERE s.quote IS NULL "
+            "AND s.object_id IN (SELECT os.object_id FROM source os JOIN atom_current oc "
+            "ON oc.id = os.atom_revision_id WHERE oc.atom_id = ANY(%s) AND os.quote IS NULL) "
+            "AND ta.kind IN ('document', 'edition') "
+            "AND tr.id = " + cards.current_sql("ta.id") + " AND " + TAKEN.format("ta") + " GROUP BY 1",
+            (cards_,)).fetchall())
+        told = conn.execute("SELECT value FROM meta WHERE key = %s", (REMOVED_AT,)).fetchone()
         for object_id in files:
-            removed_at[object_id] = conn.execute("SELECT max(gone_at) FROM object_place WHERE object_id = %s",
-                                                 (object_id,)).fetchone()[0]
+            moment = told[0].get(str(object_id)) if told is not None else None
+            removed_at[object_id] = datetime.fromisoformat(moment) if moment else conn.execute(
+                "SELECT max(gone_at) FROM object_place WHERE object_id = %s", (object_id,)).fetchone()[0]
+        _forget_moments(conn, files)
         for atom_id in cards_:
-            last = records_mod._lock(conn, "atom", atom_id)
-            log = conn.execute("SELECT status, changed_at FROM status_log WHERE target = 'atom' AND record_id = %s "
+            log = conn.execute("SELECT status FROM status_log WHERE target = 'atom' AND record_id = %s "
                                "ORDER BY changed_at DESC, id DESC LIMIT 2", (atom_id,)).fetchall()
-            for (object_id,) in conn.execute(
-                    "SELECT DISTINCT s.object_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
-                    "WHERE r.atom_id = %s AND s.quote IS NULL AND s.object_id IS NOT NULL", (atom_id,)).fetchall():
-                removed_at[object_id] = log[0][1]
             # the status it had, not a new check of it: nothing in the card changed (pending_body)
             records_mod.set_status_locked(conn, "atom", atom_id, log[1][0] if len(log) > 1 else "auto_verified",
                                           agent=agent, reason="returned to Documents", pending_body=True,
-                                          at=max(last, conn.execute("SELECT now()").fetchone()[0]))
+                                          at=max(last[atom_id], conn.execute("SELECT now()").fetchone()[0]))
         for object_id, at in removed_at.items():
             conn.execute("UPDATE document_preference SET archived = false WHERE object_id = %s", (object_id,))
             if at is None:

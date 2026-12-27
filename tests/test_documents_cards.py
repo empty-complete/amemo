@@ -27,6 +27,11 @@ def cards_count(kb) -> int:
                       "WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> 'deprecated'").fetchone()[0]
 
 
+def live_places(kb, version) -> int:
+    return kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
+                      (version.object_id,)).fetchone()[0]
+
+
 def rows(kb, store, **kw) -> dict:
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
         return document_list.rows(kb, store, **kw)
@@ -181,11 +186,17 @@ def test_removing_one_of_two_cards_of_a_file_leaves_the_place_and_text_to_the_ot
     second = {"ref": "@c", "kind": "document", "label": {"ru": "СП 20.13330.2016, часть 2"},
               "bib": {"type": "standard", "title": "Нагрузки и воздействия"},
               "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest}]}
-    assert check.submit(kb, store, docs, [Proposal("atom", second)], agent=PERSON).state == "approved"
+    result = check.submit(kb, store, docs, [Proposal("atom", second)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
     document_list.remove(kb, [str(first)], agent=PERSON)
-    assert kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
-                      (v.object_id,)).fetchone()[0] == 1
+    assert live_places(kb, v) == 1
     assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (v.digest,)).fetchone()[0] > 0
+    # the file went with the last of its cards; the card that comes back first brings it
+    document_list.remove(kb, [str(result.records[0]["record_id"])], agent=PERSON)
+    assert live_places(kb, v) == 0 and page_text.forgotten(kb, v.digest)
+    document_list.restore(kb, [str(first)], agent=PERSON)
+    assert live_places(kb, v) == 1 and not page_text.forgotten(kb, v.digest)
+
 
 def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and_held_bytes(kb, store, docs,
                                                                                             tmp_path):
@@ -256,6 +267,23 @@ def test_removed_ones_have_a_filter_of_their_own_and_come_back_as_they_were(star
     assert listed() == before and listed("removed") == []
     assert not page_text.forgotten(kb, v.digest) and page_text.forgotten(kb, w.digest)
     assert client.post(f"{V1}/documents/restore", json={"ids": ids}).status_code == 404
+
+
+def test_a_file_with_no_live_place_has_its_text_back_and_no_older_place(kb, store, tmp_path):
+    """The moment of «Убрать» was taken from the places of the file alone: with none that went then, its text stayed
+    forgotten and an older place came alive."""
+    old, gone, told = (objects.add_file(kb, store, pdf(tmp_path / f"{name}.pdf", text=f"Отчёт {name} без карточки."),
+                                        agent=PERSON).version for name in ("old", "gone", "told"))
+    kb.execute("DELETE FROM object_place WHERE object_id = ANY(%s)", ([old.object_id, told.object_id],))
+    kb.execute("UPDATE object_place SET gone_at = now() - interval '1 day' WHERE object_id = %s", (gone.object_id,))
+    page_text.forget(kb, told.object_id)                    # «Забыть текст» of the person, before «Убрать»
+    ids = [str(v.object_id) for v in (old, gone, told)]
+    document_list.remove(kb, ids, agent=PERSON)
+    assert all(page_text.forgotten(kb, v.digest) for v in (old, gone, told))
+    assert document_list.restore(kb, ids, agent=PERSON) == {"restored": 3}
+    assert [page_text.forgotten(kb, v.digest) for v in (old, gone, told)] == [False, False, True]
+    assert live_places(kb, gone) == 0
+    assert kb.execute("SELECT value FROM meta WHERE key = %s", (document_list.REMOVED_AT,)).fetchone()[0] == {}
 
 
 def test_removed_document_is_marked_forgotten_and_a_later_read_does_not_store_its_text_again(kb, store, tmp_path):
