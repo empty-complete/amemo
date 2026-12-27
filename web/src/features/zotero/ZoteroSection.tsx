@@ -3,11 +3,12 @@
 // asks Zotero nothing. Turned on, the section shows one line about Zotero, the collections, the groups and
 // «Прочитать», which makes cards of the picked items in the background. A library read before gets «Обновить» on
 // the same address: what is new and changed, then what went; the line «Новых: 12 · Изменено: 3 · Ушло: 2» is the
-// result, without «Ушло» when Zotero's list of keys was not whole.
+// result, without «Ушло» when Zotero's list of keys was not whole. A press never ends in silence: the answer of the
+// service is shown at once, a refusal is said under the switch, and while Zotero is asked the section says so.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -15,12 +16,15 @@ import { RegionState } from "../../ui/RegionState";
 import { Row, Switch } from "../settings/Row";
 import { Collections } from "./Collections";
 import { SendDialog } from "./SendDialog";
-import { type Choice, keepLine, type View } from "./view";
+import { type Choice, SETTINGS, STATE, type View } from "./view";
 import { lineOfCode, lineOfFailure, ZoteroState } from "./ZoteroState";
 import "./i18n/load";
 import "./zotero.css";
 
-const KEY = ["zotero"];
+/** What passes without a press here: Zotero is opened, wakes up or allows access; it is asked again by itself. */
+const PASSING = ["closed", "silent", "forbidden"];
+
+type Change = Choice | { enabled: boolean } | { notes: boolean };
 
 type Result = NonNullable<NonNullable<View["job"]>["result"]>;
 
@@ -41,55 +45,78 @@ export function ZoteroSection() {
   const [sending, setSending] = useState(false);
   const qc = useQueryClient();
   const view = useQuery({
-    queryKey: KEY,
-    // check=1: the section is open; the service asks Zotero only when the switch is on
-    queryFn: async () => data(await api.GET("/zotero", { params: { query: { check: "1" } } })),
+    queryKey: SETTINGS,
+    queryFn: async () => data(await api.GET("/zotero")),
     // while the reading runs, its count comes once a second
     refetchInterval: (query) => (query.state.data?.job?.state === "running" ? 1_000 : false),
   });
-  const set = (fresh: View) => {
-    qc.setQueryData<View>(KEY, (old) => keepLine(old, fresh));
+  const zotero = useQuery({
+    queryKey: STATE,
+    // check=1: the section is open and switched on; the service asks Zotero
+    queryFn: async () => data(await api.GET("/zotero", { params: { query: { check: "1" } } })).zotero ?? null,
+    enabled: !!view.data?.enabled,
+    staleTime: 0,
+    retry: false,
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return !state || PASSING.includes(state) ? 5_000 : false;
+    },
+  });
+  const set = async (fresh: View) => {
+    // an answer about the settings that is still on its way is older than this one
+    await qc.cancelQueries({ queryKey: SETTINGS });
+    qc.setQueryData<View>(SETTINGS, fresh);
     if (fresh.job?.state !== "running") void qc.invalidateQueries({ queryKey: ["documents"] });
   };
-  const toggle = useMutation({
-    mutationFn: async (enabled: boolean) => data(await api.PUT("/zotero", { body: { enabled } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
-  });
-  const pick = useMutation({
-    mutationFn: async (body: Choice) => data(await api.POST("/zotero/pick", { body })),
-    onSuccess: set,
-  });
-  // «Заметки и выделения» (lit-36): only remembered; Zotero is asked by the next «Прочитать»
-  const notes = useMutation({
-    mutationFn: async (on: boolean) => data(await api.PUT("/zotero", { body: { notes: on } })),
+  // the switch, a tick, «Выделения из PDF»: one place for them, so the last refusal is the one that is said
+  const save = useMutation({
+    mutationFn: async (change: Change) =>
+      "whole" in change || "groups" in change
+        ? data(await api.POST("/zotero/pick", { body: change }))
+        : data(await api.PUT("/zotero", { body: change })),
     onSuccess: set,
   });
   const read = useMutation({
     mutationFn: async () => data(await api.POST("/zotero/read")),
     onSuccess: set,
+    // the refusal may be about Zotero itself: closed a moment ago
+    onError: () => void qc.invalidateQueries({ queryKey: STATE }),
   });
   // lit-35: the files of the attachments, one a step; the count, «Стоп» and «Продолжить» are on the page «Документы»
   const files = useMutation({
     mutationFn: async () => data(await api.POST("/zotero/read-files")),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["doc-jobs"] }),
   });
-  if (view.error)
-    return (
+  const ready = zotero.data?.state === "ready";
+  const { reset } = read;
+  // Zotero answers again: what «Прочитать» was refused for is over
+  useEffect(() => {
+    if (ready) reset();
+  }, [ready, reset]);
+  const job = view.data?.job;
+  const broken = job?.state === "failed" ? job.id : null;
+  // a reading that broke off may mean that Zotero was closed under it
+  useEffect(() => {
+    if (broken) void qc.invalidateQueries({ queryKey: STATE });
+  }, [broken, qc]);
+  const v = view.data;
+  if (!v)
+    return view.error ? (
       <RegionState
         state="error"
         message={errorText(view.error, t("region.offline"))}
         retry={() => void view.refetch()}
       />
+    ) : (
+      <RegionState state="loading" />
     );
-  const v = view.data;
-  if (!v) return <RegionState state="loading" />;
-  const job = v.job;
+  const turning = save.isPending && "enabled" in save.variables ? save.variables.enabled : null;
+  const wrong = save.error ?? view.error;
   const running = job?.state === "running" || read.isPending;
   const refused = read.error instanceof ApiError ? lineOfCode(read.error.code) : null;
   const failed = job?.state === "failed" ? lineOfFailure(job.result?.error) : null;
-  // what stands in the way now is said before the failure of an earlier reading
-  const now = v.zotero?.state === "ready" ? null : v.zotero?.state;
-  const line = refused ?? now ?? failed;
+  // what stands in the way now is said before the refusal of a press and the failure of an earlier reading
+  const line = (ready ? null : zotero.data?.state) ?? refused ?? failed;
   const groups = v.groups.filter((g) => g.enabled);
   const nothing = !v.whole && v.picked.length === 0 && groups.length === 0;
   const readBefore = v.read_at !== null || groups.some((g) => g.read_at !== null);
@@ -99,29 +126,40 @@ export function ZoteroSection() {
       <Row label={t("zotero.enable")}>
         <Switch
           label={t("zotero.title")}
-          checked={v.enabled}
-          disabled={toggle.isPending}
-          onChange={(on) => toggle.mutate(on)}
+          checked={turning ?? v.enabled}
+          disabled={turning !== null}
+          onChange={(on) => save.mutate({ enabled: on })}
         />
       </Row>
+      {wrong && (
+        <p className="fielderr" role="alert">
+          {errorText(wrong, t("region.offline"))}
+        </p>
+      )}
       {v.enabled && (
         <>
-          <ZoteroState line={line} />
-          {v.zotero?.state === "ready" && (
+          {zotero.data ? (
+            <ZoteroState line={line} />
+          ) : (
+            <p className="zotero__state" role="status">
+              {zotero.error ? errorText(zotero.error, t("region.offline")) : t("zotero.looking")}
+            </p>
+          )}
+          {ready && (
             <Collections
               whole={v.whole}
               picked={v.picked}
               groups={groups.map((g) => g.library)}
               notes={v.notes}
-              onPick={(choice) => pick.mutate(choice)}
-              onNotes={(on) => notes.mutate(on)}
+              onPick={(choice) => save.mutate(choice)}
+              onNotes={(on) => save.mutate({ notes: on })}
             />
           )}
           <div className="zotero__actions">
             <Button
               size="sm"
               variant="secondary"
-              isDisabled={nothing || running || v.zotero?.state !== "ready"}
+              isDisabled={nothing || running || !ready}
               isPending={running}
               onPress={() => read.mutate()}
             >
@@ -131,7 +169,7 @@ export function ZoteroSection() {
               <Button
                 size="sm"
                 variant="ghost"
-                isDisabled={running || files.isPending || v.zotero?.state !== "ready"}
+                isDisabled={running || files.isPending || !ready}
                 isPending={files.isPending}
                 onPress={() => files.mutate()}
               >
@@ -142,7 +180,7 @@ export function ZoteroSection() {
               <Button
                 size="sm"
                 variant="ghost"
-                isDisabled={running || v.zotero?.state !== "ready"}
+                isDisabled={running || !ready}
                 onPress={() => setSending(true)}
               >
                 {t("zotero.do.send")}

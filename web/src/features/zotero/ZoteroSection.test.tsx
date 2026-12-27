@@ -1,6 +1,7 @@
 // The Zotero section of the settings (spec 9.2): a tick for each group library, what is ticked and no longer in Zotero
-// can be unticked, and a reading that failed always says a line.
-import { screen, waitFor, within } from "@testing-library/react";
+// can be unticked, and a reading that failed always says a line. The switch answers by itself: a silent Zotero, a refusal
+// and a closed Zotero each show something, and nothing needs a reload.
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
@@ -10,19 +11,20 @@ import { ZoteroSection } from "./ZoteroSection";
 
 type Group = { library: string; name: string };
 
+const base: View = {
+  enabled: true,
+  picked: [],
+  whole: false,
+  notes: false,
+  read_at: null,
+  groups: [],
+  job: null,
+  zotero: null,
+};
+
 /** The section over a service that remembers the ticks; the answer is what the page sent to /zotero/pick. */
 async function open(start: Partial<View>, groups: Group[] | null): Promise<Choice[]> {
-  let now: View = {
-    enabled: true,
-    picked: [],
-    whole: false,
-    notes: false,
-    read_at: null,
-    groups: [],
-    job: null,
-    zotero: { state: "ready", version: "10.0.11" },
-    ...start,
-  };
+  let now: View = { ...base, zotero: { state: "ready", version: "10.0.11" }, ...start };
   const sent: Choice[] = [];
   server.use(
     http.get("*/api/v1/zotero", () => HttpResponse.json(now)),
@@ -89,4 +91,60 @@ test.each([
   };
   await open({ whole: true, job }, []);
   expect(await screen.findByText(line)).toBeInTheDocument();
+});
+
+test("переключатель включается сразу, пока Zotero молчит, и выключается обратно", async () => {
+  let now: View = { ...base, enabled: false };
+  server.use(
+    http.get("*/api/v1/zotero", async ({ request }) => {
+      // Zotero has not answered the service yet
+      if (new URL(request.url).searchParams.has("check")) await new Promise(() => {});
+      return HttpResponse.json(now);
+    }),
+    http.put("*/api/v1/zotero", async ({ request }) => {
+      now = { ...now, ...((await request.json()) as { enabled: boolean }) };
+      return HttpResponse.json(now);
+    }),
+  );
+  await renderWithApp(<ZoteroSection />);
+  const toggle = await screen.findByRole("switch", { name: "Zotero" });
+  await userEvent.click(toggle);
+  expect(await screen.findByText("Ищем Zotero…")).toBeInTheDocument();
+  expect(toggle).toBeChecked();
+  await waitFor(() => expect(toggle).toBeEnabled());
+  await userEvent.click(toggle);
+  await waitFor(() => expect(screen.queryByText("Ищем Zotero…")).toBeNull());
+  expect(toggle).not.toBeChecked();
+});
+
+test("служба отказала: переключатель на прежнем месте, причина под ним", async () => {
+  server.use(
+    http.get("*/api/v1/zotero", () => HttpResponse.json({ ...base, enabled: false })),
+    http.put("*/api/v1/zotero", () => HttpResponse.error()),
+  );
+  await renderWithApp(<ZoteroSection />);
+  const toggle = await screen.findByRole("switch", { name: "Zotero" });
+  await userEvent.click(toggle);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Нет связи со службой amemo.");
+  expect(toggle).not.toBeChecked();
+  expect(toggle).toBeEnabled();
+});
+
+test("Zotero открыли: раздел оживает сам", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let state: "closed" | "ready" = "closed";
+    server.use(
+      http.get("*/api/v1/zotero", () => HttpResponse.json({ ...base, zotero: { state, version: null } })),
+      http.get("*/api/v1/zotero/collections", () => HttpResponse.json({ collections: [], groups: [] })),
+    );
+    await renderWithApp(<ZoteroSection />);
+    expect(await screen.findByText("Откройте Zotero.")).toBeInTheDocument();
+    state = "ready";
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(await screen.findByRole("checkbox", { name: "Вся библиотека" })).toBeInTheDocument();
+    expect(screen.queryByText("Откройте Zotero.")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

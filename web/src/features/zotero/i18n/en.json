@@ -2,6 +2,7 @@
   "zotero": {
     "title": "Zotero",
     "enable": "Turn on",
+    "looking": "Looking for Zotero…",
     "closed": "Open Zotero.",
     "allow": "Allow access in Zotero.",
     "allow_note": "Zotero will open the library to every program on this computer.",

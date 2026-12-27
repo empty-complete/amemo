@@ -2,6 +2,7 @@
   "zotero": {
     "title": "Zotero",
     "enable": "Включить",
+    "looking": "Ищем Zotero…",
     "closed": "Откройте Zotero.",
     "allow": "Включите доступ в Zotero.",
     "allow_note": "Zotero откроет библиотеку всем программам этого компьютера.",
