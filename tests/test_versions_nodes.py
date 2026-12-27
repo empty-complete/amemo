@@ -95,3 +95,35 @@ def test_a_join_of_two_records_is_named_as_one(kb):
     gone = write(kb, note("Насос", tags=["обход"]), status="verified")
     merges.merge(kb, keep, gone, agent=PERSON)
     assert nodes(kb, keep)[str(head(kb, keep)[0])]["event"] == {"kind": "merge"}
+
+
+def test_an_address_names_a_version_by_its_shared_id_or_the_tail_of_it(kb):
+    """A cloud revision has another id on every computer: a link carries the shared one."""
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Порядок обхода"), status="verified")
+    cloud = twin(kb, mine, lab)
+    first, there = head(kb, mine)[0], cloud_edit(kb, cloud, {"tags": ["стрелка"]})
+    shared = uuid.UUID(int=there.int ^ 1)              # the id of this revision on the server and other computers
+    kb.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
+    kb.execute("UPDATE atom_revision SET origin = %s WHERE id = %s", (shared, there))
+    kb.execute("ALTER TABLE atom_revision ENABLE TRIGGER atom_revision_immutable")
+
+    def named(**where) -> dict:
+        shown = view.graph(kb, ref(mine), agent=PERSON, limit=1, **where)
+        assert shown["shown"] == (shown["wanted"]["id"] or str(first))
+        assert shown["wanted"]["id"] in (None, *(n["id"] for n in shown["nodes"]))
+        return shown["wanted"]
+
+    for name in (str(there), str(shared), shared.hex, shared.hex[-7:], shared.hex[-12:].upper()):
+        assert named(at=name) == named(revision=name) == {"revision": name, "id": str(there), "found": True}
+    # the published text stands on both lines under one shared id: the opened record is meant
+    assert named(at=first.hex[-8:])["id"] == str(first) and named(revision="1")["id"] == str(first)
+    # too short, unknown and garbage: said, nothing is guessed
+    for name in (shared.hex[-6:], "f" * 32, "abcdefg1"):
+        assert named(at=name) == {"revision": name, "id": None, "found": False}
+
+
+def test_a_tail_that_fits_two_versions_names_none():
+    dots = [{"id": f"{i}", "wire": str(uuid.UUID(f"0193b7c2-5e1a-7d40-9f2e-0000{i}1abcdef")), "line": "mine", "n": i}
+            for i in (1, 2)]
+    assert view._wanted(dots, "1abcdef", "mine") is None and view._wanted(dots, "21abcdef", "mine") == "2"

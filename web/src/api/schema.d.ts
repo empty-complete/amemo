@@ -13486,9 +13486,9 @@ export interface components {
             };
         };
         VersionGraph: {
-            /** @description Only with the revision parameter */
+            /** @description Only with the revision or at parameter */
             wanted: null | {
-                /** @description The revision parameter as it was given */
+                /** @description The revision or at parameter as it was given */
                 revision: string;
                 /**
                  * Format: uuid
@@ -13500,7 +13500,7 @@ export interface components {
             };
             /**
              * Format: uuid
-             * @description The chosen dot (at), or my current revision
+             * @description The chosen dot (wanted.id), or my current revision
              */
             shown: string | null;
             versions: components["schemas"]["VersionLine"][];
@@ -27920,9 +27920,9 @@ export interface operations {
     getRecordVersions: {
         parameters: {
             query?: {
-                /** @description The chosen dot (revision id): the page that holds it is returned and shown is set to it */
+                /** @description The same as revision, when revision is not given */
                 at?: string;
-                /** @description A dot that must be in the answer: a revision id, or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision */
+                /** @description A dot that must be in the answer: a revision id, the shared id (VersionNode.wire), its last 7 signs or more when they fit one version only (both from 0.1.0a20), or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision */
                 revision?: string;
                 limit?: number;
                 cursor?: string;

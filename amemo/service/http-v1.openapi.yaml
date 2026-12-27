@@ -7440,8 +7440,8 @@ paths:
       summary: "The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two), every one of them: the service folds nothing, the browser folds long runs behind a button. revision names a dot that must be in the answer (wanted says whether it is). can[] says what the screen may offer at a dot (at most two); the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches"
       parameters:
         - { $ref: "#/components/parameters/Ref" }
-        - { name: at, in: query, schema: { type: string, format: uuid }, description: "The chosen dot (revision id): the page that holds it is returned and shown is set to it" }
-        - { name: revision, in: query, schema: { type: string }, description: "A dot that must be in the answer: a revision id, or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision" }
+        - { name: at, in: query, schema: { type: string }, description: "The same as revision, when revision is not given" }
+        - { name: revision, in: query, schema: { type: string }, description: "A dot that must be in the answer: a revision id, the shared id (VersionNode.wire), its last 7 signs or more when they fit one version only (both from 0.1.0a20), or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
       responses:
@@ -13287,11 +13287,11 @@ components:
             - type: object
               required: [revision, id, found]
               properties:
-                revision: { type: string, description: "The revision parameter as it was given" }
+                revision: { type: string, description: "The revision or at parameter as it was given" }
                 id: { type: [string, "null"], format: uuid, description: "The dot it names; null when there is none" }
                 found: { type: boolean, description: "false — no such revision of this record that this login may read: the screen says so instead of showing another text" }
-          description: "Only with the revision parameter"
-        shown: { type: [string, "null"], format: uuid, description: "The chosen dot (at), or my current revision" }
+          description: "Only with the revision or at parameter"
+        shown: { type: [string, "null"], format: uuid, description: "The chosen dot (wanted.id), or my current revision" }
         versions: { type: array, items: { $ref: "#/components/schemas/VersionLine" } }
         nodes: { type: array, items: { $ref: "#/components/schemas/VersionNode" }, description: "Newest first" }
         next: { type: [string, "null"], description: "Cursor of the next page" }

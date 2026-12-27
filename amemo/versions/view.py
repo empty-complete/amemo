@@ -1142,7 +1142,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
     version of each cloud crystal (on the server, and for a cloud record without an own version, it is the first
     line); one line per person and device for the proposals and branches on the server. A crystal whose copy is
     gone keeps its line with the date of the last exchange. Every dot is returned (the browser folds long runs);
-    revision names a dot that must be in the answer: a revision id, or a number on the line of the opened record."""
+    revision or at names a dot that must be in the answer (_wanted), and wanted says whether it is there."""
     from .. import records
     _, record_id = records.resolve(conn, ref)
     items, seen = _pairs(conn, record_id)
@@ -1300,22 +1300,19 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                       "kept": r["wire"] in kept, "has_text": True,
                       "proposal": str(found["item"]) if waiting else None, "can": can})
     nodes.sort(key=lambda n: (n["at"], n["id"]), reverse=True)
-    wanted = None
-    if revision is not None:
-        found_id = _wanted(nodes, str(revision), line_of.get(record_id))
-        wanted = {"revision": str(revision), "id": found_id, "found": found_id is not None}
-        if found_id is not None:
-            at = found_id
+    wanted, named = None, at if revision is None else revision
+    at = None
+    if named is not None:
+        at = _wanted(nodes, str(named), line_of.get(record_id))
+        wanted = {"revision": str(named), "id": at, "found": at is not None}
     start = int(cursor) if isinstance(cursor, str) and cursor.isdigit() else 0
     first = start
     if at is not None and first == 0:
-        index = next((i for i, n in enumerate(nodes) if n["id"] == str(at)), None)
-        if index is not None:
-            # from the newest dot through the page that holds the named one: the page does not start in the middle,
-            # where the newer dots, the current ones among them, could never be loaded (r2-web-11)
-            start = (index // limit) * limit
+        # from the newest dot through the page that holds the named one: the page does not start in the middle, where
+        # the newer dots, the current ones among them, could never be loaded (r2-web-11)
+        start = (next(i for i, n in enumerate(nodes) if n["id"] == at) // limit) * limit
     page = nodes[first:start + limit]
-    shown = str(at) if at is not None else lines[0]["head"]
+    shown = at if at is not None else lines[0]["head"]
     server = "old" if any(server_ok(conn, f.pair.crystal) is False for f in own_rows) else "ok"
     # every line but mine: who would read its text after it is taken into my version's crystal, or into the main
     # personal crystal when there is no own version («Вести свою»)
@@ -1344,17 +1341,28 @@ def _may_write(remote: Mapping | None) -> bool:
     return remote is not None and remote.get("role") not in (None, "reader") and remote.get("connection") == "online"
 
 
+_TAIL = re.compile(rf"[0-9a-f]{{{CODE},32}}")
+
+
 def _wanted(nodes: list[dict], revision: str, line: str | None) -> str | None:
-    """The dot a revision parameter names: a revision id among the nodes, or a number on the line of the opened
-    record (a chat link ?revision=n names a revision of that record, never of another version)."""
+    """The dot an address names: a number on the line of the opened record (a chat link ?revision=n names a revision
+    of that record, never of another version), a revision id of this computer, or the shared id, whole or its last
+    signs (CODE of them or more). A tail that fits two changes names none: nothing is guessed. The same change may
+    stand on two lines (a published text); then it is the one of the opened record."""
     if revision.isdigit():
         n = int(revision)
-        return next((x["id"] for x in nodes if x["line"] == line and x["n"] == n), None)
-    try:
-        wanted = str(uuid.UUID(revision))
-    except ValueError:
+        found = next((x["id"] for x in nodes if x["line"] == line and x["n"] == n), None)
+        if found is not None:
+            return found
+    signs = revision.replace("-", "").lower()
+    if not _TAIL.fullmatch(signs):
         return None
-    return wanted if any(x["id"] == wanted for x in nodes) else None
+    if len(signs) == 32 and any(x["id"] == str(uuid.UUID(signs)) for x in nodes):
+        return str(uuid.UUID(signs))
+    fit = [x for x in nodes if x["wire"].replace("-", "").endswith(signs)]
+    if len({x["wire"] for x in fit}) != 1:
+        return None
+    return next((x for x in fit if x["line"] == line), fit[0])["id"]
 
 
 def compare(conn: psycopg.Connection, ref, a, b, *, agent=None, team=False, principal=None) -> dict:

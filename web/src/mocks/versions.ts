@@ -227,7 +227,8 @@ function sendable(): boolean {
   return recordVersions(VERSIONED)?.can.send ?? false;
 }
 
-/** ?revision=: a dot id, or a number on the line of the opened record; the answer says whether it is there. */
+/** ?revision= or ?at=: a dot id, its last 7 signs or more, or a number on the line of the opened record; the
+ * answer says whether it is there. */
 function wanted(
   nodes: S["VersionNode"][],
   ref: string,
@@ -235,9 +236,13 @@ function wanted(
 ): S["VersionGraph"]["wanted"] {
   if (revision === null) return null;
   const line = ref === CLOUD_REF ? "lab" : "mine";
-  const found = /^\d+$/.test(revision)
+  const numbered = /^\d+$/.test(revision)
     ? nodes.find((n) => n.line === line && n.n === Number(revision))
-    : nodes.find((n) => n.id === revision);
+    : undefined;
+  const signs = revision.replaceAll("-", "");
+  const tail = /^[0-9a-f]{7,32}$/.test(signs);
+  const fit = nodes.filter((n) => tail && n.id.replaceAll("-", "").endsWith(signs));
+  const found = numbered ?? (fit.length === 1 ? fit[0] : undefined);
   return { revision, id: found?.id ?? null, found: found !== undefined };
 }
 
@@ -261,14 +266,15 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
   };
   if (m.single || m.state === null) {
     const nodes = [node(R.shared, "mine", 1, { current: true, event: { kind: "created" } })];
+    const named = wanted(nodes, ref, revision);
     return {
-      shown: R.mine3,
+      shown: named?.id ?? R.shared,
       versions: [{ ...own, head: R.shared }],
       nodes,
       next: null,
       shortened: false,
       server: m.server,
-      wanted: wanted(nodes, ref, revision),
+      wanted: named,
     };
   }
   const cloud: S["VersionLine"] = {
@@ -376,14 +382,15 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       }),
     );
   }
+  const named = wanted(nodes, ref, revision);
   return {
-    shown: own.head,
+    shown: named?.id ?? own.head,
     versions,
     nodes,
     next: null,
     shortened: false,
     server: m.server,
-    wanted: wanted(nodes, ref, revision),
+    wanted: named,
   };
 }
 
@@ -530,9 +537,10 @@ const runOf = (
 
 const BASE = "/api/v1/records/:ref/versions";
 export const handlersVersions = [
-  http.get(BASE, ({ params, request }) =>
-    HttpResponse.json(graph(String(params.ref), new URL(request.url).searchParams.get("revision"))),
-  ),
+  http.get(BASE, ({ params, request }) => {
+    const asked = new URL(request.url).searchParams;
+    return HttpResponse.json(graph(String(params.ref), asked.get("revision") ?? asked.get("at")));
+  }),
   http.get(`${BASE}/compare`, ({ request }) => {
     const url = new URL(request.url);
     const from = url.searchParams.get("from") ?? R.mine3;
