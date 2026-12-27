@@ -988,7 +988,7 @@ def _disconnect(program: str, env: Mapping[str, str]) -> Result:
     changed, notes = False, []
     try:
         if program == "vscode":
-            return Result(program, True, vscode.remove(env))
+            return Result(program, True, bool(vscode.uninstall(env).changes))
         if program == "claude-code":
             removed, error, more = remove_plugin(env)
             if error is not None:

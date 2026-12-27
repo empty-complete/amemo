@@ -7,7 +7,8 @@
 
 `amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки, а в Claude
 Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` у Codex заменяет описание amemo вне блока);
-`amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное. Базы установщик не касается.
+`amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное, и у VS Code тоже (подключает его
+`amemo connect vscode`). Базы установщик не касается.
 `amemo install cowork [--out FILE]` собирает zip-плагин для Claude Cowork (amemo/agents/cowork.py): в аккаунт его
 загружает человек. `amemo install claude-code --unless-synced` — прямая установка, пока в Claude Code нет плагина
 amemo из аккаунта, и её снятие, когда он появился (install.prefer_plugin; так делает приложение для Windows).
@@ -30,11 +31,12 @@ def register(sub, shared) -> None:
                              ("uninstall", "Remove the amemo integration installed for an agent.",
                               run_uninstall)):
         p = add(sub, shared, name, help_, run)
+        more = ("vscode",) if name == "uninstall" else ()       # VS Code adds the server itself: amemo connect vscode
         p.add_argument("target", metavar="AGENT",
                        choices=("claude-code", "codex", "opencode", "cowork", "claude-desktop", "gemini", "cursor",
-                                "kimi"),
-                       help="claude-code, codex, opencode, claude-desktop, gemini, cursor, kimi or cowork "
-                            "(plugin ZIP for the Claude app)")
+                                "kimi", *more),
+                       help=", ".join(("claude-code, codex, opencode, claude-desktop, gemini, cursor, kimi", *more))
+                            + " or cowork (plugin ZIP for the Claude app)")
         p.add_argument("--project", metavar="DIR", type=Path, help="apply changes only to the project in DIR")
         p.add_argument("--out", metavar="FILE", type=Path,
                        help="path to the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
@@ -144,7 +146,7 @@ def _run(ctx, args, *, remove: bool) -> int:
 
 
 def _install(ctx, args, *, remove: bool) -> int:
-    from ...agents import cowork, install
+    from ...agents import cowork, install, vscode
 
     if args.target != "cowork" and args.out is not None:
         raise CliError("--out is only for cowork", exit=USAGE, code="install")
@@ -155,10 +157,15 @@ def _install(ctx, args, *, remove: bool) -> int:
     if args.target == "cowork" and args.project is not None:
         raise CliError("--project is not for cowork: the plugin goes into the account, not into a project", exit=USAGE,
                        code="install")
+    if args.target == "vscode" and args.project is not None:
+        raise CliError("--project is not for vscode: amemo is in the user profile, not in a project", exit=USAGE,
+                       code="install")
     try:
         if args.target == "cowork":
             do_plugin = cowork.remove if remove else cowork.build
             report = do_plugin(ctx.env, args.out, dry_run=args.dry_run)
+        elif args.target == "vscode":
+            report = vscode.uninstall(ctx.env, dry_run=args.dry_run)
         elif unless_synced:
             from ...agents import connections, platforms
 

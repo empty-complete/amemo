@@ -189,10 +189,10 @@ computers, and an old plugin keeps working with a new amemo.
 
 `amemo install claude-code`, `amemo install codex` and `amemo install opencode` connect amemo to an agent, globally or
 with `--project DIR`. `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.
-`amemo uninstall …` removes what was installed. `--dry-run` shows the changes first. If the settings of Codex, Claude
-Desktop, Gemini CLI, Cursor or Kimi Code already hold your own `amemo` entry, the installer shows both and replaces it
-only with `--replace`. amemo does not edit a settings file with comments: the Connections screen shows the entry to
-paste.
+`amemo uninstall …` removes what was installed, `amemo uninstall vscode` — the server that VS Code added. `--dry-run`
+shows the changes first. If the settings of Codex, Claude Desktop, Gemini CLI, Cursor or Kimi Code already hold your own
+`amemo` entry, the installer shows both and replaces it only with `--replace`. amemo does not edit a settings file with
+comments: the Connections screen shows the entry to paste.
 
 What the direct installation writes:
 

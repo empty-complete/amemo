@@ -21,6 +21,7 @@ from ..portable import home as home_
 from . import install, platforms
 
 MODEL = "vscode"
+FORMAT = "vscode-mcp-json/2026-12-27"
 
 
 def user_dir(env: Mapping[str, str], system: str | None = None) -> Path:
@@ -90,17 +91,13 @@ def add(code: str, env: Mapping[str, str],
     return None if ours(current(env), env) else said or "the code command did not add the server"
 
 
-def remove(env: Mapping[str, str]) -> bool:
-    """Убрать запись, которую писал amemo; чужая остаётся. Файл с комментариями — install.ManualEntry."""
-    changes = []
-    for path in files(env):
-        if not ours(_server(path), env):
-            continue
+def _without(data: dict) -> dict:
+    return {**data, "servers": {k: v for k, v in data["servers"].items() if k != platforms.SERVER}}
 
-        def drop(data: dict) -> dict:
-            servers = {k: v for k, v in data["servers"].items() if k != platforms.SERVER}
-            return {**data, "servers": servers}
-        changes.append(install._json_change(path, drop, 0o600, removing=True))
-    for change in filter(None, changes):
-        install._apply(change)
-    return bool(changes)
+
+def uninstall(env: Mapping[str, str], *, dry_run: bool = False) -> install.Report:
+    """Убрать запись, которую писал amemo; чужая остаётся. Файл с комментариями — install.ManualEntry."""
+    changes = [install._json_change(path, _without, 0o600, removing=True) for path in files(env)
+               if ours(_server(path), env)]
+    return install.apply(install.Report(MODEL, FORMAT, None, dry_run, [c for c in changes if c is not None],
+                                        remove=True), env)

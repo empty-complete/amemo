@@ -8,9 +8,9 @@
 ;    запущено — команда просто завершается. Если его закрыли без этого (снятая задача), PostgreSQL останавливает
 ;    `bin\amemo.exe pg stop`, а оставшиеся процессы Python комплекта завершаются.
 ; 2. Убрать подключения всех программ, которые подключает amemo (`amemo uninstall` для claude-code, codex, opencode,
-;    claude-desktop, gemini, cursor, kimi) — пока запускатель и комплект на месте. Убирается только записанное amemo,
-;    копии .amemo-backup остаются; у Claude Code — и плагин из каталога amemo. Плагин в аккаунте claude.ai убирает
-;    человек (Customize → Plugins).
+;    claude-desktop, gemini, cursor, kimi, vscode) — пока запускатель и комплект на месте. Убирается только записанное
+;    amemo, копии .amemo-backup остаются; у Claude Code — и плагин из каталога amemo. Плагин в аккаунте claude.ai
+;    убирает человек (Customize → Plugins).
 ; 3. После удаления файлов приложения — комплект, загрузки, журналы и state.json. Ключ автозапуска HKCU\…\Run удаляет
 ;    сам шаблон. Папка данных (база, хранилище копий, бэкапы) и amemo.toml остаются: их удаляет человек.
 ; Установка поверх работающего amemo (обновление). Запускатель bin\amemo.exe держат открытым серверы MCP, которые
@@ -52,6 +52,8 @@
       nsExec::Exec '"$INSTDIR\bin\amemo.exe" uninstall cursor'
       Pop $0
       nsExec::Exec '"$INSTDIR\bin\amemo.exe" uninstall kimi'
+      Pop $0
+      nsExec::Exec '"$INSTDIR\bin\amemo.exe" uninstall vscode'
       Pop $0
     ${EndIf}
   ${EndIf}

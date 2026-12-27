@@ -1,6 +1,7 @@
 """Страница «Приложения»: места и семьи (amemo/agents/families.py), дистрибутивы WSL (wsl.py) и VS Code (vscode.py).
 Без базы, без настоящих wsl.exe, code и реестра Windows: команды — заглушки в PATH, имена дистрибутивов подменены."""
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -165,6 +166,19 @@ def test_vs_code_adds_the_server_itself_and_amemo_removes_only_its_own(env, home
     assert connections.connect("vscode", env).code == "other_entry"
 
 
+def test_the_command_line_and_the_uninstaller_of_windows_remove_the_server_of_vs_code(env):
+    config = vscode.user_dir(env) / "mcp.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(before := json.dumps({"servers": {"amemo": vscode.entry(env), "mine": {"command": "x"}}}))
+    assert cli.main(["uninstall", "vscode", "--dry-run"], env=env) == 0 and config.read_text() == before
+    assert cli.main(["uninstall", "vscode", "--project", str(config.parent)], env=env) == 2
+    assert cli.main(["uninstall", "vscode"], env=env) == 0
+    assert json.loads(config.read_text()) == {"servers": {"mine": {"command": "x"}}}
+    hooks = Path(__file__).resolve().parents[1] / "desktop" / "src-tauri" / "windows" / "hooks.nsh"
+    called = re.findall(r'amemo\.exe" uninstall ([\w-]+)', hooks.read_text(encoding="utf-8"))
+    assert sorted(called) == sorted(connections.AUTO)                        # every program amemo connects by itself
+
+
 @pytest.mark.parametrize("name", ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"])
 def test_vs_code_of_windows_is_found_without_a_path_by_the_names_the_service_has(env, tmp_path, monkeypatch, name):
     """The service hands over dict(os.environ): its keys on Windows are in upper case, and a plain dict looks no
@@ -176,8 +190,8 @@ def test_vs_code_of_windows_is_found_without_a_path_by_the_names_the_service_has
     code.touch()
     env |= {"APPDATA": str(tmp_path / "roaming"), name: str(root)}
     vscode.user_dir(env).mkdir(parents=True)
-    place = shown(env)["vscode"]
-    assert vscode.command(env, connections._which) == str(code) and (place["action"], place["does"]) == ("connect", "ask")
+    assert vscode.command(env, connections._which) == str(code)
+    assert brief(shown(env)["vscode"]) == ("not_connected", "connect", None)
 
 
 # --- WSL ---

@@ -186,9 +186,10 @@ amemo показывает ключ один раз, вместе с этими 
 
 `amemo install claude-code`, `amemo install codex` и `amemo install opencode` подключают amemo к агенту — глобально
 или с `--project DIR`. `amemo install claude-desktop|gemini|cursor|kimi` пишет только сервер MCP. `amemo uninstall …`
-убирает установленное. `--dry-run` сначала показывает изменения. Если в настройках Codex, Claude Desktop, Gemini CLI,
-Cursor или Kimi Code уже есть ваше описание `amemo`, установка показывает оба и заменяет его только с `--replace`.
-Файл настроек с комментариями amemo не правит: запись, которую нужно вставить, показывает экран «Подключения».
+убирает установленное, `amemo uninstall vscode` — сервер, который добавил VS Code. `--dry-run` сначала показывает
+изменения. Если в настройках Codex, Claude Desktop, Gemini CLI, Cursor или Kimi Code уже есть ваше описание `amemo`,
+установка показывает оба и заменяет его только с `--replace`. Файл настроек с комментариями amemo не правит: запись,
+которую нужно вставить, показывает экран «Подключения».
 
 Что пишет прямая установка:
 
