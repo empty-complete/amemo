@@ -552,7 +552,7 @@ def build(runtime: Runtime) -> MCPServer:
                 "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
                 "whose records: all (default), mine (written by the person of the crystal), agents (models and "
-                "agents except Catalyst), keeper (Catalyst's own notes), others (other people and unknown authors) or "
+                "agents except Catalyst), keeper (Catalyst), others (other people and unknown authors) or "
                 "the id of a writer, such as person:anna; several are joined by commas: mine,agents"))] = None,
             crystal: Annotated[str | None, Field(description="only this crystal (UUID); default: every crystal")] = None,
             lang: Lang = None) -> CallToolResult:

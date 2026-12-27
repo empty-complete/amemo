@@ -25,7 +25,7 @@ def register(sub, options) -> None:
     p.add_argument("--about", metavar="atm:…", help="find records about this record or its parts")
     p.add_argument("--author", action="append", metavar="WHO",
                    help="whose records (repeatable): mine (the person of the crystal), agents (models and agents "
-                        "except Catalyst), keeper (Catalyst's own notes), others (other people and unknown authors) "
+                        "except Catalyst), keeper (Catalyst), others (other people and unknown authors) "
                         "or the id of a writer, such as person:anna; default: all")
 
     p = add(sub, options, "timeline", "Step 2: show recent events and links for a record.", run_timeline)

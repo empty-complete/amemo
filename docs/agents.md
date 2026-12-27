@@ -286,5 +286,6 @@ Code process it starts, so a key set for other programs does not move Catalyst t
 key with **Add account**. The key is stored in the amemo database, shown only by its last four characters and left out
 of backups. Work with a key is billed to the API.
 
-Catalyst keeps its own notes in its own crystal. The author filter **Catalyst** shows them, and the switch **Catalyst
-writes its own notes** turns them off.
+Catalyst keeps its own notes in its own crystal. The entry **Catalyst** under the folders of the library shows them,
+and the author filter **Catalyst** of the library shows its other records. The switch **Catalyst writes its own notes**
+turns the notes off.
