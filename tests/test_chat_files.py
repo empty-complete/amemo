@@ -1,4 +1,5 @@
 """Private question attachments, with no model or external account."""
+import base64
 import json
 import os
 import uuid
@@ -6,7 +7,8 @@ import uuid
 import pytest
 
 from amemo import private
-from amemo.agents import chat, chat_files
+from amemo.agents import chat, chat_files, providers
+from amemo.maintenance import executors
 from conftest import SERVICE_URL
 
 FILES = "/api/v1/chat/files"
@@ -71,3 +73,35 @@ def test_owner_origin_size_and_abandoned_upload(serve, monkeypatch):
     assert response.content == raw and response.headers["content-disposition"].startswith("attachment;")
     assert response.headers["x-content-type-options"] == "nosniff"
     assert http.delete(url).status_code == 204 and http.get(url).status_code == 404
+
+
+def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(providers, "_cache", {})
+    catalog = {"models": [{"slug": "one-1", "input_modalities": ["text", "image"]}, {"slug": "two-2"}]}
+    monkeypatch.setattr(providers, "_probe", lambda *_: (0, json.dumps(catalog), ""))
+    providers._codex_catalogue(providers.BY_ID["openai"], {})
+    assert providers.pictures("codex", "one-1") and not providers.pictures("codex", "two-2")
+    assert not providers.pictures("codex-api", "one-1")
+    pictures = [("image/png", PNG)]
+
+    def spawn(argv, *, cwd, input_text, **_):
+        if argv[0] == "claude":
+            assert argv[argv.index("--input-format") + 1] == argv[argv.index("--output-format") + 1] == "stream-json"
+            assert "--verbose" in argv and "--tools=" in argv and "--no-session-persistence" in argv
+            text, picture = json.loads(input_text)["message"]["content"]
+            assert text["text"] == "question" and base64.b64decode(picture["source"]["data"]) == PNG
+            return executors.Result("done", None, '{"type":"system"}\n'
+                                    '{"type":"result","is_error":false,"result":"answer"}\n')
+        assert argv[0] == "codex" and argv[-2:] == ["--", "-"] and input_text == "question"
+        assert (cwd / argv[argv.index("--image") + 1]).read_bytes() == PNG
+        model, = json.loads((cwd / "models.json").read_text())["models"]
+        assert model["input_modalities"] == ["text", "image"] and model["shell_type"] == "disabled"
+        return executors.Result("failed", "timeout", tail="secret filename")
+    monkeypatch.setattr(executors, "spawn", spawn)
+    assert chat.completion("claude-code", "claude-opus-5-5", "question", {}, pictures=pictures) == "answer"
+    for client, model, why in [("codex", "one-1", "timeout"), ("codex", "two-2", "file_no_images"),
+                               ("opencode", "a/b-1", "file_no_images")]:
+        with pytest.raises(chat.ChatError) as exc:
+            chat.completion(client, model, "question", {}, pictures=pictures, root=tmp_path)
+        assert exc.value.code == why
+    assert "secret filename" not in caplog.text and not list(tmp_path.iterdir())

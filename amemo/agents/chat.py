@@ -1,6 +1,7 @@
 """Private keeper conversations and owner-confirmed grouping of cited notes."""
 from __future__ import annotations
 
+import base64
 import functools
 import json
 import logging
@@ -320,7 +321,10 @@ def _agents(conn, env, state):
         if roles[k].source == "keeper":
             return linker
         return bool(state[k] or env.get(runner.ENV[k], "").strip())
-    return [dict(slot=k, connected=connected(k), **roles[k].to_json()) for k in SLOTS]
+    agents = [dict(slot=k, connected=connected(k), **roles[k].to_json()) for k in SLOTS]
+    for agent in agents:
+        agent["pictures"] = agent["connected"] and providers.pictures(agent["client"], agent["model"])
+    return agents
 
 
 def _activity(conn, keeper, state, interactive):
@@ -704,25 +708,33 @@ def client_env(env, client, model=""):
 _client_env = client_env
 
 
-def codex_command(cwd, model, answer, effort=None, *, base=None):
+def codex_command(cwd, model, answer, effort=None, *, base=None, pictures=()):
     """One shell-free, tool-free Codex turn read from stdin; the answer is written to `answer`. base — the model's
     base instructions (the keeper's by default; a Catalyst role passes its own)."""
     cmd = ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
            "--sandbox", "read-only", "--model", model, "--output-last-message", str(answer)]
     base = instructions(lang.current()) if base is None else base
-    return cmd + executors.codex_tool_limits(cwd, model, base, effort) + ["-c", "mcp_servers={}", "--", "-"]
+    cmd += executors.codex_tool_limits(cwd, model, base, effort, pictures=bool(pictures))
+    for index, (media, raw) in enumerate(pictures):
+        name = f"picture-{index}.{media.split('/')[1]}"
+        (cwd / name).write_bytes(raw)
+        cmd += ["--image", name]
+    return cmd + ["-c", "mcp_servers={}", "--", "-"]
 
 
 _codex_command = codex_command
 
 
-def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=TIMEOUT):
-    with tempfile.TemporaryDirectory(prefix="amemo-chat-") as tmp:
+def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=TIMEOUT, pictures=(), root=None):
+    if pictures and not providers.pictures(client, model):
+        raise ChatError(422, "file_no_images", "this model does not read pictures")
+    # A crashed picture run is swept with the uploads.
+    with tempfile.TemporaryDirectory(dir=root, prefix="run-" if root else "amemo-chat-") as tmp:
         cwd = Path(tmp)
         out = cwd / "answer.txt"
         child_env = _client_env(env, client, model)
         if client in ("codex", "codex-api"):
-            cmd = _codex_command(cwd, model, out, effort)
+            cmd = _codex_command(cwd, model, out, effort, pictures=pictures)
             if client == "codex-api":
                 from ..maintenance.responses import provider_args
                 child_env["CODEX_HOME"] = str(cwd)
@@ -733,13 +745,19 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
             child_env = opencode.environment(child_env, cwd)
         else:
             cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd),
-                                             effort=effort)
+                                             effort=effort, pictures=bool(pictures))
+            if pictures:
+                content = [{"type": "text", "text": prompt}]
+                for media, raw in pictures:
+                    content.append({"type": "image", "source": {"type": "base64", "media_type": media,
+                                                                 "data": base64.b64encode(raw).decode("ascii")}})
+                prompt = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
         started = spending.now()
         result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, cancel=cancel, input_text=prompt)
         spending.note(client, model, started, result, effort=effort, key=spending.key_of(client, child_env))
         if result.state != "done" and result.reason != "cancelled":
-            log.warning("the %s reply failed: reason %s, exit code %s; client said: %s", client, result.reason,
-                        result.exit_code, result.tail or "nothing")
+            # A client may echo private input, including a previous reply or a file, in its diagnostic.
+            log.warning("the %s reply failed: reason %s, exit code %s", client, result.reason, result.exit_code)
         if result.state != "done":
             raise ChatError(503, result.reason or "client_error", "the agent could not complete its reply")
         try:
@@ -748,6 +766,8 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
                     answer = file.read(ANSWER_LIMIT + 1)
             elif client == "opencode":
                 answer = opencode.answer(result.stdout)
+            elif pictures:
+                answer = executors.claude_stream_reply(result.stdout)
             else:
                 answer = json.loads(result.stdout)["result"]
         except (OSError, ValueError, KeyError, TypeError) as e:

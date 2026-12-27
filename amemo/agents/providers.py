@@ -313,7 +313,20 @@ def _codex_catalogue(p: Provider, env) -> list | None:
         catalogue = json.loads(out)["models"] if code == 0 else None
     except (ValueError, KeyError, TypeError):
         catalogue = None
-    return catalogue if isinstance(catalogue, list) else None
+    entries = catalogue if isinstance(catalogue, list) else None
+    _cache[("pictures", client(p.id, env))] = (time.monotonic(), {
+        m["slug"] for m in entries or () if isinstance(m, dict) and isinstance(m.get("slug"), str)
+        and isinstance(m.get("input_modalities"), list) and "image" in m["input_modalities"]})
+    return entries
+
+
+def pictures(client_name: str, model: str) -> bool:
+    """Only proven image inputs. Reading the chat never starts a client to probe its models."""
+    if client_name == "claude-code":
+        return bool(re.fullmatch(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9.-]*", model))
+    if client_name in ("codex", "codex-api"):
+        return model in _cache.get(("pictures", client_name), (None, ()))[1]
+    return False
 
 
 def _codex_entry(m: dict, model_id: str | None = None) -> dict:

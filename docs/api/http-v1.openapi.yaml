@@ -12766,6 +12766,7 @@ components:
                 properties:
                   slot: { $ref: "#/components/schemas/ChatSlot" }
                   connected: { type: boolean }
+                  pictures: { type: boolean, description: "The chosen model accepts pictures here. Unknown means false." }
     ChatDuplicateSide:
       type: object
       required: [ref, revision, label, kind]

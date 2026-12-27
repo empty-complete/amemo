@@ -141,11 +141,14 @@ def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path, effor
             "--", prompt]
 
 
-def claude_turn_argv(claude: str, *, model: str, mcp_config: Path, effort: str | None = None) -> list[str]:
+def claude_turn_argv(claude: str, *, model: str, mcp_config: Path, effort: str | None = None,
+                     pictures: bool = False) -> list[str]:
     """Один ход Claude Code без окна, запрос — в stdin: без инструментов, серверов MCP, настроек пользователя и
     slash-команд, ничего не сохраняется (чат Каталиста и проверка выбранной модели). Ни одного пустого аргумента:
     cmd.exe их теряет или дробит."""
-    return [claude, "-p", "--model", model, *_effort("--effort", effort), "--output-format", "json",
+    formats = (["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+               if pictures else ["--output-format", "json"])
+    return [claude, "-p", "--model", model, *_effort("--effort", effort), *formats,
             "--no-session-persistence", "--disable-slash-commands", "--setting-sources=", "--strict-mcp-config",
             "--mcp-config", str(mcp_config), "--tools="]
 
@@ -171,7 +174,7 @@ def codex_effort(effort: str | None) -> list[str]:
     return ["-c", "model_reasoning_effort=" + json.dumps(effort)] if effort else []
 
 
-def codex_tool_limits(cwd, model, instructions, effort: str | None = None):
+def codex_tool_limits(cwd, model, instructions, effort: str | None = None, *, pictures=False):
     """Apply the same shell-free, tool-limited catalog to interactive and API-backed maintenance turns. The catalog
     names the chosen effort as the model's only level, so Codex sends exactly it."""
     catalog = cwd / "models.json"
@@ -181,7 +184,8 @@ def codex_tool_limits(cwd, model, instructions, effort: str | None = None):
         "supported_reasoning_levels": levels, **({"default_reasoning_level": effort} if effort else {}),
         "support_verbosity": False, "shell_type": "disabled",
         "apply_patch_tool_type": None, "experimental_supported_tools": [], "node_repl_disabled": True,
-        "supports_search_tool": False, "input_modalities": ["text"], "supported_in_api": True,
+        "supports_search_tool": False, "input_modalities": ["text", "image"] if pictures else ["text"],
+        "supported_in_api": True,
         "priority": 1, "visibility": "list", "truncation_policy": {"mode": "tokens", "limit": 16000},
     }]}), encoding="utf-8")
     cmd = []
@@ -414,6 +418,16 @@ def _events(stdout: str) -> list:
         except (ValueError, RecursionError):
             continue
     return events
+
+
+def claude_stream_reply(stdout: str) -> str:
+    """With image input Claude Code emits JSON lines. Only the final result is the reply."""
+    for event in reversed(_events(stdout)):
+        if isinstance(event, dict) and event.get("type") == "result":
+            if event.get("is_error") is False:
+                return event["result"]
+            break
+    raise ValueError("no successful result")
 
 
 def _error_text(stdout: str) -> str:

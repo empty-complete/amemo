@@ -13130,6 +13130,8 @@ export interface components {
             agents: (components["schemas"]["MaintenanceExecutor"] & {
                 slot: components["schemas"]["ChatSlot"];
                 connected: boolean;
+                /** @description The chosen model accepts pictures here. Unknown means false. */
+                pictures?: boolean;
             })[];
         };
         ChatDuplicateSide: {
