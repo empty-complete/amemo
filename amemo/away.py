@@ -94,23 +94,27 @@ def _each(conn, refs, act, after, *, agent: str) -> dict:
 
 
 def _portion(conn, part: list[uuid.UUID], act, after, why: dict, *, agent: str) -> list[uuid.UUID]:
-    """One transaction, each record in its own savepoint → the records somebody holds."""
+    """One transaction, each record in its own savepoint → the records somebody holds. A lock that the questions of the
+    whole portion wait for (after) takes the portion back: then every record of it is tried alone."""
     held = []
-    with conn.transaction():
-        records._ensure_agent(conn, agent)
-        _patience(conn, SHORT)
-        mine = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id "
-                                           "FOR NO KEY UPDATE SKIP LOCKED", (part,)).fetchall()}
-        for record in part:
-            if record not in mine:
-                held.append(record)
-                continue
-            try:
-                with conn.transaction():
-                    why[record] = act(conn, record, agent=agent)
-            except HELD:
-                held.append(record)
-        after(conn, [i for i in part if i not in held and why[i] is None])
+    try:
+        with conn.transaction():
+            records._ensure_agent(conn, agent)
+            _patience(conn, SHORT)
+            mine = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id "
+                                               "FOR NO KEY UPDATE SKIP LOCKED", (part,)).fetchall()}
+            for record in part:
+                if record not in mine:
+                    held.append(record)
+                    continue
+                try:
+                    with conn.transaction():
+                        why[record] = act(conn, record, agent=agent)
+                except HELD:
+                    held.append(record)
+            after(conn, [i for i in part if i not in held and why[i] is None])
+    except HELD:
+        return part
     return held
 
 
@@ -281,7 +285,7 @@ def _pairs_away(conn, ids: list[uuid.UUID]) -> None:
 
 def _pairs_back(conn, ids: list[uuid.UUID]) -> None:
     """The last question about a pair, closed because one of the two went out of use, is asked again when both are in
-    use, whichever of them comes back last."""
+    use, whichever of them comes back last. Both are locked: neither goes out of use while they are asked about."""
     if not ids:
         return
     pair = "CASE WHEN i.details->>'pair' ~ '^atm:[0-9a-f-]{36}$' THEN substr(i.details->>'pair', 5)::uuid END"
@@ -295,6 +299,7 @@ def _pairs_back(conn, ids: list[uuid.UUID]) -> None:
             "AND s.status = ANY(%(out)s)) "
             "AND NOT EXISTS (SELECT 1 FROM review_item l WHERE l.record_id = i.record_id AND l.reason = 'duplicate' "
             "AND l.details->>'pair' = i.details->>'pair' AND (l.created_at, l.id) > (i.created_at, i.id)) "
-            "ORDER BY i.created_at, i.id", {"ids": ids, "out": list(review.CLOSING_STATUSES)}).fetchall():
+            "ORDER BY a.id, i.created_at, i.id FOR NO KEY UPDATE OF a, b",
+            {"ids": ids, "out": list(review.CLOSING_STATUSES)}).fetchall():
         review.insert_item(conn, "atom", record, text, "duplicate", changeset_id=package, details=details,
                            agent=asker, at=records._now())

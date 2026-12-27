@@ -205,6 +205,21 @@ def test_a_question_about_two_records_waits_for_both(kb):
     assert asked(kb, newer) == waits == [("duplicate", 1, BOT, None)]
 
 
+def test_a_question_about_a_record_somebody_holds_makes_one_record_busy(kb, dsn, monkeypatch):
+    monkeypatch.setattr(away, "WAIT", 0.3)
+    older, newer, free = (write(kb, note(text), agent=PERSON, status="verified")
+                          for text in ("Муфта", "Муфта", "Труба"))
+    ask(kb, newer, head(kb, newer)[0], "duplicate", pair=f"atm:{older}", rule="same_name")
+    waits, refs = asked(kb, newer), [f"atm:{older}", f"atm:{free}"]
+    assert away.put_away(kb, refs, agent=PERSON)["skipped"] == []
+    with db.connect(dsn) as holder, holder.transaction():
+        holder.execute("SELECT 1 FROM atom WHERE id = %s FOR UPDATE", (newer,))
+        got = away.bring_back(kb, refs, agent=PERSON)
+    assert got == {"done": [refs[1]], "skipped": [{"ref": refs[0], "why": "busy"}]}
+    assert status(kb, older) == "deprecated" and asked(kb, newer) == []         # nothing of it is half done
+    assert away.bring_back(kb, refs[:1], agent=PERSON)["done"] == refs[:1] and asked(kb, newer) == waits
+
+
 def test_only_the_person_of_the_app(start, kb):
     record = f"atm:{write(kb, note('Насос'), agent=PERSON, status='verified')}"
     person, model = start(person=True), start()
