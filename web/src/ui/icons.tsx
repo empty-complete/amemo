@@ -169,6 +169,21 @@ const paths = {
       <path d="M8 7.2v3.6M8 5.1v.1" />
     </>
   ),
+  /** the round «!»: something here waits for the person (InfoTip, tone warning) */
+  alert: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 4.8v3.8M8 11v.1" />
+    </>
+  ),
+  /** «Общие» of the settings: two sliders */
+  sliders: (
+    <>
+      <path d="M2.5 5h4.6M10.9 5h2.6M2.5 11h2.6M8.9 11h4.6" />
+      <circle cx="9" cy="5" r="1.9" />
+      <circle cx="7" cy="11" r="1.9" />
+    </>
+  ),
   shield: <path d="M8 2 3 4v4c0 3 2.2 5 5 6 2.8-1 5-3 5-6V4Z" />,
   /** Запомнить: карандаш на листе (кнопка записи в шапке). */
   remember: (

@@ -2,17 +2,23 @@
 // Текст всегда в DOM (role=tooltip) и связан с кнопкой aria-describedby, так что чтец слышит его и без всплытия.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import "./ui.css";
+
+/** info — a plain explanation; warning — something here waits for the person; ok — it is in order. */
+export type InfoTone = "info" | "warning" | "ok";
+const TONE_ICON: Record<InfoTone, IconName> = { info: "info", warning: "alert", ok: "check" };
 
 export function InfoTip({
   children,
+  tone = "info",
   label,
   align = "start",
   place = "below",
   id: given,
 }: {
   children: ReactNode;
+  tone?: InfoTone;
   /** accessible name of the button; by default «Подсказка» */
   label?: string;
   /** which edge of the bubble lines up with the button */
@@ -74,6 +80,7 @@ export function InfoTip({
       data-open={open || undefined}
       data-align={align}
       data-place={place}
+      data-tone={tone}
       onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
       onPointerLeave={(e) => e.pointerType === "mouse" && setHover(false)}
     >
@@ -99,7 +106,7 @@ export function InfoTip({
           }
         }}
       >
-        <Icon name="info" size={15} />
+        <Icon name={TONE_ICON[tone]} size={15} />
       </button>
       <span ref={bubble} id={id} role="tooltip" className="infotip__text">
         {children}
