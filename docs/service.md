@@ -32,8 +32,8 @@ amemo needs PostgreSQL 18 with pgvector. There are three ways to get it.
 
 `amemo init --dsn` remembers the connection string in `~/.config/amemo/amemo.toml` (mode `0600`). If that file already
 exists, the command does not change it. Set the folder with the documents amemo cites in the same file
-(`docs = "/path/to/folder"`) or in Settings → Documents and search → Documents folder. Without it, records that quote a
-file are not accepted.
+(`docs = "/path/to/folder"`) or in Settings → Documents and search → Documents folder. Without it, records that name a
+file by its path from the root of this folder are not accepted; a document added to amemo can be quoted without it.
 
 ### Own PostgreSQL in a data folder
 
@@ -88,9 +88,9 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
 ## State
 
 `AMEMO_STATE` (`~/.local/state/amemo`) keeps drafts, the update state and dictation models. Bundles you exported or
-uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` per owner (10 GiB). Files added to
-records go to the documents folder and are not deleted. The query log is `AMEMO_STATE/queries.jsonl`;
-`AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to stderr.
+uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` per owner (10 GiB). Attachments of
+records go to the documents folder and are not deleted; PDFs and other documents are not copied. The query log is
+`AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to stderr.
 
 ## Updates
 
@@ -120,13 +120,17 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Turn it off for good** with `auto_update = false` in `amemo.toml` or `AMEMO_AUTO_UPDATE=false`: the service then
   only reports that a new version is available. The switch in the web UI is stored in `AMEMO_STATE/updates.json`, not
   in `amemo.toml`.
-- **Docker and source checkouts** are not updated by the service, it only reports the new version. For the image:
-  `git pull`, then `docker compose up -d --build amemo` or, if you run the web UI,
+- **Docker and source checkouts** are not updated by the service, it only reports the new version. The first start of
+  the new version changes the database and makes no copy, so run `amemo backup create` first (in Docker:
+  `docker compose exec amemo amemo backup create`). For the image: `git pull`, then
+  `docker compose up -d --build amemo` or, if you run the web UI,
   `docker compose --profile web up -d --build amemo-web`. For a checkout: `git pull` and `pip install -e .`. Update a
   wheel from a local file the way you installed it. `pipx run` takes the latest version at its next run.
-- **Rollback.** Database migrations are not undone. To return to the previous version, install it and restore the
-  backup taken before the update into an empty database: `amemo backup restore FILE`. Records written after the
-  update are lost. Deprecated API parameters are marked in the [contract](api/http-v1.openapi.yaml).
+- **Rollback.** Database migrations are not undone. To return to the previous version, run `amemo update auto off`
+  first, or amemo updates itself again. Then stop the service, install the previous version, create an empty database,
+  set it as `dsn` in `amemo.toml` and restore the backup taken before the update: `amemo backup restore FILE`. Records
+  written after the update are lost. The Windows app cannot go back this way. Deprecated API parameters are marked in
+  the [contract](api/http-v1.openapi.yaml).
 
 ## Writing from the web
 
@@ -134,7 +138,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   asks for what amemo will check. `GET /templates` returns the forms of one crystal's kinds (`crystal`, the main one by
   default), and `view=library` those of the whole installed library. How a pack template sets the form (the `ui`
   block) is in [amemo/packs/README.md](../amemo/packs/README.md).
-- **My kinds.** A person creates a kind in Settings → Atom types → My kinds. To make it available in a crystal, open
+- **My kinds.** A person creates a kind in Settings → Record types → My kinds. To make it available in a crystal, open
   Settings → Crystals → Crystal ontology, choose **Installed template library**, preview the changes and confirm.
   Changes to a kind are applied the same way. Your kinds are stored in the database as the `mine` pack, one for all
   its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
@@ -143,12 +147,13 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
   crystal has another schema, the import answers `bundle_ontology_mismatch`: first apply the schema from the bundle in
   Settings → Crystals → Crystal ontology. The same kind code with other content is a `bundle_pack_conflict`.
-- **Files.** The **Add files** button on the Capture screen puts a file into the documents folder, by default as
+- **Files.** The **Add files** button on the Capture screen does not copy a PDF or another document: amemo finds the
+  file on the disk or holds it until you name its place. Any other file goes into the documents folder, by default as
   `Загрузки/<file name>`. Set the folder in Settings → Documents and search → Documents folder or in `AMEMO_DOCS`. If
   another file is already at that path, it stays as it is and the upload answers `409 object_path_taken`. Without a
   documents folder the answer is `503 docs_unavailable`. In the API this is `POST /objects` (multipart, the `Origin`
   header is required); `GET /objects?q=` finds files by part of the name or path.
-- **Tasks for agents.** On the page of a file select **Ask an agent**: this creates a task to parse the file. A
+- **Tasks for agents.** On the page of a file select **Ask AI**: this creates a task to parse the file. A
   connected agent takes it when it asks for tasks over MCP (`amemo_tasks`); no agent starts by itself. An agent holds a
   task for 30 minutes, then another one can take it. `amemo tasks list` shows the tasks, `amemo tasks cancel ID`
   cancels one.
@@ -157,7 +162,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 
 On the Capture screen, select the microphone beside the thought field. If there is no model yet, **Settings →
 Dictation** opens. Download one of the Whisper models: Tiny (78 MB), Base (148 MB), Small (486 MB) or Large v3 Turbo
-(1.6 GB). In the field **Other Whisper model (CTranslate2)** you can give a public multilingual model from Hugging Face,
+(1.6 GB). In the field **Other Whisper model** you can give a public multilingual CTranslate2 model from Hugging Face,
 for example `Systran/faster-whisper-medium`. Choose the spoken language: automatic, Russian or English. Select the
 microphone again, dictate the thought and finish the recording. The text appears at the cursor, and you can edit it
 before saving. One recording lasts up to three minutes.
@@ -246,13 +251,15 @@ amemo ocr remove deu
 
 ## What the service asks on the internet
 
-Nothing by itself. Each request below starts with a press in the app and goes from the service, so a firewall must
-let it through only if you want that button to work. A request names `amemo/<version>` and carries no e-mail.
+By itself the service checks for new versions of amemo at start and every 6 hours (`api.github.com`, and `pypi.org` for
+a newer version) and exchanges with the servers of the connected cloud crystals. Each request below starts with a press
+in the app and goes from the service, so a firewall must let it through only if you want that button to work. A request
+names `amemo/<version>` and carries no e-mail.
 
 | Button | Address | What leaves |
 |---|---|---|
 | **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
-| **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here |
+| **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
 | **More styles** → **Download** in Settings → Styles | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |

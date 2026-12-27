@@ -121,7 +121,7 @@ other records.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-dark.png"><img alt="Review: the queue on the left; the claim, the quote, the records around it and the decision buttons on the right" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-light.png"></picture>
-      <h3>Review in one keystroke</h3> Anything doubtful, risky or changed goes to a queue. The "Waiting for you" tab holds your decisions, "The model handles" holds drafts to check against sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
+      <h3>Review in one keystroke</h3> Anything doubtful, risky or changed goes to a queue. The "You" tab holds your decisions, "Model" holds drafts to check against sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
     </td>
   </tr>
   <tr>
@@ -157,9 +157,10 @@ other records.
 
 ## Documents and sources
 
-The **Documents** section is in the left column. Press **Add** or **Folder**: the file stays where it lies, and amemo
-keeps its card, place, fingerprint and quotes. A copy of a file appears only after **Keep copy**; Settings → Documents
-and search counts and removes copies. A backup with files: **About this crystal** → **With files** → **Back up**.
+The **Documents** section is in the left column. Press **Add** or **Folder** (in a browser, paste the path of a file or
+a folder and press **Add**): the file stays where it lies, and amemo keeps its card, place, fingerprint and quotes. A
+copy of a file appears only after **Keep copy**; Settings → Documents and search counts and removes copies. A backup
+with files: **About this crystal** → **With files** → **Back up**.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
   only the file name is known; a DOI or an ISBN typed into the field and **Add** make a card without a file. Fields
@@ -184,8 +185,10 @@ and search counts and removes copies. A backup with files: **About this crystal*
 
 - **Your own id.** Settings → Profile → **Private key** → **Make**: the id and the key are made here, without signing
   up. Save the key to a password-protected file and write down the 12 words; it never goes to a server. On a second
-  computer press **Enter key**, or **Add computer** on the first one: that link joins all cloud crystals for a day.
-  Then the first computer asks **Is “Laptop” yours?** — compare the code on both and answer **Yes**.
+  computer press **Enter** beside **Private key** and choose the key file or type the 12 words. Or press **Add
+  computer** on the first one, copy the link and paste it on the second in Settings → Crystals → **Connect a crystal**:
+  it joins all cloud crystals and works for 24 hours. Then the first computer asks **Is “Laptop” yours?** — compare the
+  code on both and answer **Yes**.
 - **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → **People**: who wrote in the cloud crystals of this computer. **My name for
@@ -269,9 +272,10 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
 - **What it may do.** **Crystal access** gives each crystal **Denied**, **Read only** or **Read and maintain**.
   **Personal profile**, that is conclusions about you, is off until you allow it. By default your records
   change only after your decision.
-- **Background work.** Catalyst looks for links between new records and for duplicates. It checks every proposal in a
-  separate run; to have another model check, turn on **Check with another model**. **Catalyst verifies records** makes
-  it check drafts against their sources; it is off by default.
+- **Background work** is off until you turn on **Work in the background** in Settings → Catalyst. Then Catalyst looks
+  for links between new records and for duplicates. It checks every proposal in a separate run; to have another model
+  check, turn on **Check with another model**. **Catalyst verifies records** makes it check drafts against their
+  sources; it is off by default too.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.
@@ -316,15 +320,19 @@ The server is installed from a ready Docker image. One person with several compu
 - **New.** The **New** section in the left column shows what others did since you last read. `amemo news` gives the
   same, and an agent in a bound project gets a short summary at the start of a session.
 
-A cloud crystal shared by two computers has not been tried on a real server on the internet yet.
+A cloud crystal was tried on a real server on the internet, but not yet between computers in two different networks.
 
 **What leaves the computer, and when.**
 
 - To a cloud crystal: a record, its card and quotes, for records written there or published; a document file only
   with the **Send file** tick. **What leaves** shows it first. Page text and file places never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your card after **Show**.
-- To the internet: a DOI, arXiv number, ISBN or title after **Look up**; a **Search in others** query to its crystals.
-  To the model: the first pages of a file after **Catalyst** → **Ask**.
+- To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
+  larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
+  file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
+- To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
+  list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals you
+  keep in brief. By itself amemo asks GitHub and PyPI for a new version; nothing of yours goes with it.
 - To Zotero on this computer: cards and files after **Send to Zotero**. Your private key: only as a file or the words.
 
 ## How it works
@@ -336,7 +344,7 @@ flowchart LR
   catalyst["Catalyst"] -- proposes --> check
   check["check<br/>1 schema and templates<br/>2 quote found in the file<br/>3 common sense<br/>4 duplicates"]
   check -- one transaction --> base[("crystal<br/>PostgreSQL + pgvector")]
-  check -. source files .-> files[("OCFL file store")]
+  check -. place and fingerprint .-> files[("your files<br/>stay in their folder")]
   base <-. synchronisation .-> cloud[("cloud crystal<br/>on a server")]
   base --> queue{{"review queue"}}
   queue -- decide --> people
