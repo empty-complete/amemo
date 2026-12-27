@@ -46,6 +46,7 @@ test("copied cells keep their text and an item-only image becomes one chip", asy
 test("drop, pick and paste stay in the page until Send, then only ids travel with the question", async () => {
   const user = userEvent.setup();
   const ids: string[][] = [];
+  const repeated: boolean[] = [];
   const upload = vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) => {
     const file = (init?.body as FormData).get("file") as File;
     const image = file.name === "picture";
@@ -61,7 +62,13 @@ test("drop, pick and paste stay in the page until Send, then only ids travel wit
   const thread = sampleTalk().thread.id;
   server.use(
     http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
-      const body = (await request.json()) as { message: string; client_key: string; files?: string[] };
+      const body = (await request.json()) as {
+        message: string;
+        client_key: string;
+        files?: string[];
+        repeat_pictures?: boolean;
+      };
+      repeated.push(!!body.repeat_pictures);
       ids.push(body.files ?? []);
       const turn: components["schemas"]["ChatTurn"] = {
         id: body.client_key,
@@ -101,6 +108,7 @@ test("drop, pick and paste stay in the page until Send, then only ids travel wit
   expect(ids[0]).toHaveLength(1);
   expect(ids[1]).toHaveLength(1);
   expect(ids[0]).not.toEqual(ids[1]);
+  expect(repeated).toEqual([false, true]);
   await user.click(screen.getByRole("button", { name: "New chat" }));
   await user.type(await screen.findByRole("textbox"), "New question{Enter}");
   await waitFor(() => expect(ids[2]).toEqual([]));

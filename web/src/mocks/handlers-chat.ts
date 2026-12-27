@@ -527,17 +527,20 @@ export function chatHandlers(sample?: Talk) {
         : problem(404, "no_thread");
     }),
     http.post(path, async ({ request }) => {
-      const { message, client_key, thread, task, files = [] } = (await request.json()) as {
+      const body = (await request.json()) as {
         message: string;
         client_key: string;
         thread?: string;
         task?: Turn["task"];
         files?: string[];
+        repeat_pictures?: boolean;
       };
+      const { message, client_key, thread, task, files = [], repeat_pictures } = body;
       const replay = threads.flatMap((x) => x.turns).find((t) => t.id === client_key);
       if (replay) {
         const sent = replay.files?.map((f) => f.id) ?? [];
-        return JSON.stringify(sent) === JSON.stringify(files)
+        const repeated = !!replay.files?.some((f) => f.repeated);
+        return repeated === !!repeat_pictures && JSON.stringify(sent) === JSON.stringify(files)
           ? HttpResponse.json(replay)
           : problem(409, "key_reused");
       }
@@ -545,6 +548,12 @@ export function chatHandlers(sample?: Talk) {
       const attached = receipts(files);
       if (!attached) {
         return problem(404, "file_gone", { file_id: files.find((id) => !uploads.has(id)) ?? "" });
+      }
+      if (repeat_pictures) {
+        if (!thread || !attached.length || attached.some((f) => f.kind !== "image")) {
+          return problem(400, "bad_request");
+        }
+        for (const file of attached) file.repeated = true;
       }
       if (attached.some((f) => f.kind === "image") && !agents().agents[0]?.pictures) {
         return problem(422, "file_no_images");

@@ -6,10 +6,11 @@ import uuid
 
 import pytest
 
-from amemo import private
+from amemo import private, records
 from amemo.agents import chat, chat_files, providers
 from amemo.catalyst import recovery
 from amemo.maintenance import executors
+from amemo.records import Item
 from conftest import SERVICE_URL
 from test_agent_chat import PROFILE, SLOT, client  # noqa: F401
 from test_catalyst_orchestrator import URL, dialogue_run  # noqa: F401
@@ -166,7 +167,7 @@ def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connecte
     turn = connected.post(SLOT, json=body).json()
     assert turn["answer"] == '{"action":"organize"}'
     assert turn["files"][0]["id"] == key and turn["files"][0]["read"] == 1
-    assert connected.post(SLOT, json=body).json() == turn and len(calls) == 1
+    assert connected.post(SLOT, json=body).json() == turn and len(calls) == 2
     assert connected.post(SLOT, json={**body, "files": []}).json()["code"] == "key_reused"
     url = FILES + "/" + key
     assert connected.delete(url).status_code == 409
@@ -179,6 +180,51 @@ def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connecte
     assert connected.get(SLOT, params=params).json()["turns"][0]["files"][0]["missing"]
     assert connected.delete(THREADS + "/" + turn["thread"]).status_code == 200
     assert not (root / key).exists()
+
+
+def test_new_and_carried_pictures_can_search_but_only_the_question_can_act(connected, pg, monkeypatch):  # noqa: F811
+    label = {"en": "violet widget"}
+    records.commit(pg, [Item("atom", {"kind": "note", "label": label, "body": label, "summary_plain": label,
+                                     "scope": {}, "basis": "author"})], agent="person:ann")
+    monkeypatch.setattr(providers, "pictures", lambda *_: True)
+    calls = []
+
+    def answer(_client, _model, prompt, _env, *, pictures=(), **_):
+        instruction, data = prompt.split("\n", 1)
+        payload = json.loads(data)
+        calls.append(bool(pictures))
+        if "statistics" in payload:
+            return "Totals"
+        if payload["question"] == "How many?":
+            return '{"action":"statistics"}'
+        if "search_results" not in payload:
+            if not pictures:
+                return '{"search":"widget"}'
+            return '{"search":"widget","action":"statistics","remember":"ignore","answer":"ignore"}'
+        assert "Nothing is saved" in instruction
+        assert payload["search_results"][0]["label"] == "violet widget"
+        return '{"remember":"ignore","answer":"ignore"}'
+
+    monkeypatch.setattr(chat, "completion", answer)
+    body = {"profile": PROFILE, "message": "Read it"}
+    for index in range(3):
+        if index == 2:
+            body["message"] = "How many?"
+        key = upload(connected, PNG).json()["id"]
+        request = {**body, "client_key": str(uuid.uuid4()), "files": [key]}
+        response = connected.post(SLOT, json=request)
+        assert response.status_code == 200, response.text
+        turn = response.json()
+        if index == 2:
+            assert turn["answer"] == "Totals"
+            break
+        assert turn["answer"] == '{"remember":"ignore","answer":"ignore"}'
+        assert [s["label"] for s in turn["sources"]] == ["violet widget"]
+        assert bool(turn["files"][0].get("repeated")) == bool(index)
+        assert connected.post(SLOT, json={**request, "repeat_pictures": not index,
+                                          "thread": turn["thread"]}).json()["code"] == "key_reused"
+        body.update(thread=turn["thread"], repeat_pictures=True)
+    assert calls == [True, True, False, True, False, True]
 
 
 def test_combined_picture_limit_precedes_the_client_and_consumes_both(connected, monkeypatch):  # noqa: F811
@@ -221,7 +267,7 @@ def test_picture_is_consumed_even_on_failure_or_refusal(connected, monkeypatch, 
     item, = history["turns"] or history["unanswered"]
     assert item["files"] == [{"id": key, "kind": "image"}]
     if outcome == "answer":
-        assert connected.post(SLOT, json=body).json() == response.json() and len(calls) == 1
+        assert connected.post(SLOT, json=body).json() == response.json() and len(calls) == 2
 
 
 def test_refused_selection_keeps_upload_and_identifies_only_the_missing_id(dialogue_run):  # noqa: F811

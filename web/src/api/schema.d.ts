@@ -13123,6 +13123,7 @@ export interface components {
             read?: number;
             total?: number;
             missing?: boolean;
+            repeated?: boolean;
         };
         ChatAgents: {
             activity: {
@@ -24047,6 +24048,8 @@ export interface operations {
                      */
                     task?: "ask" | "statistics" | "organize" | "duplicates";
                     message: string;
+                    /** @description Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms. */
+                    repeat_pictures?: boolean;
                     /** @description Own uploads for an ordinary question. A repeated client key must name the same files in order. Pictures expire with the answer, including failures. */
                     files?: string[];
                     /**

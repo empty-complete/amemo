@@ -55,6 +55,7 @@ type Ask = {
   thread: string | null;
   fromField: boolean;
   files?: string[];
+  repeated: boolean;
 };
 type History = { thread: unknown; turns: Turn[] };
 
@@ -218,6 +219,7 @@ function Conversation({
             message: ask.text,
             task: ask.task,
             ...(ask.files?.length ? { files: ask.files } : {}),
+            ...(ask.repeated ? { repeat_pictures: true } : {}),
             ...(ask.thread ? { thread: ask.thread } : {}),
           },
         }),
@@ -247,14 +249,15 @@ function Conversation({
   const busy = !!pending || send.isPending || !agent.available || !history.data;
   const submit = (message: string, task: Task = "ask", fromField = false, repeat?: Chip[]) => {
     if (!message.trim() || busy) return;
-    const ask = (ids: string[]) => {
+    const ask = (ids: string[], repeated = false) => {
       const same =
         last?.text === message &&
         last.task === task &&
         last.thread === thread &&
+        last.repeated === repeated &&
         JSON.stringify(last.files) === JSON.stringify(ids);
       const id = same && last ? last.id : crypto.randomUUID();
-      const value = { id, text: message, task, thread, fromField, files: ids };
+      const value = { id, text: message, task, thread, fromField, files: ids, repeated };
       setLast(value);
       return send.mutateAsync(value);
     };

@@ -107,7 +107,7 @@ export function refusal(chip: Chip, scoped: boolean, pictures: boolean, command:
 }
 
 type Pending = { text: string; chips: Chip[]; uploading: number };
-type Request = (ids: string[]) => Promise<unknown>;
+type Request = (ids: string[], repeated?: boolean) => Promise<unknown>;
 
 /** Bytes belong only to this mounted talk. Query keys, mutation variables and the draft store get none. */
 export function useAttachments(pictures: boolean) {
@@ -173,6 +173,7 @@ export function useAttachments(pictures: boolean) {
     const selected = repeat ?? chips;
     const implicit = !repeat && !selected.length && !scoped && pictures;
     const chosen = checked(implicit ? last.current : selected);
+    const repeated = implicit || chosen.every((chip) => chip.repeated);
     if (!chosen.length) return request([]).catch(() => undefined);
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
     sending.current = true;
@@ -198,7 +199,7 @@ export function useAttachments(pictures: boolean) {
             if (meta.kind === "image" && (scoped || !pictures)) {
               throw new ApiError(422, "", "", scoped ? "file_scoped" : "file_no_images");
             }
-            if (meta.kind === "image") previews.current.set(meta.id, { ...chip, id: meta.id });
+            if (meta.kind === "image") previews.current.set(meta.id, { ...chip, id: meta.id, repeated });
             ids.push(meta.id);
           } else {
             ids.push(chip.id);
@@ -207,7 +208,8 @@ export function useAttachments(pictures: boolean) {
         }
         setPending({ text, chips: batch, uploading: -1 });
         posting = true;
-        await request(ids);
+        if (repeated) await request(ids, true);
+        else await request(ids);
         for (const id of ids) retries.current.delete(id);
         if (live.current && !scoped) last.current = batch.filter((c) => c.kind === "image");
       } catch (error) {
@@ -246,7 +248,7 @@ export function useAttachments(pictures: boolean) {
               // A text request may already have reached the service. Replay the same ids and client key.
               const id = ids[i];
               if (!id || !posting || reason) return c;
-              if (c.kind === "image") return { ...c, attempted: id };
+              if (c.kind === "image") return { ...c, attempted: id, repeated };
               retries.current.add(id);
               return { ...c, uploaded: id, attempted: id };
             }),

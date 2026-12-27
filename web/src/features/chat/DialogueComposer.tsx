@@ -408,8 +408,9 @@ export function DialogueComposer({
         onSend={() => {
           if (team) openTeam();
           else if (research) researchCard.current?.find();
-          else if (scoped && files?.chips.length) void files.send(state.text, true, send.mutateAsync);
-          else if (scoped) send.mutate(undefined);
+          else if (scoped && files?.chips.length) {
+            void files.send(state.text, true, (ids) => send.mutateAsync(ids));
+          } else if (scoped) send.mutate(undefined);
           else onLegacy?.(state.text);
         }}
         canSend={

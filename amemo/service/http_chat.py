@@ -154,7 +154,7 @@ async def conversation(request: Request) -> JSONResponse:
         required = {"profile", "client_key", "message"}
         if "files" in body:
             session.person_only(request, "chat attachments")
-        if (not required <= body.keys() or body.keys() - required - {"task", "thread", "files"}
+        if (not required <= body.keys() or body.keys() - required - {"task", "thread", "files", "repeat_pictures"}
                 or not isinstance(body.get("files", []), list)):
             await run_in_threadpool(chat_files.forget_pictures, root, login, body.get("files"))
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
@@ -163,7 +163,8 @@ async def conversation(request: Request) -> JSONResponse:
             c, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
             search_provider=lambda: provider(request), store=request.app.state.store,
-            docs=request.app.state.settings.docs, thread=body.get("thread"), files=body.get("files"), root=root))
+            docs=request.app.state.settings.docs, thread=body.get("thread"), files=body.get("files"), root=root,
+            repeat_pictures=body.get("repeat_pictures", False)))
     thread, activity = request.query_params.get("thread") or None, _activity(request)
     return await _scoped(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
                                                           os.environ, thread=thread, owner=owner,
