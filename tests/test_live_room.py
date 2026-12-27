@@ -845,6 +845,34 @@ def test_a_resume_answers_the_id_of_the_room_also_when_it_was_made_again():
     assert _back(hub, a, pa, ("k", ORIGIN), anna) == made
 
 
+def test_the_fields_of_the_later_copy_stand_in_a_room_made_again_from_an_older_one():
+    """read-24 room-1: Boris left at step 2, Anna set the title and the tags after that and left too; the room closed
+    and Boris came first. Her copy went further in the same room, so her values stand, but where he has changed the
+    field since; an older copy, or one of another room, changes nothing."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    old = {"kind": "fact", "label": {"ru": "Мачта"}, "tags": ["снег"]}
+    new = {"kind": "note", "label": {"ru": "Мачта М-2"}, "tags": ["снег", "лёд"], "about": ["atm:1"]}
+    boris, anna = _typed(5, "Строка"), Editor(7)
+    anna.take(boris.doc.get_update())
+    _back(hub, b, pb, ("k", ORIGIN), boris, _based(""), fields=old, room="R", version=2)
+    room = hub.rooms[RECORD]
+    room.hold(b.id, ["tags"])
+    room.set(b.id, "tags", ["иней"])
+    room.hold(b.id, [])
+    _events(b)
+    _back(hub, a, pa, ("k", ORIGIN), anna, _based(""), fields=new, room="other", version=9)
+    assert room.fields["label"] == {"ru": "Мачта"}
+    _back(hub, a, pa, ("k", ORIGIN), anna, _based(""), fields=new, room="R", version=5)
+    assert room.fields == {"kind": "fact", "label": {"ru": "Мачта М-2"}, "tags": ["иней"], "about": ["atm:1"]}
+    sent = {e["key"]: e["value"] for name, e in _events(b) if name == "room.set"}
+    assert sent == {"label": {"ru": "Мачта М-2"}, "about": ["atm:1"]}
+    assert _events(a)[-2][1]["fields"]["label"] == {"ru": "Мачта М-2"}
+    _back(hub, b, pb, ("k", ORIGIN), boris, _based(""), fields=old, room="R", version=3)
+    assert room.fields["label"] == {"ru": "Мачта М-2"}
+
+
 def test_the_copy_a_room_was_made_from_adds_nothing_again_and_a_newer_one_does():
     """read-11 live-documents-1: both left with the same kept copy, the room closed; Boris made it again and typed on;
     Anna's same copy doubles nothing, and what she typed since comes in once."""

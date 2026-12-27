@@ -458,6 +458,9 @@ class Hub:
             if update is not None:
                 self._to_room(room, "room.change", {"room": room.id, "update": live_room.b64(update),
                                                     "version": room.version, "from": 0}, but=stream.id)
+            for name, value in room.later(share).items():
+                self._to_room(room, "room.set", {"room": room.id, "key": name, "value": value,
+                                                 "version": room.version, "from": 0}, but=stream.id)
         number = body.get("try")                          # which try of the editor this room.open answers
         self._put(stream, "room.open", room.state(stream.id) | ({} if room.origin == origin else {"moved": True})
                   | ({"try": number} if isinstance(number, int) else {}))
@@ -485,6 +488,8 @@ class Hub:
             room.version = 0
             room.changed.clear()                           # counted in the steps of before
             room.renew(None if base.get("shared") else start["n"], client)
+        elif isinstance(share.get("room"), str) and isinstance(share.get("version"), int):
+            room.copy = (share["room"], share["version"], dict(room.fields))
         return room
 
     @staticmethod

@@ -14,7 +14,7 @@ import { keymap } from "@codemirror/view";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { canSet, fieldPlan, type LeftOut, same, slotText, withoutSlot } from "./fields";
+import { canSet, fieldPlan, inRoom, type LeftOut, same, slotText, withoutSlot } from "./fields";
 import type { Kept } from "./kept";
 import type { RoomAnswer } from "./stream";
 import { changesOf, lines } from "./textChange";
@@ -194,6 +194,14 @@ export class SharedText {
   private placed = new Map<string, { value: unknown; n: number }>();
   private sets = 0;
   private counts = new WeakMap<Fields, number>();
+  /** Own values the server took whose event has not come back: an event of before them does not take them away. */
+  private ahead = new Map<string, unknown>();
+  /** What a save alone laid over the room of the fields a room never takes; was: the value the room had. */
+  private over = new Map<string, { was: unknown; value: unknown }>();
+  /** What the room had when an own value gave way to it. */
+  private gave: Fields = {};
+  /** The ordinary text in another language of the body, typed before this one opened: only an own save takes it. */
+  beside: { slot: string; text: string } | null = null;
   /** Changes of the text typed here, and how many there were at the last freeze. */
   private strokes = 0;
   private frozen = 0;
@@ -560,7 +568,10 @@ export class SharedText {
       if (!other) take();
       this.heard = null;
       this.origin = origin ?? was;
-      if (typeof data.room === "string") this.o.room = data.room;
+      const room = typeof data.room === "string" ? data.room : this.o.room;
+      // the room was made again, maybe from an older copy: what stood in the one of before, with the values set here
+      const had = this.opened && this.wrote && room !== this.o.room ? this.fields : null;
+      this.o.room = room;
       this.fields = (data.fields as Record<string, unknown> | undefined) ?? {};
       if (typeof data.slot === "string" && data.slot) this.slot = data.slot;
       if (!this.opened) {
@@ -579,7 +590,12 @@ export class SharedText {
       this.opened = true;
       this.stamp += 1;
       this.echo.clear();
+      this.ahead.clear();
       this.wroteAt = this.version;
+      if (had) {
+        for (const key of this.placed.keys())
+          if (inRoom(key) && !same(had[key], this.fields[key])) this.giveWay(key, had[key]);
+      }
       if (other) this.news = "rebuilt";
       // the hold of before went with the old connection, or stays there with nobody in the field
       this.holding = null;
@@ -613,6 +629,7 @@ export class SharedText {
           this.news = { name: by?.name ?? null };
         if (data.fields && typeof data.fields === "object")
           this.fields = data.fields as Record<string, unknown>;
+        for (const [key, value] of this.ahead) this.keep(key, value);
         this.moveBase(data.revision, data.base_id);
       }
     } else if (event === "room.set") {
@@ -621,11 +638,14 @@ export class SharedText {
       this.left = this.left.filter((p) => p.field !== key);
       this.stamp += 1;
       const due = data.from === this.you ? (this.echo.get(key) ?? 0) : 0;
-      // the own value coming back: a later one may stand here already
       if (due) {
         this.echo.set(key, due - 1);
+        if (same(this.ahead.get(key), data.value)) this.ahead.delete(key);
         this.wroteAt = this.version;
-      } else this.keep(key, data.value);
+        if (!same(data.value, this.fields[key])) this.wrote = true;
+      }
+      // the own value coming back: a later one may stand here already
+      if (due < 2) this.keep(key, data.value);
     } else if (event === "room.aware") {
       // the editor draws the cursors itself; a cursor that cannot be read is not drawn, and stops nothing
       try {
@@ -723,6 +743,7 @@ export class SharedText {
   /** The text as it is now is the one a save writes. */
   mark() {
     this.frozen = this.strokes;
+    this.over.clear();
   }
 
   /** That text is written, and this person stays in it. What was typed here since is not in it: only then
@@ -731,6 +752,12 @@ export class SharedText {
     if (this.strokes === this.frozen) this.mine = false;
     this.wrote = false;
     this.news = null;
+    // written past the room, and its event may still be on its way: the next change is counted from there
+    for (const [key, { was, value }] of this.over) {
+      if (same(this.fields[key], was)) this.keep(key, value);
+      if (same(this.fields[key], value)) this.start[key] = structuredClone(value);
+    }
+    this.over.clear();
     this.saved = { revision: this.baseN ?? 0, at: Date.now(), by: name };
     this.o.onChange?.();
   }
@@ -793,6 +820,7 @@ export class SharedText {
     }
     if (!same(value, this.fields[key])) this.wrote = true;
     this.keep(key, value);
+    if (this.echo.get(key)) this.ahead.set(key, value);
     this.left = this.left.filter((p) => p.field !== key);
     this.stamp += 1;
     return "set";
@@ -822,6 +850,8 @@ export class SharedText {
       const done = await this.set(key, plan.set[key]);
       if (done === "no") return false;
       if (done === "set") {
+        // the rest of it both changed: the caller finds that part again
+        if (plan.clash.includes(key)) return true;
         // taken: a later change of the same field here is counted from this value, not from the opening one
         this.start[key] = structuredClone(own[key]);
         this.sets += 1;
@@ -833,12 +863,21 @@ export class SharedText {
     return false;
   }
 
-  /** The room keeps its value, and the own one waits in «Не вошло». */
-  private giveWay(key: string, value: unknown) {
+  /** The room keeps its value, and the own one waits in «Не вошло». own: the field as the form has it, when that is
+   * not all of the value. */
+  private giveWay(key: string, value: unknown, own = value) {
     this.aside[key] = structuredClone(value ?? null);
     this.start[key] = structuredClone(this.fields[key]);
-    this.taken.set(key, this.aside[key]);
+    this.gave[key] = this.start[key];
+    this.taken.set(key, structuredClone(own ?? null));
     this.stamp += 1;
+  }
+
+  /** The own properties that gave way, over what the others have changed in the rest of them since. */
+  private mineNow(key: string, value: unknown): unknown {
+    if (key !== "qualifiers" || !same(value, this.aside[key])) return value;
+    const { set, mine } = fieldPlan({ [key]: value }, { [key]: this.gave[key] }, this.fields);
+    return mine[key] ?? set[key] ?? value;
   }
 
   /** An own value that gave way and still stands in the form: it goes in by a press alone. */
@@ -856,7 +895,7 @@ export class SharedText {
       if (!stands()) return false;
       if (this.left.some((p) => p.field === key) || !same(value ?? null, seen)) {
         if (!canSet(key) || !(await this.hold([key]))) return false;
-        const ok = stands() && (await this.set(key, value ?? null)) === "set";
+        const ok = stands() && (await this.set(key, this.mineNow(key, value) ?? null)) === "set";
         await this.hold();
         if (!ok) return false;
       }
@@ -868,15 +907,21 @@ export class SharedText {
     });
   }
 
-  /** The fields changed here that the room does not have yet; one another person is in waits. */
+  /** The fields changed here that go to the others by themselves; one another person is in waits. */
   unsent(own: Record<string, unknown>): string[] {
-    return this.missing(own).filter((key) => !this.holder(key));
+    const { set, clash } = fieldPlan(own, this.start, this.fields);
+    const keys = new Set([...Object.keys(set), ...clash]);
+    return [...keys].filter((key) => !this.waits(key, own[key]) && !this.holder(key));
   }
 
-  /** The same with the fields others are in; a value that waits in «Не вошло» is shown already. */
+  /** Everything of this person that the room does not have: also what only an own save takes (the kind, the text in
+   * another language). A value that waits in «Не вошло» is shown already. */
   missing(own: Record<string, unknown>): string[] {
-    const plan = fieldPlan(own, this.start, this.fields);
-    return [...Object.keys(plan.set), ...plan.clash].filter((key) => !this.waits(key, own[key]));
+    const all: Fields = { ...own };
+    if (this.beside) all.body = { ...(own.body as Fields | undefined), [this.beside.slot]: this.beside.text };
+    const { set, clash, plain } = fieldPlan(all, this.start, this.fields);
+    const keys = new Set([...Object.keys(set), ...clash, ...plain]);
+    return [...keys].filter((key) => !this.waits(key, all[key]));
   }
 
   /** Sends the fields this person changed into the room (held for the while). together: the save goes on together;
@@ -905,7 +950,7 @@ export class SharedText {
       }
       const plan = fieldPlan(own, this.since(start), this.fields);
       const clash = plan.clash.filter((key) => !(live && key === this.at) && !this.waits(key, own[key]));
-      for (const key of clash) this.giveWay(key, own[key]);
+      for (const key of clash) this.giveWay(key, plan.mine[key], own[key] ?? null);
       if (clash.length) {
         this.o.onChange?.();
         return "moved";
@@ -934,8 +979,13 @@ export class SharedText {
     const plan = fieldPlan(own, this.since(start), this.fields);
     const fields = { ...this.fields };
     for (const [key, value] of Object.entries(plan.set)) if (!this.waits(key, own[key])) fields[key] = value;
-    for (const key of plan.plain) if (!this.waits(key, own[key])) fields[key] = own[key];
-    for (const key of plan.clash) if (!this.waits(key, own[key])) this.giveWay(key, own[key]);
+    for (const key of plan.plain) {
+      if (this.waits(key, own[key])) continue;
+      this.over.set(key, { was: this.fields[key], value: own[key] });
+      fields[key] = own[key];
+    }
+    for (const key of plan.clash)
+      if (!this.waits(key, own[key])) this.giveWay(key, plan.mine[key], own[key] ?? null);
     for (const key of Object.keys(fields))
       if (fields[key] === undefined || fields[key] === null) delete fields[key];
     return this.roomPayload(fields);
@@ -946,8 +996,8 @@ export class SharedText {
   ownPayload(payload: Record<string, unknown>): Record<string, unknown> {
     const own = withoutSlot(payload, this.slot);
     const plan = fieldPlan(own, this.start, this.fields);
-    const fields = { ...this.fields, ...this.aside, ...plan.set };
-    for (const key of [...plan.plain, ...plan.clash]) fields[key] = own[key];
+    const fields = { ...this.fields, ...this.aside, ...plan.set, ...plan.mine };
+    for (const key of plan.plain) fields[key] = own[key];
     return this.roomPayload(Object.fromEntries(Object.entries(fields).filter(([, value]) => value != null)));
   }
 

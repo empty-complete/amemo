@@ -683,8 +683,8 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
       },
     });
     const open = { room: "R", origin: "O", update: docOf(""), version: 1, base: 5, base_id: "rev5" };
-    const opens = () =>
-      e.receive("room.open", { ...open, fields: structuredClone(start), you: 1, people, ...over });
+    const opens = (again: Body = {}) =>
+      e.receive("room.open", { ...open, fields: structuredClone(start), you: 1, people, ...over, ...again });
     opens();
     const holds = () => sent.filter((b) => b.type === "room.at").map((b) => b.hold);
     const sets = () => sent.filter((b) => b.type === "room.set").map((b) => b.value);
@@ -825,6 +825,63 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(await e.choose("kind", "lesson")).toBe(false);
     expect(await e.choose("kind", "fact")).toBe(true);
     expect([e.aside, sets()]).toEqual([{}, []]);
+  });
+
+  it("a room made again from an older copy: the own value of the one before waits (read-24)", async () => {
+    const { e, opens } = withBoris();
+    await e.putFields(own);
+    opens({ room: "R2" });
+    expect(e.fields.label).toEqual(start.label);
+    expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+    opens({ room: "R3" });
+    expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+  });
+
+  it("a revision of before the own value comes after the answer: the value stays (read-24)", async () => {
+    const { e } = withBoris();
+    const revision = (version: number, label: unknown) =>
+      e.receive("room.revision", { room: "R", version, revision: version + 4, fields: { ...start, label } });
+    await e.putFields(own);
+    revision(2, start.label);
+    expect(e.fields.label).toEqual(own.label);
+    e.receive("room.set", { room: "R", key: "label", value: own.label, version: 3, from: 1 });
+    expect([e.fields.label, e.wrote]).toEqual([own.label, true]);
+    revision(4, { ru: "Верино" });
+    expect(e.fields.label).toEqual({ ru: "Верино" });
+  });
+
+  it("a kind written alone is what the next change of it is counted from (read-24)", async () => {
+    const { e } = withBoris();
+    const lesson = { ...start, kind: "lesson" };
+    expect(await e.putFields(lesson)).toBe("plain");
+    expect([e.missing(lesson), e.unsent(lesson)]).toEqual([["kind"], []]); // it goes with an own save alone
+    e.mark();
+    expect(e.alonePayload(lesson)).toMatchObject({ kind: "lesson" });
+    e.written("Анна");
+    expect(e.missing(lesson)).toEqual([]);
+    expect(await e.putFields(start)).toBe("plain"); // and back again
+  });
+
+  it("the text typed before in another language is something nobody else has (read-24)", () => {
+    const { e } = withBoris();
+    expect(e.missing(start)).toEqual([]);
+    e.beside = { slot: "en", text: "The mast" };
+    expect([e.missing(start), e.unsent(start)]).toEqual([["body"], []]);
+  });
+
+  it("one property both changed: the rest goes in, and «Ваше» keeps what came since (read-24)", async () => {
+    const q = (property: string, value_text: string) => ({ property, value_text });
+    const { e, sets } = withBoris({ fields: { ...start, qualifiers: [q("status", "новая")] } });
+    const theirs = (version: number, ...value: unknown[]) =>
+      e.receive("room.set", { room: "R", key: "qualifiers", value, version, from: 2 });
+    theirs(2, q("status", "готово"));
+    const mine = [q("status", "в работе"), q("colour", "синий")];
+    expect(await e.putFields({ ...start, qualifiers: mine })).toBe("moved");
+    expect(sets()).toEqual([[q("status", "готово"), q("colour", "синий")]]);
+    expect(e.aside).toEqual({ qualifiers: mine });
+    theirs(3, q("status", "готово"), q("colour", "синий"), q("height", "12 м"));
+    expect(await e.choose("qualifiers", e.aside.qualifiers)).toBe(true);
+    expect(sets().at(-1)).toEqual([...mine, q("height", "12 м")]);
   });
 
   it("a field another is in stops no other one, and is asked for again when they leave it", async () => {

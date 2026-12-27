@@ -59,6 +59,25 @@ function mergeList(own: unknown[], start: unknown[], room: unknown[]): unknown[]
   return [...kept, ...own.filter((x) => !was.has(canon(x)) && !there.has(canon(x)))];
 }
 
+/** The properties of a record, one by one: the form has one value of each, so two people who changed the same one are
+ * in dispute, else both values would stand and the next edit would drop one (versions/merge.py _properties). Several
+ * values of a property are a list. room: what stands for everyone; mine: the same with the own value in a dispute. */
+function mergeProperties(own: unknown[], start: unknown[], room: unknown[]) {
+  const name = (q: unknown) => String((q as { property?: unknown } | null)?.property);
+  const of = (l: unknown[], n: string) => l.filter((q) => name(q) === n);
+  const out = { room: [] as unknown[], mine: [] as unknown[], clash: false };
+  for (const n of new Set([...room, ...own].map(name))) {
+    const [o, s, r] = [of(own, n), of(start, n), of(room, n)];
+    const one = Math.max(o.length, s.length, r.length) < 2;
+    const clash = one && !same(o, s) && !same(r, s) && !same(o, r);
+    const both = clash ? r : mergeList(o, s, r);
+    out.room.push(...both);
+    out.mine.push(...(clash ? o : both));
+    if (clash) out.clash = true;
+  }
+  return out;
+}
+
 /** The payload without the live text: what the room holds as its fields. */
 export function withoutSlot(payload: Record<string, unknown>, slot: string): Record<string, unknown> {
   const out = { ...payload };
@@ -82,15 +101,17 @@ export function anyText(payload: Record<string, unknown> | null | undefined): bo
 
 /** What a save sends into the room before the freeze (together-send-2): the fields this person changed since the
  * editor opened (start), compared by value. A list changed here and in the room is merged (tags, sources: both
- * stay). clash: a single value changed here and, otherwise, in the room meanwhile; the save stops and says so.
+ * stay). clash: a single value changed here and, otherwise, in the room meanwhile; the save stops and says so. mine:
+ * what the own value of such a field is. Of the properties only those both changed are in a clash, the rest is set.
  * plain: a field the room never takes, changed here only; such a save goes as a plain edit. */
 export function fieldPlan(
   own: Record<string, unknown>,
   start: Record<string, unknown>,
   room: Record<string, unknown>,
-): { set: Record<string, unknown>; clash: string[]; plain: string[] } {
+): { set: Record<string, unknown>; clash: string[]; mine: Record<string, unknown>; plain: string[] } {
   const set: Record<string, unknown> = {};
   const clash: string[] = [];
+  const mine: Record<string, unknown> = {};
   const plainKeys: string[] = [];
   for (const key of new Set([...Object.keys(own), ...Object.keys(start)])) {
     if (same(own[key], start[key]) || same(own[key], room[key])) continue;
@@ -102,9 +123,13 @@ export function fieldPlan(
     }
     const [o, s, r] = [list(own[key]), list(start[key]), list(room[key])];
     if (!NOT_SET.has(key) && o && s && r) {
-      const merged = mergeList(o, s, r);
+      const parts = key === "qualifiers" ? mergeProperties(o, s, r) : null;
+      const merged = parts ? parts.room : mergeList(o, s, r);
       if (!same(merged, r)) set[key] = merged;
-    } else clash.push(key);
+      if (!parts?.clash) continue;
+      mine[key] = parts.mine;
+    } else mine[key] = own[key];
+    clash.push(key);
   }
-  return { set, clash, plain: plainKeys };
+  return { set, clash, mine, plain: plainKeys };
 }

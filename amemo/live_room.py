@@ -281,6 +281,8 @@ class Room:
         self.numbers = 0
         self.saving = 0                           # saves of this text under way: its own revision is not a foreign one
         self.old: Old | None = None               # the document before renew
+        # the copy this room was made again from: the id and the step of the room it was of, and its fields
+        self.copy: tuple[str, int, dict] | None = None
 
     @classmethod
     def again(cls, record: str, base: dict, state: bytes, fields, slot: str, now: float, *, key: str,
@@ -310,6 +312,31 @@ class Room:
         self.origin = str(uuid.uuid4())
         self.doc, self.text = _document()
         self.text += text
+
+    def later(self, share: dict) -> dict:
+        """The fields of a copy that went further in the room this one was made again from: what was set there after
+        the copy it was made from. Such a value goes in where nobody changed the field since or is in it now: the
+        later copy of one room is the right one. {field: value} of those that went in, None — taken away."""
+        room, step, fields = self.copy or (None, 0, {})
+        version = share.get("version")
+        if room is None or share.get("room") != room or not isinstance(version, int) or version <= step:
+            return {}
+        try:
+            given = self._given(share.get("fields"))
+        except Refused:
+            return {}
+        out = {}
+        for name in sorted({*fields, *given} - NOT_SET):
+            value = given.get(name)
+            if fields.get(name) == value or self.fields.get(name) != fields.get(name) or name in self.held:
+                continue
+            self.fields = {k: v for k, v in self.fields.items() if k != name} | ({} if value is None else {name: value})
+            self._field(name, UNKNOWN)
+            self.version += 1
+            self.changed[name] = (self.version, None)
+            out[name] = value
+        self.copy = (room, version, given)
+        return out
 
     def _given(self, fields) -> dict:
         """The fields of a document that comes back, checked as room.set checks them; the ones a room never takes

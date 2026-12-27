@@ -140,9 +140,15 @@ export function useSharedFields(
       if (text.taken.has(key)) {
         if (!(key in text.aside)) chosen.push(key);
         // typed on while the value before was on its way: the last one is the one that waits
-        else if (!same(typed[key], there)) text.aside[key] = structuredClone(typed[key] ?? null);
+        else if (!same(typed[key], there) && !same(typed[key], text.taken.get(key)))
+          text.aside[key] = structuredClone(typed[key] ?? null);
         text.taken.delete(key);
-      } else if (!inRoom(key) || same(there, text.start[key]) || !same(typed[key], text.start[key])) continue;
+      } else if (same(there, text.start[key])) continue;
+      else if (same(typed[key], there)) {
+        // the form has what the room has: nothing of it is a change of this person any longer
+        text.start[key] = structuredClone(there);
+        continue;
+      } else if (!inRoom(key) || !same(typed[key], text.start[key])) continue;
       next = withField(next, key, text.fields, now.current.template);
       text.start[key] = structuredClone(there);
     }

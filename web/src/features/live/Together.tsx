@@ -250,6 +250,7 @@ export function useTogether(i: TogetherInput): Together {
       const why = inst.carry(opened, here.text);
       if (why) return giveUp(why);
     }
+    if (!one && here.text !== opened) inst.beside = { slot: now.slot, text: here.text };
     inst.land(here.text, here);
     // first the copy with these letters, then the ordinary draft without them
     if (keeper.now(copyOf(inst))) now.keepBody?.(own);

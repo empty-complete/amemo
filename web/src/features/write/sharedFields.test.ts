@@ -210,6 +210,26 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(holds().at(-1)).toEqual([]);
   });
 
+  it("a tag both typed and another took out again does not come back (read-24)", async () => {
+    const { latest, room, type, wait, sets } = form();
+    const tags = (version: number, ...value: string[]) =>
+      room("room.set", { key: "tags", value, version, from: 2 });
+    type({ values: { ...latest.current.values, tags: ["ветер", "иней"] } });
+    tags(2, "ветер", "иней");
+    tags(3, "ветер");
+    expect(latest.current.values.tags).toEqual(["ветер"]);
+    await wait(2000);
+    expect(sets()).toEqual([]);
+  });
+
+  it("a kind chosen here goes with an own save alone, and is not forgotten before it (read-24)", async () => {
+    const { result, type, wait, sets } = form();
+    expect(result.current.rest()).toBe(false);
+    type({ kind: "lesson" });
+    await wait(2000);
+    expect([result.current.rest(), sets()]).toEqual([true, []]);
+  });
+
   it("what was typed just now goes before this person leaves; another's field stays here", async () => {
     const { result, latest, room, type, sets } = form();
     const flush = () => act(() => result.current.flush());

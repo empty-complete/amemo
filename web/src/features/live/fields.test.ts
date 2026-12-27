@@ -9,12 +9,14 @@ describe("fieldPlan (read-3 together-send-2)", () => {
     expect(fieldPlan({ kind: "note", label: { ru: "Новое" }, tags: ["a"] }, start, start)).toEqual({
       set: { label: { ru: "Новое" } },
       clash: [],
+      mine: {},
       plain: [],
     });
     const room = { ...start, label: { ru: "Аннино" } };
     expect(fieldPlan({ kind: "note", label: { ru: "Старое" }, tags: ["a"] }, start, room)).toEqual({
       set: {},
       clash: [],
+      mine: {},
       plain: [],
     }); // unchanged here: the room's title stays
     expect(fieldPlan({ kind: "note", label: { ru: "Борино" }, tags: ["a"] }, start, room).clash).toEqual([
@@ -26,13 +28,32 @@ describe("fieldPlan (read-3 together-send-2)", () => {
   it("compares by value: a source in another key order is no change; lists changed on both sides keep both (read-6 live-moved-0)", () => {
     const was = { ...start, sources: [{ quote: "q", object: "obj:1", role: "cites" }] };
     const typed = { ...was, sources: [{ role: "cites", selectors: [], object: "obj:1", quote: "q" }] };
-    expect(fieldPlan(typed, was, was)).toEqual({ set: {}, clash: [], plain: [] });
+    expect(fieldPlan(typed, was, was)).toEqual({ set: {}, clash: [], mine: {}, plain: [] });
     const room = { ...was, tags: ["a", "b"] };
     expect(fieldPlan({ ...typed, tags: ["a", "new"] }, was, room)).toEqual({
       set: { tags: ["a", "b", "new"] },
       clash: [],
+      mine: {},
       plain: [],
     });
+  });
+
+  it("two values of one property are in dispute, the other properties go in (read-24 editor-3)", () => {
+    const status = (value_text: string) => ({ property: "status", value_text });
+    const colour = { property: "colour", value_text: "синий" };
+    const height = { property: "height", value_text: "12 м" };
+    const was = { qualifiers: [status("новая")] };
+    const room = { qualifiers: [status("готово"), height] };
+    expect(fieldPlan({ qualifiers: [status("в работе"), colour] }, was, room)).toEqual({
+      set: { qualifiers: [status("готово"), height, colour] },
+      clash: ["qualifiers"],
+      mine: { qualifiers: [status("в работе"), height, colour] },
+      plain: [],
+    });
+    expect(fieldPlan({ qualifiers: [] }, was, room).clash).toEqual(["qualifiers"]); // taken away here
+    const two = { qualifiers: [status("новая"), status("срочная")] };
+    const changed = { qualifiers: [status("новая"), status("в работе")] };
+    expect(fieldPlan(changed, two, two)).toMatchObject({ set: changed, clash: [] });
   });
 });
 
