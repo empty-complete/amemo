@@ -61,12 +61,13 @@ def writer_sql(record, *, revision=False):
 def shown_writers_sql(rows: str) -> str:
     """Writers of many shown revisions (lookup._shown). Join their changesets once. Only imports and neutral
     revisions need the history lookup of writer_sql; an all-declined record has no current writer."""
+    # Keep the lookup below the grouping and the name check, as in text_sql.
     return (f"SELECT cr.record, CASE WHEN cr.review_state = 'declined' THEN NULL "
             f"WHEN cw.writer IS NULL AND {authorship.neutral_sql('cc', 'cr.n')} "
             f"THEN (SELECT {writer_sql('v.id')} FROM (VALUES (cr.atom_id)) v(id)) ELSE {_writer()} END AS writer, "
             f"CASE WHEN cw.revision IS NULL THEN cp.name ELSE coalesce(cq.name, cw.person->>'name') END AS name "
             f"FROM ({rows}) cr{_JOINS} LEFT JOIN person cp ON cw.revision IS NULL AND cp.uid = {_legacy('person')} "
-            "LEFT JOIN person cq ON cq.agent IS NOT NULL AND cq.uid::text = cw.person->>'uid'")
+            "LEFT JOIN person cq ON cq.agent IS NOT NULL AND cq.uid::text = cw.person->>'uid' OFFSET 0")
 
 
 def current_writer(conn, ref):
