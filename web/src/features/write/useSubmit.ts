@@ -54,7 +54,9 @@ export function useSubmit() {
       },
     ) => {
       let id = "";
-      const target = body.crystal ?? crystal ?? undefined;
+      // an edit stays in the crystal of its record: the service knows it, and refuses a batch that names another
+      const edits = body.proposals.length > 0 && body.proposals.every((x) => x.record_id);
+      const target = body.crystal ?? (edits ? undefined : (crystal ?? undefined));
       id = enqueue(
         {
           label: meta.label,
