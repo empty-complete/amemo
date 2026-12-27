@@ -10654,8 +10654,8 @@ export interface components {
         GraphRoles: {
             /** @constant */
             rules: "graph-roles/1";
-            /** @enum {string} */
-            scope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+            /** @description The scope in its written form: one word or several joined by commas in a fixed order (mine,agents) */
+            scope: string;
             /** @description sha256 of the scope's atoms and pairs: the same data — the same snapshot */
             snapshot: string;
             /** @description Semantic link types that make pairs */
@@ -10707,8 +10707,8 @@ export interface components {
         GraphBridgeDetail: {
             /** @constant */
             rules: "graph-roles/1";
-            /** @enum {string} */
-            scope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+            /** @description The scope in its written form: one word or several joined by commas in a fixed order (mine,agents) */
+            scope: string;
             snapshot: string;
             ref: string;
             parts_after_removal: number;
@@ -12877,16 +12877,16 @@ export interface components {
         Ref: string;
         /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
         Crystal: string;
-        /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
-        AuthorScope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+        /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+        AuthorScope: string | string[];
         ObjectId: string;
         VersionN: number;
         ItemId: string;
         /** @description Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F */
         FolderPath: string;
         Kind: string[];
-        /** @description all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
-        RoleScope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
+        /** @description Whose atoms make the graph: the values of author (AuthorScope), one or several. Applied before counting */
+        RoleScope: string | string[];
         StatusFilter: components["schemas"]["Status"][];
         /**
          * @deprecated

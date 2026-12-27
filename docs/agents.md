@@ -13,7 +13,7 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 
 | Tool | What it does |
 |---|---|
-| `amemo_search(query, kind?, limit?, about?, author?, crystal?)` | Step 1: short hits `{ref, label, kind, status, snippet, author}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; `author` sets whose records: `mine`, `agents`, `keeper` (Catalyst) or `ai`; `crystal` keeps to one crystal; a code with a typo is still found |
+| `amemo_search(query, kind?, limit?, about?, author?, crystal?)` | Step 1: short hits `{ref, label, kind, status, snippet, author}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; `author` sets whose records: `mine`, `agents`, `keeper` (Catalyst), `others` (other people and unknown authors) or a writer's id, several joined by commas; `crystal` keeps to one crystal; a code with a typo is still found |
 | `amemo_similar(query \| ref, limit?, crystal?)` | Similar records, in the same form |
 | `amemo_timeline(ref)` | Step 2: recent events of the record and its neighbours |
 | `amemo_get(refs)` | Step 3: full records with body, sources, status and open items; up to 20 references per call |

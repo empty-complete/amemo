@@ -311,6 +311,13 @@ def test_member_model_writes_through_mcp_with_the_person(server_, world, kb):
     row = kb.execute("SELECT agent, person FROM changeset WHERE id = %s",
                      (done["structuredContent"]["changeset_id"],)).fetchone()
     assert row == ("model:codex", uuid.UUID(world["member"]["uid"]))
+    # «mine» of a member's chat are the member's own records, as over HTTP, not those of the server's person
+    own = client.post(f"{V1}/submit", json=batch(fact("@own", label="Шаг анкеров 300 мм")),
+                      headers=auth(world, "member")).json()["records"][0]["ref"]
+    found = client.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+        "name": "amemo_search", "arguments": {"query": "Шаг анкеров", "author": "mine"}}},
+        headers={**headers, "Mcp-Session-Id": sid}).json()["result"]["structuredContent"]
+    assert [item["ref"] for item in found["items"]] == [own]
     linker = client.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
         "name": "amemo_keeper_note", "arguments": {"text": "x"}}}, headers={**headers, "Mcp-Session-Id": sid})
     assert linker.json()["result"]["structuredContent"]["code"] == "off_in_team"

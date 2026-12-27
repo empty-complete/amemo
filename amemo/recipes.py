@@ -376,7 +376,7 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                lang: str | None = None, about=None, author=None, owner=None, crystal=None) -> dict:
     """Найти марку или формулировку всеми четырьмя каналами, не выбирая один «лучший» ответ.
 
-    author — scope all / mine / agents / keeper / ai relative to owner (amemo.authorship): a condition inside every channel, so it
+    author — one or several authors relative to owner (amemo.authorship): a condition inside every channel, so it
     applies before ranking and the limit. crystal — id кристалла (amemo.crystals): так же внутри каждого канала;
     None — все кристаллы.
 
@@ -1154,9 +1154,6 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
 
 # --- roles of atoms (rules graph-roles/1, docs/superpowers/plans/2026-12-04-amemo-graph-roles.md) ---
 
-ROLE_SCOPES = authorship.SCOPES
-
-
 def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuses):
     """Nodes, counted pairs and unreviewed pairs of the scope, read in the caller's snapshot.
 
@@ -1200,7 +1197,7 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
 
 
 def graph_roles(conn: psycopg.Connection, *, scope="all", owner: str | None, statuses=None) -> dict:
-    """Compact summary of atom roles in the scope (all | mine | agents | keeper | ai relative to owner) on the connection's snapshot:
+    """Compact summary of atom roles in the scope (amemo.authorship, relative to owner) on the connection's snapshot:
     graph_roles.compute plus recipe and scope. No ref or count outside the scope reaches the answer."""
     scope, nodes, accepted, unreviewed = _role_projection(conn, scope, owner, statuses)
     return {"recipe": "graph_roles", "scope": scope, **roles_.compute(nodes, accepted, unreviewed)}

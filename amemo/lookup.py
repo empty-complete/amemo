@@ -343,7 +343,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
 
     Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
-    author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): writer of the current text, in the query
+    author — one or several authors relative to owner (amemo.authorship): writer of the current text, in the query
     itself, so the page and total count only the records of that scope. crystal — id кристалла (amemo.crystals):
     только его записи, тоже в самом запросе; None — все кристаллы.
 

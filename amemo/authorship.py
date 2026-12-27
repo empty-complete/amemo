@@ -1,4 +1,4 @@
-"""Original authorship of a record and the author scope (All / Mine / Agents / Keeper).
+"""Original authorship of a record and the author scope (All, or any of Mine / Agents / Keeper / Others and names).
 
 The original author is the creator of revision 1, never the latest editor: an agent's edit of a person's note keeps
 the person as its author. Revision 1 written by a bundle import keeps the author recorded by the source base: the
@@ -15,17 +15,25 @@ Until such a channel exists, a model's verbatim copy of a dictation is classed a
 
 Author filters classify the current revision writer. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
 agent (any other model:…), person (another human) and unknown.
-Scopes: all — every visible record; mine — class owner; agents — class agent (models and agents except the keeper);
-keeper — class keeper; ai — agents and keeper together (the older All / Mine / AI switch, kept for compatibility);
-library excludes registered memory, and memory selects the owner's active memory entries.
+Scopes: all — every visible record. AUTHORS — mine: class owner; agents: class agent (models and agents of anybody,
+except the keeper); keeper: class keeper; others: classes person and unknown. A filter may hold several authors and
+single names (the id of a writer, person:… or model:…): a record of any of them passes, and the four together are all.
+library excludes registered memory; it stands alone or beside authors and narrows them. memory selects the owner's
+active memory entries and stands alone. ai — agents and keeper together (the older switch, kept for old callers).
+check_scope gives the one written form of a filter: every caller, cache key and answer uses it.
 A scope is a condition inside each search channel and list query, so it applies before ranking, the limit and
 counting."""
 from __future__ import annotations
 
+import re
+
 import psycopg
 
 CLASSES = ("owner", "agent", "keeper", "person", "unknown")
-SCOPES = ("all", "library", "memory", "mine", "agents", "keeper", "ai")
+AUTHORS = ("mine", "agents", "keeper", "others")       # in the order of a written filter; several may be chosen
+AUTHOR_OF = {"owner": "mine", "agent": "agents", "keeper": "keeper", "person": "others", "unknown": "others"}
+SCOPES = ("all", "library", "memory", *AUTHORS, "ai")
+WRITER = re.compile(r"(person|model):[a-z0-9_.-]+")     # a single name in a filter: RevisionCredit.writer
 # The vault keeper's identity: the author of the notes it writes itself (its memory, agents.memory). One place.
 KEEPER_AGENT = "model:keeper"
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
@@ -176,13 +184,28 @@ def classify(origin: str | None, owner: str | None, *, role: str | None = None) 
     return "unknown"
 
 
-def check_scope(value) -> str:
-    """all, library, mine, agents, keeper or ai; None and an empty string — all."""
-    if value in (None, ""):
-        return "all"
-    if value not in SCOPES:
-        raise ValueError(f"author {value!r}: one of {', '.join(SCOPES)} is required")
-    return value
+def check_scope(value, name: str = "author") -> str:
+    """The written form of an author filter: a word of SCOPES, or library, authors and names joined by commas in one
+    order, so that agents,mine and mine,agents are one filter. value — None, a word, words with commas or a list of
+    them; nothing and the four authors together — all. name — how the caller calls the filter, for the refusal."""
+    parts = [value] if isinstance(value, str) else [] if value is None else value
+    if not isinstance(parts, (list, tuple, set, frozenset)) or not all(isinstance(part, str) for part in parts):
+        raise ValueError(f"{name} {value!r}: a word or a list of words is required")
+    words = {word.strip() for part in parts for word in part.split(",")} - {""}
+    for word in sorted(words):
+        if word not in SCOPES and not WRITER.fullmatch(word):
+            raise ValueError(f"{name} {word!r}: one of {', '.join(SCOPES)} or the id of a writer (person:…, model:…) "
+                             "is required")
+    if len(words) < 2:
+        return next(iter(words), "all")
+    if alone := words & {"all", "memory"}:
+        raise ValueError(f"{name} {', '.join(sorted(words))}: {min(alone)} stands alone")
+    if "ai" in words:
+        words = words - {"ai"} | {"agents", "keeper"}
+    library, names = words & {"library"}, sorted(words - set(SCOPES))
+    if words >= set(AUTHORS):                   # every record has an author of one of the four
+        return "library" if library else "all"
+    return ",".join([*library, *(author for author in AUTHORS if author in words), *names])
 
 
 def memory_sql(record: str, *, owner, active: bool, params: dict) -> str:
@@ -194,39 +217,38 @@ def memory_sql(record: str, *, owner, active: bool, params: dict) -> str:
     return f"EXISTS (SELECT 1 FROM catalyst_memory_item cm WHERE cm.atom = {record})"
 
 
-def scope_condition(conn, table: str, record: str, scope: str | None, owner: str | None,
+# the author (AUTHORS) of the text w: as AUTHOR_OF of classify. A specialist can write through the keeper account, so
+# the account name decides only for an unsigned text, which has no role
+_AUTHOR_SQL = ("CASE WHEN w.writer = %(author_owner)s::text THEN 'mine' WHEN left(w.writer, 6) = 'model:' THEN "
+               f"CASE WHEN coalesce(w.role = 'catalyst', w.writer = '{KEEPER_AGENT}') THEN 'keeper' ELSE 'agents' END "
+               "ELSE 'others' END")
+
+
+def scope_condition(conn, table: str, record: str, scope, owner: str | None,
                     conditions: list[str], params: dict) -> None:
-    """Add the scope condition for the record expression record of table; all and None add nothing."""
-    scope = check_scope(scope)
-    if scope == "all":
+    """Add the scope condition for the record expression record of table; all and None add nothing. Who wrote the
+    text is worked out once for a record, however many authors are chosen."""
+    words = check_scope(scope).split(",")
+    if words == ["all"]:
         return
-    from .catalyst import credits
-    if scope in ("library", "memory"):
-        membership = memory_sql(record, owner=owner, active=scope == "memory", params=params)
-        conditions.append(membership if scope == "memory" else f"NOT ({membership})")
+    if words == ["memory"]:
+        conditions.append(memory_sql(record, owner=owner, active=True, params=params))
         return
-    writer = credits.writer_sql(record)
-    if scope == "mine":
-        if not owner:
-            conditions.append("false")
-            return
-        params["author_owner"] = owner
-        conditions.append(f"{writer} = %(author_owner)s")
-    elif scope in ("agents", "keeper"):
-        params["author_keeper"] = KEEPER_AGENT
-        # A specialist can write through the keeper account. Only unsigned legacy roles use the account name.
-        keeper = (f"coalesce((SELECT cw.role = 'catalyst' FROM atom_current cr "
-                  f"JOIN catalyst_credit cw ON cw.revision = cr.id WHERE cr.atom_id = {record} "
-                  "AND left(cw.writer, 6) = 'model:'), "
-                  f"{writer} = %(author_keeper)s)")
-        if scope == "keeper":
-            conditions.append(keeper)
-        else:
-            params["author_model"] = "model:%"
-            conditions.append(f"({writer} LIKE %(author_model)s AND NOT {keeper})")
-    else:
-        params["author_model"] = "model:%"
-        conditions.append(f"{writer} LIKE %(author_model)s")
+    if "library" in words:
+        conditions.append(f"NOT ({memory_sql(record, owner=owner, active=False, params=params)})")
+        words.remove("library")
+    if words == ["ai"]:
+        words = ["agents", "keeper"]
+    authors, names, chosen = [w for w in words if w in AUTHORS], [w for w in words if w not in AUTHORS], []
+    if authors:
+        params |= {"author_owner": owner, "author_who": authors}
+        chosen.append(f"{_AUTHOR_SQL} = ANY(%(author_who)s::text[])")
+    if names:
+        params["author_names"] = names
+        chosen.append("w.writer = ANY(%(author_names)s::text[])")
+    if chosen:
+        from .catalyst import credits
+        conditions.append(credits.text_sql(record, " OR ".join(chosen)))
 
 
 def origins(conn: psycopg.Connection, refs) -> dict[str, str | None]:

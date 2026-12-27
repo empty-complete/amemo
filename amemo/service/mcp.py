@@ -129,6 +129,11 @@ class Caller:
     bindable: bool = False
 
 
+def _whose(caller: Caller, runtime) -> str:
+    """Whose records «mine» are, as in http_v1._owner: the signed-in member on a team server, else the person here."""
+    return caller.owner or runtime.settings.agent
+
+
 def _read_scope(ctx, caller):
     """A host conversation (bound to its login and agent), a transport session, or explicit receipts only."""
     meta = ctx.request_context.meta or {}
@@ -547,15 +552,15 @@ def build(runtime: Runtime) -> MCPServer:
                 "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
                 "whose records: all (default), mine (written by the person of the crystal), agents (models and "
-                "agents except Catalyst), keeper (Catalyst's own notes) or ai (agents and Catalyst); old "
-                "records of unknown origin are only in all"))] = None,
+                "agents except Catalyst), keeper (Catalyst's own notes), others (other people and unknown authors) or "
+                "the id of a writer, such as person:anna; several are joined by commas: mine,agents"))] = None,
             crystal: Annotated[str | None, Field(description="only this crystal (UUID); default: every crystal")] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
             started = time.monotonic()
             result = api.search(conn, query, agent=caller.agent, kind=kind, limit=limit, provider=runtime.provider(),
                                 activity=runtime.activity(conn, caller.session), about=about, author=author,
-                                owner=runtime.settings.agent, crystal=crystal or None)
+                                owner=_whose(caller, runtime), crystal=crystal or None)
             logged(conn, caller, result, query, started)
             return short(result)
         return await call(ctx, work, lang=lang)
@@ -783,12 +788,14 @@ def build(runtime: Runtime) -> MCPServer:
     async def amemo_graph_roles(
             ctx: Context,
             ref: Annotated[str | None, Field(description="atm: — только роль этой мысли и итоги")] = None,
-            scope: Annotated[str | None, Field(description="all (по умолчанию), mine, agents, keeper или ai — до расчёта")] = None,
+            scope: Annotated[str | None, Field(description=(
+                "all (по умолчанию), mine, agents, keeper, others или id автора, несколько — через запятую; до "
+                "расчёта"))] = None,
             status: Annotated[list[str] | None, Field(description="статусы атомов; по умолчанию активные")] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
-            found = in_snapshot(conn, lambda: api.graph_roles(conn, scope=scope, owner=runtime.settings.agent,
-                                                           status=status))
+            found = in_snapshot(conn, lambda: api.graph_roles(conn, scope=scope, owner=_whose(caller, runtime),
+                                                              status=status))
             if ref in (None, ""):
                 return found
             node = next((n for n in found["nodes"] if n["ref"] == ref), None)
@@ -808,11 +815,11 @@ def build(runtime: Runtime) -> MCPServer:
             ref: Annotated[str, Field(description="atm: перехода из amemo_graph_roles")],
             ctx: Context,
             snapshot: Annotated[str | None, Field(description="snapshot сводки; другой — snapshot_stale")] = None,
-            scope: Annotated[str | None, Field(description="all (по умолчанию), mine или ai")] = None,
+            scope: Annotated[str | None, Field(description="как у amemo_graph_roles")] = None,
             status: Annotated[list[str] | None, Field(description="статусы атомов; по умолчанию активные")] = None,
             lang: Lang = None) -> CallToolResult:
         return await call(ctx, lambda conn, caller: in_snapshot(conn, lambda: api.graph_bridge(
-            conn, ref, scope=scope, owner=runtime.settings.agent, status=status, snapshot=snapshot)),
+            conn, ref, scope=scope, owner=_whose(caller, runtime), status=status, snapshot=snapshot)),
             where=ref, lang=lang)
 
     @server.tool(annotations=WRITE, description=(

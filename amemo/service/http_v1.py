@@ -268,7 +268,7 @@ def search(request: Request) -> JSONResponse:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
-                            about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
+                            about=_q(request, "about"), author=_many(request, "author"), owner=_owner(request),
                             crystal=_q(request, "crystal"), quiet=quiet)
         _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
     if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
@@ -297,7 +297,7 @@ def similar(request: Request) -> JSONResponse:
     started, ref, q = time.monotonic(), _q(request, "ref"), _q(request, "q")
     with connection(request) as conn:
         result = api.similar(conn, agent=request.state.agent, ref=ref, q=q, limit=_q(request, "limit"),
-                             provider=provider(request), author=_q(request, "author"), owner=_owner(request),
+                             provider=provider(request), author=_many(request, "author"), owner=_owner(request),
                              crystal=_q(request, "crystal"))
     _journal(request, result, ref or q, started)
     return JSONResponse(result)
@@ -312,7 +312,7 @@ async def thought_suggestions(request: Request) -> JSONResponse:
 
 def get_folders(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.folder_tree(conn, crystal=_q(request, "crystal"), author=_q(request, "author"),
+        return JSONResponse(api.folder_tree(conn, crystal=_q(request, "crystal"), author=_many(request, "author"),
                                             owner=_owner(request)))
 
 
@@ -323,7 +323,7 @@ def list_records(request: Request) -> JSONResponse:
                                  status=_many(request, "status"), tag=_many(request, "tag"),
                                  about=_q(request, "about"), limit=_q(request, "limit"),
                                  cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                 author=_q(request, "author"), owner=_owner(request),
+                                 author=_many(request, "author"), owner=_owner(request),
                                  crystal=_q(request, "crystal"), versions=_q(request, "versions"))
         _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
         return JSONResponse(result, headers=_deprecated(request))
@@ -381,18 +381,19 @@ def get_graph(request: Request) -> JSONResponse:
                                       project=_q(request, "project"), rels=_many(request, "rels"),
                                       status=_many(request, "status"), tag=_many(request, "tag"),
                                       kind=_many(request, "kind"), folder=_q(request, "folder"),
-                                      owner=_owner(request), author=_q(request, "author"), crystal=_q(request, "crystal")))
+                                      owner=_owner(request), author=_many(request, "author"),
+                                      crystal=_q(request, "crystal")))
 
 
 def get_graph_roles(request: Request) -> JSONResponse:
     with _heavy(request, snapshot=True) as conn:
-        return JSONResponse(api.graph_roles(conn, scope=_q(request, "scope"), owner=_owner(request),
+        return JSONResponse(api.graph_roles(conn, scope=_many(request, "scope"), owner=_owner(request),
                                             status=_many(request, "status")))
 
 
 def get_graph_bridge(request: Request) -> JSONResponse:
     with _heavy(request, snapshot=True) as conn:
-        return JSONResponse(api.graph_bridge(conn, _q(request, "ref"), scope=_q(request, "scope"),
+        return JSONResponse(api.graph_bridge(conn, _q(request, "ref"), scope=_many(request, "scope"),
                                              owner=_owner(request), status=_many(request, "status"),
                                              snapshot=_q(request, "snapshot")))
 

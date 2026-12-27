@@ -12,7 +12,7 @@
 
 | Инструмент | Что делает |
 |---|---|
-| `amemo_search(query, kind?, limit?, about?, author?, crystal?)` | Шаг 1: короткие находки `{ref, label, kind, status, snippet, author}` и `retrieval_id`; `about: atm:…` — в пределах записи и её частей; `author` — чьи записи: `mine`, `agents`, `keeper` (Каталист) или `ai`; `crystal` — только этот кристалл; марка с опечаткой тоже находится |
+| `amemo_search(query, kind?, limit?, about?, author?, crystal?)` | Шаг 1: короткие находки `{ref, label, kind, status, snippet, author}` и `retrieval_id`; `about: atm:…` — в пределах записи и её частей; `author` — чьи записи: `mine`, `agents`, `keeper` (Каталист), `others` (другие люди и неизвестные авторы) или id автора, несколько — через запятую; `crystal` — только этот кристалл; марка с опечаткой тоже находится |
 | `amemo_similar(query \| ref, limit?, crystal?)` | Похожие записи, в той же форме |
 | `amemo_timeline(ref)` | Шаг 2: последние события записи и её соседи |
 | `amemo_get(refs)` | Шаг 3: полные записи — тело, источники, статус, открытые пункты; до 20 ссылок за вызов |

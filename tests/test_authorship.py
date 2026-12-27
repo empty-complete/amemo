@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import api, authorship, bundle, db, identity, ids, records
+from amemo import api, authorship, bundle, db, folders, identity, ids, records
 from amemo.catalyst import credits
 from amemo.records import Item
 
@@ -249,7 +249,57 @@ def test_ai_scope_and_all_scope_keep_unknown_and_other_people(kb):
 
 def test_unknown_scope_value_is_refused(kb):
     with pytest.raises(api.BadRequest, match="author"):
-        api.search(kb, "покрытие", agent=OWNER, author="others", owner=OWNER)
+        api.search(kb, "покрытие", agent=OWNER, author="strangers", owner=OWNER)
+
+
+@pytest.mark.parametrize("given, written", [
+    (None, "all"), ("", "all"), ([], "all"), ("mine", "mine"), ("ai", "ai"), (["agents", "mine"], "mine,agents"),
+    ("agents, mine,agents", "mine,agents"), (["ai", "mine"], "mine,agents,keeper"),
+    ("others,library", "library,others"), (["person:bob", "mine", MODEL], "mine,model:writer,person:bob"),
+    ("mine,agents,keeper,others", "all"), ("library,others,mine,keeper,agents", "library"),
+])
+def test_the_author_filter_has_one_written_form(given, written):
+    assert authorship.check_scope(given) == written
+
+
+@pytest.mark.parametrize("given", ["strangers", "person:", ["mine", 1], 7, "all,mine", ["memory", "mine"]])
+def test_an_author_filter_without_a_meaning_is_refused(given):
+    with pytest.raises(ValueError, match="author"):
+        authorship.check_scope(given)
+
+
+def test_several_authors_mean_the_same_in_lists_search_folders_and_the_map(kb):
+    """The chosen authors add up, «others» are other people and unknown writers, an id names one writer, and library
+    beside them leaves out only Catalyst's memory: its node of the library shows that once."""
+    from amemo.agents import memory
+    from amemo.catalyst import destinations, scope
+
+    mine, ai = write(kb, "Мысль о покрытии", OWNER), write(kb, "Вывод о покрытии", MODEL)
+    shared = write(kb, "Каталист о покрытии", authorship.KEEPER_AGENT)
+    other, old = write(kb, "Коллега о покрытии", OTHER), migrated(kb, "Старое о покрытии")
+    destinations.ensure(kb, OWNER)
+    with scope.operation(kb, OWNER, service=True):
+        kept = memory.write(kb, None, None, "Память о покрытии", owner=OWNER, purpose="agreement", sources=())["ref"]
+    every = {mine, ai, shared, other, old, kept}
+
+    for who, expected in (
+            ("mine", {mine}), ("agents", {ai}), ("keeper", {shared, kept}), ("others", {other, old}),
+            ("memory", {kept}), (["mine", "agents"], {mine, ai}), ("ai", {ai, shared, kept}),
+            (["ai", "others"], every - {mine}),
+            (["mine", "agents", "keeper", "others"], every), (["library", "keeper"], {shared}),
+            (["library", "mine", "keeper"], {mine, shared}), ("library", every - {kept}),
+            (OTHER, {other}), ([MODEL, "mine"], {mine, ai})):
+        listed = api.record_list(kb, author=who, owner=OWNER)
+        assert (set(refs(listed)), listed["total"]) == (expected, len(expected)), who
+        assert folders.tree(kb, author=who, owner=OWNER)["total"] == len(expected), who
+        assert {n["ref"] for n in api.graph(kb, limit="all", author=who, owner=OWNER)["nodes"]} == expected, who
+        # Catalyst's memory has a search of its own (search.index)
+        found = set(refs(api.search(kb, "покрытии", agent=OWNER, author=who, owner=OWNER)))
+        assert found - {kept} == expected - {kept}, who
+
+    # the SQL condition and the class shown at a record are one rule
+    for ref, author_class in authorship.classes(kb, every, OWNER).items():
+        assert ref in refs(api.record_list(kb, author=authorship.AUTHOR_OF[author_class], owner=OWNER))
 
 
 def test_exact_original_phrase_is_found_without_a_model(kb):
@@ -398,12 +448,19 @@ def test_http_search_and_records_take_the_scope(serve, pg):
     assert recent.status_code == 200, recent.text
     assert [item["ref"] for item in recent.json()["items"]] == [ai]
 
-    bad = client.get(f"{V1}/search", params={"q": "кровле", "author": "others"})
+    bad = client.get(f"{V1}/search", params={"q": "кровле", "author": "strangers"})
     assert bad.status_code == 400
 
     graph = client.get(f"{V1}/graph", params={"limit": "all"})
     assert graph.status_code == 200, graph.text
     assert {n["ref"]: n["author"] for n in graph.json()["nodes"]} == {mine: "owner", ai: "agent"}
+
+    other = write(pg, "Заметка коллеги о кровле", OTHER)           # several authors: the key repeated or commas
+    for chosen in (["mine", "others"], ["others,mine"]):
+        both = client.get(f"{V1}/records", params={"author": chosen})
+        assert {item["ref"] for item in both.json()["items"]} == {mine, other}, both.text
+        assert client.get(f"{V1}/folders", params={"author": chosen}).json()["total"] == 2
+        assert client.get(f"{V1}/graph/roles", params={"scope": chosen}).json()["scope"] == "mine,others"
 
 
 # --- structured import marker (not the free-text reason) ---

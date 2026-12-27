@@ -372,9 +372,12 @@ def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
     return crystal_id
 
 
-def _author(value) -> str:
-    """Scope all / mine / agents / keeper / ai (amemo.authorship); None and an empty string — all."""
-    return _enum(value, "author", authorship.SCOPES, default="all")
+def _author(value, name: str = "author") -> str:
+    """Whose records: the written form of a filter of one or several authors (authorship.check_scope)."""
+    try:
+        return authorship.check_scope(value, name)
+    except ValueError as e:
+        raise BadRequest(str(e)) from None
 
 
 def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[dict]:
@@ -434,8 +437,9 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
     и полнотекстовый канал отвечают и так.
 
-    author — all / mine / agents / keeper / ai: whose records to search, relative to owner (the person of the base); the scope is
-    applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class.
+    author — whose records to search (authorship: one or several authors), relative to owner (the person of the base);
+    the scope is applied inside every channel before ranking, the limit and candidate_count. Each hit has its author
+    class.
     crystal — only records of this crystal (amemo.crystals), the same way; None — every crystal."""
     if _str(q, "q") is None:
         raise BadRequest("q: the text of the query is required")
@@ -610,8 +614,8 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                 cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None,
                 versions=None) -> dict:
     """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
-    author — all / mine / agents / keeper / ai relative to owner, in the query itself (recent Mine before a search query); every
-    summary has its author class."""
+    author — one or several authors (authorship) relative to owner, in the query itself (recent Mine before a search
+    query); every summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
         _str(value, name)
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
@@ -1236,9 +1240,9 @@ def _fold_versions(conn: psycopg.Connection, nodes: list[dict], edges: list[dict
 
 
 def graph_roles(conn: psycopg.Connection, *, scope=None, owner: str | None, status=None) -> dict:
-    """GraphRoles: compact summary of atom roles (recipes.graph_roles) in the scope all | mine | agents | keeper | ai relative to owner,
-    with atom labels. Read in the caller's snapshot; witnesses of a bridge — graph_bridge."""
-    scope = _enum(scope, "scope", recipes.ROLE_SCOPES, default="all")
+    """GraphRoles: compact summary of atom roles (recipes.graph_roles) in the scope (authorship: one or several authors)
+    relative to owner, with atom labels. Read in the caller's snapshot; witnesses of a bridge — graph_bridge."""
+    scope = _author(scope, "scope")
     found = recipes.graph_roles(conn, scope=scope, owner=owner, statuses=_statuses(status))
     found.pop("recipe")
     labels = _labels(conn, [node["ref"] for node in found["nodes"]])
@@ -1252,7 +1256,7 @@ def graph_bridge(conn: psycopg.Connection, ref, *, scope=None, owner: str | None
     it names. Missing (404) — ref is outside the scope or not a bridge; graph_roles.SnapshotMismatch (409) — the
     scope changed since the summary with that snapshot."""
     ref = _ref(ref)
-    scope = _enum(scope, "scope", recipes.ROLE_SCOPES, default="all")
+    scope = _author(scope, "scope")
     snapshot = _str(snapshot, "snapshot") or None
     found = recipes.graph_bridge(conn, ref, scope=scope, owner=owner, statuses=_statuses(status), snapshot=snapshot)
     if found is None:
