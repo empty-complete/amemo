@@ -58,7 +58,8 @@
 
 /* правка записи — тот же экран, что чтение (эскиз v8-note) */
 .editor {
-  display: grid;
+  display: flex; /* a column, not a grid: a row of a grid would hold its foot, and it could not stick */
+  flex-direction: column;
   gap: var(--s-sm);
 }
 .title--edit {
@@ -368,6 +369,46 @@ textarea.fld {
   align-items: center;
   gap: var(--s-sm);
   margin-top: var(--s-sm);
+}
+/* «Записать» and the question of another person stay in view however long the text is. The foot has its own place in
+   the page, so at the end of the text it covers nothing */
+.editor__foot--stick {
+  position: sticky;
+  /* above the status bar of the phone, not under it */
+  bottom: var(--status-height, 0px);
+  z-index: 2;
+  padding-block: var(--s-xs);
+  border-top: 1px solid var(--separator);
+  background: var(--background);
+}
+/* on a wide window the note scrolls inside its padding, and the foot would stop above it, with the text showing
+   through below: the same space stands after the text instead */
+.note:has(.editor__foot--stick) {
+  padding-bottom: 0;
+}
+.note:has(.editor__foot--stick)::after {
+  display: block;
+  height: var(--s-xl);
+  content: "";
+}
+/* the question takes a line of its own over the buttons: they do not move when it comes */
+.editor__foot > .recsync.together {
+  flex: 1 0 100%;
+  margin: 0;
+}
+/* «Записано · Отменить» of the save before stands above the foot, not over its buttons */
+body:has(.editor__foot--stick) .undo-stack {
+  bottom: calc(var(--status-height, 32px) + 4.5rem);
+}
+/* a field reached with Tab stops above the foot; the text does it itself (BodyEditor) */
+.editor:has(> .editor__foot--stick) :is(a, button, input, select, textarea) {
+  scroll-margin-bottom: 8rem;
+}
+/* a low window (a phone on its side, a keyboard that takes a part of the page): the foot would take the text's place */
+@media (max-height: 26rem) {
+  .editor__foot--stick {
+    position: static;
+  }
 }
 .editor__keys {
   font-size: var(--t-meta);

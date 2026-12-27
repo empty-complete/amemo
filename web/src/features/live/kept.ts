@@ -70,6 +70,9 @@ function asideKept(record: string): Kept[] {
   }
 }
 
+/** A copy of a text of this record lies in this browser. */
+export const keptHere = (record: string): boolean => !!localKept(record) || asideKept(record).length > 0;
+
 /** false: no storage here, or it is full. An older copy stays then: its letters are still right. */
 function keepLocal(key: string, text: string): boolean {
   try {

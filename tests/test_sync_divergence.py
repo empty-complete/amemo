@@ -181,3 +181,33 @@ def test_a_member_merges_a_draft_on_the_team_server_and_nothing_is_written(serve
     assert response.json()["heads"]["mine"] == str(base)
     assert client.post(path, json=body, headers=auth(world, "reader")).status_code == 403
     assert labels(kb, record_id) == before
+
+
+def test_a_draft_joined_without_a_question_is_written_over_the_revision_it_was_joined_with(server_, world, kb):
+    """spec-27 live-5: «Записать» beside another's save. The two changed different parts: the preview has no places,
+    and its body goes out in the same press with the number of the current revision — both changes stay, no item."""
+    client = server_()
+    made = client.post(f"{V1}/submit", json=batch(fact(label="Исходный текст")), headers=auth(world, "admin")).json()
+    record_id = made["records"][0]["record_id"]
+
+    def head():
+        return str(kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0])
+
+    base = head()
+
+    def write(role, n, body):
+        proposal = {"target": "atom", "record_id": record_id, "base_revision": n, "payload": body}
+        response = client.post(f"{V1}/submit", json={"proposals": [proposal]}, headers=auth(world, role))
+        assert response.status_code == 200, response.text
+
+    write("member", 1, fact(label="Исходный текст", summary_plain={"ru": "Пояснение участника."}))
+    preview = client.post(f"{V1}/records/atm:{record_id}/versions/draft/preview", headers=auth(world, "admin"),
+                          json={"base_revision": base, "payload": fact(label="Правка администратора")}).json()
+    assert preview["places"] == [] and preview["heads"]["other"] == head()
+    write("admin", 2, preview["result"]["payload"])
+    assert labels(kb, record_id) == {1: ("Исходный текст", "none"), 2: ("Исходный текст", "none"),
+                                     3: ("Правка администратора", "none")}
+    joined = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    assert joined["summary_plain"] == {"ru": "Пояснение участника."}
+    assert kb.execute("SELECT count(*) FROM review_item WHERE record_id = %s AND reason = 'divergence'",
+                      (record_id,)).fetchone()[0] == 0

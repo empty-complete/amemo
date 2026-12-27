@@ -1,7 +1,8 @@
 // The line of who edits a cloud record (spec «Сейчас», «Что видит человек»), in the one strip of the record, after
 // unsaved text and before a failed exchange and the version. «Анна правит» with «с 14:05» on hover; in the open
-// editor «Анна тоже правит». Buttons only for a person who may edit: «Своя версия» (one press: an own record from
-// the cloud one, its editor opens). A reader sees only the line. «Вместе» comes with the shared editor, not here.
+// editor «Анна тоже правит». Buttons only in reading, for a person who may edit: «Вместе» (the pencil and the question
+// in one press, Together.tsx) and «Своя версия» (an own record from the cloud one, its editor opens). A reader sees
+// only the line. In the open editor «Вместе» stands above the text.
 //
 // On an own version (a record of a personal crystal paired with a cloud one) the line names the cloud record:
 // «Анна правит в кристалле «Лаборатория»» · «Открыть».
@@ -44,12 +45,15 @@ export function LiveStrip({
   crystal,
   record,
   editing,
+  onTogether,
   onOwn,
 }: {
   crystal: string | undefined;
   record: string;
   /** The editor of this record is open here: «тоже правит». */
   editing: boolean;
+  /** «Вместе» in reading; none when nobody can be asked now. */
+  onTogether?: () => void;
   /** «Своя версия» for a person who may edit; none for a reader and on the server page. */
   onOwn?: () => void;
 }) {
@@ -63,11 +67,18 @@ export function LiveStrip({
         <Icon name="pencil" />
         <span>{words(line, t)}</span>
       </p>
-      {onOwn && !editing && line.key !== "you_there" && (
+      {(onTogether || onOwn) && !editing && line.key !== "you_there" && (
         <div className="recsync__acts">
-          <Button size="sm" variant="secondary" onPress={onOwn}>
-            {t("live.own")}
-          </Button>
+          {onTogether && (
+            <Button size="sm" variant="secondary" onPress={onTogether}>
+              {t("live.together")}
+            </Button>
+          )}
+          {onOwn && (
+            <Button size="sm" variant="secondary" onPress={onOwn}>
+              {t("live.own")}
+            </Button>
+          )}
         </div>
       )}
     </section>

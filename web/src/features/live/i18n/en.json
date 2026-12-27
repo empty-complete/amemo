@@ -45,6 +45,7 @@
     "variants": "Two variants: {{count}}",
     "other_tab": "Open in another tab",
     "full": "Full",
-    "not_together": "Together did not work"
+    "not_together": "Together did not work",
+    "nobody": "Nobody else is editing this record now"
   }
 }

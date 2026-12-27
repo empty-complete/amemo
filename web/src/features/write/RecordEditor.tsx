@@ -27,7 +27,15 @@ import { dropDraft, holdSignIn, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { fetchMentions, useMentionKind } from "./mentionKind";
-import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal, wikiKey } from "./proposal";
+import {
+  type Draft,
+  type FieldIssues,
+  issuesToFields,
+  type Proposal,
+  type Template,
+  toProposal,
+  wikiKey,
+} from "./proposal";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
@@ -37,7 +45,7 @@ import { useSubmit, WRITTEN } from "./useSubmit";
 import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
-import { type Together, TogetherBar } from "../live/Together";
+import { QuestionBar, type Together, TogetherBar } from "../live/Together";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
@@ -79,6 +87,12 @@ export interface RecordEditorProps {
   folder?: string;
   /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
+  /** Another may have written the stored record since the text here began: the text joined with theirs and the revision
+   * it is joined with, {} to send it as it is, null when the person has to choose (nothing is sent then). */
+  catchUp?: (
+    payload: Record<string, unknown>,
+    draft: Draft,
+  ) => Promise<Partial<Pick<Proposal, "payload" | "base_revision">> | null>;
 }
 
 /** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
@@ -413,6 +427,8 @@ export function RecordEditor(p: RecordEditorProps) {
   const saving = useRef(false);
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
+  // the text is compared with a revision another wrote: what is typed now would not be in the result
+  const [joining, setJoining] = useState(false);
   const [sharedNote, setSharedNote] = useState<string | null>(null);
   // the editor binds a document once: its key changes with the document, not with each letter
   const shared = useMemo(
@@ -519,8 +535,20 @@ export function RecordEditor(p: RecordEditorProps) {
       } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
       return;
     }
+    let going = proposal;
+    if (p.recordId && p.catchUp) {
+      saving.current = true;
+      setBusy(true);
+      setJoining(true);
+      const joined = await p.catchUp(proposal.payload, draft);
+      saving.current = false;
+      setBusy(false);
+      setJoining(false);
+      if (!joined) return; // the merge step is on the screen, with this draft
+      going = { ...proposal, ...joined };
+    }
     submit(
-      { proposals: [proposal], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
+      { proposals: [going], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
       {
         label: draft.label,
         what: (pickText(tpl?.label, lang) || draft.kind).toLowerCase(),
@@ -583,7 +611,7 @@ export function RecordEditor(p: RecordEditorProps) {
       })()}
       {/* while a shared text is saved nothing can be typed that the frozen version does not hold: the save would
           close the room and drop the draft with it (read-9 live-screens-3); «Отмена» stays */}
-      <div className="editor__fields" inert={(busy && !!p.together?.shared) || undefined}>
+      <div className="editor__fields" inert={(busy && !!p.together?.shared) || joining || undefined}>
         {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
         <textarea
           className="title title--edit"
@@ -739,7 +767,9 @@ export function RecordEditor(p: RecordEditorProps) {
         )}
       </div>
 
-      <div className="editor__foot">
+      {/* in view while a stored record is open, with the question of another above «Записать» */}
+      <div className={p.recordId ? "editor__foot editor__foot--stick" : "editor__foot"}>
+        {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
         <Button className="pillbtn" onPress={save} isDisabled={busy}>
           {t("edit.save")}
         </Button>

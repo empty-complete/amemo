@@ -108,6 +108,38 @@ test("правка: «Суть» — строка свойств; правая �
   await expect(page.locator(".prose strong", { hasText: "проверить растяжки" })).toBeVisible();
 });
 
+test("«Записать» is in view over a long text and covers none of it (spec-27 live-7)", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`./atom/${N1}`);
+  await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
+  const body = page.getByRole("textbox", { name: "Текст записи" });
+  await setEditorText(body, Array.from({ length: 80 }, (_, i) => `строка ${i + 1}`).join("\n"));
+  const foot = page.locator(".editor__foot--stick");
+  const save = foot.getByRole("button", { name: "Записать" });
+  // the cursor stands at the end of the text, and its line above the foot
+  const last = body.getByText("строка 80", { exact: true });
+  const clear = async () => {
+    const [line, bar] = [await last.boundingBox(), await foot.boundingBox()];
+    return !!line && !!bar && line.y + line.height <= bar.y;
+  };
+  await expect.poll(clear).toBe(true);
+  await expect(save).toBeInViewport({ ratio: 1 });
+  // at the beginning of the text too, with no line of it under the foot
+  await page.getByRole("textbox", { name: "Заголовок" }).focus();
+  await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeInViewport();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click({ trial: true });
+  const below = await foot.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return !!document.elementFromPoint(box.left + 24, box.bottom + 4)?.closest(".cm-editor");
+  });
+  expect(below).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("живой предпросмотр: разметка скрыта вне строки с курсором", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();

@@ -1,5 +1,6 @@
-// «Вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, and the
-// line of the shared text above the editor. The shared text itself is collab.ts, loaded only when a room opens.
+// «Вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, the line of
+// the shared text above the editor, and a text left on this computer, in the editor and on the record in reading.
+// The shared text itself is collab.ts, loaded only when a room opens.
 // Nothing of a person's text goes to the server before both said «Вместе».
 //
 // The ordinary editor stays until the room opened; then what was typed there goes into the shared text as this
@@ -15,11 +16,11 @@ import { draftFile } from "../write/drafts";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
 import { anyText, slotText } from "./fields";
-import { findKept, Keeper, type Kept } from "./kept";
+import { findKept, Keeper, type Kept, keptHere } from "./kept";
 import { Left } from "./Left";
 import { words } from "./LiveStrip";
-import { liveLine } from "./state";
-import { liveStream, useLive } from "./stream";
+import { type LivePerson, liveLine } from "./state";
+import { liveStream, type RoomAnswer, useLive } from "./stream";
 import "./i18n/load";
 
 /** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
@@ -27,6 +28,10 @@ export const SHOWN = true;
 const SAVED_FOR = 5000; // ms: «Записано: Борис, 14:32» stands this long
 const COMES_BACK = 6000; // ms: a save waits this long for a room that was lost
 const CATCHES_UP = 1000; // ms: a save tried again waits this long for the last changes of the others
+const WAITS = 20_000; // ms: «Ждём ответа» stands this long; a yes that comes later still opens the room
+const ASKED = 5 * 60_000; // ms: a question waits this long for its answer (the server drops it then)
+const APART = 10 * 60_000; // ms: after «нет» there is no «Вместе» for so long (the server refuses it too)
+const STILL_APART = 60_000; // ms: the server still refuses after a no this page did not hear
 /** The words of a «Вместе» that did not open. */
 const FAILED: Record<string, string> = {
   full: "live.full",
@@ -37,10 +42,12 @@ const FAILED: Record<string, string> = {
   private: "live.private",
   too_long: "live.too_long",
   id: "live.link_by_name",
+  nobody: "live.nobody",
   failed: "live.not_together",
 };
 
-type Question = { conn: string; name: string | null };
+/** One who asks «вместе?»: conn is the editor the answer goes to. */
+type Question = { conn: string; name: string; at: number };
 type Base = { id: string; n: number };
 /** The revision the text in the editor began from, with its payload: asking, answering, the return after a break,
  * the kept draft and a save alone all count from it, never from a newer revision read meanwhile. */
@@ -66,6 +73,10 @@ export interface TogetherInput {
   keepBody?: (body: string) => void;
   /** The service keeps the copy of a shared text (the own amemo). false: the server page, in the browser alone. */
   service?: boolean;
+  /** The record is open in reading: its payload as it is now. A text left on this computer is offered there too. */
+  reading?: Record<string, unknown>;
+  /** Opens the editor of the record, for «Продолжить» and «Вместе» in reading. None: this person may not write. */
+  onOpen?: () => void;
 }
 
 export interface Together {
@@ -81,7 +92,8 @@ export interface Together {
   settle: () => void;
   /** Changes with every event of the room: the editor and the line read it. */
   tick: number;
-  question: Question | null;
+  /** Who asks «вместе?», all of them by name: one answer goes to each. */
+  question: string | null;
   waiting: boolean;
   /** Who was asked, for «Ждём ответа: Анна». */
   asked: string | null;
@@ -90,7 +102,10 @@ export interface Together {
   /** Why «Вместе» did not open (FAILED). */
   failed: string | null;
   apart: string | null;
+  /** «Вместе» in the open editor: only while another person edits the record. */
   ask: (() => void) | null;
+  /** «Вместе» in reading: the editor opens, and the one who edits is asked. */
+  join: (() => void) | null;
   answer: (yes: boolean) => void;
   save: (
     payload: Record<string, unknown>,
@@ -100,7 +115,8 @@ export interface Together {
   refused: string | null;
   /** A shared text left on this computer: «Есть незаписанный текст». */
   unsaved: Kept | null;
-  goOn: () => void;
+  /** «Продолжить»; none for a person who may not write: the text is there to copy or to delete. */
+  goOn: (() => void) | null;
   drop: () => void;
 }
 
@@ -115,8 +131,13 @@ export function failure(a: { status: number; code?: string } | null): string {
   if (a.code === "base_unknown" || a.code === "not_found" || a.code === "gone") return "record_closed";
   if (a.code === "private_mark") return "private";
   if (a.code === "too_large") return "too_long";
+  if (a.code === "nobody") return "nobody";
   return a.status >= 500 ? "offline" : "failed";
 }
+
+/** The others who edit the record: only they can be asked, not my own other computer. */
+const editors = (people: LivePerson[] | undefined, you: string | undefined) =>
+  (people ?? []).filter((p) => p.uid !== you);
 
 /** The copy of a shared text for this computer, with the letters another tab of this browser kept. */
 const copyOf = (inst: SharedText) => (other: Kept | null) => {
@@ -130,9 +151,9 @@ export function useTogether(i: TogetherInput): Together {
   // the shared text on the screen, with the ordinary one it took the place of: its text and its language
   const [onScreen, setOnScreen] = useState<{ text: SharedText; body: string; slot: string } | null>(null);
   const [tick, setTick] = useState(0);
-  const [question, setQuestion] = useState<Question | null>(null);
+  const [questions, setQuestions] = useState<Question[]>([]);
   const [waiting, setWaiting] = useState(false);
-  const [apart, setApart] = useState<string | null>(null);
+  const [apart, setApart] = useState<{ name: string; ms: number } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const [agreed, setAgreed] = useState<string | null>(null);
@@ -152,11 +173,21 @@ export function useTogether(i: TogetherInput): Together {
   const record = id(i.record);
   const service = i.service !== false;
   const open = i.open ?? i.enabled;
-  const can = !!crystal && i.enabled && liveStream.together(crystal);
+  const offered = !!crystal && liveStream.together(crystal);
+  const can = i.enabled && offered;
+  const reading = !!i.reading && !open;
+  const [whom] = editors(liveNow?.editing?.[record], liveNow?.you?.uid);
+  const someone = !!whom;
   const fresh = i.fresh !== false;
   const keeper = useMemo(() => new Keeper(record, service), [record, service]);
   // a second press of «Продолжить» before the bar is gone makes no second shared text
   const going = useRef(false);
+  // pressed in reading: what the editor does once it is open
+  const wants = useRef<"go_on" | "ask" | null>(null);
+  // which search of a left text counts: the last one. It starts after a written or deleted copy is gone (dropped)
+  const search = useRef(0);
+  const dropped = useRef<Promise<void>>(Promise.resolve());
+  const enter = useRef<(kept: Kept) => void>(() => {});
 
   /** Out of the shared text: the ordinary editor is on the screen again. */
   const leave = useCallback(() => {
@@ -168,13 +199,23 @@ export function useTogether(i: TogetherInput): Together {
     setAgreed(null);
   }, []);
 
-  /** A shared text left on this computer is offered: when the editor opens, and again after a «Продолжить» that did
-   * not open. */
+  /** A shared text left on this computer is offered: on the record in reading, when the editor opens, and again after
+   * a «Продолжить» that did not open. Pressed in reading, «Продолжить» goes on here without a second press. */
   const offer = useCallback(() => {
-    void findKept(record, service, input.current.base?.payload).then((kept) => {
-      if (current.current || !input.current.enabled || id(input.current.record) !== record) return;
+    const turn = ++search.current;
+    const find = () => {
+      const now = input.current;
+      return findKept(record, service, now.enabled ? now.base?.payload : now.reading);
+    };
+    void dropped.current.then(find).then((kept) => {
+      const now = input.current;
+      if (turn !== search.current || current.current || id(now.record) !== record) return;
+      if (!now.enabled && !now.reading) return;
       going.current = false;
-      setUnsaved(kept);
+      const goes = now.enabled && wants.current === "go_on";
+      if (goes) wants.current = null;
+      if (kept && goes) enter.current(kept);
+      else setUnsaved(kept);
     });
   }, [record, service]);
 
@@ -273,6 +314,14 @@ export function useTogether(i: TogetherInput): Together {
     [crystal, record, t, offer, keeper],
   );
 
+  enter.current = (kept) => {
+    going.current = true;
+    setUnsaved(null);
+    void enterRoom(kept.room, kept.key, kept);
+  };
+
+  // asked in this opening of the editor, and not answered yet: a yes to an older question opens nothing
+  const due = useRef(false);
   // a yes that came while the text was not fresh: entered once the merge is taken (read-6 live-moved-2)
   const later = useRef<{ room: string; key: string } | null>(null);
 
@@ -281,18 +330,24 @@ export function useTogether(i: TogetherInput): Together {
     if (!crystal) return;
     return liveStream.onRoom((event, data) => {
       const same = id(String(data.record ?? "")) === record;
+      const from = data.from as { name?: string | null } | undefined;
+      const name = from?.name?.trim() || t("live.someone");
       if (event === "ask" && same) {
-        const from = data.from as { name?: string | null } | undefined;
-        setQuestion({ conn: String(data.conn ?? ""), name: from?.name ?? null });
+        const conn = String(data.conn ?? "");
+        setQuestions((all) => [...all.filter((x) => x.conn !== conn), { conn, name, at: Date.now() }]);
       } else if (event === "answer" && same) {
+        const mine = due.current;
+        due.current = false;
         setWaiting(false);
-        if (!input.current.enabled) return; // the editor is closed: there is no text to go in with
-        const from = data.from as { name?: string | null } | undefined;
-        if (data.yes === true && typeof data.room === "string" && typeof data.key === "string") {
-          setAgreed(from?.name ?? t("live.someone"));
-          if (input.current.fresh === false) later.current = { room: data.room, key: data.key };
-          else void enterRoom(data.room, data.key);
-        } else setApart(from?.name ?? t("live.someone"));
+        const yes = data.yes === true && typeof data.room === "string" && typeof data.key === "string";
+        if (!yes) return setApart({ name, ms: APART });
+        // the editor was closed: there is no text to go in with. Another shared text is open here: that one stays
+        if (!mine || !input.current.enabled || current.current) return;
+        setFailed(null);
+        setAgreed(name);
+        const given = { room: String(data.room), key: String(data.key) };
+        if (input.current.fresh === false) later.current = given;
+        else void enterRoom(given.room, given.key);
       } else if (current.current && (same || data.room === current.current.o.room)) {
         current.current.receive(event, data);
       }
@@ -310,6 +365,39 @@ export function useTogether(i: TogetherInput): Together {
     }, 0);
     return () => clearTimeout(timer);
   }, [fresh, enterRoom, settle]);
+
+  // «Ждём ответа» ends by itself: «Вместе» can be pressed again, and a late yes still opens the room
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setWaiting(false), WAITS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
+  // a no counts for ten minutes, also when the editor is closed and opened meanwhile
+  useEffect(() => {
+    if (!apart) return;
+    const timer = setTimeout(() => setApart(null), apart.ms);
+    return () => clearTimeout(timer);
+  }, [apart]);
+
+  // a question goes when the server takes no answer to it any more; the oldest stands first
+  useEffect(() => {
+    const [first] = questions;
+    if (!first) return;
+    const gone = () => setQuestions((all) => all.filter((x) => x !== first));
+    const timer = setTimeout(gone, first.at + ASKED - Date.now());
+    return () => clearTimeout(timer);
+  }, [questions]);
+
+  // the one who was asked closed the editor: nobody is left to answer. Somebody edits again: that is no longer so
+  useEffect(() => {
+    if (someone || !waiting || !can) return;
+    setWaiting(false);
+    setFailed("nobody");
+  }, [someone, waiting, can]);
+  useEffect(() => {
+    if (someone) setFailed((why) => (why === "nobody" ? null : why));
+  }, [someone]);
 
   /** The last letters are kept, then the room is told. */
   const close = useCallback(() => {
@@ -344,10 +432,11 @@ export function useTogether(i: TogetherInput): Together {
     if (!open) return;
     return () => {
       later.current = null;
+      due.current = false;
+      wants.current = null;
       setUnsaved(null);
       setWaiting(false);
       setAgreed(null);
-      setApart(null);
       setFailed(null);
       close();
     };
@@ -371,6 +460,24 @@ export function useTogether(i: TogetherInput): Together {
     if (crystal) setFailed("read_only");
   }, [open, i.enabled, crystal, offer, putAway, leave]);
 
+  // the record in reading: a text left here is offered on it, once per opening. The service is asked only when the
+  // crystal has the channel or a copy lies in this browser
+  const channel = !!liveNow?.live;
+  const looked = useRef(false);
+  useEffect(() => {
+    if (!reading) return;
+    return () => {
+      looked.current = false;
+      search.current += 1;
+      setUnsaved(null);
+    };
+  }, [reading]);
+  useEffect(() => {
+    if (!reading || looked.current || !(channel || keptHere(record))) return;
+    looked.current = true;
+    offer();
+  }, [reading, channel, record, offer]);
+
   useEffect(() => {
     const keep = () => {
       const inst = current.current;
@@ -386,54 +493,94 @@ export function useTogether(i: TogetherInput): Together {
   }, [keeper]);
 
   const goOn = () => {
-    if (!unsaved || !input.current.enabled || going.current || current.current) return;
-    going.current = true;
+    if (!unsaved || going.current || current.current) return;
+    if (input.current.enabled) return enter.current(unsaved);
+    // in reading: the editor opens, and the text goes on in it
+    wants.current = "go_on";
     setUnsaved(null);
-    void enterRoom(unsaved.room, unsaved.key, unsaved);
+    input.current.onOpen?.();
   };
 
   const drop = () => {
     const origin = unsaved?.origin ?? null;
     setUnsaved(null);
     setFailed(null); // the reason of a refused «Продолжить» goes with its text
-    void keeper.drop(origin);
+    dropped.current = keeper.drop(origin);
   };
 
   const ask =
-    can && fresh && !shared && !waiting
+    can && fresh && !shared && !waiting && !apart && whom
       ? () => {
-          setApart(null);
+          const name = whom.name?.trim() || null;
+          due.current = true;
           setFailed(null);
           setWaiting(true);
-          const first = (liveNow?.editing?.[record] ?? []).find((p) => p.uid !== liveNow?.you?.uid);
-          setAsked(first?.name?.trim() || null);
+          setAsked(name);
           void liveStream.room(crystal ?? "", { type: "ask", record }).then((a) => {
             if (a.ok) return;
             setWaiting(false);
-            setFailed(failure(a));
+            // the no was said before this page was opened: the server keeps it
+            if (a.code === "asked") setApart({ name: name ?? t("live.someone"), ms: STILL_APART });
+            else setFailed(failure(a));
           });
         }
       : null;
+  const asks = useRef(ask);
+  asks.current = ask;
 
+  // «Вместе» pressed in reading: the editor is open now, and the one who edits is asked
+  useEffect(() => {
+    if (!can || !fresh || wants.current !== "ask") return;
+    wants.current = null;
+    if (asks.current) asks.current();
+    else setFailed("nobody");
+  }, [can, fresh]);
+
+  const join =
+    reading && i.onOpen && offered && whom && !apart && !unsaved
+      ? () => {
+          wants.current = "ask";
+          input.current.onOpen?.();
+        }
+      : null;
+
+  /** One answer for everyone who asks. Only one who is in the room lets another in, so the first yes makes the room,
+   * and the others get theirs once it is open here. */
   const answer = (yes: boolean) => {
-    const q = question;
-    setQuestion(null);
-    if (!q || !crystal) return;
+    if (!questions.length || !crystal) return;
+    if (yes && !current.current && input.current.fresh === false) return; // after the merge only
+    setQuestions([]);
+    const conns = questions.map((x) => x.conn);
+    const say = (to: string) =>
+      liveStream.room(crystal, {
+        type: "answer",
+        record,
+        to,
+        yes,
+        ...(yes ? { slot: input.current.slot } : {}),
+      });
     if (!yes) {
-      void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: false });
+      for (const to of conns) void say(to);
       return;
     }
-    // already in the room: a yes only lets the third one in; this text stays, whatever the answer (another member
-    // may have let her in first: 409 no_question changes nothing here)
-    const inside = !!current.current;
-    if (!inside && input.current.fresh === false) return; // after the merge only
-    const slot = input.current.slot;
-    void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: true, slot }).then((a) => {
-      if (inside) return;
-      const { room, key } = a.json ?? {};
-      if (a.ok && typeof room === "string" && typeof key === "string") void enterRoom(room, key);
-      else setFailed(failure(a));
-    });
+    const tell = async () => {
+      // already in the room: a yes only lets the third one in; this text stays, whatever the answer (another member
+      // may have let her in first: 409 no_question changes nothing here)
+      let inside = !!current.current;
+      let no: RoomAnswer | null = null;
+      for (const to of conns) {
+        if (inside && !(await current.current?.opens(COMES_BACK))) return;
+        const a = await say(to);
+        if (inside) continue;
+        const { room, key } = a.json ?? {};
+        if (a.ok && typeof room === "string" && typeof key === "string") {
+          await enterRoom(room, key);
+          inside = true;
+        } else no = a; // this one asks no more: the next may
+      }
+      if (!inside) setFailed(failure(no));
+    };
+    void tell();
   };
 
   // the [[links]] of the text go with it, resolved by name here, as in a plain save: the text holds names only
@@ -477,7 +624,7 @@ export function useTogether(i: TogetherInput): Together {
       const other = keeper.other();
       const all = !other || inst.holds(other);
       leave();
-      if (all) void keeper.drop(inst.origin);
+      if (all) dropped.current = keeper.drop(inst.origin);
       return (sent as { data?: { same?: string } }).data?.same === "main"
         ? ("same" as const)
         : ("saved" as const);
@@ -542,19 +689,23 @@ export function useTogether(i: TogetherInput): Together {
     settle,
     tick,
     // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
-    question: question && i.enabled && (fresh || showing) ? question : null,
+    question:
+      questions.length && i.enabled && (fresh || showing)
+        ? [...new Set(questions.map((x) => x.name))].join(", ")
+        : null,
     waiting,
     asked,
     agreed,
     failed,
-    apart,
+    apart: apart?.name ?? null,
     ask,
+    join,
     answer,
     save,
     leave,
     refused,
     unsaved,
-    goOn,
+    goOn: crystal && (i.enabled || (reading && i.onOpen)) ? goOn : null,
     drop,
   };
 }
@@ -566,11 +717,74 @@ function draftText(d: Kept): string {
   return typeof text === "string" ? text : "";
 }
 
-/** The line of «Вместе» above the editor: the question, the waiting, the people, the state of the connection. */
+/** «Есть незаписанный текст»: the shared text left on this computer, above the editor and on the record in reading. */
+export function UnsavedBar({ together }: { together: Together }) {
+  const { t } = useTranslation();
+  const { unsaved, failed, goOn, drop } = together;
+  const [asking, setAsking] = useState(false);
+  if (!unsaved) return null;
+  return (
+    <div className="recsync together" role="alert">
+      <span>{t("live.unsaved")}</span>
+      {failed && <span className="muted">{t(FAILED[failed] ?? "live.not_together")}</span>}
+      {asking ? (
+        <>
+          <span>{t("live.delete_ask")}</span>
+          <Button size="sm" variant="danger" onPress={drop}>
+            {t("live.delete")}
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
+            {t("live.keep")}
+          </Button>
+        </>
+      ) : (
+        <>
+          {goOn && (
+            <Button size="sm" variant="primary" onPress={goOn}>
+              {t("live.go_on")}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
+            {t("live.delete")}
+          </Button>
+          {(failed || !goOn) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => void navigator.clipboard?.writeText(draftText(unsaved))}
+            >
+              {t("live.copy")}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** «Борис, Вера: вместе?» in the foot of the editor, at «Записать»: in view however long the text is. Where a left
+ * text is offered or the access ended, that comes first. */
+export function QuestionBar({ together }: { together: Together }) {
+  const { t } = useTranslation();
+  const { shared, question, answer, unsaved } = together;
+  if (!question || (unsaved && !shared) || shared?.ended) return null;
+  return (
+    <div className="recsync together" role="alert">
+      <span>{t("live.ask", { name: question })}</span>
+      <Button size="sm" variant="primary" onPress={() => answer(true)}>
+        {t("live.together")}
+      </Button>
+      <Button size="sm" variant="ghost" onPress={() => answer(false)}>
+        {t("live.no")}
+      </Button>
+    </div>
+  );
+}
+
+/** The line of «Вместе» above the editor: the waiting, the people, the state of the connection. */
 export function TogetherBar({ together }: { together: Together }) {
   const { t, i18n } = useTranslation();
-  const { shared, question, waiting, apart, ask, answer, refused, unsaved, asked, agreed, failed } = together;
-  const [asking, setAsking] = useState(false);
+  const { shared, waiting, apart, ask, refused, unsaved, asked, agreed, failed } = together;
   // «Записано: Борис, 14:32» stands a few seconds
   const savedAt = shared?.saved?.at ?? 0;
   const [, setNow] = useState(0);
@@ -579,55 +793,8 @@ export function TogetherBar({ together }: { together: Together }) {
     const timer = setTimeout(() => setNow(Date.now()), SAVED_FOR);
     return () => clearTimeout(timer);
   }, [savedAt]);
-  if (unsaved && !shared)
-    return (
-      <div className="recsync together" role="alert">
-        <span>{t("live.unsaved")}</span>
-        {failed && <span className="muted">{t(FAILED[failed] ?? "live.not_together")}</span>}
-        {asking ? (
-          <>
-            <span>{t("live.delete_ask")}</span>
-            <Button size="sm" variant="danger" onPress={together.drop}>
-              {t("live.delete")}
-            </Button>
-            <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
-              {t("live.keep")}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button size="sm" variant="primary" onPress={together.goOn}>
-              {t("live.go_on")}
-            </Button>
-            <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
-              {t("live.delete")}
-            </Button>
-            {failed && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onPress={() => void navigator.clipboard?.writeText(draftText(unsaved))}
-              >
-                {t("live.copy")}
-              </Button>
-            )}
-          </>
-        )}
-      </div>
-    );
+  if (unsaved && !shared) return <UnsavedBar together={together} />;
   if (shared?.ended) return <Ended together={together} />;
-  if (question)
-    return (
-      <div className="recsync together" role="alert">
-        <span>{t("live.ask", { name: question.name || t("live.someone") })}</span>
-        <Button size="sm" variant="primary" onPress={() => answer(true)}>
-          {t("live.together")}
-        </Button>
-        <Button size="sm" variant="ghost" onPress={() => answer(false)}>
-          {t("live.no")}
-        </Button>
-      </div>
-    );
   if (shared) {
     const others = liveLine(
       shared.people.filter((p) => p.n !== shared.you),

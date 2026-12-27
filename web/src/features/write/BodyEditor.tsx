@@ -95,6 +95,11 @@ function heading(view: EditorView, level: number) {
   return true;
 }
 
+/** px: the line of the cursor stops so far from the edge of the window, above the foot of the editor that lies there
+ * (with a question in it, or with the status bar of a phone under it). Not scrollMargins: with them no hints open in
+ * the last lines of the text. */
+const CLEAR = { x: 5, y: 128 };
+
 const BodyEditor = forwardRef<
   BodyEditorApi,
   {
@@ -170,6 +175,7 @@ const BodyEditor = forwardRef<
         extensions: [
           p.shared ? p.shared.extension() : history(),
           EditorView.lineWrapping,
+          EditorView.cursorScrollMargin.of(CLEAR),
           markdown(),
           syntaxHighlighting(defaultHighlightStyle),
           p.live ? livePreview : [],

@@ -706,6 +706,44 @@ test("while its room has not opened, the ordinary editor stays with its text (re
   expect(together.save).not.toHaveBeenCalled();
 });
 
+test("the question of another stands in the foot at «Записать», not above a long text (spec-27 live-7)", async () => {
+  const answer = vi.fn();
+  const together = {
+    shared: null,
+    showing: false,
+    body: null,
+    tick: 0,
+    question: "Борис, Вера",
+    waiting: false,
+    apart: null,
+    ask: null,
+    answer,
+    save: vi.fn(),
+    leave: vi.fn(),
+    refused: null,
+    unsaved: null,
+    goOn: vi.fn(),
+    drop: vi.fn(),
+  } as unknown as Together;
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "строка\n".repeat(60) }}
+      draftKey="question-fixture"
+      recordId={N1}
+      together={together}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  const question = await screen.findByText("Борис, Вера: вместе?");
+  const foot = question.closest(".editor__foot");
+  expect(foot).toHaveClass("editor__foot--stick");
+  expect(within(foot as HTMLElement).getByRole("button", { name: "Записать" })).toBeInTheDocument();
+  await userEvent.setup().click(within(foot as HTMLElement).getByRole("button", { name: "Вместе" }));
+  expect(answer).toHaveBeenCalledWith(true);
+  expect(screen.getAllByText("Борис, Вера: вместе?")).toHaveLength(1);
+});
+
 test("beside a shared text the ordinary draft keeps the body of before, and «Исходник» is away (read-13 live-0)", async () => {
   const shared = new SharedText({
     crystal: "c",

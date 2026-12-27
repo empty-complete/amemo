@@ -691,7 +691,8 @@ When a member opens the editor of a record of the cloud crystal (the pencil), th
 record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
 record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
 anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
-editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить».
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». «Записать» joins the two changes by itself
+and writes them in the same press; only a place both changed is shown first, to choose.
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
 `POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
@@ -725,14 +726,17 @@ single field in dispute keeps the room's value and every editor sees «Не во
 people per room, 512 KiB of text, 30 changes a second per stream. A text with a `<private>` mark is refused before the
 room keeps or sends it (422 `private_mark`).
 
-In the app, «Вместе» appears in the open editor of a record of a cloud crystal whose server announced `together`,
-while another person edits the same record. Nothing of the text leaves the computer before both said «Вместе». The
-editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own typing. The own amemo keeps the
-shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second, with
-the whole document, and on the server's own page the browser keeps it; after a closed tab, a restart or a lost
-connection the record says «Есть незаписанный текст» · «Продолжить». The draft goes when the shared text is saved.
-When access ends while typing (a removed member, a reader now, a closed record), the text stays on the screen with
-«Скопировать» and «Скачать».
+In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
+it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees the
+question next to «Записать»; several people are answered at once. After 20 seconds without an answer «Вместе» can be
+pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
+computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
+before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
+typing. The own amemo keeps the shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by
+its owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab,
+a restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in
+the editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now,
+a closed record), the text stays on the screen with «Скопировать» and «Скачать».
 
 ## Documents in a cloud crystal
 

@@ -1,11 +1,14 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import * as Y from "yjs";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
+import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import { liveStream } from "../live/stream";
 import { flushAll } from "../write/submitQueue";
 import { RecordPage } from "./RecordPage";
 
@@ -366,6 +369,200 @@ test("a save refused for a stale revision shows the draft against the saved reco
   const conflict = await screen.findByRole("region", { name: "Сверьте черновик с записью" });
   expect(within(conflict).getAllByText(/бури/, { selector: "del" }).length).toBeGreaterThan(0);
   expect(within(conflict).getAllByText(/ливня/, { selector: "ins" }).length).toBeGreaterThan(0);
+});
+
+const REV1 = "0193b7c2-5e1a-7d40-9f2e-0000000f0001";
+const REV2 = "0193b7c2-5e1a-7d40-9f2e-0000000f0002";
+const REV3 = "0193b7c2-5e1a-7d40-9f2e-0000000f0003";
+const THEIRS = "Хомуты заменены.";
+const PLACE = {
+  id: "label.ru",
+  field: "label",
+  slot: "ru",
+  name: null,
+  lang: "ru",
+  part: null,
+  own_text: true,
+  base: "Проверить крепление мачты после ветра",
+  mine: "Крепление мачты после ливня",
+  other: "Крепление мачты после бури",
+  both_allowed: true,
+};
+
+/** The title is changed in the open editor, another writes revision 2 with a new body, «Записать» is pressed.
+ * places, head: what the preview of the merge answers; theirs: what else the other one changed. */
+async function saveBesideAnother({
+  places = [],
+  head = REV2,
+  theirs = {},
+}: {
+  places?: unknown[];
+  head?: string;
+  theirs?: Record<string, unknown>;
+} = {}) {
+  window.localStorage.clear(); // the draft of another test
+  const user = userEvent.setup();
+  const note = { ...views[N1], revision_id: REV1 };
+  const body = { ru: THEIRS };
+  const other = { ...note, revision: 2, revision_id: REV2, payload: { ...note.payload, body, ...theirs } };
+  const seen = { moved: false, previews: [] as unknown[], sent: [] as unknown[] };
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json(seen.moved ? other : note)),
+    http.post("/api/v1/records/:ref/versions/draft/preview", async ({ request }) => {
+      const asked = (await request.json()) as { payload: Record<string, unknown> };
+      seen.previews.push(asked);
+      return HttpResponse.json({
+        base: null,
+        digest: "sha256:draft",
+        heads: { mine: REV1, other: head },
+        joined: 1,
+        places,
+        result: {
+          payload: { ...asked.payload, body },
+          changes: [],
+          digest: "sha256:joined",
+          open: places.length,
+        },
+        status: "draft",
+        exposes: { chats: [], catalyst: false },
+      });
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: { base_revision?: number }[] };
+      seen.sent.push(proposals[0]);
+      if (proposals[0]?.base_revision === 2)
+        return HttpResponse.json({
+          changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+          complete: true,
+          records: [{ ref: N1, record_id: N1.slice(4) }],
+          queued: [],
+          report: {},
+        });
+      const issue = { code: "revision_stale", severity: "violation", message: "stale", ref: "@a", path: "" };
+      return HttpResponse.json(
+        { type: "about:blank", title: "stale", status: 422, code: "check_rejected", issues: [issue] },
+        { status: 422, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  await user.clear(title);
+  await user.type(title, PLACE.mine);
+  seen.moved = true;
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  flushAll(); // past the time to undo
+  return seen;
+}
+const CONFLICT = { name: "Сверьте черновик с записью" };
+
+test("«Записать» beside another's save joins what does not clash in the same press (spec-27 live-5)", async () => {
+  const seen = await saveBesideAnother();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.previews).toEqual([
+    expect.objectContaining({
+      base_revision: REV1,
+      payload: expect.objectContaining({ label: { ru: PLACE.mine } }),
+    }),
+  ]);
+  // over the revision it was joined with, and with what the other person wrote
+  expect(seen.sent[0]).toMatchObject({
+    base_revision: 2,
+    payload: { label: { ru: PLACE.mine }, body: { ru: THEIRS } },
+  });
+  expect(screen.queryByRole("region", CONFLICT)).toBeNull();
+});
+
+test("«Записать» beside another's save: a disputed place is shown and nothing is sent (spec-27 live-5)", async () => {
+  const seen = await saveBesideAnother({ places: [PLACE] });
+  const conflict = await screen.findByRole("region", CONFLICT);
+  expect(within(conflict).getAllByText(/ливня/, { selector: "ins" }).length).toBeGreaterThan(0);
+  expect(seen.sent).toEqual([]);
+});
+
+test("«Записать» while the record moves once more: the check of the revision decides (spec-27 live-5)", async () => {
+  const seen = await saveBesideAnother({ head: REV3 });
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]).toMatchObject({ base_revision: 1 }); // refused as stale: nothing is written over
+  expect(await screen.findByRole("region", CONFLICT)).toBeInTheDocument();
+});
+
+test("«Записать» after another hid the record: that part is not joined, so nothing goes over it (spec-27 live-5)", async () => {
+  const seen = await saveBesideAnother({ theirs: { scope: { visibility: "private" } } });
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]).toMatchObject({ base_revision: 1 });
+  expect(await screen.findByRole("region", CONFLICT)).toBeInTheDocument();
+});
+
+/** N1 is a record of a cloud crystal whose server offers «Вместе», and Борис edits it; copy: a text left here.
+ * Returns the messages of this page to the server. */
+function cloudNote(copy: Record<string, unknown> | null) {
+  window.localStorage.clear(); // the draft of another test
+  connectTeam();
+  const record = N1.slice(4);
+  const crystal = { id: TEAM, name: TEAM_NAME };
+  const posted: Record<string, unknown>[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[N1], crystal, revision_id: REV1 })),
+    http.get("/api/v1/live/drafts/:ref", () => (copy ? HttpResponse.json(copy) : problem(404, "нет"))),
+    http.post("/api/v1/live", async ({ request }) => {
+      const message = (await request.json()) as Record<string, unknown>;
+      posted.push(message);
+      return message.type === "room.resume"
+        ? HttpResponse.json({ room: "R" })
+        : new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const hello = {
+    crystal: TEAM,
+    live: true,
+    open: true,
+    you: { uid: "me", name: "Анна" },
+    editing: [{ record, people: [{ uid: "b", name: "Борис", since: "2026-12-27T14:05:00Z" }] }],
+    features: ["together"],
+  };
+  const stream = liveStream as unknown as { handle: (event: string, data: string) => void };
+  act(() => stream.handle("hello", JSON.stringify(hello)));
+  return posted;
+}
+
+test("a shared text left here is said in reading, and «Продолжить» opens the editor in it (spec-27 live-1)", async () => {
+  const user = userEvent.setup();
+  const doc = new Y.Doc();
+  doc.getText("body").insert(0, "Хомуты и отвес");
+  const posted = cloudNote({
+    ref: N1.slice(4),
+    room: "R",
+    key: "K",
+    origin: "O",
+    base: { id: REV1, n: 1 },
+    payload: { ...views[N1].payload, body: { ru: "Хомуты и отвес" } },
+    state: btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc))),
+    slot: "ru",
+    dirty: false,
+  });
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  const line = (await screen.findByText("Есть незаписанный текст")).closest(".recsync") as HTMLElement;
+  expect(within(line).getByRole("button", { name: "Удалить" })).toBeInTheDocument();
+  expect(posted).toEqual([]); // nothing goes out before the press
+  await user.click(within(line).getByRole("button", { name: "Продолжить" }));
+  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
+  const resumed = expect.objectContaining({ crystal: TEAM, type: "room.resume", key: "K" });
+  await waitFor(() => expect(posted).toContainEqual(resumed));
+});
+
+test("«Вместе» at «Борис правит» opens the editor and asks (spec-27 live-9)", async () => {
+  const user = userEvent.setup();
+  const posted = cloudNote(null);
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  expect(await screen.findByText("Борис правит")).toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "Вместе" }));
+  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
+  expect(await screen.findByText("Ждём ответа: Борис")).toBeInTheDocument();
+  const question = expect.objectContaining({ crystal: TEAM, type: "ask", record: N1.slice(4) });
+  await waitFor(() => expect(posted).toContainEqual(question));
 });
 
 test("what is typed in the form of a card stays when accepted tags make the record a note", async () => {

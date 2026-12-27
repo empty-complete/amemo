@@ -3,7 +3,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithApp } from "../../test/render";
 import type { SharedText } from "./collab";
-import { type Together, TogetherBar } from "./Together";
+import { QuestionBar, type Together, TogetherBar, UnsavedBar } from "./Together";
 
 function together(over: Partial<Together> = {}): Together {
   return {
@@ -20,6 +20,7 @@ function together(over: Partial<Together> = {}): Together {
     failed: null,
     apart: null,
     ask: null,
+    join: null,
     answer: vi.fn(),
     save: vi.fn(),
     leave: vi.fn(),
@@ -60,14 +61,35 @@ describe("TogetherBar", () => {
     expect(ask).toHaveBeenCalled();
   });
 
-  it("a question: «Анна: вместе?» with «Вместе» and «Нет»", async () => {
+  it("a question of two: «Анна, Борис: вместе?» with «Вместе» and «Нет», in the foot of the editor alone", async () => {
     const answer = vi.fn();
-    await renderWithApp(
-      <TogetherBar together={together({ question: { conn: "c", name: "Анна" }, answer })} />,
-    );
-    expect(await screen.findByText("Анна: вместе?")).toBeTruthy();
+    const asked = together({ question: "Анна, Борис", answer });
+    const { unmount } = await renderWithApp(<QuestionBar together={asked} />);
+    expect(await screen.findByText("Анна, Борис: вместе?")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Нет" }));
     expect(answer).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: "Вместе" }));
+    expect(answer).toHaveBeenLastCalledWith(true);
+    unmount();
+    await renderWithApp(<TogetherBar together={asked} />);
+    expect(screen.queryByText("Анна, Борис: вместе?")).toBeNull();
+  });
+
+  it("a left text or the end of access comes before a question", async () => {
+    const { unmount } = await renderWithApp(
+      <QuestionBar together={together({ question: "Анна", unsaved: kept })} />,
+    );
+    expect(document.querySelector(".together")).toBeNull();
+    unmount();
+    const shared = room({ state: "closed", ended: "closed" });
+    await renderWithApp(<QuestionBar together={together({ question: "Анна", shared })} />);
+    expect(document.querySelector(".together")).toBeNull();
+  });
+
+  it("nobody edits any more: it says so, without the button", async () => {
+    await renderWithApp(<TogetherBar together={together({ failed: "nobody" })} />);
+    expect(await screen.findByText("Сейчас эту запись больше никто не правит")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("waiting and the refusal", async () => {
@@ -127,6 +149,18 @@ describe("TogetherBar", () => {
     expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
     expect(screen.getByText("Открыто в другой вкладке")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Продолжить" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать" }));
+    expect(writeText).toHaveBeenCalledWith("строка");
+  });
+
+  it("without the right to write: «Удалить» and «Скопировать», no «Продолжить»", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const unsaved = { ...kept, payload: { body: { ru: "строка" } }, slot: "ru" };
+    await renderWithApp(<UnsavedBar together={together({ unsaved, goOn: null })} />);
+    expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Удалить" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Продолжить" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Скопировать" }));
     expect(writeText).toHaveBeenCalledWith("строка");
   });

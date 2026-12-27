@@ -56,28 +56,31 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
 
   await page.getByRole("button", { name: /Править,/ }).click();
   await editor.fill("Заказать зелёный чехол.");
-  const current = await version();
-  const concurrent = await page.request.post("/api/v1/submit", {
-    headers: { Origin: new URL(page.url()).origin },
-    data: {
-      proposals: [
-        {
-          target: "atom",
-          record_id: ref.split(":")[1],
-          base_revision: 3,
-          payload: { ...current.payload, body: { ru: "Заказать жёлтый чехол." } },
-        },
-      ],
-    },
-  });
-  expect(concurrent.status()).toBe(200);
-  const stale = submitted();
+  /** Another save of the record while its editor is open here. */
+  const meanwhile = async (body: string) => {
+    const current = await version();
+    const concurrent = await page.request.post("/api/v1/submit", {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        proposals: [
+          {
+            target: "atom",
+            record_id: ref.split(":")[1],
+            base_revision: current.revision,
+            payload: { ...current.payload, body: { ru: body } },
+          },
+        ],
+      },
+    });
+    expect(concurrent.status()).toBe(200);
+  };
+  await meanwhile("Заказать жёлтый чехол.");
+  // both changed the one line: the comparison opens in the same press, and nothing is written
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
-  expect((await stale).status()).toBe(422);
-  expect(await version()).toMatchObject({ revision: 4, payload: { body: { ru: "Заказать жёлтый чехол." } } });
   const conflict = page.getByRole("region", { name: "Сверьте черновик с записью" });
   await expect(conflict.locator("del").first()).toContainText("жёлтый");
   await expect(conflict.locator("ins").first()).toContainText("зелёный");
+  expect(await version()).toMatchObject({ revision: 4, payload: { body: { ru: "Заказать жёлтый чехол." } } });
   // «Продолжить» merges three texts (the draft started at 3, the saved 4, the draft): both changed the one line, so
   // the merge step asks; it is never the stale draft stamped with revision 4
   await conflict.getByRole("button", { name: "Продолжить", exact: true }).click();
@@ -90,5 +93,16 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   expect(await version()).toMatchObject({
     revision: 5,
     payload: { body: { ru: "Заказать зелёный чехол." } },
+  });
+
+  // the title here, the text by another: no place is disputed, and one press writes both (spec-27 live-5)
+  await page.goto(`./atom/${ref}`);
+  await page.getByRole("button", { name: /Править,/ }).click();
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("Цвет нового чехла");
+  await meanwhile("Заказать белый чехол.");
+  await save();
+  expect(await version()).toMatchObject({
+    revision: 7,
+    payload: { label: { ru: "Цвет нового чехла" }, body: { ru: "Заказать белый чехол." } },
   });
 });

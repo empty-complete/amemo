@@ -26,7 +26,7 @@ import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
 import { useEditingMark } from "../live/stream";
-import { SHOWN, useTogether } from "../live/Together";
+import { SHOWN, UnsavedBar, useTogether } from "../live/Together";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
@@ -103,6 +103,13 @@ const filled = (v: unknown): boolean =>
 
 /** The person's own service: the card addresses (/documents/…) are off on a team server and in a shared service. */
 const ownService = (s: { owner?: boolean; role?: unknown } | undefined) => !!s?.owner && !s.role;
+
+/** The parts a merge takes from the draft alone (amemo/versions/merge.py, the rule own): a change another person made
+ * there is not joined by itself. */
+const unjoined = (payload: object): string => {
+  const p = payload as Record<string, unknown> & { scope?: { visibility?: unknown } };
+  return JSON.stringify([p.key, p.provenance, p.confidence, p.scope?.visibility]);
+};
 
 /** A record of kind document opens as the card screen alone only when that screen shows all of it: a text, a quote, a
  * tag or another part a person wrote keeps the note, and the card is drawn inside it (lit-18, «Не сломать»). */
@@ -420,7 +427,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setFrom(editing ? fromOf(saved, view.payload) : null);
     setMergeNow(false);
   }, [editing]);
-  // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
+  // «Вместе»: in the open editor of a person, on a server that offers it; the first text goes out on «Вместе». In
+  // reading: a shared text left on this computer, and «Вместе» as the pencil and the question in one press
   const bodySlot = from?.slot ?? slotOf(view.payload.body as never, lang) ?? langOf(lang);
   const together = useTogether({
     crystal: liveCrystal,
@@ -452,6 +460,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       else saveDraft(editKey, next);
     },
     service: !serverPage,
+    reading:
+      !editing && session.data?.agent.startsWith("person:")
+        ? (view.payload as Record<string, unknown>)
+        : undefined,
+    onOpen: person && !blocked ? () => setEditing(true) : undefined,
   });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
@@ -460,6 +473,34 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues.stale)
       ? draft
       : null;
+  // «Записать» over a revision another wrote meanwhile (spec «Правка по-старому рядом»): three texts are joined, and
+  // without a disputed place the result goes out in the same press, over exactly the revision it was joined with. A
+  // disputed place opens the comparison. Any doubt (no answer, the record moved again): the text goes as it is, and
+  // the check of its revision decides, so nothing another person wrote is ever replaced
+  const catchUp = async (payload: Record<string, unknown>, typed: Draft) => {
+    if (!from?.id || typed.revision !== from.n) return {};
+    try {
+      const record = { ...q.record(view.ref), staleTime: 0, retry: false, networkMode: "always" as const };
+      const now = await qc.fetchQuery(record);
+      if (now.revision === from.n) return {};
+      const joined = data(
+        await api.POST("/records/{ref}/versions/draft/preview", {
+          params: { path: { ref: view.ref } },
+          body: { base_revision: from.id, payload },
+        }),
+      );
+      if (joined.heads.other !== now.revision_id) return {};
+      if (!joined.places.length)
+        return unjoined(now.payload) === unjoined(from.payload)
+          ? { payload: joined.result.payload, base_revision: now.revision }
+          : {};
+    } catch {
+      return {};
+    }
+    setRejected({ draft: typed, issues: { fields: {}, sources: {}, other: [] } });
+    setMergeNow(true);
+    return null;
+  };
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
@@ -739,10 +780,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           onVersions={openVersions}
           live={
             <>
+              {/* first in the strip: what is not written yet. The open editor has the same line above its text */}
+              {SHOWN && !editing && <UnsavedBar together={together} />}
               <LiveStrip
                 crystal={liveCrystal}
                 record={view.ref}
                 editing={editing}
+                onTogether={(SHOWN && tpl?.body !== "none" && together.join) || undefined}
                 onOwn={
                   person && canOwn && !serverPage
                     ? () => (needsExposure(view.versions?.exposes) ? setAskOwn("own") : void ownVersion())
@@ -833,6 +877,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 base={(from?.payload ?? view.payload) as never}
                 draftKey={editKey}
                 together={SHOWN && liveCrystal ? together : undefined}
+                catchUp={catchUp}
                 issues={rejected?.issues}
                 onQueued={() => {
                   setRejected(null);

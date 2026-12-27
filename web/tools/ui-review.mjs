@@ -868,7 +868,8 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
   await page.locator("h1").first().waitFor();
   await page.keyboard.press("ControlOrMeta+e");
   const strip = page.locator(".recsync.together").first();
-  const yes = strip.getByRole("button", { name: t("live.together") });
+  // the question stands in the foot of the editor, the line of the room above its text
+  const yes = page.locator(".editor__foot").getByRole("button", { name: t("live.together") });
   await yes.click();
   // a stream asked for just before the answer brings the question once more: it is answered too, and only then the
   // name on the strip is the one of the room and not of the question
@@ -3700,7 +3701,8 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
   },
-  // 112. who edits (net-7): «Анна правит» on a cloud record, from the stream of the tab; the pencil and «Своя версия»
+  // 112. who edits (net-7): «Анна правит» on a cloud record, from the stream of the tab; the pencil, «Вместе» and
+  // «Своя версия»
   async "112-live-strip"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
@@ -3729,6 +3731,7 @@ const scenes = {
               crystal,
               live: true,
               open: true,
+              features: ["together"],
               you: { uid: "u-me", name: "Я" },
               editing: [{ record, people }],
             },
