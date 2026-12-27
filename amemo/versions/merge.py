@@ -14,8 +14,10 @@ rule fails tests/test_versions_merge.py as it fails tests/test_merges.py):
   wrote stay once, and only what really differs is a place. Both sides added different units at one point: both
   stay, the cloud ones first, with no question (the point is listed in both_added for the preview); when the text
   is in paragraphs, a blank line keeps the two additions apart;
-- set: tags, aliases, codes, about, derived_from, sources, attachments, qualifiers: (base less what either side
-  removed) plus what either side added; never a question;
+- set: tags, aliases, codes, about, derived_from, sources, attachments: (base less what either side removed) plus
+  what either side added; never a question;
+- properties: qualifiers: one place per property that has one value on every side; a property with several values is a
+  set, as above;
 - content: values by property with their qualifiers (merges' value key), formula and table: one place each;
 - map: external_ids, one place per key;
 - bib: the card of a document, one place per field: the value in bib, its Latin form in bib_en and its origin in
@@ -63,7 +65,8 @@ from . import content
 
 _FROM_MERGES = {"skip": "drop", "survivor": "own", "same": "single", "label": "lang", "union": "set", "text": "text",
                 "content": "content", "map": "map", "single": "single", "bib": "bib"}
-_DIFFERENT_HERE = {"confidence": "own", "scope": "scope", "summary_plain": "lang", "retrieval_context": "lang"}
+_DIFFERENT_HERE = {"confidence": "own", "scope": "scope", "summary_plain": "lang", "retrieval_context": "lang",
+                   "qualifiers": "properties"}
 RULES: dict[str, str] = {f: _DIFFERENT_HERE.get(f, _FROM_MERGES[r]) for f, r in merges.FIELD_RULES.items()}
 SCOPE_RULES = {"project": "single", "discipline": "single", "visibility": "own"}
 CONTENT_RULES = {"values": "values", "formula": "single", "table": "single"}
@@ -627,9 +630,8 @@ def _vkey(v: Any) -> str:
     return _key([v.get("property"), v.get("qualifiers") or []])
 
 
-def _qualifier_name(q: Any) -> str:
-    if not isinstance(q, dict):
-        return _key(q)
+def qualifier_text(q: Mapping[str, Any]) -> str:
+    """The value of a qualifier as text: its amount, text, bounds or state, with the unit."""
     if q.get("amount") is not None:
         value = f"{q['amount']}"
     elif q.get("value_text") is not None:
@@ -638,7 +640,32 @@ def _qualifier_name(q: Any) -> str:
         value = f"{q.get('lower_bound', '')}..{q.get('upper_bound', '')}"
     else:
         value = f"{q.get('value_state') or ''}"
-    return f"{q.get('property')}={value}{q.get('unit') or ''}"
+    return f"{value}{q.get('unit') or ''}"
+
+
+def _qualifier_name(q: Any) -> str:
+    return f"{q.get('property')}={qualifier_text(q)}" if isinstance(q, dict) else _key(q)
+
+
+def _properties(run: _Run, base: Any, own: Any, cloud: Any) -> list:
+    """The qualifiers of a record. A form keeps one value per property: two sides that changed it are a place, else
+    both values would stand and the next edit would drop one of them. Several values of a property are a set."""
+    def groups(items):
+        out: dict[str, list] = {}
+        for q in items or []:
+            out.setdefault(str(q.get("property")) if isinstance(q, dict) else _key(q), []).append(q)
+        return out
+    b, o, c = groups(base if run.based else None), groups(own), groups(cloud)
+    out: list = []
+    for k in list(o) + [k for k in c if k not in o]:
+        sides = [g.get(k) or [] for g in (b, o, c)]
+        if max(map(len, sides)) > 1 or not (run.based or all(sides[1:])):
+            out.extend(_merge_set(*sides, run.based))
+            continue
+        value = run.place(f"qualifiers.{k}", *(s[0] if s else None for s in sides))
+        if value is not None:
+            out.append(value)
+    return out
 
 
 def _value_name(v: Any) -> str:
@@ -770,6 +797,8 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
             value = o
         elif rule == "set":
             value = _merge_set(b, o, c, based)
+        elif rule == "properties":
+            value = _properties(run, b, o, c)
         elif rule == "lang":
             value = _per_lang(run, name, b, o, c, lambda r, p, x, y, z: r.place(p, x, y, z, fits="string"))
         elif rule == "text":

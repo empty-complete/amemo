@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from .. import merges, records
+from .. import canon, merges, records
 from ..check import Proposal
 from ..check import level1
 from ..check.report import Report
@@ -393,9 +393,15 @@ def _place_json(p: merge3_.Place) -> dict:
         lang = slot
     elif slot and rule in ("map", "scope"):
         name = slot
+    elif rest and rule == "properties":
+        slot, part, name = rest, None, rest
     strings = all(isinstance(v, str) or v is None for v in (p.base, p.own, p.cloud))
     own_text = strings and (rule in ("lang", "text") or (field_ in OWN_TEXT_FIELDS and slot is None))
     as_text = (lambda v: v if isinstance(v, str) or v is None else json.dumps(v, ensure_ascii=False))
+    if rule == "properties" and rest:                   # the value alone, unless the two differ in something else
+        words = [merge3_.qualifier_text(v) if isinstance(v, dict) else "" for v in (p.own, p.cloud)]
+        if words[0] != words[1]:
+            as_text = (lambda v: merge3_.qualifier_text(v) if isinstance(v, dict) else v)
     return {"id": p.path, "field": field_ or p.path, "slot": slot or None, "name": name, "lang": lang, "part": part,
             "base": as_text(p.base), "mine": as_text(p.own), "other": as_text(p.cloud), "both_allowed": p.text,
             "own_text": own_text}
@@ -452,6 +458,8 @@ def draft_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
         payload = api._scrub(payload, "payload", [], strip=True)
     except api.BadRequest as e:
         raise VersionError(str(e), code="bad_request", status=400) from None
+    # as a save writes it: an empty list the editor sends is no change of the field that has none
+    payload = canon._clean(payload)
     base_ref = body.get("base_revision")
     if isinstance(base_ref, bool) or not isinstance(base_ref, (int, str)):
         raise VersionError("base_revision: the revision number or id the draft started from", code="bad_request",

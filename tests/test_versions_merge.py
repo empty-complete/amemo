@@ -25,7 +25,7 @@ def test_every_schema_field_has_a_rule():
     assert set(merge.SCOPE_RULES) == set(model_v1.Scope.model_fields)
     assert set(merge.CONTENT_RULES) == set(model_v1.Content.model_fields)
     assert set(merge.RULES.values()) <= {"drop", "own", "single", "lang", "text", "set", "content", "map", "scope",
-                                         "bib"}
+                                         "bib", "properties"}
     assert {merge.RULES[f] for f in ("bib", "bib_en", "bib_by")} == {"bib"}
     for field in ("key", "provenance", "confidence"):
         assert merge.RULES[field] == "own"
@@ -150,6 +150,46 @@ def test_values_are_places_by_property_and_qualifiers():
     assert out.done and [v["amount"] for v in out.body["content"]["values"]] == [2, 5]
     clash = merge.merge3(base, own, body(content={"values": [{"property": "load", "amount": 3, "qualifiers": at20}]}))
     assert where(clash) == ["content.values[load@temperature=20Cel]"]
+
+
+def test_a_property_both_changed_is_asked():
+    # read-20 live-1: the form of an own kind keeps its fields as qualifiers; both values were written, and the next
+    # edit dropped the other person's
+    def at(*values):
+        return body(qualifiers=[{"property": p, "value_text": v} for p, v in values])
+    base = at(("status", "новая"), ("room", "12"))
+    out = merge.merge3(base, at(("status", "в работе"), ("room", "12")), at(("status", "готово"), ("room", "14")))
+    assert where(out) == ["qualifiers.status"]
+    taken = merge.merge3(base, at(("status", "в работе"), ("room", "12")), at(("status", "готово"), ("room", "14")),
+                         choices={out.places[0].path: "cloud"})
+    assert taken.done and taken.body == at(("status", "готово"), ("room", "14"))
+    # one side only: its change, its removal and its addition are taken
+    assert merge.merge3(base, at(("room", "12"), ("mark", "М1")), base).body == at(("room", "12"), ("mark", "М1"))
+    assert merge.merge3(base, base, at(("room", "12"), ("mark", "М1"))).body == at(("room", "12"), ("mark", "М1"))
+    # removed on one side and changed on the other: a question too
+    gone = merge.merge3(base, at(("room", "12")), at(("status", "готово"), ("room", "12")))
+    assert where(gone) == ["qualifiers.status"]
+    assert merge.merge3(base, at(("room", "12")), at(("status", "готово"), ("room", "12")),
+                        choices={gone.places[0].path: "own"}).body == at(("room", "12"))
+
+
+def test_a_property_with_several_values_stays_a_set():
+    def zones(*values):
+        return body(qualifiers=[{"property": "zone", "value_text": v} for v in values])
+    out = merge.merge3(zones("а", "б"), zones("а", "б", "в"), zones("б", "г"))
+    assert out.done and out.body == zones("б", "в", "г")
+    # without a common past a value only one side has is taken, two different ones are asked
+    assert merge.merge3(None, body(), zones("а")).body == zones("а")
+    assert where(merge.merge3(None, zones("а"), zones("б"))) == ["qualifiers.zone"]
+
+
+def test_a_place_of_a_property_shows_its_values():
+    from amemo.versions import actions
+    sides = [body(qualifiers=[{"property": "status", "value_text": v}]) for v in ("новая", "в работе", "готово")]
+    shown = actions._place_json(merge.merge3(*sides).places[0])
+    assert (shown["field"], shown["name"], shown["mine"], shown["other"]) == ("qualifiers", "status", "в работе",
+                                                                            "готово")
+    assert shown["own_text"] is False
 
 
 def test_a_bad_choice_is_refused_and_an_unused_one_is_reported():

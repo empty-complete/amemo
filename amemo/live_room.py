@@ -55,7 +55,7 @@ from .versions import merge as merge_
 TEXT = "body"                                   # the root Text of the document
 BASE, UNKNOWN = 0, 255                          # marks of whose letters: the base revision, an unknown earlier typing
 NOT_SET = frozenset({"kind", "scope", "ref", "key", "provenance", "confidence"})
-_SHAPES = {"set": list, "lang": dict, "text": dict, "content": dict, "map": dict}   # JSON type a merge rule needs
+_SHAPES = {"set": list, "properties": list, "lang": dict, "text": dict, "content": dict, "map": dict}   # JSON type a merge rule needs
 COLORS = 8
 CLIENTS = 1 << 53                               # a Yjs client id is below this: the most a browser counts exactly
 

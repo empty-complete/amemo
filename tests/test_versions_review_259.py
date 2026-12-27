@@ -172,6 +172,17 @@ def test_a_place_names_its_field_language_and_whether_own_text_can_be_written(ap
     assert place["own_text"] is True and place["part"] is None
 
 
+def test_an_empty_list_the_editor_sends_is_no_change(app, kb):
+    # read-20 live-2: the editor sends an entry with an empty key (selectors: []), the stored one has no such key; the
+    # untouched source of a record stood twice in the joined text. The draft is read as a save writes it
+    lab, mine, cloud = apart(kb)
+    revision, _, payload = head(kb, mine)[:3]
+    room = {"property": "room", "value_text": "12"}
+    asked = post(app, f"/records/{ref(mine)}/versions/draft/preview", {
+        "base_revision": str(revision), "payload": {**payload, "aliases": [], "qualifiers": [{**room, "label": {}}]}})
+    assert asked["places"] == [] and asked["result"]["payload"]["qualifiers"] == [room]
+
+
 def test_a_place_in_a_text_counts_its_unit_from_one_and_a_value_is_named_whole(kb):
     from amemo.versions import actions, merge
     text = merge.Place("body.ru@0-1~abc", "a", "b", "c", text=True)
