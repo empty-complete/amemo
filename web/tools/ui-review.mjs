@@ -3402,7 +3402,8 @@ const scenes = {
     // where the note goes is chosen in the pill of the field alone: the list has not changed it
     await page.locator("textarea[data-home-input]").fill(lines[0]);
     const target = page.locator(".thought-composer .field-row .crystal-target");
-    if ((await target.textContent())?.includes("Obsidian"))
+    // the value alone: the hidden select beside it names every crystal
+    if ((await target.locator(".crysel__value").textContent())?.includes("Obsidian"))
       throw new Error("кристалл, выбранный в списке, стал местом новой записи");
     await target.getByRole("button").click();
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
@@ -3793,7 +3794,8 @@ const scenes = {
     await dialog.getByText(t("team.everywhere")).waitFor();
     await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
-    await dialog.locator(".teamdlg__progress").waitFor();
+    // the window has another title from here on: «Кристалл «…» подключён»
+    await page.getByRole("dialog").locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page
       .getByRole("dialog")
@@ -6044,7 +6046,11 @@ const scenes = {
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты.");
-    await page.getByRole("button", { name: t("teamwork.deviation.save") }).click();
+    // the bar on top has a button of the same name: a new thought
+    await page
+      .locator(".tw-form")
+      .getByRole("button", { name: t("teamwork.deviation.save") })
+      .click();
     await page.getByText(t("teamwork.deviation.missing.decided")).waitFor();
     await shot(page, "64-deviation-error");
   },
