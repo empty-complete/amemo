@@ -58,9 +58,7 @@ export function ChoiceBar({
           </Button>
         ))}
       </div>
-      {rest.length > 0 && (
-        <More deeds={rest} />
-      )}
+      {rest.length > 0 && <More deeds={rest} />}
       <IconButton icon="cross" label={t("select.clear")} onPress={onClear} />
     </div>
   );
