@@ -225,7 +225,7 @@ test("в списке настроек каждый блок говорит, к�
   expect(screen.getByText("Сравнение · 22 дек., 09:12")).toBeInTheDocument();
 });
 
-test("ждёт, потому что нет входа: фраза про вход и кнопка «Войти», а не время попытки", async () => {
+test("ждёт, потому что нет входа: «Войти» и «Продолжить» после входа, а не время попытки", async () => {
   await renderWithApp(
     <ResourceDecision
       job={job(
@@ -236,7 +236,12 @@ test("ждёт, потому что нет входа: фраза про вхо�
     />,
   );
   expect(await screen.findByText("Нужен вход в Claude Code или Codex")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Войти" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Войти",
+    "Продолжить",
+    expect.stringMatching(PAY),
+    "Остановить",
+  ]);
   expect(document.body.textContent).not.toMatch(/Продолжится/);
 });
 

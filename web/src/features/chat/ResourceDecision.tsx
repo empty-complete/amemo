@@ -51,7 +51,7 @@ export function asks(job: Job) {
 /** One sentence per job — what it waits for — and the answers: the free one first, then going on for money with its
  *  price in the button, then the stop. `title` names the job when several are listed together. `after` says where
  *  the focus goes when an answer from the keyboard takes the block away (the report's line, the next job in
- *  Settings). `resume`: with no key to pay the wait can be tried again at once (a check of the base). */
+ *  Settings). `resume`: the wait can be tried again at once, for free (a check of the base waits for days). */
 export function ResourceDecision({
   job,
   refresh,
@@ -201,7 +201,7 @@ export function ResourceDecision({
           <Button
             size="sm"
             onPress={() => {
-              // the job goes on by itself after the sign-in: it waits meanwhile and asks nothing more
+              // the job waits meanwhile and asks nothing more; once signed in, «Продолжить» tries it at once
               if (free && !decide.isPending) decide.mutate({ action: "wait", version: job.version });
               settingsWindow.open("keeper");
             }}
@@ -219,16 +219,16 @@ export function ResourceDecision({
             {t("dialogue.resource.switch_wait")}
           </Button>
         )}
+        {waiting && (resume || signIn) && (
+          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("resume")}>
+            {t("dialogue.revision_resume")}
+          </Button>
+        )}
         {p && paid && (
           <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("confirm")}>
             {p.cost == null
               ? t("dialogue.resource.pay_unknown")
               : t("dialogue.resource.pay", { cost: usd(p.cost, i18n.language) })}
-          </Button>
-        )}
-        {resume && waiting && !paid && !signIn && (
-          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("resume")}>
-            {t("dialogue.revision_resume")}
           </Button>
         )}
         <Button size="sm" variant="ghost" aria-disabled={busy} onPress={() => send("cancel")}>

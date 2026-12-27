@@ -210,11 +210,11 @@ test("взятое из прошлой проверки тоже прочита�
   expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
 });
 
-test("проверка ждёт: одна фраза и один способ продолжить — ни строки счёта, ни паузы", async () => {
+test("проверка ждёт: одна фраза, бесплатное «Продолжить» есть всегда — ни строки счёта, ни паузы", async () => {
   const waiting = {
     id: "0193b7c2-0000-7000-8000-0000000000d1",
     step: "analyst",
-    switch: "provider_limit" as const,
+    switch: "provider_limit" as "provider_limit" | "provider_refused",
     clients: ["codex-api" as const],
     cost: 28,
     waiting: "subscription" as const,
@@ -223,7 +223,7 @@ test("проверка ждёт: одна фраза и один способ п
   const value = report(true);
   const job = { ...value.job, state: "waiting_budget" as const, proposal: waiting };
   const sent: unknown[] = [];
-  let clients = waiting.clients;
+  let given: Partial<typeof waiting> = {};
   server.use(
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, () =>
@@ -232,7 +232,7 @@ test("проверка ждёт: одна фраза и один способ п
         state: "waiting_budget",
         waiting: "subscription",
         cause: "provider_limit",
-        job: { ...job, proposal: { ...waiting, clients } },
+        job: { ...job, proposal: { ...waiting, ...given } },
       }),
     ),
     http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
@@ -248,16 +248,23 @@ test("проверка ждёт: одна фраза и один способ п
   };
   const first = await renderWithApp(<RevisionReport id={ID} owner="owner-waits" />);
   expect(await screen.findByText("Сейчас продолжится")).toBeInTheDocument();
-  expect(names()).toEqual([expect.stringMatching(/^Продолжить за деньги, до/), "Остановить"]);
+  expect(names()).toEqual(["Продолжить", expect.stringMatching(/^Продолжить за деньги, до/), "Остановить"]);
   expect(screen.queryByText(/Прочитано/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
   first.unmount();
   // без ключа API единственный способ — попробовать снова сейчас
-  clients = [];
-  await renderWithApp(<RevisionReport id={ID} owner="owner-waits-free" />);
+  given = { clients: [] };
+  const second = await renderWithApp(<RevisionReport id={ID} owner="owner-waits-free" />);
   await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
   expect(names()).toEqual(["Продолжить", "Остановить"]);
   await waitFor(() => expect(sent).toEqual(["resume"]));
+  second.unmount();
+  // вход уже сделан, а следующая попытка только через час: её не ждут
+  given = { clients: [], switch: "provider_refused" };
+  await renderWithApp(<RevisionReport id={ID} owner="owner-waits-signin" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
+  expect(names()).toEqual(["Войти", "Продолжить", "Остановить"]);
+  await waitFor(() => expect(sent).toEqual(["resume", "resume"]));
 });
 
 test("отчёт сравнивается с прошлым под «Подробнее»; удаление спрашивает", async () => {
