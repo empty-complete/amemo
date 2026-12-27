@@ -453,9 +453,14 @@ def create(dsn: str, backup_dir: Path, *, keep: int | None = KEEP, now: datetime
     return made
 
 
+def _beside(path: Path) -> Path:
+    return path.with_suffix(".json") if path.suffix == ".dump" else path
+
+
 def check(manifest: Path) -> dict:
-    """Манифест дампа читается, его файл лежит рядом (не через ссылку), размер и SHA-256 сходятся."""
-    manifest = Path(manifest)
+    """Манифест дампа читается, его файл лежит рядом (не через ссылку), размер и SHA-256 сходятся. Назван сам .dump —
+    берётся манифест рядом."""
+    manifest = _beside(Path(manifest))
     data = _read_json(manifest)
     if data.get("format") != FORMAT or data.get("kind") != "amemo.pg_dump":
         raise BackupError(f"{manifest}: unknown manifest format ({data.get('kind')!r}, {data.get('format')!r})")
@@ -1180,7 +1185,7 @@ def verify(source: Path, dsn: str, *, provider=None, scratch: Path | None = None
             if source.is_dir():
                 manifest = _inside(source, _read_json(source / "manifest.json")["dump"]["manifest"], str(source))
             else:
-                manifest = source
+                manifest = _beside(source)
             probe = _read_json(manifest).get("probe")
             found = None
             if probe:

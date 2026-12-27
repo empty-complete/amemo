@@ -55,7 +55,8 @@ def run_create(ctx, args) -> int:
         made = backup.create(ctx.dsn(), target, keep=None)     # модель копию добавляет, но старые не удаляет
     ctx.emit(made, lambda m: f"Backup created: {m.get('path') or m.get('dump') or target}"
              + _files_line(m.get("objects"))
-             + ("\nRestore it with: amemo backup restore " + m["path"] if m.get("path") else ""))
+             + (f"\nRestore it with: amemo backup restore {back}" if (back := m.get("path") or m.get("manifest"))
+                else ""))
     ctx.note(backup.KEYS_NOTE)             # <state>/keys is never copied
     return 0
 

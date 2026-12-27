@@ -915,6 +915,7 @@ def test_backup_create_list_verify_restore(run, pgdb, tmp_path, monkeypatch):
     assert backup.KEYS_NOTE in err and not list(folder.rglob("person.json"))   # <state>/keys в копию не идёт
     printed = Path(out.split("Backup created: ", 1)[1].splitlines()[0])   # сама копия, не папка
     assert printed.parent == folder and printed.suffix == ".dump" and printed.is_file()
+    assert f"amemo backup restore {printed.with_suffix('.json')}" in out
     for copied in folder.rglob("*"):
         if copied.is_file():
             body = copied.read_bytes()
@@ -929,7 +930,7 @@ def test_backup_create_list_verify_restore(run, pgdb, tmp_path, monkeypatch):
     code, out, err = run("backup", "verify", made["manifest"], extra={"AMEMO_DSN": source})
     assert code == 0, err
     assert "Backup verified" in out and "no search probe" in out
-    code, out, err = run("backup", "restore", made["manifest"], extra={"AMEMO_DSN": pgdb()})
+    code, out, err = run("backup", "restore", made["dump"], extra={"AMEMO_DSN": pgdb()})   # the .dump finds its .json
     assert code == 0 and f"Restored database {made['base_id']}" in out, err
     code, out, err = run("backup", "restore", made["manifest"], "--json", extra={"AMEMO_DSN": target})
     assert code == 0, err
