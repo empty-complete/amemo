@@ -4520,6 +4520,30 @@ paths:
         "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/conversations/{slot}/stop:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+    post:
+      operationId: stopAgent
+      summary: Stop the question in work; only the signed-in vault owner.
+      description: >-
+        Ends the run of the model at once. The question stays in its chat (ChatHistory.unanswered, state stopped) and
+        the POST that asked it gets 409 stopped. stopped false — there is nothing to stop, the question has its answer
+        or is not in work.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_key]
+              properties:
+                client_key: { type: string, format: uuid, description: "The question, as it was sent (ChatQuestion.id)" }
+      responses:
+        "200": { description: Stopped, content: { application/json: { schema: { type: object, required: [stopped], properties: { stopped: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/threads/{slot}:
     parameters:
       - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
@@ -12107,7 +12131,7 @@ components:
         question: { type: string }
         task: { type: string, enum: [ask, statistics, organize, duplicates] }
         created_at: { type: string, format: date-time }
-        state: { type: string, enum: [working, interrupted, failed], description: "working — being answered; interrupted — the service stopped before the answer; failed — see reason" }
+        state: { type: string, enum: [working, stopped, interrupted, failed], description: "working — being answered; stopped — by the person; interrupted — the service stopped before the answer; failed — see reason" }
         stage: { type: [string, "null"], enum: [working, searching, organizing, statistics, answering, null], description: "What Catalyst is doing with it; null when it is not in work" }
         reason: { type: [string, "null"], description: "Code of the failure (failed only)" }
     ChatThread:

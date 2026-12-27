@@ -4260,6 +4260,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/conversations/{slot}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the question in work; only the signed-in vault owner.
+         * @description Ends the run of the model at once. The question stays in its chat (ChatHistory.unanswered, state stopped) and the POST that asked it gets 409 stopped. stopped false — there is nothing to stop, the question has its answer or is not in work.
+         */
+        post: operations["stopAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/threads/{slot}": {
         parameters: {
             query?: never;
@@ -11952,10 +11974,10 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /**
-             * @description working — being answered; interrupted — the service stopped before the answer; failed — see reason
+             * @description working — being answered; stopped — by the person; interrupted — the service stopped before the answer; failed — see reason
              * @enum {string}
              */
-            state: "working" | "interrupted" | "failed";
+            state: "working" | "stopped" | "interrupted" | "failed";
             /**
              * @description What Catalyst is doing with it; null when it is not in work
              * @enum {string|null}
@@ -21689,6 +21711,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description The question, as it was sent (ChatQuestion.id)
+                     */
+                    client_key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        stopped: boolean;
+                    };
                 };
             };
             default: components["responses"]["Problem"];

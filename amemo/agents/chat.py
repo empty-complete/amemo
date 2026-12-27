@@ -1,6 +1,7 @@
 """Private keeper conversations and owner-confirmed grouping of cited notes."""
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -12,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 
 from psycopg.types.json import Jsonb
 
@@ -25,6 +26,7 @@ from . import accounts, grouping, memory, providers
 SLOTS = ("linker", "reviewer")
 ANSWER_LIMIT = 16_000
 TIMEOUT = 90
+STOP_WAIT = 2                   # seconds «Стоп» waits for the killed run to end; it takes a part of one
 # Границы чатов: у человека (login) и места (slot) не больше THREAD_LIMIT чатов — при новом сверх него удаляется
 # самый давний по последнему сообщению; в чате не больше TURN_LIMIT обменов (дальше — новый чат); чат без новых
 # сообщений KEEP_DAYS дней удаляется. Вопрос до 4000 знаков и ответ до ANSWER_LIMIT: чат не больше ~2 МБ.
@@ -176,6 +178,13 @@ class Asking:
     profile: str
     created_at: str
     stage: str = "working"
+    cancel: Event = field(default_factory=Event)        # «Стоп»: the client that writes the answer is killed
+    ended: Event = field(default_factory=Event)
+    saving: bool = False                                # the answer is there: a stop comes too late
+
+    def go_on(self):
+        if self.cancel.is_set():
+            raise ChatError(409, "stopped", "the person stopped this answer")
 
 
 class Activity:
@@ -212,15 +221,32 @@ class Activity:
             self.failed.pop((login, slot, asking.id), None)
 
     def stage(self, asking, name):
+        asking.go_on()
         with self.lock:
             asking.stage = name
 
+    def save(self, asking):
+        with self.lock:
+            asking.go_on()
+            asking.saving = True
+
+    def stop(self, login, slot, question):
+        """Ends the run of this question. The question in work, or None: there is no such one, or its answer is being
+        written already."""
+        with self.lock:
+            asking = self.asked.get((login, slot))
+            if asking is None or asking.id != question or asking.saving:
+                return None
+            asking.cancel.set()
+            return asking
+
     def end(self, login, slot, asking, reason=None):
-        """reason — why the question stays without an answer; None — it has one."""
+        """reason — why the question stays without an answer; None — it has one. One that was stopped is no failure."""
         with self.lock:
             if self.asked.get((login, slot)) is asking:
                 del self.asked[(login, slot)]
-            if reason is None:
+            asking.ended.set()
+            if reason in (None, "stopped"):
                 self.errors.pop((login, slot, asking.profile), None)
                 return
             for kept, key, value in ((self.errors, (login, slot, asking.profile), {"state": "error", "reason": reason}),
@@ -523,17 +549,30 @@ def _unanswered(conn, login, slot, thread, activity):
     """The questions of this chat that have no answer, and why. They hold the person's own words and nothing of the
     crystals, so a changed access does not hide them."""
     before = activity.now(login, slot)
-    rows = conn.execute("SELECT client_key, thread, question, task, profile, created_at FROM agent_chat_turn "
-                        f"WHERE thread=%s AND {UNANSWERED} ORDER BY id", (thread,)).fetchall()
+    rows = conn.execute("SELECT client_key, thread, question, task, profile, created_at, answered_at FROM "
+                        f"agent_chat_turn WHERE thread=%s AND {UNANSWERED} ORDER BY id", (thread,)).fetchall()
     after = activity.now(login, slot)
     out = []
-    for key, thread, question, task, profile, created in rows:
+    for key, thread, question, task, profile, created, stopped in rows:
         kept = Asking(str(key), str(thread), question, task, profile, created.isoformat())
         reason = activity.reason(login, slot, kept.id)
         working = next((a for a in (after, None if reason else before) if a and a.id == kept.id), None)
-        out.append(_question(kept, "working", stage=working.stage) if working
-                   else _question(kept, "failed", reason=reason) if reason else _question(kept, "interrupted"))
+        if stopped:
+            out.append(_question(kept, "stopped"))
+        elif working:
+            out.append(_question(kept, "working", stage=working.stage))
+        else:
+            out.append(_question(kept, "failed", reason=reason) if reason else _question(kept, "interrupted"))
     return out
+
+
+def stop(activity, login, slot, key):
+    """«Стоп» under a question in work: {"stopped": …} once its run has ended, the client killed. False — there is
+    nothing to stop: it has its answer, or is not in work."""
+    asking = activity.stop(login, slot, str(_uuid(key, "client_key")))
+    if asking is not None:
+        asking.ended.wait(STOP_WAIT)
+    return {"stopped": asking is not None}
 
 
 def _exchange_available(conn, row, partition):
@@ -619,7 +658,7 @@ def codex_command(cwd, model, answer, effort=None, *, base=None):
 _codex_command = codex_command
 
 
-def completion(client, model, prompt, env, effort=None, *, timeout=TIMEOUT):
+def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=TIMEOUT):
     with tempfile.TemporaryDirectory(prefix="amemo-chat-") as tmp:
         cwd = Path(tmp)
         out = cwd / "answer.txt"
@@ -638,11 +677,12 @@ def completion(client, model, prompt, env, effort=None, *, timeout=TIMEOUT):
             cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd),
                                              effort=effort)
         started = spending.now()
-        result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, input_text=prompt)
+        result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, cancel=cancel, input_text=prompt)
         spending.note(client, model, started, result, effort=effort, key=spending.key_of(client, child_env))
-        if result.state != "done":
+        if result.state != "done" and result.reason != "cancelled":
             log.warning("the %s reply failed: reason %s, exit code %s; client said: %s", client, result.reason,
                         result.exit_code, result.tail or "nothing")
+        if result.state != "done":
             raise ChatError(503, result.reason or "client_error", "the agent could not complete its reply")
         try:
             if client in ("codex", "codex-api"):
@@ -1101,7 +1141,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
     return reply, sources, None, None
 
 
-def respond(conn, *, login, owner, slot, profile, key, question, env=None, search_provider=None, complete=completion,
+def respond(conn, *, login, owner, slot, profile, key, question, env=None, search_provider=None, complete=None,
             task="ask", activity=None, store=None, docs=None, thread=None):
     """Один обмен в чате thread; без thread — первый обмен нового чата (заголовок — этот вопрос). Модель видит
     только этот чат. Вопрос остаётся в чате с начала работы, что бы ни случилось с ответом. Повтор того же client_key
@@ -1154,9 +1194,17 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 asking = Asking(str(key), str(thread), question, task, profile, created.isoformat())
                 # before the row can be read: a reader never takes a question in work for an interrupted one
                 activity.begin(login, slot, asking)
-            turn = _work(conn, row, owner=owner, slot=slot, profile=profile, agent=agent, env=env, question=question,
-                         task=task, thread=thread, config=config, asks=asks, search_provider=search_provider,
-                         complete=complete, store=store, docs=docs, stage=lambda name: activity.stage(asking, name))
+            try:
+                turn = _work(conn, row, asking, activity, owner=owner, slot=slot, agent=agent, env=env, config=config,
+                             asks=asks, search_provider=search_provider, store=store, docs=docs,
+                             complete=complete or functools.partial(completion, cancel=asking.cancel))
+            except Exception as exc:
+                if not asking.cancel.is_set():
+                    raise
+                # whatever the killed run looked like, the person stopped it; the time says so after a restart too
+                conn.execute(f"UPDATE agent_chat_turn SET answered_at=clock_timestamp() WHERE id=%s AND {UNANSWERED}",
+                             (row,))
+                raise ChatError(409, "stopped", "the person stopped this answer") from exc
     except BaseException as exc:
         if asking is not None:
             activity.end(login, slot, asking, getattr(exc, "code", None) or "client_error")
@@ -1188,10 +1236,11 @@ def _keep(conn, login, slot, profile, key, question, task, thread):
     return row, thread, created
 
 
-def _work(conn, row, *, owner, slot, profile, agent, env, question, task, thread, config, asks, search_provider,
-          complete, store, docs, stage):
+def _work(conn, row, asking, activity, *, owner, slot, agent, env, config, asks, search_provider, store, docs,
+          complete):
     """The answer to the question kept in this row: the model works outside of a transaction, then everything it gave is
     written at once."""
+    question, thread = asking.question, asking.thread
     history_rows = _thread_turns(conn, thread, 6, owner, slot, for_prompt=True)
     turns = [_turn_now(conn, r, owner) for r in history_rows]
     pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
@@ -1212,19 +1261,22 @@ def _work(conn, row, *, owner, slot, profile, agent, env, question, task, thread
               and memory_policy.consent(conn, owner)["profile"])
 
     def check_profile():
+        asking.go_on()
         catalyst_scope.recheck(conn)
-        _profile(conn, slot, profile, env)
+        _profile(conn, slot, asking.profile, env)
         if basis:
             _, valid = memory_policy.eligible(conn, owner, slot, needed=basis)
             if not basis.issubset(valid):
                 raise ChatError(409, "context_changed", "the conversation context changed")
 
     tail = Tail()
-    answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider, complete,
-                                                 stage, check_profile, tail, config, writes=writes, asks=asks)
+    answer, sources, statistics, group = _answer(
+        conn, agent, env, payload, asking.task, owner, search_provider, complete,
+        lambda name: activity.stage(asking, name), check_profile, tail, config, writes=writes, asks=asks)
     answer = private.strip(answer).strip()
     if not answer or _broken(answer):
         raise ChatError(503, "client_error", "the agent did not return a visible answer")
+    activity.save(asking)
     with conn.transaction():
         if tail.remember is not None:
             sources = _remember(conn, tail.remember, store, docs, owner, slot, basis)

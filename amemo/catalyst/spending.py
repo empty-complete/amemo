@@ -1,8 +1,8 @@
 """The journal of what Catalyst's work costs (0091): one row per start of a model and the readings of the limit.
 
 A start is noted in memory where the client is run (note) and written when the whole operation is over (journal),
-after its transaction: a chat exchange that failed is rolled back, its tokens are spent all the same. A journal that
-cannot be written is logged and forgotten: it never breaks the work it counts.
+after its transaction: a question whose answer failed or was stopped has its tokens spent all the same. A journal
+that cannot be written is logged and forgotten: it never breaks the work it counts.
 
 Only numbers and names of programs and models: no question, no title, no id of a record; an account only as a hash.
 catalyst_usage stays the ledger of the reservations of jobs and gets nothing from here; what the journal gives back

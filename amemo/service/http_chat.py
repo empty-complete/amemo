@@ -103,6 +103,18 @@ async def conversation(request: Request) -> JSONResponse:
                                                           os.environ, thread=thread, owner=owner, activity=activity))
 
 
+async def stop(request: Request) -> JSONResponse:
+    """POST {client_key} — «Стоп» под вопросом в работе. Без соединения с базой: остановка его не ждёт."""
+    _owner(request)
+    slot, login, activity, body = _slot(request), _login(request), _activity(request), await _body(request)
+    if set(body) != {"client_key"}:
+        raise problems.Problem(400, "bad_request", "expected client_key")
+    try:
+        return JSONResponse(await run_in_threadpool(chat.stop, activity, login, slot, body["client_key"]))
+    except chat.ChatError as e:
+        raise problems.Problem(e.status, e.code, str(e)) from None
+
+
 def _slot(request):
     slot = request.path_params["slot"]
     if slot not in chat.SLOTS:
@@ -263,6 +275,7 @@ ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers/{provider}/accounts/{account}", provider_account, methods=["DELETE"]),
           Route(API + "/chat/providers/{provider}/login", provider_login, methods=["POST"]),
           Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST"]),
+          Route(API + "/chat/conversations/{slot}/stop", stop, methods=["POST"]),
           Route(API + "/chat/threads/{slot}", thread_list, methods=["GET"]),
           Route(API + "/chat/threads/{slot}/{thread_id}", thread_item, methods=["PATCH", "DELETE"]),
           Route(API + "/chat/threads/{slot}/{thread_id}/followups", thread_followups, methods=["POST"]),

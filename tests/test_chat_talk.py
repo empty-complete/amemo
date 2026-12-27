@@ -2,13 +2,16 @@
 from its start, «Стоп», the news for other windows and one order for questions and jobs."""
 import json
 import os
+import threading
 import uuid
+from pathlib import Path
 
 import pytest
 
 from amemo import records
 from amemo.agents import chat, chat_followups
 from amemo.catalyst import memory_policy, recovery, scope
+from amemo.maintenance.executors import Result, Usage
 from amemo.records import Item
 from test_agent_chat import AGENTS, PROFILE, SLOT, V1, client  # noqa: F401 — client: with the local fake client
 from test_catalyst_orchestrator import dialogue_run  # noqa: F401 — dialogue_run: a client with a scripted job
@@ -33,8 +36,8 @@ def talk(conn, replies, question="Вопрос", *, login="ann", profile=PROFILE
                         question=question, env=os.environ, complete=complete, **more)
 
 
-def opened(conn, thread, **more):
-    return chat.history(conn, "ann", "linker", PROFILE, os.environ, thread, owner=OWNER, **more)
+def opened(conn, thread, *, login="ann", **more):
+    return chat.history(conn, login, "linker", PROFILE, os.environ, thread, owner=OWNER, **more)
 
 
 # ---------- themes ----------
@@ -254,3 +257,58 @@ def test_one_question_at_a_time_and_the_refusal_names_the_chat_that_works(connec
         (409, "chat_busy", first["thread"], "Сколько насосов?")] * 3
     shown = connected.get(SLOT, params={"profile": PROFILE, "thread": first["thread"]}).json()
     assert [t["answer"] for t in shown["turns"]] == ["Два.", "Пять."] and shown["unanswered"] == []
+
+
+# ---------- «Стоп» ----------
+
+@pytest.mark.parametrize("run", [1, 2])
+def test_stop_kills_the_run_and_keeps_the_question(connected, pg, monkeypatch, run):  # noqa: F811
+    login, key, activity = _http_login(connected), str(uuid.uuid4()), connected.app.state.keeper_activity
+    pressed, runs = [], []
+
+    def press():
+        pressed.append(connected.post(SLOT + "/stop", json={"client_key": key}).json())
+    button = threading.Thread(target=press)
+
+    def spawn(argv, *, cancel, **_kw):
+        runs.append(argv)
+        if len(runs) < run:                                 # the run that only chooses the kind of the answer
+            Path(argv[argv.index("--output-last-message") + 1]).write_text('{"search":"насос"}', encoding="utf-8")
+            return Result("done", None, usage=Usage(10, 0, 0, 2))
+        button.start()
+        assert cancel.wait(10)
+        return Result("failed", "cancelled", usage=Usage(30, 0, 0, 5))
+    monkeypatch.setattr(chat.executors, "spawn", spawn)
+    with pytest.raises(chat.ChatError) as stopped:
+        chat.respond(pg, login=login, owner=OWNER, slot="linker", profile=PROFILE, key=key, question="Где насосы?",
+                     env=os.environ, activity=activity)
+    button.join()
+    assert (stopped.value.status, stopped.value.code) == (409, "stopped") and pressed == [{"stopped": True}]
+    assert len(runs) == run                                 # nothing is started after a stop
+    # its tokens are in the statistics; the status line shows no failure
+    assert pg.execute("SELECT state, reason, input, output FROM model_run ORDER BY started_at, id").fetchall() == [
+        ("done", None, 10, 2)] * (run - 1) + [("failed", "cancelled", 30, 5)]
+    assert connected.get(AGENTS).json()["activity"] == {"state": "idle", "reason": None}
+    [chat_] = connected.get(THREADS).json()["threads"]
+    for known in (activity, chat.Activity()):               # and after a restart of the service
+        [kept] = opened(pg, chat_["id"], login=login, activity=known)["unanswered"]
+        assert (kept["id"], kept["question"], kept["state"], kept["reason"]) == (key, "Где насосы?", "stopped", None)
+    assert connected.post(SLOT + "/stop", json={"client_key": key}).json() == {"stopped": False}
+    assert connected.post(SLOT + "/stop", json={"client_key": "x"}).status_code == 400
+    assert connected.post(SLOT + "/stop", json={}).status_code == 400
+    assert talk(pg, "В цехе.", "Где насосы?", key=key, login=login)["answer"] == "В цехе."
+    assert opened(pg, chat_["id"], login=login)["unanswered"] == []
+
+
+def test_a_stop_after_the_answer_came_is_too_late():
+    activity, asking = chat.Activity(), chat.Asking("a", "t", "Вопрос", "ask", PROFILE, "")
+    activity.begin("ann", "linker", asking)
+    assert activity.stop("ann", "linker", "b") is None and activity.stop("bob", "linker", "a") is None
+    activity.save(asking)
+    assert activity.stop("ann", "linker", "a") is None and not asking.cancel.is_set()
+    late = chat.Asking("a", "t", "Вопрос", "ask", PROFILE, "")
+    activity.begin("ann", "linker", late)
+    assert activity.stop("ann", "linker", "a") is late
+    for step in (lambda: activity.save(late), lambda: activity.stage(late, "answering"), late.go_on):
+        with pytest.raises(chat.ChatError, match="stopped"):
+            step()
