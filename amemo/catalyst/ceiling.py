@@ -3,9 +3,9 @@
 Two brakes, both only for a sign-in: an own key has no weekly limit, and Claude Code may run on one too.
   week_full   the week is used to FULL percent, by whatever program. This is the provider's own number for the whole
               account, and what is left of it is the person's.
-  week_share  the passes have used week_share percent. That can be said only when the share is estimated (share).
-              «Not more than N points» would stop them for the work of other programs, so until there is an estimate
-              only the runs of the day hold them (resources.background_left).
+  week_share  the passes have used week_share percent. That can be said only when a token has a price (share).
+              «Not more than N points» would stop them for the work of other programs, so until there is a price
+              only the runs of the day hold them (resources.background_left). A run that told no tokens is not counted.
 What the person asked for never waits here and is not counted in week_share.
 """
 from __future__ import annotations

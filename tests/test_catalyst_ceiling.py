@@ -8,7 +8,7 @@ from amemo.catalyst import spending
 from amemo.catalyst.ceiling import held
 from amemo.ids import uuid7
 from amemo.maintenance import runs
-from test_catalyst_usage import MINE, add, read
+from test_catalyst_usage import MINE, SILENT, add, read
 from test_maintenance_runner import SAME_CLI, go, kb  # noqa: F401 — kb is a fixture
 
 OPUS = ("claude-code", "claude-opus-5-5")
@@ -35,7 +35,8 @@ def test_the_part_of_the_passes_is_held_only_where_it_can_be_told(kb):  # noqa: 
         runs.set_week_share(kb, share)
         assert held(kb, *OPUS) is None
     runs.set_week_share(kb, 10)
-    assert held(kb, *OPUS)
+    add(kb, 8.5, ref_kind="pass", ref=uuid7(), state="failed", reason="cancelled", **SILENT)
+    assert held(kb, *OPUS)                      # a stopped run tells no tokens, the others count as before
     kb.execute("DELETE FROM model_run WHERE ref IS NULL")
     assert held(kb, *OPUS) is None              # no price yet: 20 points may as well be the work of other programs
 
