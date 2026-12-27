@@ -175,6 +175,7 @@ export function chatHandlers(sample?: Talk) {
     },
   };
   let usageErased = false;
+  let offByHand = false;
   const notices = catalystNotices();
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
@@ -436,6 +437,8 @@ export function chatHandlers(sample?: Talk) {
       };
       const [client, model] = (body.profile ?? "").split(":");
       const agent = state.agents.find((a) => a.slot === body.slot);
+      // as the service: the first agent turns the work in the background on, unless the person turned it off
+      if (body.slot === "linker" && client && !agent?.connected && !offByHand) state.enabled = true;
       if (agent)
         Object.assign(agent, {
           client,
@@ -446,7 +449,10 @@ export function chatHandlers(sample?: Talk) {
           reason: client ? null : "agent_not_connected",
         });
       if (body.slot === "linker") state.activity = { state: client ? "idle" : "disconnected", reason: null };
-      if (typeof body.process_new === "boolean") state.enabled = body.process_new;
+      if (typeof body.process_new === "boolean") {
+        state.enabled = body.process_new;
+        offByHand = !body.process_new;
+      }
       return HttpResponse.json(agents());
     }),
     http.get(path, ({ request }) => {

@@ -42,3 +42,14 @@ test("the sample talk has themes, one order of time and a question in work that 
   expect((await read())?.unanswered?.at(-1)).toMatchObject({ id, state: "stopped", stage: null });
   expect((await ask()).data?.question).toBe("А ещё?");
 });
+
+test("the first agent turns the background work on, unless the person turned it off", async () => {
+  server.use(...chatHandlers());
+  const put = async (profile: string | null, process_new?: boolean) =>
+    (await api.PUT("/chat/agents", { body: { slot: "linker", profile, process_new } })).data?.enabled;
+  const opus = "claude-code:claude-opus-5-5";
+  expect(await put(opus)).toBe(true);
+  expect(await put(opus, false)).toBe(false);
+  await put(null);
+  expect(await put(opus)).toBe(false);
+});
