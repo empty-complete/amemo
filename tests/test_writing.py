@@ -260,6 +260,12 @@ def test_the_good_text_of_the_skill_needs_no_tidying():
     assert textform.tidy(text) == text
 
 
+def test_both_agent_guides_show_the_batch_link_in_a_table():
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    for guide in ("agents.md", "agents.ru.md"):
+        assert r"[[@span\|S-3]]" in (docs / guide).read_text(encoding="utf-8")
+
+
 LETTER = "please renew the offer"
 BAD = [
     ({"kind": "project", "label": {"en": "Mill Lane footbridge over the canal – steel deck 42 m, contractor North "

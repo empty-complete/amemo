@@ -247,7 +247,7 @@ What the direct installation writes:
 
   | What | Was | Now |
   |---|---|---|
-  | Top of the span | 3.526 m | 3.726 m |
+  | Top of [[@span\|S-3]] | 3.526 m | 3.726 m |
   | Slope | 5 % | 6 % |
 
   The boat hire asked for more room under the deck.
