@@ -161,8 +161,8 @@ def progress(conn) -> dict:
     if st and st[0]:
         last = {"result": st[0], "reasons": list(st[1] or []), "finished_at": _iso(st[2])}
     if running is None:
-        if last and last["finished_at"] and last["result"] in ("done", "failed"):
-            # the runs of the pass that finished last: a recorded done or failed result always comes from a pass
+        if last and last["finished_at"] and last["result"] in ("done", "partial", "failed"):
+            # the runs of the pass that finished last: such a recorded result always comes from a pass
             # that started with its linker run, and every run of it (the reviewer, the verifier's chunks) ends
             # before the result is written. So the pass is the latest linker run finished by then and what follows
             # it, however long the reviewer and verify stages took

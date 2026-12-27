@@ -1,0 +1,66 @@
+"""The part of the weekly limit that the passes nobody asked for may take («Не больше за неделю»)."""
+from datetime import timedelta
+
+import pytest
+
+from amemo.catalyst import spending
+from amemo.catalyst.ceiling import held
+from amemo.ids import uuid7
+from amemo.maintenance import runs
+from test_catalyst_usage import MINE, add, read
+from test_maintenance_runner import SAME_CLI, go, kb  # noqa: F401 — kb is a fixture
+
+OPUS = ("claude-code", "claude-opus-5-5")
+
+
+@pytest.fixture(autouse=True)
+def account(monkeypatch):
+    monkeypatch.setattr(spending, "account", lambda *_: MINE)
+
+
+def test_the_part_of_the_passes_is_held_only_where_it_can_be_told(kb):  # noqa: F811
+    for n in range(5):                          # the week before: 4 points for a run of 1420, five times
+        read(kb, 200 - 2 * n, 4 * n, left=-68)
+        add(kb, 199.5 - 2 * n)
+        read(kb, 199 - 2 * n, 4 * n + 4, left=-68)
+    read(kb, 10, 10)
+    add(kb, 9, ref_kind="pass", ref=uuid7(), weight=4000, asked=True)
+    read(kb, 8, 30)
+    assert held(kb, *OPUS) is None                                       # 11 points, but the person asked for them
+    kb.execute("UPDATE model_run SET asked = false")
+    found = held(kb, *OPUS)
+    assert found["reason"] == "week_share" and found["until"] > spending.now() + timedelta(hours=99)
+    for share in (20, None):                                             # a higher ceiling, or none
+        runs.set_week_share(kb, share)
+        assert held(kb, *OPUS) is None
+    runs.set_week_share(kb, 10)
+    assert held(kb, *OPUS)
+    kb.execute("DELETE FROM model_run WHERE ref IS NULL")
+    assert held(kb, *OPUS) is None              # no price yet: 20 points may as well be the work of other programs
+
+
+def test_the_rest_of_a_full_week_is_the_persons(kb):  # noqa: F811
+    runs.set_week_share(kb, None)
+    read(kb, 3, 95, left=-1)                                             # that week is over
+    read(kb, 2, 95, kind="model", scope="Fable 5", minutes=None)         # a limit of another model
+    read(kb, 1, 89)
+    assert held(kb, *OPUS) is None
+    read(kb, 0, 90)
+    assert held(kb, *OPUS)["reason"] == "week_full"
+    assert held(kb, "claude-api", "claude-opus-5-5") is None             # an own key has no week
+
+
+def test_only_the_pass_nobody_asked_for_waits(kb, monkeypatch):  # noqa: F811
+    from amemo.catalyst import recovery
+    from amemo.maintenance import status
+    from test_maintenance_runner import FakeExecutors
+
+    monkeypatch.setattr(recovery, "live", lambda: True)
+    monkeypatch.setattr(recovery, "credential_live", lambda *_: True)
+    read(kb, 0, 90)
+    out, spawn, _ = go(kb, SAME_CLI, scheduled=True)
+    assert spawn.seen == [] and (out["result"], out["reasons"]) == ("skipped", ["week_full"])
+    told = status.status(kb, {"PATH": "/usr/bin", "HOME": "/nonexistent"}, executors=FakeExecutors(), windows=False)
+    assert told["held"]["reason"] == "week_full" and told["held"]["until"]
+    out, spawn, _ = go(kb, SAME_CLI)
+    assert out["result"] == "done" and len(spawn.seen) == 2
