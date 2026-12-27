@@ -1435,6 +1435,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Catalyst's work cost in the last seven days and what came of it; only the owner of this computer.
+         * @description Read from the journal on this computer; no provider is asked (the windows are the last reading of /chat/usage). Tokens are what the programs named themselves. Nothing says which program spent a percent of the limit, so the share is told by the best level that can be defended. A team server refuses with 403 scope_unavailable or person_required.
+         */
+        get: operations["getCatalystUsage"];
+        put?: never;
+        post?: never;
+        /** Erase the statistics (runs and readings of the limit); only the owner of this computer. Returns the empty report. */
+        delete: operations["eraseCatalystUsage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/destinations": {
         parameters: {
             query?: never;
@@ -11325,6 +11346,107 @@ export interface components {
             /** Format: date-time */
             read_at: string | null;
         };
+        CatalystUsage: {
+            /**
+             * Format: date-time
+             * @description When the statistics began; null — nothing is kept yet
+             */
+            since: string | null;
+            tokens: number;
+            /** @description Starts of a model without the ones the provider refused */
+            runs: number;
+            /** @description Some runs did not name their tokens: the number is «at least» */
+            partial: boolean;
+            kinds: {
+                /** @description Input without its cached part */
+                input: number;
+                cache_write: number;
+                cache_read: number;
+                output: number;
+            };
+            /** @description Seven days of this computer's clock, the oldest first, today the last */
+            days: {
+                /** Format: date */
+                day: string;
+                tokens: number;
+                runs: number;
+                partial: boolean;
+                purposes: components["schemas"]["CatalystUsagePurpose"][];
+            }[];
+            /** @description The same seven days by purpose */
+            purposes: components["schemas"]["CatalystUsagePurpose"][];
+            /** @description What came of the work of these runs; a kind of work without a result is left out */
+            results: {
+                /**
+                 * @description links and tidying — proposals of the links pass; records_check — records it confirmed and its advice to the person; texts — texts offered in the chat
+                 * @enum {string}
+                 */
+                work: "links" | "tidying" | "records_check" | "texts";
+                /** @description Links: published and not removed since */
+                accepted: number;
+                rejected: number;
+                /** @description Nobody has looked at them yet; never counted against the work */
+                waiting: number;
+            }[];
+            /** @description Only for the person's own API keys, by the list prices; null — no run on a key */
+            money: {
+                /** @description Millionths of a US dollar */
+                micros: number;
+                /** @description Some runs have no price */
+                partial: boolean;
+                /**
+                 * Format: date
+                 * @description The day the list prices were checked
+                 */
+                prices_of: string;
+            } | null;
+            /** @description Accounts with a window that still goes on, the one read last first */
+            limits: {
+                provider: string;
+                /** Format: date-time */
+                read_at: string;
+                windows: {
+                    /**
+                     * @description As in ProviderUsage
+                     * @enum {string}
+                     */
+                    kind: "session" | "week" | "model" | "other";
+                    /** @description The model of a model window */
+                    scope: string | null;
+                    /** @description Used by every program of the account */
+                    percent: number;
+                    /** @description Window length */
+                    minutes: number | null;
+                    /** Format: date-time */
+                    resets_at: string | null;
+                    /** Format: date-time */
+                    read_at: string;
+                    /** @description Tokens of Catalyst in this window; null — its beginning is not known */
+                    tokens: number | null;
+                    /** @description tokens is «at least» */
+                    partial: boolean;
+                    share: {
+                        /**
+                         * @description tokens — the share is not known yet; bound — not more than points; estimate — about points, never above the bound
+                         * @enum {string}
+                         */
+                        level: "tokens" | "bound" | "estimate";
+                        /** @description Percentage points of the limit; null with tokens */
+                        points: number | null;
+                    };
+                }[];
+            }[];
+        };
+        CatalystUsagePurpose: {
+            /**
+             * @description route — the choice of what kind of answer is needed; card — a document card
+             * @enum {string}
+             */
+            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "other";
+            tokens: number;
+            runs: number;
+            partial: boolean;
+        };
         AgentProviders: {
             providers: components["schemas"]["AgentProvider"][];
         };
@@ -15417,6 +15539,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalystSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystUsage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    eraseCatalystUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The empty report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystUsage"];
                 };
             };
             default: components["responses"]["Problem"];
