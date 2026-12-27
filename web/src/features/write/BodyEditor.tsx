@@ -100,6 +100,41 @@ function heading(view: EditorView, level: number) {
  * the last lines of the text. */
 const CLEAR = { x: 5, y: 128 };
 
+/** The nearest box that scrolls around the editor is the page itself. */
+function pageScrolls(dom: HTMLElement) {
+  for (let box: HTMLElement | null = dom; box; box = box.parentElement) {
+    const style = getComputedStyle(box);
+    const scrolls = box.scrollHeight > box.clientHeight && /auto|scroll/.test(style.overflowY);
+    if (box === document.body) return scrolls;
+    if (scrolls || style.position === "fixed") return false;
+  }
+  return false;
+}
+
+/** On a narrow window the page scrolls in body (shell.css), but CodeMirror moves the window there, and that stands
+ * still: the cursor would leave the screen. Its line is brought into view here. The place is read in the next step of
+ * the same measuring: inside a scroll handler the editor gives no coordinates. */
+const followInPage = EditorView.scrollHandler.of((view, range, { y, yMargin }) => {
+  if (y !== "nearest" || !pageScrolls(view.dom)) return false;
+  view.requestMeasure({
+    key: "follow in page",
+    read: (v) => {
+      const at = range.head <= v.state.doc.length ? v.coordsAt(range.head) : null;
+      if (!at) return 0;
+      // a keyboard on the screen covers a part of the window
+      const top = window.visualViewport?.offsetTop ?? 0;
+      const bottom = top + (window.visualViewport?.height ?? window.innerHeight);
+      // in a low window the two edges would push the line to and fro
+      const gap = Math.max(0, Math.min(yMargin, (bottom - top - (at.bottom - at.top)) / 2));
+      return Math.max(0, at.bottom + gap - bottom) || Math.min(0, at.top - gap - top);
+    },
+    write: (by) => {
+      if (by) document.body.scrollTop += by;
+    },
+  });
+  return false;
+});
+
 const BodyEditor = forwardRef<
   BodyEditorApi,
   {
@@ -176,6 +211,7 @@ const BodyEditor = forwardRef<
           p.shared ? p.shared.extension() : history(),
           EditorView.lineWrapping,
           EditorView.cursorScrollMargin.of(CLEAR),
+          followInPage,
           markdown(),
           syntaxHighlighting(defaultHighlightStyle),
           p.live ? livePreview : [],
