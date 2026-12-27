@@ -1566,9 +1566,9 @@ def test_a_news_event_stays_when_its_related_record_is_hidden(svc, kb):
     assert entry["unread"] == len(entry["events"]), entry
 
 
-@pytest.mark.parametrize("target", ["missing", "private", "outside"])
+@pytest.mark.parametrize("target", ["missing", "private", "outside", "denied"])
 def test_submit_reports_the_location_of_an_unreadable_text_link(svc, kb, target):
-    from amemo import crystals
+    from amemo import crystals, rights
     from amemo.ids import uuid7
 
     svc.open_()
@@ -1580,8 +1580,11 @@ def test_submit_reports_the_location_of_an_unreadable_text_link(svc, kb, target)
     else:
         other = crystals.create(kb, "Other", agent="person:ann")["id"]
         ref = _note(kb, "Unlisted station", crystal=other)
-    token = _sign_in(svc, write=True, crystals=[main])["access_token"]
+    token = _sign_in(svc, write=True, crystals=[main, other] if target == "denied" else [main])["access_token"]
     sid = _open_mcp(svc, token)
+    if target == "denied":
+        owner = svc.app.state.settings.agent
+        rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="deny")
     payload = {**BOILER[0]["payload"], "description": {"ru": rf"[[{ref}\|Г-4]]"}}
     args = {"crystal": main, "proposals": [*BOILER, {"target": "atom", "payload": payload}]}
     answer = _tool(svc, token, sid, "amemo_submit", args)
@@ -1618,8 +1621,7 @@ def test_submit_can_keep_a_private_link_but_cannot_copy_or_erase_it(svc, kb):
 
 
 def test_submit_can_link_to_a_read_only_record_but_cannot_edit_it(svc, kb):
-    from amemo import crystals
-    from amemo.catalyst import scope
+    from amemo import crystals, rights
 
     svc.open_()
     main = str(_main(kb))
@@ -1628,14 +1630,13 @@ def test_submit_can_link_to_a_read_only_record_but_cannot_edit_it(svc, kb):
     token = _sign_in(svc, write=True, crystals=[main, other])["access_token"]
     sid = _open_mcp(svc, token)
     owner = svc.app.state.settings.agent
-    scope.update(kb, owner, {"version": scope.settings(kb, owner)["version"], "crystal": other,
-                             "mode": "read", "priority": "auto"})
+    rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="read")
     payload = {**BOILER[0]["payload"], "body": {"en": f"Inspect [[{ref}|G-4]]."}}
     args = {"crystal": main, "proposals": [{"target": "atom", "payload": payload}]}
     answer = _tool(svc, token, sid, "amemo_submit", args)
     assert not answer.get("isError"), answer
     args["proposals"][0].update(record_id=ref[4:], base_revision=1)
-    assert _refused(_tool(svc, token, sid, "amemo_submit", args)) == "not_found"
+    assert _refused(_tool(svc, token, sid, "amemo_submit", args)) == "crystal_read_only"
 
 
 def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):

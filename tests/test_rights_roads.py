@@ -88,6 +88,30 @@ def test_a_program_reads_a_cloud_crystal_and_is_told_why_it_may_not_write(env, k
     anyio.run(main)
 
 
+def test_text_links_use_the_programs_read_right_even_during_a_write(env, kb):
+    lab, shut, seen, hidden = frames(kb)
+    choose(kb, "catalyst", "deny", crystal=lab)
+
+    async def main():
+        async with connect(env, agent=CODEX) as client:
+            async def submit(ref):
+                payload = note("Осмотр рамы", basis="assumed", summary_plain={"ru": "Проверить раму."})
+                payload["body"] = {"ru": f"Проверить [[{ref}|раму]]."}
+                return await call(client, "amemo_submit", crystal=str(crystals.main_id(kb)),
+                                  proposals=[{"target": "atom", "payload": payload}])
+
+            for ref in (hidden, "atm:018f0000-0000-7000-8000-000000000001"):
+                err, body = await submit(ref)
+                assert err and body["code"] == "check_rejected"
+                assert body["issues"] == [{"code": "ref_unknown", "severity": "violation", "ref": "proposals[0]",
+                                           "path": "body.ru",
+                                           "message": f"No such record {ref}. Use amemo_search or leave plain words."}]
+                assert str(shut) not in json.dumps(body) and "закрыта" not in json.dumps(body, ensure_ascii=False)
+            err, body = await submit(seen)
+            assert not err, body
+    anyio.run(main)
+
+
 def test_a_program_that_calls_itself_catalyst_has_the_rights_of_a_program(env, kb):
     home = crystals.main_id(kb)
     choose(kb, "*", "read", sort="own")

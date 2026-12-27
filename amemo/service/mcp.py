@@ -428,7 +428,6 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
             if write:
                 conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
                 scope.recheck(conn)
-            readable = {}
             if name == "amemo_submit":
                 args = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
                 guarded, links = cloud_scope.submit_links(args or {})
@@ -437,8 +436,7 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
                 readable = level1.visible_text_refs(conn, refs)
                 cloud_scope.check_submit_links(conn, guarded, links, readable)
             try:
-                with level1.read_links(readable):
-                    return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
+                return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
             except problems.Problem as e:
                 # a batch refused by the check writes no record, but what it asks of the person (a file request,
                 # the proposals of a card) must reach them: the transaction commits, the refusal follows it. Only

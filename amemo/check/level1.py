@@ -146,38 +146,21 @@ class _Link:
     symmetric: bool
 
 
-_read_links: ContextVar[dict[str, uuid.UUID] | None] = ContextVar("amemo_submit_links", default=None)
-
-
-@contextmanager
-def read_links(visible: dict[str, uuid.UUID]):
-    """Адреса из текста вызова MCP, уже проверенные в выдаче чтения. На поля и правки это право не переходит."""
-    token = _read_links.set(visible)
-    try:
-        yield
-    finally:
-        _read_links.reset(token)
-
-
 def unknown_link(ref: str) -> str:
     return f"No such record {ref}. Use amemo_search or leave plain words."
 
 
-def _link_reader(conn, crystal=None):
-    """Предел чтения автора ссылки. MCP уже ограничил выдачу, в том числе выбором отдельных записей."""
-    from .. import crystals, identity, team
-    from ..catalyst import policy
+def _link_reader(conn, crystal=None, *, program=None):
+    """У входов и шагов Каталиста предел чтения уже задан. При прямом вызове нужны права у владельца."""
+    from .. import crystals, identity, rights, team
     from ..versions import store
     if team.initialised(conn):
         return visibility.using([crystals.main_id(conn)])
     allowed = visibility.current()
-    owner = identity.current()
     if allowed is None:
-        # У входа по токену общей службы своего человека нет. Отказ любого владельца остаётся в силе.
-        allowed = policy.readable(conn, owner) if owner else frozenset(c for c, in conn.execute(
-            "SELECT c.id FROM crystal c LEFT JOIN remote r ON r.crystal = c.id "
-            "WHERE c.retired_at IS NULL AND amemo_catalyst_server_mode(r) <> 'deny' "
-            "AND NOT EXISTS (SELECT 1 FROM catalyst_policy p WHERE p.crystal = c.id AND p.mode = 'deny')"))
+        owner = identity.current()
+        who = rights.program_of(program) if program is not None else rights.CATALYST
+        allowed = rights.of(conn, owner, who).visible if owner else frozenset()
     if crystal is not None and store.is_cloud(conn, crystal):
         allowed = allowed.intersection([crystal])
     return visibility.using(allowed)
@@ -220,15 +203,14 @@ def catalyst_text(conn, text: str, before: str = "") -> str:
     return "".join(parts) + text[last:]
 
 
-def _cloud_links(conn, crystal, refs: set[str]) -> dict[str, str]:
+def _cloud_links(conn, crystal, refs: set[str], *, program: str) -> dict[str, str]:
     """Своя запись по UUID годится, если автору видны и она, и её версия в облачном кристалле."""
     from .. import sync_ids
     from ..versions import store
     if not refs or not store.is_cloud(conn, crystal):
         return {}
-    with _link_reader(conn):
+    with _link_reader(conn, program=program):
         own = visible_text_refs(conn, {r for r in refs if records.parse_ref(r)[1] is not None})
-        own.update((r, rid) for r, rid in (_read_links.get() or {}).items() if r in refs)
         held = sync_ids.held(conn, crystal, own.values(), outside=True)
         ids = sync_ids.Ids(conn, None, crystal)
         there = {ref: f"atm:{local}" for ref, rid in own.items()
@@ -566,7 +548,7 @@ class _Level1:
         if not added:
             return
         # Не preserving: разрешение сохранить старую ссылку в about не даёт права упомянуть её в новом тексте.
-        with _link_reader(self.conn, item.crystal) as allowed:
+        with _link_reader(self.conn, item.crystal, program=self.agent or "") as allowed:
             targets = {}
             seen = set()
             for ref in {ref for _, _, _, ref in added}:
@@ -594,11 +576,8 @@ class _Level1:
                 targets[ref] = ref
             visible = visible_text_refs(self.conn, set(targets.values()))
             seen.update(ref for ref, addr in targets.items() if addr in visible)
-        there = _cloud_links(self.conn, item.crystal, {r for r in targets.keys() - seen if not r.startswith("@")})
-        if extra := (targets.keys() - seen) & (_read_links.get() or {}).keys():
-            from ..versions import store
-            if not store.is_cloud(self.conn, item.crystal):
-                seen.update(extra)
+        others = {r for r in targets.keys() - seen if not r.startswith("@")}
+        there = _cloud_links(self.conn, item.crystal, others, program=self.agent or "")
         for key, slot, at, ref in added:
             if ref not in seen and ref not in there:
                 where = f"{item.label}: {key}.{slot}"

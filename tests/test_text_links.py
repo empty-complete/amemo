@@ -5,8 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from amemo import canon, check, crystals, identity, outgoing, records, search, sync_ids, team, textform, verbatim
-from amemo import api, sync, sync_docs, visibility
-from amemo.catalyst import scope
+from amemo import api, rights, sync, sync_docs, visibility
 from amemo.check import Proposal, level1
 from amemo.check.report import Report
 from amemo.ids import uuid7
@@ -14,6 +13,13 @@ from test_service_write import BOT, PERSON
 from versions_support import cloud_crystal, twin, write
 
 pytest_plugins = ["test_service_write"]
+
+
+@pytest.fixture(autouse=True)
+def _owner():
+    """Прямые вызовы проверки — от программы этого человека."""
+    with identity.using(PERSON):
+        yield
 
 
 def ref(rid):
@@ -49,13 +55,16 @@ def test_an_unreadable_link_gets_the_same_refusal_as_a_missing_one(kb):
             message = f"No such record {ref(rid)}. Use amemo_search or leave plain words."
             assert [(i.severity, i.where, i.message) for i in issues] == [
                 ("violation", "items[0]: description.ru", message)]
-    assert not judge(kb, note(root, f"[[{ref(part)}|XR-4]]")).has_violations()
-    version = scope.settings(kb, PERSON)["version"]
-    scope.update(kb, PERSON, {"version": version, "crystal": crystals.main_id(kb), "mode": "deny", "priority": "auto"})
-    for who in (PERSON, None):
-        with identity.using(who):
-            report = judge(kb, note(root, f"[[{ref(part)}]]"))
-            assert any(i.code == "ref_unknown" and i.where.endswith("body.en") for i in report.violations())
+    main = crystals.main_id(kb)
+    text = f"[[{ref(part)}|XR-4]]"
+    rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), crystal=main, mode="deny")
+    assert not judge(kb, note(root, text)).has_violations()
+    assert level1.catalyst_text(kb, text) == "XR-4"
+    with identity.using(None):
+        assert any(i.code == "ref_unknown" for i in judge(kb, note(root, text)).violations())
+    rights.choose(kb, PERSON, "bot", seen=rights.version(kb, PERSON), crystal=main, mode="deny")
+    assert any(i.code == "ref_unknown" and i.where.endswith("body.en")
+               for i in judge(kb, note(root, text)).violations())
 
 
 def test_a_cloud_link_uses_the_visible_cloud_row_and_never_an_unpublished_id(kb, store, docs):
