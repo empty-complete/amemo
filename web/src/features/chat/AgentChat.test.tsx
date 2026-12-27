@@ -1,4 +1,4 @@
-import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -438,6 +438,58 @@ test("a draft sends the second equal phrase of the original revision after switc
   ]);
 });
 
+test("Enter after a picked name sends just that mention even if a longer name starts with it", async () => {
+  const user = userEvent.setup();
+  const anna = { id: crypto.randomUUID(), label: "Анна" };
+  const names = [anna, { id: crypto.randomUUID(), label: "Анна Петрова" }];
+  const submitted: components["schemas"]["DialogueStart"][] = [];
+  server.use(
+    http.get("/api/v1/catalyst/dialogue/mentions", ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q") ?? "";
+      return HttpResponse.json({ items: names.filter((item) => item.label.includes(q)), next: null });
+    }),
+    http.post("/api/v1/catalyst/dialogue/context", () =>
+      HttpResponse.json({ nodes: [], edges: [], sources: [] }),
+    ),
+    http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
+      submitted.push((await request.json()) as components["schemas"]["DialogueStart"]);
+      return HttpResponse.json({
+        id: crypto.randomUUID(),
+        thread: crypto.randomUUID(),
+        state: "queued",
+        version: 1,
+      });
+    }),
+  );
+  const panel = (
+    <DialogueComposer owner="picked-name" thread={null} onThread={vi.fn()} threadsKey={[]} legacyReady />
+  );
+  const first = await renderWithApp(panel);
+  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
+  await user.type(field, "@Анна");
+  await screen.findByRole("button", { name: "Анна" });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(field).toHaveValue("@Анна "));
+  const end = "@Анна ".length;
+  fireEvent.select(field, { target: { selectionStart: end, selectionEnd: end } });
+  expect(document.querySelector("div.chat-chips")).toBeNull();
+  await user.keyboard("а{Backspace}");
+  expect(field).toHaveValue("@Анна ");
+  expect(document.querySelector("div.chat-chips")).toBeNull();
+  first.unmount();
+  await renderWithApp(panel);
+  const reopened = await screen.findByRole("textbox", { name: "Ask about your records" });
+  await user.click(reopened);
+  fireEvent.select(reopened, { target: { selectionStart: end, selectionEnd: end } });
+  expect(document.querySelector("div.chat-chips")).toBeNull();
+  const send = screen.getByRole("button", { name: "Send" });
+  await waitFor(() => expect(send).not.toHaveAttribute("aria-disabled"));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  expect(submitted[0]?.context.message).toBe("@Анна");
+  expect(submitted[0]?.context.mentions).toEqual([{ kind: "object", id: anna.id }]);
+});
+
 test("paginated suggestions bind the chosen atom and role alias to their ids", async () => {
   const user = userEvent.setup();
   const atom = crypto.randomUUID(),
@@ -515,8 +567,9 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   await user.click(field);
   await user.paste("$dia");
   // the role is listed by its name in the language of the screen, never by its id
-  await user.click(await screen.findByRole("button", { name: "Dialectician" }));
-  await user.click(field);
+  await screen.findByRole("button", { name: "Dialectician" });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(field).toHaveValue("[[Equal label]] $Dialectician "));
   await user.keyboard("{Enter}");
   await waitFor(() => expect(submitted).toHaveLength(1));
   expect(queries).toContain(25);

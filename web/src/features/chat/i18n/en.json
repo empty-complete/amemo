@@ -5,7 +5,8 @@
     "conversation": "Conversation",
     "thinking": "Catalyst is working…",
     "question": "Ask about your records",
-    "send": "Send message",
+    "send": "Send",
+    "tooLong": "Use up to 4,000 characters.",
     "cancel": "Cancel",
     "empty": "Catalyst has no model yet.",
     "effort": {

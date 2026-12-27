@@ -170,7 +170,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
   crystal has another schema, the import answers `bundle_ontology_mismatch`: first apply the schema from the bundle in
   Settings → Crystals → Add kinds. The same kind code with other content is a `bundle_pack_conflict`.
-- **Files.** The **Add files** button on the Capture screen does not copy a PDF or another document: amemo finds the
+- **Files.** The **Add a file** button on the Capture screen does not copy a PDF or another document: amemo finds the
   file on the disk or holds it until you name its place. Any other file goes into the documents folder, by default as
   `Загрузки/<file name>`. Set the folder in Settings → Documents → Documents folder or in `AMEMO_DOCS`. If
   another file is already at that path, it stays as it is and the upload answers `409 object_path_taken`. Without a

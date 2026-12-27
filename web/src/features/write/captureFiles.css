@@ -1,11 +1,9 @@
-.capture-tools,
 .capture-file-row,
 .capture-source-fields {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.capture-add,
 .capture-file-row button {
   display: inline-grid;
   place-items: center;
@@ -17,7 +15,6 @@
   height: 32px;
   cursor: pointer;
 }
-.capture-add:hover,
 .capture-file-row button:hover {
   background: var(--press);
   color: var(--press-ink);

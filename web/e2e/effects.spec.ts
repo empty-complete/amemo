@@ -87,7 +87,7 @@ test("dictation, saving and Catalyst work, with the effects or their static form
   // dictation: the card turns into the scene (the spectrum is 2D; voice-ring needs WebGL2, else a plain ring)
   const card = page.locator(".thought-composer");
   const before = await card.boundingBox();
-  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await page.getByRole("button", { name: "Сказать" }).click();
   await expect(card).toHaveAttribute("data-scene", "");
   await expect(page.locator(".fx-scene__canvas")).toBeVisible();
   await expect(page.locator(".fx-scene__ring canvas")).toHaveCount(webgl ? 1 : 0);
@@ -95,13 +95,13 @@ test("dictation, saving and Catalyst work, with the effects or their static form
   // the text so far appears under the ring while the person speaks
   await expect(page.locator(".fx-scene__text")).toHaveText("Проверить мачту", { timeout: 8000 });
   expect(await card.boundingBox()).toEqual(before);
-  await page.getByRole("button", { name: "Закончить диктовку" }).click();
+  await page.getByRole("button", { name: "Закончить" }).click();
   await expect(field).toHaveValue(/Проверить мачту/);
   await expect(page.locator(".fx-scene")).toHaveCount(0);
   await expect(card).not.toHaveAttribute("data-scene");
 
   // saving: the record is saved first; the wave only with WebGL2; the next thought types at once
-  await page.locator(".thought-submit").click();
+  await page.locator(".thought-composer .field-row__send").click();
   await expect(page.locator(".capture-receipt")).toBeVisible();
   if (webgl) await expect(page.locator("main > canvas")).toHaveCount(1);
   else {
@@ -128,7 +128,7 @@ test("dictation, saving and Catalyst work, with the effects or their static form
 
 test("Esc stops dictation from the scene", async ({ page }) => {
   await page.goto("./");
-  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await page.getByRole("button", { name: "Сказать" }).click();
   await expect(page.locator(".fx-scene")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("textarea[data-home-input]")).toHaveValue(/Проверить мачту/);
@@ -137,11 +137,11 @@ test("Esc stops dictation from the scene", async ({ page }) => {
 test("«Выключены» leaves only the static forms", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("amemo.effects", "off"));
   await page.goto("./");
-  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await page.getByRole("button", { name: "Сказать" }).click();
   await expect(page.locator(".fx-voice")).toHaveAttribute("data-fx", "meter");
   await expect(page.locator(".fx-scene")).toHaveCount(0);
-  await page.getByRole("button", { name: "Закончить диктовку" }).click();
-  await page.locator(".thought-submit").click();
+  await page.getByRole("button", { name: "Закончить" }).click();
+  await page.locator(".thought-composer .field-row__send").click();
   await expect(page.locator(".capture-receipt")).toBeVisible();
   await expect(page.locator("main > canvas")).toHaveCount(0);
   await page.locator(".sidebar__keeper").click();
