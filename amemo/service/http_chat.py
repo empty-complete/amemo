@@ -99,6 +99,8 @@ async def upload(request: Request) -> JSONResponse:
 
     def prepare(conn):
         chat_files.sweep(conn, root)
+        if root.is_symlink():
+            raise OSError
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         folder.mkdir(mode=0o700)
 

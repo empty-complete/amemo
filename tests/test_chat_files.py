@@ -86,6 +86,7 @@ def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplo
     providers._codex_catalogue(providers.BY_ID["openai"], {})
     assert providers.pictures("codex", "one-1") and not providers.pictures("codex", "two-2")
     assert not providers.pictures("codex-api", "one-1")
+    assert not providers.pictures("claude-code", "claude-opus-999")
     pictures = [("image/png", PNG)]
 
     def spawn(argv, *, cwd, input_text, **_):
@@ -103,10 +104,10 @@ def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplo
         return executors.Result("failed", "timeout", tail="secret filename")
     monkeypatch.setattr(executors, "spawn", spawn)
     assert chat.completion("claude-code", "claude-opus-5-5", "question", {}, pictures=pictures) == "answer"
-    for client, model, why in [("codex", "one-1", "timeout"), ("codex", "two-2", "file_no_images"),
+    for program, model, why in [("codex", "one-1", "timeout"), ("codex", "two-2", "file_no_images"),
                                ("opencode", "a/b-1", "file_no_images")]:
         with pytest.raises(chat.ChatError) as exc:
-            chat.completion(client, model, "question", {}, pictures=pictures, root=tmp_path)
+            chat.completion(program, model, "question", {}, pictures=pictures, root=tmp_path)
         assert exc.value.code == why
     assert "secret filename" not in caplog.text and not list(tmp_path.iterdir())
 
@@ -122,11 +123,12 @@ def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connecte
         doc, = json.loads(prompt.split("\n", 1)[1])["attached_files"]
         assert doc["pages"] == [{"n": 1, "text": "before  after"}]
         calls.append(True)
-        return "reply"
+        return '{"action":"organize"}'
     monkeypatch.setattr(chat, "completion", answer)
     body = {"profile": PROFILE, "message": "Read it", "client_key": str(uuid.uuid4()), "files": [key]}
     assert connected.post(SLOT, json={**body, "files": [key] * 6}).json()["code"] == "too_many_files"
     turn = connected.post(SLOT, json=body).json()
+    assert turn["answer"] == '{"action":"organize"}'
     assert turn["files"][0]["id"] == key and turn["files"][0]["read"] == 1
     assert connected.post(SLOT, json=body).json() == turn and len(calls) == 1
     assert connected.post(SLOT, json={**body, "files": []}).json()["code"] == "key_reused"

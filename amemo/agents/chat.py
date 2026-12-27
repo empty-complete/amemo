@@ -1084,7 +1084,7 @@ def _remember(conn, text, store, docs, owner, partition, basis):
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, tail, config, *,
-            searching, writes, asks):
+            searching, writes, asks, attached=False):
     """(answer, sources, statistics, proposed group); the rest of what the model gave is in the tail. searching — a
     long search that «Стоп» may cancel, writes — a note of its own may be kept, asks — questions stand under the
     answer."""
@@ -1111,6 +1111,9 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if isinstance(value.get("followups"), list):
             tail.followups = clean_followups(value["followups"])
 
+    # A reply about a file is only text, even when it looks like a routing or writing instruction.
+    if attached:
+        return ask("Answer the question using the attached data. Return prose only."), [], None, None
     query = None
     news = None
     topic = news_topic(payload.get("question", "")) if task == "ask" else None
@@ -1387,7 +1390,7 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     answer, sources, statistics, group = _answer(
         conn, agent, env, payload, asking.task, owner, search_provider, complete,
         lambda name: activity.stage(asking, name), check_profile, tail, config,
-        searching=lambda: activity.searching(asking, conn), writes=writes, asks=asks)
+        searching=lambda: activity.searching(asking, conn), writes=writes, asks=asks, attached=bool(asking.files))
     answer = private.strip(answer).strip()
     if not answer or _broken(answer):
         raise ChatError(503, "client_error", "the agent did not return a visible answer")

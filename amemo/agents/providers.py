@@ -323,7 +323,9 @@ def _codex_catalogue(p: Provider, env) -> list | None:
 def pictures(client_name: str, model: str) -> bool:
     """Only proven image inputs. Reading the chat never starts a client to probe its models."""
     if client_name == "claude-code":
-        return bool(re.fullmatch(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9.-]*", model))
+        if not re.fullmatch(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9.-]*", model or ""):
+            return False
+        return efforts(client_name, model) is not None or any(m["id"] == model for m in _fallback("claude")["models"])
     if client_name in ("codex", "codex-api"):
         return model in _cache.get(("pictures", client_name), (None, ()))[1]
     return False

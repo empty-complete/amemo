@@ -70,6 +70,20 @@ def extract(path, kind):
         if text.count("\f") > 10000:
             raise ValueError
         pages = text.split("\f")
+    elif kind == "pdf":
+        # Read the text layer even on short pages. OCR of a scan cannot reliably preserve private markers.
+        import pymupdf
+
+        pages, length = [], 0
+        with pymupdf.open(path) as document:
+            if len(document) > 10000:
+                raise ValueError
+            for page in document:
+                text = page.get_text()
+                length += len(text)
+                if length > LIMIT:
+                    raise ValueError
+                pages.append(text)
     else:
         pages = sources.extract_text(path, "." + kind).pages
     if not pages or not any(p.strip() for p in pages):
@@ -118,7 +132,8 @@ def _missing():
 
 def _meta(folder, login):
     try:
-        if folder.is_symlink() or any((folder / f).is_symlink() for f in ("meta.json", "data", "text.json")):
+        if folder.parent.is_symlink() or folder.is_symlink() or any(
+                (folder / f).is_symlink() for f in ("meta.json", "data", "text.json", "sent")):
             raise _missing()
         meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
         if meta.pop("owner") != login or meta["id"] != folder.name or not (folder / "data").is_file():
@@ -141,12 +156,16 @@ def _used(conn):
 
 def sweep(conn, root):
     """Also collect a crash before meta.json, and a text whose last thread was pruned."""
-    if not root.is_dir():
+    if root.is_symlink() or not root.is_dir():
         return
     with conn.transaction():
         _lock(conn)
         used = _used(conn)
-        for folder in root.iterdir():
+        try:
+            folders = list(root.iterdir())
+        except OSError:
+            return
+        for folder in folders:
             if folder.name in used or folder.is_symlink() or not folder.is_dir():
                 continue
             if not re.fullmatch(r"[a-f0-9-]{36}|run-[a-zA-Z0-9_-]+", folder.name):
