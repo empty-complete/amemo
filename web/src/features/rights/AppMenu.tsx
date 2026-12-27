@@ -56,7 +56,9 @@ export function AppMenu({
           </Dropdown.Menu>
         </Dropdown.Popover>
       </Dropdown>
-      <Leaving>{open && who && <RightsWindow who={who} name={name} onClose={() => setOpen(false)} />}</Leaving>
+      <Leaving>
+        {open && who && <RightsWindow who={who} name={name} onClose={() => setOpen(false)} />}
+      </Leaving>
     </>
   );
 }

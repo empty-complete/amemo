@@ -67,7 +67,15 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
   );
 }
 
-export default function AgentsWindow({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
+export default function AgentsWindow({
+  id,
+  name,
+  onClose,
+}: {
+  id: string;
+  name: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const title = t("rights.agents_title", { name });
   return (
