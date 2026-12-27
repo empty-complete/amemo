@@ -14,10 +14,12 @@ export type WikiTarget =
 export function Body({
   text,
   target,
+  names,
   onSelection,
 }: {
   text: string;
   target: (to: string) => WikiTarget;
+  names?: Record<string, string>;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -30,7 +32,8 @@ export function Body({
   useEffect(() => {
     let live = true;
     let end = () => {};
-    renderMarkdown(text, (to) => router.buildLocation(target(to) as never).href).then((frag) => {
+    const resolve = (to: string) => router.buildLocation(target(to) as never).href;
+    renderMarkdown(text, resolve, true, names).then((frag) => {
       if (!live || !ref.current) return;
       ref.current.replaceChildren(frag);
       end = reachWide(ref.current);
@@ -39,7 +42,7 @@ export function Body({
       live = false;
       end();
     };
-  }, [text, router, target, i18n.language]);
+  }, [text, router, target, names, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;
