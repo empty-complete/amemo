@@ -709,9 +709,11 @@ test("the send window prints the text that leaves", async () => {
     .closest("li") as HTMLElement;
   expect(page).toHaveTextContent(mainRu.review.file_kind.web);
   expect(page).not.toHaveTextContent("text/html");
-  expect(within(dialog).getByText(/паспорт-стекла\.pdf/).closest("li")).toHaveTextContent(
-    "паспорт-стекла.pdf · PDF",
-  );
+  expect(
+    within(dialog)
+      .getByText(/паспорт-стекла\.pdf/)
+      .closest("li"),
+  ).toHaveTextContent("паспорт-стекла.pdf · PDF");
   expect(page).toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
 });

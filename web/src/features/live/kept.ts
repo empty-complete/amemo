@@ -135,9 +135,7 @@ export class Keeper {
     this.last = text;
     const from = other?.origin ?? null;
     const free =
-      !other ||
-      from === (kept.origin ?? null) ||
-      keepLocal(ASIDE(this.record, from), JSON.stringify(other));
+      !other || from === (kept.origin ?? null) || keepLocal(ASIDE(this.record, from), JSON.stringify(other));
     const here = free && keepLocal(KEY(this.record), text);
     if (this.service) this.send();
     return here;

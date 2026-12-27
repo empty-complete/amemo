@@ -233,18 +233,29 @@ test("строка фильтров: тег Enter-ом, статус из спи
   expect(await screen.findByText(new RegExp(`^${total} запис`))).toBeInTheDocument();
 });
 
+/** The list of the person's own records; every filter it is given back is told outside. */
+function Mine({ seen }: { seen: (author: string | undefined) => void }) {
+  const [f, setF] = useState<RecordFilter>({ author: "mine" });
+  return (
+    <RecordList
+      folder={null}
+      title="Все записи"
+      filter={f}
+      onFilter={(next) => {
+        seen(next.author);
+        setF(next);
+      }}
+    />
+  );
+}
+
 test("a list of one author says whose records it holds; the chip's cross brings every author back", async () => {
   const user = userEvent.setup();
   const seen: (string | undefined)[] = [];
-  function Mine() {
-    const [f, setF] = useState<RecordFilter>({ author: "mine" });
-    seen.push(f.author);
-    return <RecordList folder={null} title="Все записи" filter={f} onFilter={setF} />;
-  }
-  await renderWithApp(<Mine />);
+  await renderWithApp(<Mine seen={(author) => seen.push(author)} />);
   await user.click(await screen.findByRole("button", { name: /«Я»/ }));
   expect(screen.queryByRole("button", { name: /«Я»/ })).not.toBeInTheDocument();
-  expect(seen.at(-1)).toBeUndefined();
+  expect(seen).toEqual([undefined]);
 });
 
 test("выбор: флажок и Shift — диапазон; «Выбрать все отобранные» и перенос списком одним запросом", async () => {

@@ -185,9 +185,7 @@ function Publish({
         <Dialog className="modal__in" aria-describedby={`${ids}-text`}>
           <Heading slot="title">{t("team.publish.title")}</Heading>
           {/* the confirmation names each record that leaves: the title is not said twice */}
-          {!(confirming && outgoing.length > 0) && (
-            <p className="teamdlg__muted teamdlg__record">{label}</p>
-          )}
+          {!(confirming && outgoing.length > 0) && <p className="teamdlg__muted teamdlg__record">{label}</p>}
           {targets.length > 1 && (
             <div className="crymerge__target">
               <span>{t("team.publish.crystal")}</span>
