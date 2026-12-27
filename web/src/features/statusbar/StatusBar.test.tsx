@@ -81,8 +81,8 @@ test("Catalyst shows its state and opens the panel; the model opens Catalyst set
   const user = userEvent.setup();
   const onChat = vi.fn();
   const { bar: footer } = await bar(onChat);
-  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: AI not connected/ });
-  expect(within(footer).getByRole("status")).toHaveTextContent("AI not connected");
+  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: Not connected/ });
+  expect(within(footer).getByRole("status")).toHaveTextContent("Not connected");
   await user.click(catalyst);
   expect(onChat).toHaveBeenCalledOnce();
   expect(within(footer).queryByRole("button", { name: /^Catalyst model/ })).toBeNull();

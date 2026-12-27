@@ -131,7 +131,7 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   const own =
     state === "idle" && ["listening", "thinking", "attention", "done", "sleeping"].includes(crystal.state);
   const word = t(`crystal.state.${crystal.state}`);
-  // not connected: the program the Catalyst is set to run (Claude Code, Codex), else just «AI»
+  // not connected: the program the Catalyst is set to run (Claude Code, Codex), else no name at all
   const linker = query.data?.agents.find((a) => a.slot === "linker");
   const known = linker?.client && linker.source !== "default" ? linker : undefined;
   const program = known ? agentTitle(known.client === "codex-api" ? "codex" : known.client) : "";
