@@ -42,6 +42,7 @@ def test_nothing_is_said_of_a_window_that_is_not_known_whole():
     assert told(readings, runs, since=at(1)) == Share("tokens")                   # the window is older than the journal
     assert told(readings, [run(12)]) == Share("tokens")                          # not read since the run
     assert share(readings, runs, minutes=None, since=START) == Share("tokens")
+    assert told([*readings, Reading(at(170), 0, None)], runs) == Share("tokens")    # the next window has not begun
     # a fall under the same reset time: the limit was given back early, and what was before is not comparable
     assert told([*readings, read(12, 0), read(13, 2)], [*runs, run(12.2)]) == Share("tokens")
     # one point down is rounding

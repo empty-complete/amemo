@@ -68,9 +68,10 @@ def same_reset(a: datetime | None, b: datetime | None) -> bool:
     return a == b or (a is not None and b is not None and abs(a - b) <= SLACK)
 
 
-def _windows(readings, length: timedelta) -> list[_Window]:
+def _windows(readings: list[Reading], length: timedelta) -> list[_Window]:
+    """readings — in the order of time."""
     out: list[_Window] = []
-    for r in sorted(readings, key=lambda r: r.at):
+    for r in readings:
         if r.resets_at is None:                               # nobody has used the window: it has not begun
             continue
         last = out[-1] if out else None
@@ -129,9 +130,10 @@ def share(readings, runs, *, minutes: int | None, since: datetime | None) -> Sha
 
     readings — of one account and one window, the old ones too: they give the price. runs — the ones that may have
     spent it. minutes — how long the window lasts. since — when the journal began."""
-    windows = _windows(readings, timedelta(minutes=minutes)) if minutes else []
-    if not windows or since is None:
+    readings = sorted(readings, key=lambda r: r.at)
+    if not readings or readings[-1].resets_at is None or not minutes or since is None:
         return Share("tokens")
+    windows = _windows(readings, timedelta(minutes=minutes))
     current, merged = windows[-1], _merged(runs)
     if not current.whole or current.points[0][0] < since:
         return Share("tokens")
