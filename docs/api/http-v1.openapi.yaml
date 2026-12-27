@@ -7373,6 +7373,7 @@ components:
         share: { type: object, description: "room.resume: the whole text that comes back: {state: the Yjs document, base64, at most 1 MiB, base: the id of the revision it is based on, fields: the other fields of the room, slot, room, version: the last step known here, synced: the text the server had then, when something is unsent}" }
         hold: { type: array, items: { type: string }, description: "room.at: the fields this editor holds" }
         value: { description: "room.set: the whole value of the field" }
+        seen: { type: integer, description: "room.set: the last step (version) of the room this editor knows. A value another set after it is not written over: 409 field_moved, the editor takes that value first" }
         state: { type: string, description: "room.aware: cursor and selection, base64, at most 4 KiB" }
         crystal: { type: string, format: uuid, description: "The crystal (the own amemo)" }
         tab: { type: string, description: "The tab that marks (the own amemo): its marks go off when it closes" }
@@ -8902,6 +8903,7 @@ components:
               records: { type: integer, minimum: 0, description: "Records of that uid" }
               removed_at: { type: [string, "null"], format: date-time }
               proven: { type: boolean, description: "The request is signed by an id of that uid that is accepted here now; false — the uid is only named" }
+              known_name: { type: [string, "null"], description: "The name the server holds for that uid. name is only what the asker typed: a signature proves the uid, not that name" }
 
     MovedStatement:
       type: object

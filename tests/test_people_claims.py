@@ -172,6 +172,21 @@ def test_the_word_of_a_server_outside_its_crystal_joins_nobody(kb):
         [(new, "Анна Новая", [str(anna)])] and listed["not_met"] == []
 
 
+def test_a_server_joins_no_card_to_a_person_another_server_names_by_another_id(kb):
+    """У Анны здесь нет ни одного текста, но её сервер назвал её id. Другой сервер назвал тому же uid свой id и дал две
+    визитки, которые называют друг друга: к строке Анны они не пристают."""
+    anna, mine = uuid.uuid4(), _keep(kb, 129, name="Анна", about="настоящая")
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Анна')", (anna,))
+    old, new = _keep(kb, 127), _id(128)
+    _keep(kb, 128, name="Анна Новая", about="чужой текст", was=[old])
+    _keep(kb, 127, now=new, n=N + 1)
+    _names(kb, anna, uuid.uuid4(), old)
+    assert people._owners(kb, [old]) == {old: (str(anna), True)}                  # nobody else names her: as before
+    _names(kb, anna, uuid.uuid4(), mine)
+    assert people._owners(kb, [old, mine]) == {old: (str(anna), False), mine: (str(anna), False)}
+    assert [str(anna), new] not in _rows(kb) and people.person(kb, new, None)["also"] == []
+
+
 def test_a_pair_whose_person_also_writes_elsewhere_is_offered_not_called_a_stranger(kb):
     """read-28 rows-2: обе визитки называют друг друга, но «Лаборатория» этого id не назвала. Само не соединяется, а
     страница новой называет Анну и её кристалл и предлагает «Один человек»; «Прежней визитки нет» не говорится."""

@@ -200,6 +200,7 @@ def test_a_signed_request_of_an_author_is_accepted_with_a_role_and_only_the_same
     assert out == {"state": "waiting"}                        # the asker learns nothing of what the server knows
     (row,) = _rows(kb)
     assert (row["name"], row["uid"], row["known"], row["proven"]) == ("Анна", str(olga), "author", True)
+    assert row["known_name"] == "Ольга"                       # the signature proves the uid, not the name typed
     assert "role" not in row and row["invited_at"] is None    # nothing is held yet: the administrator chooses it
     asks.answer(kb, row["id"], {"accept": True, "role": "member", "as": "author"}, actor=_admin(world))
     for proof in (None, _proof(kb, olga, Who(61), code)):     # the code and the uid without the key of the request
@@ -216,6 +217,8 @@ def test_a_signed_request_of_a_removed_member_waits_for_readmit(kb, world):
     code, _, _ = _ask(kb, world, boris["uid"], who, name="Борис")
     (row,) = _rows(kb)
     assert (row["known"], row["proven"]) == ("removed", True) and row["removed_at"]
+    name = kb.execute("SELECT name FROM person WHERE uid = %s", (boris["uid"],)).fetchone()[0]
+    assert (row["name"], row["known_name"]) == ("Борис", name)
     with pytest.raises(asks.AskError):                        # not a stranger: a plain «Принять» is refused
         asks.answer(kb, row["id"], {"accept": True}, actor=_admin(world))
     assert team.uid_state(kb, boris["uid"]) == "removed"      # the signature alone brings nobody back

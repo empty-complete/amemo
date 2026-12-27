@@ -141,9 +141,10 @@ def withdraw(conn: psycopg.Connection, code_hash) -> None:
 def listing(conn: psycopg.Connection) -> dict:
     """«Заявки» of an administrator: the waiting ones, oldest first, with the label of their link or the date of the
     invitation a refused join came with. A request that names a uid the server knows says what the server knows of it:
-    known author (with the number of records) or removed (with the date); proven — the request is signed by an id that
-    is accepted here now, else nothing of it is proved. An accepted request by a link holds an invitation too: its
-    role is named, its date is not (read-13 people-0)."""
+    known author (with the number of records) or removed (with the date), and its name here (known_name: the signature
+    proves the uid, never the name the asker typed); proven — the request is signed by an id that is accepted here now,
+    else nothing of it is proved. An accepted request by a link holds an invitation too: its role is named, its date is
+    not (read-13 people-0)."""
     from . import key_join
     rows = conn.execute(
         "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, "
@@ -172,11 +173,13 @@ def _held_role(conn, role, maker, device) -> str | None:
 
 
 def _known(conn, uid) -> dict:
-    """What the server knows of the uid of a request: removed (the date) or an author (the number of records)."""
+    """What the server knows of the uid of a request: its name here, removed (the date) or an author (the number of
+    records)."""
+    name = conn.execute("SELECT name FROM person WHERE uid = %s", (uid,)).fetchone()
     removed = conn.execute("SELECT removed_at FROM member WHERE person = %s AND removed_at IS NOT NULL", (uid,)
                            ).fetchone()
     return {"uid": str(uid), "known": "removed" if removed else "author", "records": team._authored(conn, uid),
-            "removed_at": removed[0].isoformat() if removed else None}
+            "removed_at": removed[0].isoformat() if removed else None, "known_name": name[0] if name else None}
 
 
 def from_refusal(conn: psycopg.Connection, code_hash: str, uid, name, signed: dict | None = None) -> bool:

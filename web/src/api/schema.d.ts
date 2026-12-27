@@ -7010,6 +7010,8 @@ export interface components {
             hold?: string[];
             /** @description room.set: the whole value of the field */
             value?: unknown;
+            /** @description room.set: the last step (version) of the room this editor knows. A value another set after it is not written over: 409 field_moved, the editor takes that value first */
+            seen?: number;
             /** @description room.aware: cursor and selection, base64, at most 4 KiB */
             state?: string;
             /**
@@ -8438,6 +8440,8 @@ export interface components {
                 removed_at?: string | null;
                 /** @description The request is signed by an id of that uid that is accepted here now; false — the uid is only named */
                 proven?: boolean;
+                /** @description The name the server holds for that uid. name is only what the asker typed: a signature proves the uid, not that name */
+                known_name?: string | null;
             }[];
         };
         MovedStatement: {

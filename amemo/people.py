@@ -174,7 +174,8 @@ def of_known(conn) -> list[str]:
 def _owners(conn, kids: list[str]) -> dict[str, tuple[str, bool]]:
     """Whose row an id is here: {id: (uid, sure)}; an id nobody holds is not in the answer (its row is the id itself).
     sure is False for the word of a server outside its crystal: texts of this uid lie in a crystal that does not name
-    the id for it. My own word (crystal NULL) is always sure."""
+    the id for it, or another server names an id for this uid and not this one. My own word (crystal NULL) is always
+    sure."""
     first: dict[str, str] = {}
     named: dict[tuple, set] = {}
     for kid, uid, crystal in conn.execute(
@@ -183,13 +184,15 @@ def _owners(conn, kids: list[str]) -> dict[str, tuple[str, bool]]:
         first.setdefault(kid, uid)
         named.setdefault((kid, uid), set()).add(crystal)
     ask = sorted({uid for kid, uid in first.items() if None not in named[kid, uid]})
-    wrote: dict[str, set] = {}
+    places: dict[str, set] = {}
     for uid, crystal in conn.execute(
-            "SELECT DISTINCT cs.person::text, a.crystal::text FROM changeset cs JOIN atom_revision ar "
-            "ON ar.changeset_id = cs.id JOIN atom a ON a.id = ar.atom_id WHERE cs.person = ANY(%s::uuid[])",
-            (ask,)).fetchall() if ask else []:
-        wrote.setdefault(uid, set()).add(crystal)
-    return {kid: (uid, None in named[kid, uid] or wrote.get(uid, set()) <= named[kid, uid])
+            "SELECT cs.person::text, a.crystal::text FROM changeset cs JOIN atom_revision ar "
+            "ON ar.changeset_id = cs.id JOIN atom a ON a.id = ar.atom_id WHERE cs.person = ANY(%(u)s::uuid[]) "
+            "UNION SELECT person::text, crystal::text FROM person_key WHERE person = ANY(%(u)s::uuid[]) "
+            "AND crystal IS NOT NULL AND by <> 'import' AND state IN ('bound', 'replaced')",
+            {"u": ask}).fetchall() if ask else []:
+        places.setdefault(uid, set()).add(crystal)
+    return {kid: (uid, None in named[kid, uid] or places.get(uid, set()) <= named[kid, uid])
             for kid, uid in first.items()}
 
 

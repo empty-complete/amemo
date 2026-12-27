@@ -732,6 +732,31 @@ def test_the_server_takes_the_pointer_of_a_replaced_id_and_not_its_card(kb, worl
     assert pointer["signed"] in [c["signed"] for c in people_net.listing(kb, after=0, limit=100)["cards"]]
 
 
+@pytest.mark.parametrize("role", ["member", "reader"])
+def test_the_server_takes_the_pointer_of_a_former_id_it_knows_under_no_uid_or_an_older_one(kb, world, role):
+    """Прежний id, которого сервер у этого uid не знает: указатель на принятый id берётся и у читателя, и когда прежний
+    остался принят у исключённого uid. У действующего участника чужим ключом визитку не заменить; закрытый — нет."""
+    from amemo import people_net, sync_docs, team
+    from test_person_keys import Who, present
+    crystal = sync_docs.team_crystal(kb)
+    me, caller = _member(kb, world, role)
+    old, other = Who(46), world["reader" if role == "member" else "member"]["uid"]
+
+    def word(who, **kw) -> str:
+        body = {"cards": [_own(who, **kw)], "mine": [me.id, who.id]}
+        return people_net.take(kb, caller, body, crystal=crystal)["results"][0]
+    assert word(old) == "other"                               # not a pointer: a card of an id nobody accepted
+    assert word(old, now=Who(47).id) == "other"               # a pointer to somebody else
+    present(kb, other, old, "invite")
+    assert word(old, now=me.id) == "other"                    # the id of an active member
+    team.remove(kb, other, actor=uuid.UUID(world["admin"]["uid"]))
+    kb.execute("UPDATE person_key SET state = 'barred' WHERE id = %s", (old.id,))
+    assert word(old, now=me.id) == "other"
+    kb.execute("UPDATE person_key SET state = 'bound' WHERE id = %s", (old.id,))
+    assert word(old, now=me.id) == "kept"
+    assert word(Who(48), now=me.id) == "kept"                 # known under no uid at all
+
+
 def test_a_proven_former_id_stays_in_the_card_when_another_computer_changes_it(kb, tmp_path, monkeypatch):
     """Второй компьютер: черновик о прежнем id не знает, а обе визитки пришли с сервера. «Готово» подписывает новый
     текст с тем же was, «Раньше вы были» не спрашивается, указатель поедет ещё раз."""

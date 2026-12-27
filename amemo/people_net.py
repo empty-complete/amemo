@@ -132,6 +132,18 @@ def own_word(ids: dict[str, str], kid: str, fields: dict) -> str | None:
     return "other" if any(s in ("bound", "waiting", "replaced") for s in ids.values()) else "wait"
 
 
+def _own_former(conn, ids: dict[str, str], kid: str, fields: dict) -> bool:
+    """«Нашёлся прежний ключ»: указатель с id, которого сервер у этого uid не знает, на id, принятый у него. Закрытый
+    id и id действующего участника так не берутся: чужим ключом была бы заменена чужая визитка."""
+    from . import team
+
+    if kid in ids or ids.get(fields["now_id"]) != "bound":
+        return False
+    return not any(state == "barred" or team.uid_state(conn, uid) == "member" for uid, state in conn.execute(
+        "SELECT person, state FROM person_key WHERE id = %s AND state IN ('bound', 'barred') AND by <> 'import'",
+        (kid,)).fetchall())
+
+
 def _day_count(conn, kid: str, today: date) -> int:
     held = (conn.execute("SELECT value FROM meta WHERE key = 'people_puts'").fetchone() or ({},))[0] or {}
     return int((held.get("ids") or {}).get(kid, 0)) if held.get("day") == today.isoformat() else 0
@@ -197,7 +209,7 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     except people.CardError:
         return "bad"
     word = own_word(ids, kid, fields)
-    if word is not None:
+    if word is not None and not _own_former(conn, ids, kid, fields):
         return word
     row = conn.execute("SELECT n, signed FROM people_card WHERE id = %s", (kid,)).fetchone()
     if row is not None and row[1] == env.get("signed"):
@@ -742,8 +754,9 @@ def _send_own(conn, remote, transport, *, pressed: bool = False) -> int:
 
 def _send_former(conn, remote, transport) -> int:
     """«Нашёлся прежний ключ»: the pointers of my former ids go where my own card lies already, so nobody gets one
-    without the other. The server takes it as mine when it knows the former id for my uid (replaced), else as any card,
-    by its signature. An answer other than taken is asked for again the next day."""
+    without the other. The server takes it as mine when it knows the former id for my uid (replaced) or the new one is
+    accepted for it (_own_former), else as any card, by its signature. An answer other than taken is asked for again
+    the next day."""
     from .sync import TransportError
 
     kid = people._own_id(conn)

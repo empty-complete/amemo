@@ -278,7 +278,8 @@ test("a signed request: «Анна · автор 128 записей» is accepte
           {
             ...row,
             id: "0193b7c2-0000-7000-8000-00000000f00d",
-            name: "Ольга",
+            name: "Анна",
+            known_name: "Ольга",
             known: "removed",
             records: 3,
             removed_at: "2026-12-03T10:00:00Z",
@@ -295,7 +296,9 @@ test("a signed request: «Анна · автор 128 записей» is accepte
   await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
   const author = (await screen.findByText("Анна · автор 128 записей")).closest("li") as HTMLElement;
   const removed = screen.getByText("Ольга · доступ закрыт 3 декабря").closest("li") as HTMLElement;
-  expect(screen.queryByText(/Называет себя/)).not.toBeInTheDocument();
+  expect(within(author).queryByText(/Называет себя/)).not.toBeInTheDocument();
+  // the signature proves the uid, not the name typed beside it
+  expect(within(removed).getByText("Называет себя: Анна")).toBeInTheDocument();
   const user = userEvent.setup();
   await chooseValue(user, "Роль: читатель", "member", author);
   await user.click(within(author).getByRole("button", { name: S.accept }));

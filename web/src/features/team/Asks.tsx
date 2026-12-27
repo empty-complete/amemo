@@ -352,14 +352,16 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   if (!list.data?.length) return null;
   const day = (at: string) =>
     new Date(at).toLocaleDateString(i18n.language, { day: "numeric", month: "long" });
+  // a signature proves the uid, never the name typed beside it: the row then has the name the server holds
+  const held = (ask: TeamAsk) => (ask.proven && ask.known_name) || ask.name;
   // the server names what it knows of the uid; without a signature of its accepted id it is only claimed
   const who = (ask: TeamAsk) =>
     ask.known === "removed"
       ? ask.proven
-        ? t("team.asks.removed", { name: ask.name, date: day(ask.removed_at ?? ask.created_at) })
+        ? t("team.asks.removed", { name: held(ask), date: day(ask.removed_at ?? ask.created_at) })
         : `${t("team.asks.calls", { name: ask.name })} · ${t("team.asks.removed", { name: "", date: day(ask.removed_at ?? ask.created_at) }).replace(/^ · /, "")}`
       : ask.known === "author" && ask.proven
-        ? t("team.asks.author", { name: ask.name, count: ask.records ?? 0 })
+        ? t("team.asks.author", { name: held(ask), count: ask.records ?? 0 })
         : t("team.asks.calls", { name: ask.name });
   // the role chosen in the row; a held invitation keeps its own one, which the server names (ask.role)
   const chosen = (ask: TeamAsk) => roles[ask.id] ?? "reader";
@@ -395,6 +397,9 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
                       : day(ask.created_at)}
                   {ask.no_address && <> · {t("team.asks.no_addresses")}</>}
                 </span>
+                {held(ask) !== ask.name && (
+                  <span className="teamrow__meta">{t("team.asks.calls", { name: ask.name })}</span>
+                )}
                 {ask.known === "author" && !ask.proven && (
                   <span className="teamrow__meta">{t("team.asks.claims", { count: ask.records ?? 0 })}</span>
                 )}

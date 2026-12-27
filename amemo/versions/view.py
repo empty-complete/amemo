@@ -525,7 +525,8 @@ def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, d
         return {}
     pairs = [store._pair(r) for r in conn.execute(
         f"SELECT {store.PAIR_COLUMNS} FROM version_pair WHERE different IS NULL AND (mine = ANY(%(ids)s::uuid[]) "
-        "OR cloud = ANY(%(ids)s::uuid[]))", {"ids": list(ids)})]
+        "OR cloud = ANY(%(ids)s::uuid[])) AND EXISTS (SELECT 1 FROM atom m WHERE m.id = version_pair.mine "
+        f"AND {_home('m')})", {"ids": list(ids)})]
     items = store.facts(conn, pairs)
     seen = _visible(conn, [f.own.atom for f in items] + [f.cloud.atom for f in items if f.cloud])
     out: dict[str, dict] = {}

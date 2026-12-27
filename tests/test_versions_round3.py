@@ -384,8 +384,10 @@ def test_actions_17_a_record_published_elsewhere_leaves_the_counts(kb):
     cloud = twin(kb, mine, a)
     cloud_edit(kb, cloud, {"summary_plain": {"ru": "новое"}})
     assert store.summary(kb, a)["counts"]["newer"] == 1
+    assert view.other_versions(kb, [ref(mine)])[ref(mine)]["state"] == "newer"
     kb.execute("UPDATE atom SET crystal = %s WHERE id = %s", (b, mine))
     assert store.summary(kb, a)["counts"]["newer"] == 0
+    assert view.other_versions(kb, [ref(mine)]) == {}                     # the pair sleeps: no mark of it in a list
     kb.execute("UPDATE atom SET crystal = %s WHERE id = %s", (crystals.main_id(kb), mine))
     assert store.summary(kb, a)["counts"]["newer"] == 1
 
