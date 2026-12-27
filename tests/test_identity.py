@@ -131,7 +131,7 @@ def test_adopt_keeps_the_later_read_mark(kb):
 
 
 def test_adopt_takes_the_marks_and_answers_of_the_news_page_along(kb):
-    """«Новое» (0094): what was put off under the old uid does not ask again under the new one; an answer can go back."""
+    """«Новое» (0094): what was put off under the old uid does not ask again under the new one; an answer goes back."""
     write(kb, "Запись", ANN)
     mine, other = identity.find(kb, ANN)["uid"], ids.uuid7()
     kb.execute("INSERT INTO need_mark (person, key, later_until, times) VALUES (%s, 'key:a', now(), 2), "
