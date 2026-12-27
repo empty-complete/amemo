@@ -12,18 +12,21 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from socketserver import BaseRequestHandler, TCPServer
 from threading import Thread
 
 import pytest
 
-from amemo import cli, db, embed, objects, records
+from amemo import cli, crystals, db, embed, objects, records
 from amemo.agents import hooks, install, platforms
+from amemo.catalyst import policy, scope
 from amemo.records import Item
 from conftest import FakeProvider
 
 AGENT = "model:test"
+OWNER = "person:ann"
 ROOT = Path(__file__).resolve().parent.parent
 START = "\n".join((*hooks.REMINDER, hooks.SEMANTIC_OFF))     # активной модели в тестовой базе нет
 
@@ -85,6 +88,139 @@ def git_folder(tmp_path, name) -> Path:
     (root / ".git").mkdir(parents=True)
     (root / "src" / "deep").mkdir(parents=True)
     return root
+
+
+# --- видимость: хук находит то же, что инструменты MCP этой программы (у плагина — та же проверка, test_hook_tool) ---
+
+SUBJECT = "Безопасное заполнение витражного остекления"
+ON_SUBJECT = "собери сведения про безопасные виды заполнения витражного остекления фасада"
+# почему программа записи не видит → марка записи и её слова, которых нет у других
+HIDDEN = {"private": ("ВН-71", "скидка поставщику"), "derived": ("ВН-72", "премия монтажника"),
+          "closed": ("ВН-73", "семейный бюджет"), "memory": ("ВН-74", "привычки владельца"),
+          "tagged": ("ВН-75", "пароль щитка")}
+
+
+def allow(kb, crystal, mode):
+    scope.update(kb, OWNER, {"version": scope.settings(kb, OWNER)["version"], "crystal": str(crystal), "mode": mode,
+                             "priority": "auto"})
+
+
+def on_subject(why, alpha, *, tail="", **scoped):
+    code, words = HIDDEN[why]
+    item = atom(why, codes=[code], label=f"{SUBJECT}: {words}{tail}")
+    item.payload["scope"] = {"project": alpha, **scoped}
+    return item
+
+
+def hidden_base(kb):
+    """Проект alpha: одна открытая запись, самая старая, и по записи на каждую причину из HIDDEN. Ответ — ссылки записей
+    и закрытый кристалл."""
+    refs = dict(records.commit(kb, [project("alpha", "Альфа"), atom("open", codes=["ВН-70"], project="@alpha",
+                                                                    label="Анкер распорный")], agent=AGENT).refs)
+    alpha = refs["@alpha"]
+    refs |= records.commit(kb, [on_subject("private", alpha, visibility="private"), on_subject("memory", alpha),
+                                on_subject("tagged", alpha, tail=" <private>7413</private>")], agent=AGENT).refs
+    derived = on_subject("derived", alpha)
+    derived.payload["derived_from"] = [refs["@private"]]
+    closed = crystals.create(kb, "Личное", agent=OWNER)["id"]
+    refs |= records.commit(kb, [derived], agent=AGENT).refs
+    refs |= records.commit(kb, [on_subject("closed", alpha)], agent=AGENT, crystal=closed).refs
+    kb.execute("INSERT INTO catalyst_memory_item(atom, owner, partition, purpose, known_basis) "
+               "VALUES (%s, %s, 'p', 'observation', true)", (refs["@memory"].removeprefix("atm:"), OWNER))
+    allow(kb, closed, "deny")
+    return refs, closed
+
+
+def revise(kb, ref, item):
+    item.record_id = uuid.UUID(ref.removeprefix("atm:"))
+    records.commit(kb, [item], agent=AGENT)
+
+
+def sees_what_the_tools_see(kb, ask, cwd):
+    """Проверка обеих дорог; ask(событие, **поля) — текст ответа хука, «» — ответа нет."""
+    refs, closed = hidden_base(kb)
+
+    def named(text):
+        return [why for why in HIDDEN if refs[f"@{why}"] in text]
+
+    prompts = {why: (f"Что с {code}?", f"{SUBJECT}: {words}", f"{SUBJECT}: {words}, согласование")
+               for why, (code, words) in HIDDEN.items()}         # по марке, единственная находка, общие слова (related)
+    start = ask("SessionStart", cwd=cwd)
+    assert refs["@open"] in start and named(start) == [] and SUBJECT not in start     # скрытые места в списке не заняли
+    for why, asked in prompts.items():
+        assert [ask("UserPromptSubmit", prompt=prompt) for prompt in asked] == ["", "", ""], why
+    assert ask("UserPromptSubmit", prompt=ON_SUBJECT) == ""      # «по теме базы» не сказано из-за одних скрытых
+
+    for why in ("private", "derived", "tagged"):                 # те же записи, но открытые
+        revise(kb, refs[f"@{why}"], on_subject(why, refs["@alpha"]))
+    kb.execute("DELETE FROM catalyst_memory_item")
+    allow(kb, closed, "service")
+    assert sorted(named(ask("SessionStart", cwd=cwd))) == sorted(HIDDEN)
+    for why, asked in prompts.items():
+        assert [named(ask("UserPromptSubmit", prompt=prompt)) for prompt in asked] == [[why]] * 3
+    assert ask("UserPromptSubmit", prompt=ON_SUBJECT) == hooks.TOPIC
+
+    secret = project("alpha", "Альфа", status=None)              # скрыт сам проект — о нём ни слова
+    secret.payload["scope"] = {"visibility": "private"}
+    revise(kb, refs["@alpha"], secret)
+    assert ask("SessionStart", cwd=cwd) == START
+
+
+def test_the_command_hook_sees_what_the_tools_of_the_program_see(kb, env, tmp_path):
+    env = {**env, "AMEMO_AGENT": OWNER}
+
+    def ask(name, **fields):
+        out = hooks.run(name, event(name, **fields), env)
+        return context(out, name) if out else ""
+
+    sees_what_the_tools_see(kb, ask, str(git_folder(tmp_path, "alpha")))
+    assert hooks_log(env) == ""
+
+
+def test_hidden_records_do_not_make_a_word_common(kb, env):
+    """Шесть скрытых записей с теми же словами сделали бы слова запроса обычными, и молчание хука о них говорило бы."""
+    shown = records.commit(kb, [atom("s1", label="Шаг кронштейнов витража")], agent=AGENT).refs["@s1"]
+    hidden = [atom(f"h{i}", label=f"Шаг кронштейнов витража, вариант {i}")
+              for i in range(hooks.RELATED_COMMON_FLOOR + 1)]
+    for item in hidden:
+        item.payload["scope"] = {"visibility": "private"}
+    records.commit(kb, hidden, agent=AGENT)
+    out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="какой шаг кронштейнов у витража на фасаде"),
+                    env)
+    assert [line.split(" ")[1] for line in context(out, "UserPromptSubmit").splitlines() if line.startswith("- atm:")] \
+        == [shown]
+    assert hooks_log(env) == ""
+
+
+def test_a_failure_of_the_rule_closes_and_keeps_the_reminder(kb, env, tmp_path, monkeypatch):
+    records.commit(kb, [project("alpha", "Альфа"), atom("a1", codes=["ВН-45"], project="@alpha")], agent=AGENT)
+    root = str(git_folder(tmp_path, "alpha"))
+
+    def answers():
+        return (context(hooks.run("SessionStart", event("SessionStart", cwd=root), env), "SessionStart"),
+                hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="ВН-45"), env))
+
+    readable = policy.readable
+    monkeypatch.setattr(policy, "readable", lambda conn, owner: frozenset())       # ни один кристалл не открыт
+    assert answers() == (START, "") and hooks_log(env) == ""
+
+    def broken(*_args):
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(policy, "readable", broken)
+    assert answers() == (START, "")
+    assert hooks_log(env).count("which crystals the agent reads: RuntimeError: no answer") == 2
+    monkeypatch.setattr(policy, "readable", readable)
+    monkeypatch.setattr(hooks, "project_atoms", broken)          # сбой в самих записях напоминания тоже не отменяет
+    assert answers()[0] == START and "records: RuntimeError: no answer" in hooks_log(env)
+
+
+def test_a_private_part_never_stands_in_a_line():
+    """Второй рубеж за правилом SQL: пробел внутри метки PostgreSQL может и не признать."""
+    assert hooks._line("atm:x", "Пароль <private\u00a0>7413</private> щитка", "fact", "draft", "<private>7413") == (
+        "- atm:x — «Пароль щитка» (fact; not verified)")
+    assert hooks._place([{"type": "page", "value": "<private>7413</private>"},
+                         {"type": "heading", "value": "Щиток <private>7413</private>"}]) == "Щиток"
 
 
 # --- SessionStart ---

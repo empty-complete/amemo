@@ -5,6 +5,8 @@ import pytest
 
 from amemo import db
 from amemo.agents import hook_tool, hooks
+from amemo.catalyst import scope
+from test_hooks import OWNER, git_folder, hooks_log, sees_what_the_tools_see
 
 
 @pytest.fixture
@@ -30,6 +32,16 @@ def transcript(tmp_path, *tools) -> str:
     path = tmp_path / "session.jsonl"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return str(path)
+
+
+def test_the_plugin_hook_sees_what_the_tools_of_the_program_see(kb, env, tmp_path):
+    def ask(name, **fields):
+        with scope.operation(kb, OWNER):              # так инструмент зовёт служба (mcp._authorized_tool)
+            answer = hook_tool.answer(kb, name, {"session_id": "s-1", **fields}, env)
+        return text(answer) if answer else ""
+
+    sees_what_the_tools_see(kb, ask, str(git_folder(tmp_path, "alpha")))
+    assert hooks_log(env) == ""
 
 
 def test_first_prompt_of_a_session_carries_the_session_start_text_once(kb, env):

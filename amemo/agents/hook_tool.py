@@ -10,6 +10,7 @@
 - SessionStart после сжатия (source = compact) добавляет ссылки на записи, открытые в этой сессии MCP, и
   напоминание записать выводы — вместо указаний к сводке сжатия, которые умеет передать только хук-команда;
 - пути события — системы клиента: cwd и transcript_path переводит hostpath.local;
+- кристаллы, которые видит программа, уже ограничила служба (mcp._authorized_tool); hooks.seen это оставляет как есть;
 - значения приходят подстановкой `${поле}` из входа события: неподставленное `${…}` и пустая строка — как нет
   значения; stop_hook_active приходит и строкой «true».
 
@@ -90,7 +91,8 @@ def answer(conn, event: str, data: Mapping, env: Mapping[str, str], *, opened: I
     try:
         conn.execute(f"SET statement_timeout = {int(hooks.STATEMENT_TIMEOUT_MS)}")
         try:
-            text = _text(conn, event, data, env, opened, bind)
+            with hooks.seen(conn, event, env):
+                text = _text(conn, event, data, env, opened, bind)
         finally:
             conn.execute("RESET statement_timeout")
     except Exception as exc:              # noqa: BLE001 — хук не показывает агенту ошибку ни при каком сбое

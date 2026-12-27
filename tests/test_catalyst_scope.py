@@ -1,7 +1,7 @@
 import pytest
 
 from amemo import api, crystals, db, visibility
-from amemo.catalyst import scope
+from amemo.catalyst import policy, scope
 from amemo.ids import uuid7
 
 
@@ -13,6 +13,12 @@ def test_forbidden_beats_selection_and_empty_stays_empty():
     assert scope.effective(policy, policy, {"b", "c"}) == {"b"}
     assert scope.effective(policy, {"a"}, set()) == frozenset()
     assert scope.effective(policy, {"b"}, None, service=True) == frozenset()
+
+
+@pytest.mark.parametrize("owner", [None, "", "model:claude-code"])
+def test_no_trusted_owner_reads_no_crystal(owner):
+    with pytest.raises(ValueError, match="trusted owner"):
+        policy.readable(None, owner)
 
 
 def test_nested_atom_selection_and_preserved_refs_are_not_read_grants():
