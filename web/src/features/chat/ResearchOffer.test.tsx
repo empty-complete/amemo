@@ -63,6 +63,8 @@ test("слова, которые уйдут, видны до нажатия; о�
   // the words follow the question until the person writes their own
   const words = form.getByLabelText("Слова, которые уйдут в Europe PMC");
   expect(words).toHaveValue(QUESTION);
+  // in several rows, as long as they are: nothing of them is scrolled out of sight
+  expect(words.tagName).toBe("TEXTAREA");
   await user.clear(words);
   await user.type(words, "MLP perception");
   await user.click(form.getByRole("button", { name: "Дополнительно" }));

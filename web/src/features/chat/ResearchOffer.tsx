@@ -12,6 +12,7 @@ import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { usd } from "../../ui/format";
 import { langOf } from "../../ui/lang";
+import { useAutoGrow } from "../write/useAutoGrow";
 import { Acts, Card } from "./Card";
 import { contextPayload, type Entry, renewed } from "./context";
 import { useCatalystSession } from "./session";
@@ -23,6 +24,8 @@ export type ResearchHandle = { find: () => void };
 const QUESTION = { min: 5, max: 500 };
 const WORDS = 160;
 const MOST = 10_000; // cents
+/** The words for the search made from a question: one line of them. */
+const wordsOf = (question: string) => question.trim().replace(/\s+/g, " ").slice(0, WORDS);
 
 export function ResearchOffer({
   action = "develop",
@@ -54,7 +57,10 @@ export function ResearchOffer({
   const question = topic.trim();
   // the words follow the question until the person writes their own
   const [own, setOwn] = useState<string | null>(null);
-  const words = own ?? question.slice(0, WORDS);
+  const words = own ?? wordsOf(topic);
+  // everything that leaves is in sight: the field is as tall as its words
+  const field = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(field, words);
   const [url, setUrl] = useState("");
   const [dynamic, setDynamic] = useState(false);
   // the limit as it is typed («0.» is on its way to «0.75»); cents in the request
@@ -145,11 +151,19 @@ export function ResearchOffer({
         {pressed && unasked && <p role="alert">{unasked}</p>}
         <label>
           {t("research.words")}
-          <input
+          <textarea
+            ref={field}
+            rows={1}
             value={words}
             maxLength={WORDS}
             aria-invalid={(pressed && !!nowhere) || undefined}
-            onChange={(e) => setOwn(e.target.value)}
+            onChange={(e) => setOwn(e.target.value.replace(/\s*\n\s*/g, " "))}
+            onKeyDown={(e) => {
+              // one line of words in several rows: Enter searches, as in the field above
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              go();
+            }}
           />
         </label>
         {pressed && !unasked && nowhere && <p role="alert">{nowhere}</p>}
