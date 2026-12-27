@@ -2643,6 +2643,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Поиск окна на каждой букве: записи, документы и теги. Последнее слово может быть недописано; пробел в конце текста — слово целое. Ничего не пишет: ни выдачи (retrieval), ни строки журнала запросов */
+        get: operations["find"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -10826,6 +10843,48 @@ export interface components {
             items: components["schemas"]["SearchHit"][];
             retrieval_id: string | null;
         };
+        /** @description Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи */
+        Found: {
+            /** @description atm: запись, чьё название или марка равны тексту */
+            exact?: string;
+            records?: {
+                /** @description Название или марка равны тексту, затем название с него начинается, содержит его, марка с него начинается, затем слова текста записи */
+                items: components["schemas"]["FoundRecord"][];
+                more: boolean;
+            };
+            documents?: {
+                items: components["schemas"]["FoundDocument"][];
+                more: boolean;
+            };
+            tags?: {
+                items: string[];
+                more: boolean;
+            };
+        };
+        FoundRecord: {
+            ref: string;
+            label: string;
+            kind: string;
+            crystal: components["schemas"]["CrystalRef"];
+            /** @description Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию */
+            place?: {
+                text: string;
+                /** @description Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice */
+                marks: number[][];
+            };
+        };
+        FoundDocument: {
+            /**
+             * Format: uuid
+             * @description Как DocumentRow.id: карточка, а у файла без неё — файл
+             */
+            id: string;
+            label: string;
+            /** @description Расширение файла: pdf, docx; null — файла нет */
+            type: string | null;
+            year: string | null;
+            crystal?: components["schemas"]["CrystalRef"];
+        };
         RecordSummary: {
             ref: string;
             /**
@@ -18500,6 +18559,45 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    find: {
+        parameters: {
+            query?: {
+                /** @description Текст; знаки после двухсотого отбрасываются. Пустой — только вместе с отбором: тогда в ответе одни записи, от последних изменённых (без отбора — 400). Одна буква ищется только в названиях */
+                q?: string;
+                /** @description Какие группы искать; без него — все */
+                in?: ("records" | "documents" | "tags")[];
+                /** @description Строк в группе */
+                limit?: number;
+                /** @description Только с одной группой (иначе 400) */
+                offset?: number;
+                /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystals"];
+                kind?: components["parameters"]["Kind"];
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
+                /** @description Only records with every tag named, exactly as written */
+                tag?: components["parameters"]["Tags"];
+                /** @description Only records whose current text was written at this moment or later; a time zone is required */
+                since?: components["parameters"]["Since"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Found"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

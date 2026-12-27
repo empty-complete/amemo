@@ -10,20 +10,20 @@ id — uuid7). Состояние файла выводится в том же �
 базе. card — карточка по id; types — семнадцать типов.
 
 remove — «Убрать из списка», restore — «Вернуть»: карточка снова в прежнем статусе, места и текст — как были; фильтр
-removed — «Убранные». counts — числа фильтров по тем же строкам; no_card — сколько своих файлов без карточки."""
+removed — «Убранные». counts — числа фильтров по тем же строкам; no_card — сколько своих файлов без карточки. found —
+те же строки для окна поиска."""
 from __future__ import annotations
 
 import re
 import time
 import uuid
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from psycopg.types.json import Jsonb
 
-from . import cards, lang as lang_, page_text, places, visibility
+from . import authorship, cards, lang as lang_, page_text, places, search, visibility
 from .catalyst.dispatch import Refused
-from .search import _like_prefix
 
 PAGE, MAX_PAGE = 50, 200
 SCAN, SCAN_SECONDS = 200, 2.0       # «Не найдены»: строк за запрос и секунд на взгляды на диск за один ответ
@@ -132,8 +132,7 @@ REMOVED_FILES = ("FROM object o WHERE EXISTS (" + ARCHIVED + ") AND NOT EXISTS (
                  "WHERE ts.object_id = o.id AND ts.quote IS NULL AND ta.kind IN ('document', 'edition') "
                  "AND tr.id = " + cards.current_sql("ta.id") + " AND " + TAKEN.format("ta") + ")")
 
-ROWS = """
-WITH d AS (
+LISTED_ROWS = """d AS (
   SELECT a.id AS id, a.id AS card, own.object_id AS object, own.object_version AS version,
     coalesce(r.payload->'label'->>'ru', r.payload->'label'->>'en', a.key, '') AS label,
     r.payload->'bib' AS bib, a.status AS status, r.payload ? 'bib' AS is_card,
@@ -144,7 +143,9 @@ WITH d AS (
       "o.id", "(SELECT max(mv.n) FROM object_version mv WHERE mv.object_id = o.id)") + """,
     coalesce(o.original_name, o.url, ''), NULL, NULL, false, false
   {file_rows}
-),
+)"""
+
+ROWS = "WITH " + LISTED_ROWS + """,
 x AS (
   SELECT d.*, o.kind AS kind, coalesce(o.original_name, o.url) AS name, v.size AS size, f.pages AS pages,
     v.digest AS digest,
@@ -160,6 +161,14 @@ SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is
      WHERE p.object_id = x.object AND p.n = x.version AND p.kind = 'path' AND p.gone_at IS NULL) AS live
 FROM x WHERE {where}
 ORDER BY x.id DESC LIMIT %(limit)s"""
+
+# Находки окна поиска: те же строки, только то, что окно показывает.
+FOUND = "WITH " + LISTED_ROWS + """
+SELECT x.id, x.card, x.label, x.name, x.kind, x.bib FROM (
+  SELECT d.*, o.kind AS kind, coalesce(o.original_name, o.url) AS name FROM d LEFT JOIN object o ON o.id = d.object) x
+WHERE {where}
+ORDER BY CASE WHEN {title} = {text} THEN 0 WHEN {title} LIKE {begins} THEN 1 WHEN {title} LIKE {like} THEN 2 ELSE 3 END,
+  x.id DESC LIMIT %(limit)s OFFSET %(offset)s"""
 
 # Числа фильтров: те же строки, без подписей и без счёта записей.
 COUNTS = """
@@ -330,7 +339,7 @@ def _matches(q: str, args: dict) -> str:
     """SQL: строка x подходит под q — часть названия, имени файла, номера или фамилии первого автора без учёта
     регистра, либо ключ карточки целиком. Регистр — lang.unicode_lower: в базе приложения, созданной без локали,
     простой lower() кириллицу не меняет, и заглавная буква прятала название."""
-    args |= {"like": "%" + _like_prefix(q), "keys": _query_keys(q)}
+    args |= {"like": "%" + search._like_prefix(q), "keys": _query_keys(q)}
     like = lang_.unicode_lower("%(like)s")
     fields = ("x.label", "x.name", "x.bib->>'number'", "x.bib->'author'->0->>'family'")
     return ("(" + " OR ".join(f"{lang_.unicode_lower(field)} LIKE {like}" for field in fields)
@@ -375,6 +384,36 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
         items = [{**item, "state": None, "status": None} for item in items]
     _zotero(conn, found[:n], items)
     return {"items": items, "cursor": after, "no_card": None if cursor else no_card(conn)}
+
+
+def found(conn, q: str, *, limit: int, offset: int = 0, crystal=None, tags=None, since=None, author=None,
+          owner=None) -> list[dict]:
+    """Строки страницы под q для окна поиска (amemo/find.py): название равно q, начинается с него, содержит его, затем
+    найденные по имени файла, номеру, автору и ключу; внутри — от новых к старым. Окно спрашивает на каждой букве,
+    поэтому здесь нет состояния файла, числа записей и взгляда на диск. Отбор по кристаллу, тегам, времени и автору —
+    по карточке: файла без неё он не находит."""
+    if visibility.current() is None:
+        raise Refused("scope_unavailable", 403)
+    args: dict = {"retired": RETIRED, "limit": limit, "offset": offset}
+    where, chosen = [_matches(q, args)], []
+    args |= {"text": q, "begins": search._like_prefix(q)}
+    if crystal is not None or tags or since is not None or authorship.check_scope(author) != "all":
+        authorship.scope_condition(conn, "atom", "d.record_id", author, owner, chosen, args)
+        search._crystal_condition(crystal, chosen, args)
+        search._revision_conditions(tags, since, chosen, args)
+        where.append("x.card IN (SELECT d.record_id FROM search_document d JOIN atom rec ON rec.id = d.record_id "
+                     f"WHERE d.target = 'atom' AND {' AND '.join(chosen)})")
+    low = {name: lang_.unicode_lower(f"%({name})s") for name in ("text", "begins", "like")}
+    sql = FOUND.format(**_sources(), **low, title=lang_.unicode_lower("coalesce(nullif(x.label, ''), x.name)"),
+                       where=" AND ".join(where))
+    out = []
+    for rec in _records(conn, sql, args):
+        ext = PurePosixPath(rec["name"] or "").suffix if rec["kind"] == "file" else ""
+        year = cards._year(rec["bib"]) if isinstance(rec["bib"], dict) else ""
+        out.append({"id": str(rec["id"]), "label": rec["label"] or rec["name"] or "",
+                    "type": ext[1:].lower() or None, "year": year or None,
+                    "card": str(rec["card"]) if rec["card"] else None})
+    return out
 
 
 def no_card(conn) -> int:

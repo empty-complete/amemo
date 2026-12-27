@@ -1712,14 +1712,15 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
             for i, t, k, label in rows]
 
 
-def _shown_rows(conn: psycopg.Connection, rows: list, read) -> list:
+def _shown_rows(conn: psycopg.Connection, rows: list, read, seen: set | None = None) -> list:
     """rows (first column the record id) with each row replaced by the version it is shown as in «Все кристаллы»
     (versions.view.shown_as) when read(ids) — the same query for those ids — returns that version, i.e. it passes
-    the same conditions; else the row stays itself. Order kept, repeats removed by the record shown."""
+    the same conditions; else the row stays itself. Order kept, repeats removed by the record shown. seen — the
+    records shown already, when one answer is made of several queries (amemo/find.py)."""
     from .versions import view as versions_view
     shown = versions_view.shown_as(conn, [r[0] for r in rows])
     passing = {r[0]: r for r in read(sorted(set(shown.values())))} if shown else {}
-    out, seen = [], set()
+    out, seen = [], set() if seen is None else seen
     for row in rows:
         # repeats go by the record a row is shown as: two cloud versions of one record whose own row does not pass
         # are one suggestion (view-r6-suggest-two-cloud-versions-twice)

@@ -1028,13 +1028,15 @@ _KEY = re.compile(re.escape(oauth.KEY_PREFIX) + r"[A-Za-z0-9_-]+")
 
 class RedactOAuthQuery(logging.Filter):
     """Журнал обращений uvicorn пишет путь с запросом: у адресов OAuth запрос (ручка страницы ожидания, state)
-    в журнал не попадает — только путь; у /mcp тоже: туда по ошибке вставляют ключ доступа (?key=amk_…). В любом
-    другом адресе ключ закрыт."""
+    в журнал не попадает — только путь; у /mcp тоже: туда по ошибке вставляют ключ доступа (?key=amk_…); у /find — весь
+    набор в окне поиска по буквам. В любом другом адресе ключ закрыт."""
+
+    CUT = ("/oauth/", f"{session.MCP}?", "/api/v1/find?")
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
-            path = args[2].partition("?")[0] if args[2].startswith(("/oauth/", f"{session.MCP}?")) else args[2]
+            path = args[2].partition("?")[0] if args[2].startswith(self.CUT) else args[2]
             record.args = (*args[:2], _KEY.sub(f"{oauth.KEY_PREFIX}…", path), *args[3:])
         return True
 
