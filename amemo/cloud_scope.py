@@ -19,12 +19,13 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 import psycopg
 
-from . import crystals as crystals_, visibility
+from . import crystals as crystals_, textform, visibility
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _UUID = re.compile(UUID, re.IGNORECASE)
@@ -78,6 +79,82 @@ def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: It
     bad |= {c for c in crystals if uuid.UUID(c) not in scope.crystals}
     bad |= refs - found
     return bad
+
+
+def _guarded_payload(payload, kept=None):
+    """Без адресов проверяемых ссылок. Их подписи и все прочие упоминания UUID остаются под общей проверкой."""
+    masked, refs, spans = dict(payload), [], {}
+    for key, slot, at, ref, words in textform.links(payload):
+        if not _REF_UUID.fullmatch(ref):
+            continue
+        if kept is not None:
+            if not kept[key, slot, ref, words]:
+                continue
+            kept[key, slot, ref, words] -= 1
+        spans.setdefault((key, slot), []).append((at, at + len(ref)))
+        refs.append((key, slot, ref, words))
+    for (key, slot), addresses in spans.items():
+        text = payload[key][slot]
+        parts, last = [], 0
+        for start, end in addresses:
+            parts.extend((text[last:start], " "))
+            last = end
+        masked[key] = {**masked[key], slot: "".join(parts) + text[last:]}
+    return masked, refs
+
+
+def submit_links(arguments):
+    """Аргументы для общего рубежа и адреса ссылок в тексте каждого предложения, отдельно от полей записи."""
+    if not isinstance(arguments, dict) or not isinstance(arguments.get("proposals"), list):
+        return arguments, {}
+    proposals, links = list(arguments["proposals"]), {}
+    for i, proposal in enumerate(proposals):
+        if not isinstance(proposal, dict) or not isinstance(proposal.get("payload"), dict):
+            continue
+        payload, refs = _guarded_payload(proposal["payload"])
+        if refs:
+            proposals[i] = {**proposal, "payload": payload}
+            links[i] = refs
+    return {**arguments, "proposals": proposals}, links
+
+
+def check_submit_links(conn, arguments, links, visible):
+    """После проверки record_id. В отказе только адрес и место из запроса, одинаково для чужого и отсутствующего."""
+    from .check import level1
+    from .service import problems
+
+    issues = []
+    for i, refs in links.items():
+        if all(ref in visible for _, _, ref, _ in refs):
+            continue
+        proposal = arguments["proposals"][i]
+        kept = Counter()
+        try:
+            rid = uuid.UUID(str(proposal.get("record_id")))
+        except ValueError:
+            rid = None
+        if rid is not None:
+            base = proposal.get("base_revision")
+            base = base if type(base) is int and 0 < base < 2**31 else 0
+            row = conn.execute(
+                "SELECT r.payload FROM atom a JOIN atom_revision r ON r.atom_id = a.id "
+                f"WHERE a.id = %s AND {visibility.sql('a')} AND {visibility.revision_sql('r')} "
+                "AND r.review_state <> 'declined' ORDER BY r.n = %s DESC, r.review_state = 'pending', r.n DESC LIMIT 1",
+                (rid, base)).fetchone()
+            if row:
+                kept.update((ref, words) for _, _, _, ref, words in textform.links(row[0]))
+        name = proposal["payload"].get("ref")
+        label = name if isinstance(name, str) and level1.NAME.fullmatch(name) else f"proposals[{i}]"
+        for key, slot, ref, words in refs:
+            if ref in visible:
+                continue
+            if kept[ref, words]:
+                kept[ref, words] -= 1
+                continue
+            issues.append({"code": "ref_unknown", "severity": "violation", "ref": label, "path": f"{key}.{slot}",
+                           "message": level1.unknown_link(ref)})
+    if issues:
+        raise problems.Problem(422, "check_rejected", "Check the links in the text.", issues=issues, warnings=[])
 
 
 def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -> None:
@@ -181,13 +258,15 @@ def keep_hidden(conn: psycopg.Connection, proposals):
             out.append(proposal)
             continue
         merged = dict(payload)
+        kept = Counter((key, slot, ref, words) for key, slot, _, ref, words in textform.links(payload))
+        guarded, _ = _guarded_payload(current, kept)
         for key, value in current.items():
             hidden = [item for item in value if _ids(item) & bad] if _ref_list(key, value) else []
             if hidden:
                 mine = merged.get(key) if isinstance(merged.get(key), list) else []
                 merged[key] = list(mine) + [item for item in hidden if item not in mine]
                 visibility.keep(i for item in hidden for i in _ids(item) & bad)   # проверка пакета их найдёт
-            elif _ids(value) & bad:
+            elif _ids(guarded[key]) & bad:
                 raise api.Conflict("this record refers to records this app cannot see (in its text or details): "
                                    "edit it in the amemo app, so that nothing it refers to is lost",
                                    code="hidden_references")

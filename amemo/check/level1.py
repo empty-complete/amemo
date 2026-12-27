@@ -146,6 +146,23 @@ class _Link:
     symmetric: bool
 
 
+_read_links: ContextVar[dict[str, uuid.UUID] | None] = ContextVar("amemo_submit_links", default=None)
+
+
+@contextmanager
+def read_links(visible: dict[str, uuid.UUID]):
+    """Адреса из текста вызова MCP, уже проверенные в выдаче чтения. На поля и правки это право не переходит."""
+    token = _read_links.set(visible)
+    try:
+        yield
+    finally:
+        _read_links.reset(token)
+
+
+def unknown_link(ref: str) -> str:
+    return f"No such record {ref}. Use amemo_search or leave plain words."
+
+
 def _link_reader(conn, crystal=None):
     """Предел чтения автора ссылки. MCP уже ограничил выдачу, в том числе выбором отдельных записей."""
     from .. import crystals, identity, team
@@ -211,6 +228,7 @@ def _cloud_links(conn, crystal, refs: set[str]) -> dict[str, str]:
         return {}
     with _link_reader(conn):
         own = visible_text_refs(conn, {r for r in refs if records.parse_ref(r)[1] is not None})
+        own.update((r, rid) for r, rid in (_read_links.get() or {}).items() if r in refs)
         held = sync_ids.held(conn, crystal, own.values(), outside=True)
         ids = sync_ids.Ids(conn, None, crystal)
         there = {ref: f"atm:{local}" for ref, rid in own.items()
@@ -577,11 +595,14 @@ class _Level1:
             visible = visible_text_refs(self.conn, set(targets.values()))
             seen.update(ref for ref, addr in targets.items() if addr in visible)
         there = _cloud_links(self.conn, item.crystal, {r for r in targets.keys() - seen if not r.startswith("@")})
+        if extra := (targets.keys() - seen) & (_read_links.get() or {}).keys():
+            from ..versions import store
+            if not store.is_cloud(self.conn, item.crystal):
+                seen.update(extra)
         for key, slot, at, ref in added:
             if ref not in seen and ref not in there:
-                msg = f"No such record {ref}. Use amemo_search or leave plain words."
                 where = f"{item.label}: {key}.{slot}"
-                self.add("violation", "ref_unknown", where, msg, ref=ref, skill=writing.SKILL)
+                self.add("violation", "ref_unknown", where, unknown_link(ref), ref=ref, skill=writing.SKILL)
             elif ref.startswith("@") or ref in there:
                 item.text_refs.setdefault((key, slot), []).append((at, ref, there.get(ref, ref)))
 

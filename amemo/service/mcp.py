@@ -361,11 +361,10 @@ def _scoped(conn, scope, ctx, work, caller, *, cloud_grant):
     arguments = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
     with visibility.using(scope.crystals):
         try:
-            # For a local new record the destination may be a session binding. Submit validates its resolved target.
-            check_name = "" if name == "amemo_submit" and cloud_grant is None else name
             # The hook carries the person's own words, not references to open: a prompt that mentions a record the
             # agent cannot see must neither fail the hook nor tell that such a record exists.
-            cloud_scope.check_inputs(conn, scope, check_name, {} if name == "amemo_hook" else arguments or {})
+            if name != "amemo_submit":     # submit checked its fields and text separately in _authorized_tool
+                cloud_scope.check_inputs(conn, scope, name, {} if name == "amemo_hook" else arguments or {})
             if cloud_grant is not None and name in GRAPH_TOOLS:
                 cloud_scope.require_every_crystal(conn, cloud_grant)
             try:
@@ -394,6 +393,7 @@ _RUN_TOOLS = frozenset({
 def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
     from .. import cloud_scope, visibility
     from ..catalyst import scope
+    from ..check import level1
     from . import access
 
     app = getattr(runtime, "app", None)
@@ -404,12 +404,23 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
     cloud = caller.scope is not None
     principal = caller.run_principal
     owner = runtime.settings.agent
+    guarded, links, readable = {}, {}, {}
     if principal is not None:
         if name not in _RUN_TOOLS and access.CLOUD_TOOLS.get(name) != access.CLOUD_READ:
             raise api.Forbidden("this tool is unavailable to a maintenance run")
         boundary = scope.run_operation(conn, owner, principal.run_id)
     else:
-        boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
+        granted = caller.scope.crystals if cloud else None
+        epoch = None
+        if name == "amemo_submit":
+            args = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
+            guarded, links = cloud_scope.submit_links(args or {})
+            if links:
+                # Same grant and policy epoch for both steps. A text can cite a read-only record, never edit it.
+                with scope.operation(conn, owner, granted=granted) as epoch:
+                    refs = {ref for group in links.values() for _, _, ref, _ in group}
+                    readable = level1.visible_text_refs(conn, refs)
+        boundary = scope.operation(conn, owner, granted=granted, service=write, epoch=epoch)
     with boundary:
         visible = cloud_scope.Scope(visibility.current())
         if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS \
@@ -423,8 +434,12 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
             if write:
                 conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
                 scope.recheck(conn)
+            if name == "amemo_submit":
+                cloud_scope.check_inputs(conn, visible, name, guarded)
+                cloud_scope.check_submit_links(conn, guarded, links, readable)
             try:
-                return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
+                with level1.read_links(readable):
+                    return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
             except problems.Problem as e:
                 # a batch refused by the check writes no record, but what it asks of the person (a file request,
                 # the proposals of a card) must reach them: the transaction commits, the refusal follows it. Only
