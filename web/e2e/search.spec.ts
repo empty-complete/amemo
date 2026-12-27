@@ -68,7 +68,7 @@ async function deed(bar: Locator, name: string) {
   await bar.page().getByRole("menuitem", { name, exact: true }).click();
 }
 
-test("все отобранные — в папку одним запросом, одна строка «Отменить»; одна запись — в файл", async ({
+test("все отобранные — в папку одним запросом, одна строка «Отменить»; те же — в подборку", async ({
   page,
 }) => {
   await page.goto("./records?status=needs_review");
@@ -95,14 +95,15 @@ test("все отобранные — в папку одним запросом,
   await expect.poll(() => moves.length).toBe(1);
   await page.getByRole("button", { name: "Отменить" }).click();
   await expect(bar).toContainText(`Выбрано ${n}`);
-  await page.getByRole("button", { name: "Снять выбор" }).click();
-  await page.getByRole("button", { name: "Выбрать записи" }).click();
-  await page.getByRole("checkbox", { name: /^Выбрать «Погрешность влажности/ }).check();
-  await page.evaluate(() => {
-    Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
-  });
-  const file = page.waitForEvent("download");
+  const selected = page.locator(".record-list [data-selected][data-row]");
+  const refs = await selected.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-row")));
+  expect(refs).toHaveLength(n);
   await deed(bar, "Скачать");
-  expect((await file).suggestedFilename()).toBe("записи.md");
+  const dialog = page.getByRole("dialog", { name: "Выгрузить подборкой" });
+  await expect(dialog.getByText(new RegExp(`^В подборке ${n} запис`))).toBeVisible();
+  const request = page.waitForRequest((r) => r.url().endsWith("/bundles/export"));
+  await dialog.getByRole("button", { name: "Собрать подборку" }).click();
+  expect((await request).postDataJSON()).toMatchObject({ format: "bundle", selection: { refs } });
+  await expect(dialog.getByRole("heading", { name: "Подборка собрана" })).toBeVisible();
   await expect(bar).toBeHidden();
 });

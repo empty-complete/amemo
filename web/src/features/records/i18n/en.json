@@ -71,9 +71,7 @@
     "more": "More {{count}}",
     "add": "Add",
     "tagged": "Tagged: {{count}}",
-    "downloaded": "Downloaded: {{records}}",
     "open": "Open in a new tab",
-    "name": "records.md",
     "copied": "Link copied",
     "edit": "Edit proposed",
     "quote": "Quote does not match"

@@ -1,12 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { saveFile } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { summaryOf, textOf } from "../../ui/textOf";
 import { failed, notice, say } from "../write/submitQueue";
-import type { Summary } from "./listRows";
 
 type Away = components["schemas"]["RecordsAway"];
 type Action = {
@@ -106,23 +103,4 @@ export async function addTags(refs: string[], tags: string[], { qc, t, finish, r
     }
   });
   await refresh(qc);
-}
-
-/** One Markdown file, in the order of the list. No attached files go with the text. */
-export async function download(rows: Summary[], lang: string, { t, finish }: Action) {
-  const lines: string[] = [];
-  for (const r of rows) {
-    const { payload } = await read(r.ref);
-    const words = [summaryOf(payload, lang), textOf(payload, lang)].filter(Boolean);
-    lines.push([`# ${r.label}`, ...new Set(words)].join("\n\n"));
-  }
-  const url = URL.createObjectURL(new Blob([lines.join("\n\n")], { type: "text/markdown" }));
-  try {
-    if (await saveFile(url, t("recordList.name"))) {
-      finish();
-      notice(t("recordList.downloaded", { records: t("records.count", { count: lines.length }) }));
-    }
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
 }

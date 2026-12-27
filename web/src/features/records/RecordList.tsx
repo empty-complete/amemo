@@ -17,6 +17,7 @@ import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { openBehind, RowGrid, RowsWait } from "../../ui/RowGrid";
 import { Window, WindowFoot } from "../../ui/Window";
+import { ExportForm } from "../bundles/ExportForm";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
@@ -27,7 +28,7 @@ import { linkState } from "../team/state";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { failed, notice } from "../write/submitQueue";
-import { addTags, download, putAway } from "./listActions";
+import { addTags, putAway } from "./listActions";
 import { asRow, away, places, type Summary, subjects, useListRows, useRowNeeds } from "./listRows";
 import { hasFilter, RecordFilters, TagFilter } from "./RecordFilters";
 import "./records.css";
@@ -81,7 +82,7 @@ function RowMenu({ deeds }: { deeds: Deed[] }) {
 }
 
 const FIRST = 40;
-type WindowChoice = { mode: "tag" | "folder" | "crystal"; rows: Summary[] };
+type WindowChoice = { mode: "tag" | "folder" | "crystal" | "export"; rows: Summary[] };
 
 export function RecordList({
   folder,
@@ -273,7 +274,10 @@ export function RecordList({
       result.push({
         id: "download",
         label: t("recordList.download"),
-        run: () => void run(() => download(records, i18n.language, action)),
+        run: () => {
+          open({ mode: "export", rows: records });
+          leave();
+        },
       });
       result.push({
         id: "refs",
@@ -506,6 +510,13 @@ export function RecordList({
           </WindowFoot>
         </Window>
       )}
+      <Window
+        title={t("bundles.dialog")}
+        isOpen={dialog?.mode === "export"}
+        onOpenChange={(o) => !o && open(null)}
+      >
+        {dialog?.mode === "export" && <ExportForm refs={refs} />}
+      </Window>
       {references.window}
     </section>
   );
