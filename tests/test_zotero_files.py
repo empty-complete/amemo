@@ -10,7 +10,7 @@ import pytest
 
 import contract
 import fake_zotero
-from amemo import check, doc_jobs, document_list, merges, objects, places, visibility
+from amemo import cards, check, doc_jobs, document_list, merges, objects, places, visibility
 from amemo.check import Proposal
 from amemo.zotero import files, read
 from amemo.zotero.client import ZoteroError
@@ -309,6 +309,15 @@ def test_a_card_joined_into_an_older_one_brings_its_unread_file(kb, store, docs,
     version = files.read_card(kb, store, older, agent=PERSON)
     row, card = in_documents(kb, store, older)
     assert [f["object"] for f in card["files"]] == [str(version.object_id)] and card["unread"] is False
+
+
+def test_the_items_of_a_card_and_of_the_joined_ones_are_found_by_the_index(kb):
+    # read-20 files-2: an OR in this question read every item of Zotero for every document of the list
+    with kb.transaction():
+        kb.execute("SET LOCAL enable_seqscan = off")
+        plan = kb.execute("EXPLAIN SELECT EXISTS (SELECT 1 FROM zotero_item zi WHERE "
+                          + cards.or_joined("zi.atom_id", "d.id") + ") FROM atom d").fetchall()
+    assert any("zotero_item_atom" in line for (line,) in plan), plan
 
 
 def test_a_file_only_online_is_read_by_the_press_of_the_person_and_stands_not_downloaded(kb, store, docs, zotero,

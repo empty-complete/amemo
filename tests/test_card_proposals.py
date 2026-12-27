@@ -23,7 +23,7 @@ def test_p5_3_a_field_of_a_person_is_not_changed_by_a_machine_and_the_difference
                                  "zotero", agent=PERSON)
     body = current(kb, atom_id)
     assert got["written"] == ["publisher"] and body["bib"]["title"] == "Метеостанции"
-    assert body["bib_by"] == {"type": PERSON, "title": PERSON, "citation-key": PERSON, "publisher": "zotero"}
+    assert body["bib_by"] == {"type": PERSON, "title": PERSON, "publisher": "zotero"}      # the key of the citation is amemo's own
     offered = card_proposals.open_(kb, atom_id)["items"]
     assert [(p["origin"], p["fields"]) for p in offered] == [
         ("zotero", [{"name": "title", "value": "Метеостанции СССР", "current": "Метеостанции"}])]

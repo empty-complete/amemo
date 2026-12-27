@@ -30,9 +30,10 @@ MINE = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_ato
 
 def or_joined(column: str, card: str) -> str:
     """SQL: column names the card or a card joined into it. A merge leaves the rows of Zotero with the card they came
-    to, so that an undone merge finds them again; one step is enough, a merge leads the earlier links on."""
-    return (f"({column} = {card} OR {column} IN (SELECT oj.src_atom FROM link oj WHERE oj.rel = 'merged_into' "
-            f"AND oj.dst_atom = {card} AND oj.retired_at IS NULL))")
+    to, so that an undone merge finds them again; one step is enough, a merge leads the earlier links on. An array and
+    not OR: the index of the column is used for every card of the list (read-20 files-2)."""
+    return (f"{column} = ANY(ARRAY(SELECT {card} UNION ALL SELECT oj.src_atom FROM link oj "
+            f"WHERE oj.rel = 'merged_into' AND oj.dst_atom = {card} AND oj.retired_at IS NULL))")
 
 
 def not_copy(alias: str = "a", source: str | None = "s") -> str:

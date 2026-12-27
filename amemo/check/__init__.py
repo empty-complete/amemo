@@ -398,9 +398,11 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
     kept = payload["bib"]["citation-key"]
     if reserved is not None:
         reserved.add(kept)
-    if kept != given:
+    same = (old_bib or {}).get("citation-key") == kept
+    if kept != given or same:
+        # nobody wrote it in this revision: a key amemo made does not become the person's by the next patch of a machine
         payload["bib_by"].pop("citation-key", None)
-        if (old_bib or {}).get("citation-key") == kept and (old.get("bib_by") or {}).get("citation-key"):
+        if same and (old.get("bib_by") or {}).get("citation-key"):
             payload["bib_by"]["citation-key"] = old["bib_by"]["citation-key"]
     name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
     # a document record whose bib never had a title keeps the title its person gave it, never the file name
