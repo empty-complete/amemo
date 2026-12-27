@@ -653,8 +653,8 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
         forget_plugins()
         own = _own(claude_plugins(env))
         if own is None or _old(own):
-            reason = "; ".join(errors) or "Claude Code keeps the old one"
-            return Result("claude-code", False, error=f"the plugin did not update ({reason})")
+            # only the reason: that the plugin did not update the screen says itself
+            return Result("claude-code", False, error="; ".join(errors) or "Claude Code keeps the old one")
         changed = True
     elif own is None and not release_ref(fresh=True):
         errors.append(f"the release branch {cowork.MARKETPLACE_REF} does not exist yet")

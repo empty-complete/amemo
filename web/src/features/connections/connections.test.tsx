@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { useState } from "react";
 import { q } from "../../api/queries";
+import { changeLocale } from "../../app/i18n";
 import en from "../../i18n/en.json";
 import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
@@ -14,6 +15,7 @@ import { CLOUD_CHATS, settingsWindow, useSettingsWindow } from "../settings/stor
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard } from "./ConnectionWizard";
 import { type ConnectionResult, type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
+import { Refusal } from "./Outcome";
 import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
@@ -125,7 +127,7 @@ test("старый плагин в аккаунте Claude: сказано, гд
 test("«Обновить плагин» говорит, что вышло: обновлён, уже новый или не обновился", async () => {
   const code = agentRow({ way: "plugin", actions: ["update_plugin", "check"] });
   resetConnections({ programs: [code] });
-  let result: Partial<ConnectionResult> = { ok: false, error: "the plugin did not update (offline)" };
+  let result: Partial<ConnectionResult> = { ok: false, error: "Claude Code keeps the old one" };
   server.use(
     http.post("/api/v1/connections/connect", async () => {
       const now = await (await fetch(`${location.origin}/api/v1/connections`)).json();
@@ -150,6 +152,18 @@ test("«Обновить плагин» говорит, что вышло: об�
   server.use(http.post("/api/v1/connections/connect", () => HttpResponse.error()));
   await press();
   expect(await screen.findByRole("alert")).toBeInTheDocument();
+});
+
+test("по-английски причина стоит в самой фразе, без «Подробнее»", async () => {
+  await changeLocale("en");
+  try {
+    await renderWithApp(<Refusal said="not_updated" reason="Claude Code keeps the old one." />);
+    const said = "The plugin did not update: Claude Code keeps the old one.";
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  } finally {
+    await changeLocale("ru");
+  }
 });
 
 test("мастер: один «Принять» на все программы, затем итог; без доступа из облака шага нет", async () => {

@@ -190,7 +190,7 @@ def test_an_old_own_plugin_is_updated_and_the_answer_is_what_happened(env, home,
     row = connections.row(connections.BY_ID["claude-code"], env)
     assert row.state == "old_version" and "update_plugin" in row.actions
     result = connections.connect("claude-code", env)               # Claude Code kept the old one
-    assert not result.ok and "did not update" in result.error
+    assert not result.ok and result.error == "Claude Code keeps the old one"     # the reason alone, said once
     assert ["plugin", "marketplace", "update", "amemo"] in claude()
     assert ["plugin", "update", "amemo@amemo", "--scope", "user"] in claude()
     shutil.rmtree(home / "cache" / "amemo")
