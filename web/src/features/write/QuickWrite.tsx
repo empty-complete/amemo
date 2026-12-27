@@ -151,7 +151,8 @@ export function QuickWrite({
   }
   function skipDevice(id: string) {
     // A delayed write can outlive the session that scheduled it.
-    if (!qc.getQueryData(q.session().queryKey)?.off?.includes("drafts")) return false;
+    const login = qc.getQueryData(q.session().queryKey);
+    if (login?.local !== false && !login?.off?.includes("drafts")) return false;
     unschedule(id);
     setDevice(null);
     return true;

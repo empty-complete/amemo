@@ -115,12 +115,13 @@ test("a failed device write keeps the text and offers Retry", async () => {
   expect(within(sheet).queryByRole("alert")).toBeNull();
 });
 
-test("a cloud session without device drafts shows the service refusal and keeps the text", async () => {
+test.each([
+  { role: "member", owner: false, off: ["drafts"] },
+  { local: false, off: [] },
+])("a session without device drafts keeps the text and shows the refusal, %o", async (login) => {
   deviceHandlers(() => new HttpResponse(null, { status: 403 }));
   server.use(
-    http.get("/api/v1/session", () =>
-      HttpResponse.json({ ...session, role: "member", owner: false, off: ["drafts"] }),
-    ),
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, ...login })),
     http.post("/api/v1/submit", () =>
       HttpResponse.json(
         { type: "about:blank", title: "Rejected", code: "check_rejected", status: 422 },
