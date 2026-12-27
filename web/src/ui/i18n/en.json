@@ -1,0 +1,11 @@
+{
+  "chips": {
+    "added": "Added: {{name}}",
+    "removed": "Removed: {{name}}",
+    "remove": "Remove",
+    "more": "{{count}} more",
+    "none": "No match",
+    "all": "All chosen",
+    "failed": "Could not load"
+  }
+}

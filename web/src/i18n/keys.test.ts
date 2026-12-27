@@ -24,6 +24,8 @@ import stylesEn from "../features/styles/i18n/en.json";
 import stylesRu from "../features/styles/i18n/ru.json";
 import zoteroEn from "../features/zotero/i18n/en.json";
 import zoteroRu from "../features/zotero/i18n/ru.json";
+import uiEn from "../ui/i18n/en.json";
+import uiRu from "../ui/i18n/ru.json";
 import en from "./en.json";
 import ru from "./ru.json";
 
@@ -45,6 +47,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(zoteroEn).sort()).toEqual(flat(zoteroRu).sort());
   expect(flat(liveEn).sort()).toEqual(flat(liveRu).sort());
   expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
+  expect(flat(uiEn).sort()).toEqual(flat(uiRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -59,6 +62,7 @@ test("ru и en имеют одинаковые ключи", () => {
     aboutEn,
     zoteroEn,
     refsEn,
+    uiEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });
