@@ -5,8 +5,9 @@ import { defineConfig } from "@playwright/test";
 import { stillProfile } from "./e2e/russian-profile";
 
 const state = join(tmpdir(), `amemo-map-benchmark-${process.pid}`);
-// the connection wizard opens by itself on a fresh service; the measured pages must not have it on top
+// the first launch opens by itself on a fresh service; the measured pages must not have it on top
 mkdirSync(state, { recursive: true });
+writeFileSync(join(state, "pass-card.json"), '{"card": 999}\n');
 writeFileSync(join(state, "connections-wizard.json"), '{"wizard": 999}\n');
 export default defineConfig({
   testDir: "bench",

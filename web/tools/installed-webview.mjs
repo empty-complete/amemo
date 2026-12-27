@@ -91,7 +91,28 @@ async function ready(page) {
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//, { timeout: 150_000 });
   await expect(page.locator('header[data-app="tauri"]')).toBeVisible();
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+  await passCard(page);
   await passWizard(page);
+}
+
+/** The first run asks for the Pass Card before anything else: «Готово» makes the key of this system user and signs the
+ * card with it. The name is the login already; a login like «owner» is no name, then the field is empty. Later runs do
+ * not ask. */
+async function passCard(page) {
+  const step = page.locator(".first__in");
+  const shown = await step
+    .waitFor({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) return;
+  const name = step.getByRole("textbox", { name: "Имя", exact: true });
+  if (!(await name.inputValue())) await name.fill("Проверка");
+  await page.screenshot({ path: join(report, "pass-card.png") });
+  await step.getByRole("button", { name: "Готово", exact: true }).click();
+  await expect(step.getByRole("heading", { name: "Подписана" })).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(2500); // the colours come in 1.9 s
+  await page.screenshot({ path: join(report, "pass-card-signed.png") });
+  await step.getByRole("button", { name: "Дальше", exact: true }).click();
 }
 
 /** The connection wizard opens by itself on the first run of the installed app: its picture goes into the report,
