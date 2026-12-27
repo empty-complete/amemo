@@ -138,6 +138,8 @@ function ObjectView_({ o }: { o: Obj }) {
   const online = last?.state === "not_downloaded";
   const file = last && last.state !== "not_found" && !online ? last : undefined;
   const look = useLook(o.id, last?.n ?? 1, own && last?.state === "not_found");
+  // «Файла здесь нет» is said after the owner's look; until it is known who reads, nobody has looked
+  const looking = last?.state === "not_found" && (session.isLoading || look.isLoading);
   const path = o.logical_paths?.[0] ?? o.url ?? null;
   const cited = o.cited_by ?? [];
   const ranges: CitedRange[] = useMemo(
@@ -248,8 +250,8 @@ function ObjectView_({ o }: { o: Obj }) {
 
         <section className="widget" aria-label={t("source.preview")}>
           <h2>{t("source.preview")}</h2>
-          {last && !file && look.isLoading && <RegionState state="loading" />}
-          {last && !file && !look.isLoading && (
+          {looking && <RegionState state="loading" />}
+          {last && !file && !looking && (
             <p className="muted">{t(online ? "source.state.not_downloaded" : "source.state.not_here")}</p>
           )}
           {file && kind === "pdf" ? (

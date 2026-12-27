@@ -7,7 +7,7 @@ import type { ComponentProps } from "react";
 import { server } from "../../mocks/node";
 import { Route as newRoute } from "../../routes/new";
 import { renderWithApp } from "../../test/render";
-import { draftKey, loadDraft, ownDraftKey, saveDraft } from "./drafts";
+import { draftKey, draftsBeside, dropDraft, loadDraft, ownDraftKey, saveDraft } from "./drafts";
 import { NewRecord } from "./NewRecord";
 import { emptyDraft } from "./proposal";
 import { flushAll, resetQueue } from "./submitQueue";
@@ -71,7 +71,12 @@ function takesNoDrafts(storage: string) {
   });
 }
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  // drafts a browser did not take live in the window, past the end of a test
+  for (const { id } of draftsBeside(PLAIN)) dropDraft(ownDraftKey(id));
+  dropDraft(PLAIN);
+});
 afterEach(() => {
   vi.restoreAllMocks();
   resetQueue();

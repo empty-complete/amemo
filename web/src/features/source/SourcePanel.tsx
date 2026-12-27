@@ -266,8 +266,8 @@ function Quote({ s, around }: { s: Source; around: Around["around"] | undefined 
  * cited version nor the last one is found. `changed`: the file is here, but with other bytes and another text than the
  * quote was taken from. Both are said only after the service has looked (useLook); `looking` until then. `partly`: a
  * limit stopped that search. `last` is the version the search is for. `here`: the bytes can be shown; a check made
- * before the file came («no_file») does not hide a file that is here now. */
-function useFile(s: Source | undefined, own: boolean) {
+ * before the file came («no_file») does not hide a file that is here now. `waits`: it is not known yet who reads. */
+function useFile(s: Source | undefined, own: boolean, waits: boolean) {
   const file = !!s && s.object_kind !== "web" && s.object_kind !== "message";
   const unseen = s?.verdict === "no_file";
   const id = s?.object ?? "";
@@ -286,7 +286,7 @@ function useFile(s: Source | undefined, own: boolean) {
     gone: away && lost,
     partly: away && lost && !!look.data?.partly,
     changed: away && !lost,
-    looking: own && file && !unseen && (object.isLoading || look.isLoading),
+    looking: file && !unseen && (waits || (own && (object.isLoading || look.isLoading))),
   };
 }
 
@@ -333,7 +333,7 @@ export function SourcePanel({
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
   const shown = sources[Math.min(active, sources.length - 1)];
-  const { last, here, gone, partly, changed, looking } = useFile(shown, own);
+  const { last, here, gone, partly, changed, looking } = useFile(shown, own, session.isLoading);
   const around = useAround(shown, own);
   const away = gone || changed;
   if (!sources.length) {

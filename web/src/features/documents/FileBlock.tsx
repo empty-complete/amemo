@@ -8,13 +8,13 @@
 // «Убрать копию» (lit-10a): a copy only by a press; it goes only when the same file lies in a place that counts.
 // A file of a cloud crystal (lit-31) has the part CloudFile: who sent it, «Открыть» from the cloud, «Забрать файл».
 import { Button } from "@heroui/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { contentUrl } from "../../api/queries";
+import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { desktop } from "../../ui/desktop";
@@ -59,8 +59,11 @@ export function FileBlock({
   // a file put back to earlier bytes: the version at its path stands for the file (documents-pages-6)
   const last = fileVersion(o);
   // «Не найден» only after the service looked for the file and at what lies in its place now
-  const look = useLook(o.id, last?.n ?? 1, owner && last?.state === "not_found");
-  const state = look.isLoading ? null : last?.state;
+  const lost = last?.state === "not_found";
+  const look = useLook(o.id, last?.n ?? 1, owner && lost);
+  // only the owner's look asks the service: until it is known who reads, nothing is said either
+  const who = useQuery(q.session());
+  const state = lost && (who.isLoading || look.isLoading) ? null : last?.state;
   // «Указать» and «Найти» stay once the file was not found: the file they bind is «На месте» at once, and their
   // answer («Найдено 1 из 3») must still be read
   const [finding, setFinding] = useState(false);
