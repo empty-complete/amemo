@@ -51,7 +51,7 @@ import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-wo
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
 import { readRecord } from "../write/afterOwnSaves";
-import { draftKey, dropDraft, editKeyOf, loadDraft, saveDraft, useDraft } from "../write/drafts";
+import { draftKey, dropDraft, editKeyOf, loadDraft, saveDraft, useWaiting } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import {
   type Draft,
@@ -1306,7 +1306,8 @@ export function RecordPage({
   const [cardEditing, setCardEditing] = useState<string | null>(null);
   const [cardOpen, setCardOpen] = useState<string | null>(null);
   const who = session.data;
-  const typed = useDraft(who && !versions ? editKeyOf(recordRef, authorOf(who) || null) : null).draft;
+  // a text typed over the record, which the card screen would not show, keeps the note
+  const waits = useWaiting(who && !versions ? editKeyOf(recordRef, authorOf(who) || null) : null);
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
@@ -1327,8 +1328,6 @@ export function RecordPage({
     );
   }
   // the addresses of cards are the person's own: a server page and a shared service show the record as a note
-  // and a text typed over the record, which the card screen would not show, keeps the note
-  const waits = !!typed && typed.session?.state !== "shared";
   const alone = (!waits && cardOnly(record, cardOpen === record.ref)) || cardEditing === record.ref;
   if (view === "human" && alone && ownService(session.data)) {
     if (cardOpen !== record.ref) setCardOpen(record.ref);

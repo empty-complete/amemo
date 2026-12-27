@@ -73,6 +73,16 @@ export function useDraft(key: string | null): { draft: Draft | null; mark: strin
   return { draft, mark };
 }
 
+/** Whether a text lies there that waits for its record; one beside a shared text does not. Only yes or no: who asks is
+ * not drawn anew with each letter. */
+export function useWaiting(key: string | null): boolean {
+  const waits = () => {
+    const left = key ? loadDraft(key) : null;
+    return !!left && left.session?.state !== "shared";
+  };
+  return useSyncExternalStore(subscribe, waits, () => false);
+}
+
 export function saveDraft(key: string, d: Draft) {
   const text = JSON.stringify(d);
   try {
