@@ -11963,6 +11963,11 @@ export interface components {
             broader?: string | null;
             /** @description Только словарь property: единица UCUM по умолчанию */
             unit?: string | null;
+            /** @description Only scheme rel (a service from 0.1.0a20): the words of the relation read from its other end; null: the vocabulary has none */
+            inverse_label?: {
+                ru?: string;
+                en?: string;
+            } | null;
             /**
              * @description Только у вида атома (scheme kind)
              * @enum {string}

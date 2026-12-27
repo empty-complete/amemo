@@ -10,6 +10,7 @@ import vocabClass from "./fixtures/vocab-entity_class.json";
 import vocabKind from "./fixtures/vocab-kind.json";
 import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
+import vocabRel from "./fixtures/vocab-rel.json";
 import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
@@ -126,6 +127,13 @@ function folders(url: URL) {
   const keeper = db.records.filter((r) => inCrystal(r) && mockAuthor(r.agent) === "keeper").length;
   return { ...tree, keeper };
 }
+
+/** прочие словари пакетов: неизвестная схема — пустой список, как у службы */
+const vocabs: Record<string, unknown[]> = {
+  parameter_group: vocabGroup,
+  parameter_origin: vocabOrigin,
+  rel: vocabRel,
+};
 
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
@@ -334,12 +342,5 @@ export const handlers = [
   }),
   http.get("/api/v1/vocab/kind", () => HttpResponse.json(vocabKind)),
   http.get("/api/v1/vocab/entity_class", () => HttpResponse.json(vocabClass)),
-  // прочие словари пакетов (parameter_group, parameter_origin…): неизвестная схема — пустой список, как у службы
-  http.get("/api/v1/vocab/:scheme", ({ params }) =>
-    HttpResponse.json(
-      ({ parameter_group: vocabGroup, parameter_origin: vocabOrigin } as Record<string, unknown[]>)[
-        String(params.scheme)
-      ] ?? [],
-    ),
-  ),
+  http.get("/api/v1/vocab/:scheme", ({ params }) => HttpResponse.json(vocabs[String(params.scheme)] ?? [])),
 ];
