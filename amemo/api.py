@@ -3772,6 +3772,13 @@ def verify_record(conn: psycopg.Connection, *, principal, item, outcome, confide
                          reason=reason, place=place)
 
 
+def verify_portion(conn: psycopg.Connection, *, principal, verdicts) -> dict:
+    """amemo_verify_portion: вердикты всей порции одним вызовом; применяются после конца запуска."""
+    from .maintenance import verify
+
+    return verify.portion(conn, principal=principal, verdicts=verdicts)
+
+
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---
 
 ENRICH_QUEUE_MAX = 20

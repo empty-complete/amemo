@@ -452,7 +452,7 @@ TOOLS: dict[str, Rule] = {
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
                               "amemo_keeper_note", "amemo_duplicate_propose", "amemo_keeper_lesson",
-                              "amemo_verify_queue", "amemo_verify_record")},
+                              "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
@@ -531,7 +531,7 @@ CLOUD_NEVER = frozenset({
     "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_release",
     "amemo_document",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
-    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
+    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion",
 })
 # closed to cloud chats, but limited by the visible crystals themselves (visibility.sql): a local session keeps them
 # when another crystal is closed to it (programs-6). The hook too, else one closed crystal would silence the plugin in

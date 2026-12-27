@@ -221,6 +221,27 @@ def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs)
     assert [r["ref"] for r in out["recent"]] == [f"atm:{a.records[0]['record_id']}"]
 
 
+def test_the_whole_batch_is_answered_in_one_call(kb, store, docs):
+    """Негодный вердикт назван с причиной и не мешает остальным: поправить надо только его."""
+    ok, bad, unsure = (send(kb, store, docs, n) for n in range(3))
+    p = verifier(kb, 3)
+    verify.queue(kb, principal=p)
+
+    def verdict(s, outcome, **more):
+        return {"item": semantic(s), "outcome": outcome, "confidence": 0.9, "reason": "Так в источнике.", **more}
+
+    out = verify.portion(kb, principal=p, verdicts=[
+        verdict(ok, "confirmed", place=PLACE), verdict(bad, "refuted"), verdict(unsure, "doubt"),
+        verdict(ok, "doubt")])
+    assert (out["staged"], out["remaining"]) == (2, 1)
+    assert [(r["item"], r["code"]) for r in out["refused"]] == [
+        (semantic(bad), "place_invalid"), (semantic(ok), "already_answered")]
+    out = verify.portion(kb, principal=p, verdicts=[verdict(bad, "refuted", place=PLACE)])
+    assert (out["staged"], out["refused"], out["remaining"]) == (1, [], 0)
+    assert kb.execute("SELECT scan_seen FROM maintenance_run WHERE id = %s", (p.run_id,)).fetchone()[0] == 3
+    assert finish(kb, p) == {"verified": 1, "to_person": 1, "undecided": 1, "void": 0}
+
+
 def test_an_item_of_another_batch_is_refused(kb, store, docs):
     _, other = send(kb, store, docs, 1), send(kb, store, docs, 2)
     p = verifier(kb, 1)
@@ -359,6 +380,25 @@ def test_a_changed_file_is_compared_with_its_new_version(kb, store, docs, quote,
     s, changed = changed_note(kb, store, docs)
     assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": quote}, item=changed) == verdict
     assert status(kb, s) == after and item_state(kb, changed) == "done"
+
+
+def test_the_text_around_a_quote_is_given_and_may_prove_a_verdict(kb, store, docs, monkeypatch):
+    """Цитату выбрала программа, писавшая запись: Каталист видит и текст вокруг неё, но без <private>, и может назвать
+    место в нём."""
+    (docs / NOTE).write_text(f"# Узел\n\n## Кронштейн\n\nСначала ставят уплотнитель.\n\n{OLD}\n\n"
+                             "Шайба под гайкой нужна всегда. <private>Цена 4711 рублей</private>\n", encoding="utf-8")
+    body = atom("@n", sources=[source_md(NOTE, OLD)])
+    s = check.submit(kb, store, docs, [Proposal("atom", body, None)], agent=AUTHOR)
+    p = verifier(kb, 1)
+    [source] = verify.queue(kb, principal=p)["items"][0]["sources"]
+    assert "Сначала ставят уплотнитель." in source["around"]["before"]
+    assert "Шайба под гайкой нужна всегда." in source["around"]["after"] and "4711" not in str(source)
+    monkeypatch.setattr(verify, "TEXT_ALL", 60)                          # места на всю порцию мало — окно уже
+    [source] = verify.queue(kb, principal=p)["items"][0]["sources"]
+    assert 0 < len(source["around"]["before"] + source["around"]["after"]) <= 60
+    verify.record(kb, principal=p, item=semantic(s), outcome="refuted", confidence=0.95,
+                  reason="Дальше сказано про шайбу.", place={"source": 0, "quote": "Шайба под гайкой нужна всегда"})
+    assert finish(kb, p)["to_person"] == 1
 
 
 def test_a_matched_fragment_with_its_words_is_applied(kb, store, docs):

@@ -8,9 +8,10 @@
   forget_unused(conn) — «Забыть лишний»: текст версий, которых не цитирует ни одна запись и которые не новейшая
     версия своего файла и не лежат на его месте; unused(conn) — сколько их и сколько места.
   remember_quotes(conn, revision_id, agent) — новая цитата человека снимает отметку; цитата агента — нет.
-  around(conn, store, object_id, n, page, quote) — около 300 знаков до и после цитаты, вырезанные при показе из
-    хранимого текста страницы. Только местной сессии человека; в теле записи, свидетельстве, подборке и экспорте
-    окружения нет. Текст забыт — окружения нет: источник показывает одну цитату.
+  around(conn, object_id, n, page, quote) — около 300 знаков до и после цитаты, вырезанные при показе из
+    хранимого текста страницы. Только местной сессии человека и сверке Каталиста (maintenance.verify: своя ширина и
+    без <private>); в теле записи, свидетельстве, подборке и экспорте окружения нет. Текст забыт — окружения нет:
+    источник показывает одну цитату.
   size(conn) — сколько места занимает текст страниц: «Текст: 1,2 ГБ».
   forgotten(conn, digest) — одна функция, которая читает отметку."""
 from __future__ import annotations
@@ -126,8 +127,9 @@ def cut(text: str, quote: str, width: int = AROUND) -> tuple[str, str] | None:
 
 
 def around(conn: psycopg.Connection, object_id: uuid.UUID | str, n: int, page: int | None,
-           quote: str) -> dict | None:
-    """Окружение цитаты из хранимого текста страницы (только хранимого: файл ради окружения не читается)."""
+           quote: str, width: int = AROUND, clean=None) -> dict | None:
+    """Окружение цитаты из хранимого текста страницы (только хранимого: файл ради окружения не читается). clean —
+    что сделать с текстом страницы до выреза: метка <private> за краем окна иначе не скрыла бы то, что в нём."""
     row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
                        (str(object_id), n)).fetchone()
     if row is None or row[0] is None or forgotten(conn, row[0]):
@@ -139,12 +141,15 @@ def around(conn: psycopg.Connection, object_id: uuid.UUID | str, n: int, page: i
                             "ORDER BY page <> coalesce(%s, page), page LIMIT 1",
                             (row[0], quote_hash(quote), page)).fetchone()
         if kept is not None:
-            return {"page": kept[0], "before": kept[1], "after": kept[2]}
+            before, after = kept[1][-width:], kept[2][:width]
+            if clean is not None and (clean(before) != before or clean(after) != after):
+                return None                         # a mark inside: what it hid beyond the cut is not known here
+            return {"page": kept[0], "before": before, "after": after}
     rows = conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND page > 0 ORDER BY page",
                         (row[0],)).fetchall()
     order = sorted(rows, key=lambda r: (r[0] != page, abs(r[0] - (page or r[0]))))
     for number, text in order:
-        got = cut(text, quote)
+        got = cut(clean(text) if clean is not None else text, quote, width)
         if got is not None:
             return {"page": number, "before": got[0], "after": got[1]}
     return None
