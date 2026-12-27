@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as auth from "../../api/auth";
@@ -10,7 +10,7 @@ import { sampleTalk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
 import { AgentChat } from "./AgentChat";
 import { Attachments, PagesRead } from "./Attachments";
-import { refusal } from "./files";
+import { refusal, useAttachments } from "./files";
 
 const create = URL.createObjectURL;
 const revoke = URL.revokeObjectURL;
@@ -95,6 +95,25 @@ test("drop, pick and paste stay in the page until Send, then only ids travel wit
   view.unmount();
   expect(URL.revokeObjectURL).toHaveBeenCalled();
 }, 15_000);
+
+test("a reply lost after upload retries with the original text id", async () => {
+  const id = crypto.randomUUID();
+  const meta = { id, name: "test.txt", kind: "text", type: "text/plain", pages: 1, size: 4 };
+  const upload = vi.spyOn(auth, "apiFetch").mockImplementation(async () => HttpResponse.json(meta));
+  const { result } = renderHook(() => useAttachments(false));
+  act(() => result.current.add([new File(["text"], "test.txt")]));
+  await waitFor(() => expect(result.current.chips[0]?.checking).toBe(false));
+  const post = vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValueOnce({});
+  await act(async () => {
+    await result.current.send("Read", true, post);
+  });
+  await act(async () => {
+    await result.current.send("Read", true, post);
+  });
+  expect(post.mock.calls).toEqual([[[id]], [[id]]]);
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(result.current.chips).toHaveLength(0);
+});
 
 test("pictures are refused on the chip and old turns have a word or a muted missing file", async () => {
   const image = { id: "one", kind: "image" as const };

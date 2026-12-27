@@ -88,8 +88,10 @@ function Exchange({
   const cards = useMemo(() => cardsOf(turn), [turn]);
   return (
     <li className="chat-turn">
-      <Attachments files={files} />
-      <p className="chat-q">{turn.question}</p>
+      <div className="chat-q">
+        <Attachments files={files} />
+        {turn.question}
+      </div>
       <div className="chat-a">
         <CatalystAvatar size="message" />
         <div className="chat-a__body">
@@ -294,6 +296,9 @@ function Conversation({
   }, [scrollKey]);
   const error = send.error ?? history.error;
   const code = error instanceof ApiError ? error.code : null;
+  const onChip = !!code && files.chips.some((c) => c.problem === code);
+  const retryChanged =
+    !!last?.files?.length && JSON.stringify(last.files) !== JSON.stringify(files.chips.map((c) => c.attempted));
   const lastTurn = turns.at(-1);
   const followups =
     !send.isPending && !send.error && lastTurn
@@ -339,8 +344,10 @@ function Conversation({
         </ol>
         {(send.isPending || pending) && (
           <div className="chat-turn chat-turn--pending">
-            <Attachments files={pending?.chips} uploading={pending?.uploading} />
-            <p className="chat-q">{pending?.text ?? send.variables?.text}</p>
+            <div className="chat-q">
+              <Attachments files={pending?.chips} uploading={pending?.uploading} />
+              {pending?.text ?? send.variables?.text}
+            </div>
             <WaitingIndicator stage={stage} />
           </div>
         )}
@@ -353,7 +360,7 @@ function Conversation({
           <Chips label={t("chat.followups")} items={followups} onPick={submit} />
         )}
       </div>
-      {error && (
+      {error && !onChip && (
         <div className="chat-error" role="alert">
           <p>
             {code
@@ -364,9 +371,7 @@ function Conversation({
             <button
               type="button"
               className="chat-textbtn"
-              disabled={
-                busy || (!!last.files?.length && !files.chips.length) || files.chips.some((c) => !!c.problem)
-              }
+              disabled={busy || retryChanged || files.chips.some((c) => !!c.problem)}
               onClick={() => {
                 if (last.files?.length) submit(last.text, last.task, true);
                 else send.mutate(last);

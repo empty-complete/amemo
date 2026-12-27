@@ -48,15 +48,15 @@ export function Composer({
   useEffect(() => {
     const panel = field.current?.closest<HTMLElement>(".agent-chat");
     if (!panel || !add) return;
-    function over(e: DragEvent) {
+    function over(e: globalThis.DragEvent) {
       if (!e.dataTransfer?.types.includes("Files")) return;
       e.preventDefault();
       if (!sending) setDrop(true);
     }
-    function leave(e: DragEvent) {
+    function leave(e: globalThis.DragEvent) {
       if (!(e.relatedTarget instanceof Node && panel?.contains(e.relatedTarget))) setDrop(false);
     }
-    function take(e: DragEvent) {
+    function take(e: globalThis.DragEvent) {
       setDrop(false);
       if (!e.dataTransfer?.files.length) return;
       e.preventDefault();
@@ -97,7 +97,7 @@ export function Composer({
       <textarea
         ref={field}
         onPaste={(e) => {
-          if (!add || !e.clipboardData.files.length) return;
+          if (!add || !e.clipboardData.files?.length) return;
           e.preventDefault();
           if (!sending) add(Array.from(e.clipboardData.files), true);
         }}

@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { apiFetch, auth } from "../../api/auth";
 import { ApiError, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { pictureMime } from "./picture";
 
 export type Receipt = components["schemas"]["ChatAttachment"];
 type Upload = components["schemas"]["ChatUpload"];
 export type Chip = Receipt & {
   blob?: File;
   checking?: boolean;
+  uploaded?: string;
+  attempted?: string;
   problem?: string;
   pasted?: boolean;
 };
@@ -16,19 +19,14 @@ const MB = 1024 * 1024;
 const MAX = 5;
 const path = "/api/v1/chat/files";
 
-// Sniff before showing a preview. Neither a name nor a browser MIME type authorizes image input.
-export async function pictureType(file: File) {
+async function pictureType(file: File) {
   const head = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String.fromCharCode(...new Uint8Array(reader.result as ArrayBuffer)));
     reader.onerror = reject;
     reader.readAsArrayBuffer(file.slice(0, 12));
   });
-  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
-  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
-  if (head.startsWith("GIF87a") || head.startsWith("GIF89a")) return "image/gif";
-  if (head.startsWith("RIFF") && head.slice(8) === "WEBP") return "image/webp";
-  return null;
+  return pictureMime(head);
 }
 
 async function shrink(file: File) {
@@ -110,21 +108,26 @@ export function useAttachments(pictures: boolean) {
   const [pending, setPending] = useState<Pending>();
   const previews = useRef(new Map<string, Chip>());
   const last = useRef<Chip[]>([]);
+  const retries = useRef(new Set<string>());
   const live = useRef(true);
   const sending = useRef(false);
   useEffect(() => {
     live.current = true;
     const images = previews.current;
+    const waiting = retries.current;
+    const identity = auth.generation();
     return () => {
       live.current = false;
       images.clear();
+      if (identity === auth.generation()) discard([...waiting]);
+      waiting.clear();
       last.current = [];
     };
   }, []);
 
   function add(files: File[], pasted = false) {
     if (sending.current) return;
-    const incoming = files.slice(0, MAX + 1).map((blob): Chip => ({
+    const incoming = files.map((blob): Chip => ({
       blob,
       name: blob.name,
       pasted: pasted && blob.type.startsWith("image/"),
@@ -133,7 +136,7 @@ export function useAttachments(pictures: boolean) {
       kind: "text",
       checking: true,
     }));
-    set((old) => [...old, ...incoming].slice(0, MAX + 1));
+    set((old) => [...old, ...incoming]);
     for (const item of incoming) {
       if (!item.blob) continue;
       const finish = (patch: Partial<Chip>) =>
@@ -163,11 +166,13 @@ export function useAttachments(pictures: boolean) {
     try {
       for (const chip of chosen) {
         setPending({ text, chips: chosen, uploading: index });
-        if (chip.blob) {
+        if (chip.uploaded) {
+          ids.push(chip.uploaded);
+        } else if (chip.blob) {
           const meta = await upload(chip.blob, chip.pasted ? "picture" : chip.blob.name);
           staged.push(meta.id);
           if (!live.current || identity !== auth.generation()) {
-            discard(staged);
+            if (identity === auth.generation()) discard(staged);
             return;
           }
           if (meta.kind === "image" && (scoped || !pictures)) {
@@ -183,18 +188,28 @@ export function useAttachments(pictures: boolean) {
       setPending({ text, chips: chosen, uploading: -1 });
       posting = true;
       await request(ids);
+      for (const id of ids) retries.current.delete(id);
       if (live.current && !scoped) last.current = chosen.filter((c) => c.kind === "image");
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
       const reason = code && errors.has(code) ? code : posting ? undefined : "upload_failed";
       if (!repeat && live.current) {
-        const failed = Math.min(index, chosen.length - 1);
-        set(chosen.map((c, i) => (reason && i === failed ? { ...c, problem: reason } : c)));
+        const image = reason === "file_scoped" || reason === "file_no_images";
+        const failed = image ? chosen.findIndex((c) => c.kind === "image") : Math.min(index, chosen.length - 1);
+        set(
+          chosen.map((c, i) => {
+            if (reason && i === failed) return { ...c, problem: reason };
+            // A text request may already have reached the service. Replay the same ids and client key.
+            const id = ids[i];
+            if (!id || !posting || reason) return c;
+            if (c.kind === "image") return { ...c, attempted: id };
+            retries.current.add(id);
+            return { ...c, uploaded: id, attempted: id };
+          }),
+        );
       }
-      if (!posting || error instanceof ApiError) {
-        for (const id of staged) previews.current.delete(id);
-        discard(staged);
-      }
+      for (const id of staged) previews.current.delete(id);
+      if (identity === auth.generation()) discard(staged.filter((id) => !retries.current.has(id)));
     } finally {
       sending.current = false;
       setPending(undefined);
@@ -208,7 +223,12 @@ export function useAttachments(pictures: boolean) {
     add,
     send,
     show,
-    remove: (id: string) => set((all) => all.filter((c) => c.id !== id)),
+    remove: (id: string) => {
+      last.current = last.current.filter((c) => c.id !== id);
+      const uploaded = chips.find((c) => c.id === id)?.uploaded;
+      if (uploaded && retries.current.delete(uploaded)) discard([uploaded]);
+      set((all) => all.filter((c) => c.id !== id));
+    },
   };
 }
 

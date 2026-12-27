@@ -587,8 +587,10 @@ export function DialogueHistory({
             </>
           ) : (
             <>
-              <Attachments files={item.files} />
-              <p className="chat-q">{messageTitle(t, item.message)}</p>
+              <div className="chat-q">
+                <Attachments files={item.files} />
+                {messageTitle(t, item.message)}
+              </div>
               {item.job.report ? (
                 <RevisionReport
                   id={item.job.report}

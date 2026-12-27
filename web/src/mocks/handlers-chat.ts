@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { pictureMime } from "../features/chat/picture";
 import { type LangString, pickText, slotOf } from "../ui/lang";
 import { catalystNotices, type NoticeAnswer } from "./catalystNotices";
 import { catalystUsage, emptyUsage } from "./catalystUsage";
@@ -215,7 +216,7 @@ export function chatHandlers(sample?: Talk) {
       const file = (await request.formData()).get("file");
       if (!file || typeof file === "string") return problem(400, "bad_request");
       const head = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()));
-      const picture = /^(?:\x89PNG\r\n\x1a\n|\xff\xd8\xff|GIF8[79]a|RIFF[\s\S]{4}WEBP)/.test(head);
+      const picture = pictureMime(head);
       if (file.size > (picture ? 5 : 20) * 1024 * 1024) return problem(413, "too_large");
       if (!picture && !head.startsWith("%PDF-") && !head.startsWith("PK")) {
         const text = await file.text();
@@ -228,7 +229,7 @@ export function chatHandlers(sample?: Talk) {
         id: crypto.randomUUID(),
         kind: picture ? "image" : "text",
         name: file.name,
-        type: file.type || "text/plain",
+        type: picture ?? (head.startsWith("%PDF-") ? "application/pdf" : "text/plain"),
         size: file.size,
         pages: picture ? 0 : 1,
       };
