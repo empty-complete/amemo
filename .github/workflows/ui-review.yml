@@ -164,6 +164,26 @@ jobs:
           path: ui-review-out
           if-no-files-found: warn
           retention-days: 14
+      # the same pictures as WebP, about a sixth of the size: to look at over a slow connection
+      - name: Small copies
+        if: ${{ !cancelled() }}
+        run: |
+          pip install -q pillow
+          python - <<'PY'
+          import pathlib
+          from PIL import Image
+          out = pathlib.Path("ui-small")
+          out.mkdir(exist_ok=True)
+          for png in sorted(pathlib.Path("ui-review-out").rglob("*.png")):
+              Image.open(png).convert("RGB").save(out / f"{png.stem}.webp", quality=60, method=4)
+          PY
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-small-${{ matrix.theme }}-${{ matrix.viewport }}
+          path: ui-small
+          if-no-files-found: warn
+          retention-days: 14
       - if: failure()
         run: tail -n +1 /tmp/service*.log || true
 
