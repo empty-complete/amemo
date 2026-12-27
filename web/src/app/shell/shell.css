@@ -526,72 +526,70 @@ kbd {
   width: 100%;
 }
 
-/* вход в общую службу (токен): поверх интерфейса, пока служба отвечает 401 */
+/* «Вход» (ключ доступа): поверх интерфейса, пока служба отвечает 401. The same boxes stand on the pages a link opens
+   without the shell (features/team/LinkCard.tsx); a box that is higher than the page scrolls */
 .signin {
   position: fixed;
   inset: 0;
   z-index: 60;
   display: grid;
+  /* the width of the page, so a long name in a box cannot widen it */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-sm);
   place-items: center;
+  align-content: safe center;
+  overflow: hidden auto;
   padding: var(--s-md);
   background: color-mix(in oklab, var(--background) 82%, transparent);
   backdrop-filter: blur(6px);
 }
 .signin__box {
+  --pad: var(--s-lg);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
-  width: min(420px, 100%);
-  padding: var(--s-lg);
+  width: min(560px, 100%);
+  padding: var(--pad);
   border-radius: var(--r-panel);
   background: var(--surface);
   box-shadow: var(--overlay-shadow);
 }
+/* the title, the lines and the buttons lower right are those of a window (ui/window.css) */
 .signin__box .title {
   margin: 0;
-  font-size: var(--t-section);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
-/* кнопки окна входа — по своей ширине, как «Войти»: ссылка «Открыть кристалл» не растягивается на всю строку */
-.signin__box > .pillbtn {
-  justify-self: start;
+.signin__box p {
+  margin: 0;
 }
-/* «Открыть в amemo» · «Войти здесь» · значок «скопировать ссылку» — в одну строку, по своей ширине */
-.signin__row {
+.signin__box .fld {
+  width: 100%;
+  height: 2rem;
+}
+.signin__foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--s-xs);
-}
-/* on a phone the copy icon stays in the row of the two buttons; the words of a button never break in two */
-@media (max-width: 40rem) {
-  .signin__row {
-    gap: var(--s-2xs);
-  }
-  .signin__row > :is(.pillbtn, .button:not(.button--icon-only)) {
-    padding-inline: var(--s-xs);
-    white-space: nowrap;
-  }
 }
 /* an editor with unsaved text is open: the sign-in waits in a corner and leaves the editor usable */
 .signin--aside {
   inset: auto var(--s-md) var(--s-md) auto;
+  width: min(420px, calc(100% - 2 * var(--s-md)));
   padding: 0;
   background: none;
   backdrop-filter: none;
 }
-/* черновики, оставшиеся в браузере: имя и две кнопки-значка в строке */
-.signin {
-  align-content: center;
-  gap: var(--s-sm);
-}
-/* a long name must not widen the box or the page: the box takes the width of the sign-in box, the name is cut */
-.signin__drafts {
-  contain: inline-size;
-  grid-template-columns: minmax(0, 1fr);
-}
+/* черновики, оставшиеся в браузере: имя, «Скопировать» и ⋯ */
 .signin__drafts ul {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-3xs);
+  gap: var(--s-xs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -599,7 +597,7 @@ kbd {
 .signin__drafts li {
   display: flex;
   align-items: center;
-  gap: var(--s-3xs);
+  gap: var(--s-xs);
 }
 .signin__name {
   flex: 1;
@@ -607,6 +605,20 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (max-width: 40rem) {
+  .signin__box {
+    --pad: var(--s-md);
+  }
+  .signin__box .fld {
+    height: 2.75rem;
+  }
+  .signin__box :is(.button, .pillbtn) {
+    min-height: 2.75rem;
+  }
+  .signin__drafts .button--icon-only {
+    min-width: 2.75rem;
+  }
 }
 
 /* выбор заметок в дереве (Ctrl, Shift), как в Obsidian */
