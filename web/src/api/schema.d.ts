@@ -11658,6 +11658,10 @@ export interface components {
             credit?: components["schemas"]["RevisionCredit"];
             author?: components["schemas"]["AuthorClass"];
             crystal?: components["schemas"]["CrystalRef"];
+            /** Format: date-time */
+            recorded_at?: string;
+            value?: components["schemas"]["ValuePieces"];
+            place?: components["schemas"]["FoundPlace"];
             /** @description Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named */
             part_of?: string;
             /** @description Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list */
@@ -11706,12 +11710,14 @@ export interface components {
             label: string;
             kind: string;
             crystal: components["schemas"]["CrystalRef"];
-            /** @description Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию */
-            place?: {
-                text: string;
-                /** @description Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice */
-                marks: number[][];
-            };
+            value?: components["schemas"]["ValuePieces"];
+            place?: components["schemas"]["FoundPlace"];
+        };
+        /** @description Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию */
+        FoundPlace: {
+            text: string;
+            /** @description Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice */
+            marks: number[][];
         };
         FoundDocument: {
             /**

@@ -331,6 +331,12 @@ def _value(value) -> dict:
     return {"value": pieces} if pieces.keys() - {"unit"} else {}
 
 
+def first_value(payload: dict) -> dict:
+    """_value тела, прочитанного целиком."""
+    values = (payload.get("content") or {}).get("values")
+    return _value(values[0]) if isinstance(values, list) and values else {}
+
+
 def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> str:
     """Страница записей вида t: показанные ревизии под фильтром, по индексу (recorded_at, id записи) с конца;
     подпись — на языке lang с заменой (amemo.lang.sql)."""

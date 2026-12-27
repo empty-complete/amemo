@@ -1,6 +1,7 @@
 """Поиск окна (GET /find, amemo/find.py): порядок, недописанное слово, место находки, отбор, версии, права. Место и
 запрос слова — без базы; остальное — на PostgreSQL 18."""
 import uuid
+from datetime import datetime
 
 import pytest
 
@@ -153,6 +154,22 @@ def test_a_limited_call_finds_neither_another_crystal_nor_a_private_record(kb):
         for q in ("ветер", "вет", "В-1"):
             assert refs(kb, q) == [seen], q
         assert refs(kb, kind="fact") == [seen]
+
+
+def test_a_row_carries_the_first_value_in_the_window_and_on_the_page_of_results(kb, start):
+    """The rows of both are alike: value, and place only for a word the title does not hold. /search adds the time."""
+    values = {"values": [{"property": "speed", "amount": 12, "unit": "m/s"}, {"property": "speed", "amount": 15}]}
+    limit = put(kb, "Остановка работ", "При порывах ветра спуск не начинают", content=values)
+    plain = put(kb, "Порывы на стройке")
+    client = start(person=True)
+    for path in ("/find", "/search"):
+        body = contract.check(client.get(f"{V1}{path}", params={"q": "порывы"}), path)
+        rows = {row["ref"]: row for row in (body["records"] if path == "/find" else body)["items"]}
+        assert rows[limit]["value"] == {"amount": 12, "unit": "m/s"}, path
+        assert marked(rows[limit]["place"]) == ["порывах"], path
+        assert not rows[plain].keys() & {"value", "place"}, path
+    since = kb.execute("SELECT recorded_at FROM atom_current WHERE atom_id = %s", (limit[4:],)).fetchone()[0]
+    assert datetime.fromisoformat(rows[limit]["recorded_at"]) == since
 
 
 # --- путь ---

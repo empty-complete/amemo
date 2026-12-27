@@ -327,7 +327,7 @@ HeroUI v3 сочетает доступность уровня React Aria с м�
 | Метод и путь | Библиотека | Ответ и примечания |
 |---|---|---|
 | `GET /api/v1/session` | — | `agent` (`person:…`), `base` (`base_id`), `amem_version`, `semantic` (`used`/`unavailable`), `can_write` |
-| `GET /api/v1/search?q&kind&status&entity_class&target&limit` | `recipes.exact_fact` | выдача рецепта как есть (`items`, `semantic`, `retrieval_id`); с a20 ещё `crystal` (несколько), `tag`, `since` |
+| `GET /api/v1/search?q&kind&status&entity_class&target&limit` | `recipes.exact_fact` | выдача рецепта как есть (`items`, `semantic`, `retrieval_id`); с a20 ещё `crystal` (несколько), `tag`, `since`, а у находки — `value`, `place`, `recorded_at` |
 | `GET /api/v1/find?q&in&limit&offset` и отбор `/search` (a20) | `find.find` | поиск окна на каждой букве: `records`, `documents`, `tags` — по `items` и `more`; `exact`; ничего не пишет |
 | `GET /api/v1/similar?ref\|q&limit` | `recipes.similar` | то же |
 | `GET /api/v1/records/{ref}` | `lookup.get`, `lookup.revisions_sources`, `lookup.get_object`, `review.items`, `usefulness.score` | запись с текущей ревизией; источники с объектом (имя, тип, вид) и итогом сверки; открытые пункты очереди; очки полезности |

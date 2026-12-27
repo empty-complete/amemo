@@ -11428,6 +11428,9 @@ components:
         credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
+        recorded_at: { type: string, format: date-time }
+        value: { $ref: "#/components/schemas/ValuePieces" }
+        place: { $ref: "#/components/schemas/FoundPlace" }
         part_of: { type: string, description: "Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named" }
         parts: { type: array, items: { type: string }, description: "Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list" }
         other_version: { $ref: "#/components/schemas/OtherVersion" }
@@ -11484,13 +11487,16 @@ components:
         label: { type: string }
         kind: { type: string }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
-        place:
-          type: object
-          description: "Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию"
-          required: [text, marks]
-          properties:
-            text: { type: string }
-            marks: { type: array, items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }, description: "Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice" }
+        value: { $ref: "#/components/schemas/ValuePieces" }
+        place: { $ref: "#/components/schemas/FoundPlace" }
+
+    FoundPlace:
+      type: object
+      description: "Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию"
+      required: [text, marks]
+      properties:
+        text: { type: string }
+        marks: { type: array, items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }, description: "Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice" }
 
     FoundDocument:
       type: object

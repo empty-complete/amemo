@@ -15,7 +15,7 @@ import unicodedata
 
 import psycopg
 
-from . import api, authorship, crystals, document_list, lang, private, search, visibility
+from . import api, authorship, crystals, document_list, lang, lookup, private, search, visibility
 
 GROUPS = ("records", "documents", "tags")
 LIMIT, LIMIT_MAX, OFFSET_MAX = 5, 50, 100
@@ -164,7 +164,7 @@ def _words(where: str, query: str) -> str:
 
 
 def _shown(conn, ids: list, text: str, typing: bool) -> list[dict]:
-    """Строки записей: название, вид, кристалл и место находки. Тела читаются только у них."""
+    """Строки записей: название, вид, кристалл, величина и место находки. Тела читаются только у них."""
     bodies = {row[0]: row[1:] for row in conn.execute(
         f"SELECT d.record_id, rec.kind, c.payload {_FROM} JOIN atom_revision c ON c.id = d.revision_id "
         "WHERE d.target = 'atom' AND d.record_id = ANY(%s::uuid[])", (ids,)).fetchall()} if ids else {}
@@ -177,7 +177,7 @@ def _shown(conn, ids: list, text: str, typing: bool) -> list[dict]:
         kind, payload = bodies[record_id]
         ref = f"atm:{record_id}"
         title = lang.pick(payload.get("label"), lang.current()) or ""
-        item = {"ref": ref, "label": title or ref, "kind": kind, "crystal": places[ref]}
+        item = {"ref": ref, "label": title or ref, "kind": kind, "crystal": places[ref], **lookup.first_value(payload)}
         if text and (place := _place(payload, title, text, words)) is not None:
             item["place"] = place
         items.append(item)
