@@ -177,18 +177,24 @@ def test_the_command_hook_sees_what_the_tools_of_the_program_see(kb, env, tmp_pa
     assert hooks_log(env) == ""
 
 
-def test_hidden_records_do_not_make_a_word_common(kb, env):
+def test_hidden_records_do_not_make_a_word_common(kb, env, monkeypatch):
     """Шесть скрытых записей с теми же словами сделали бы слова запроса обычными, и молчание хука о них говорило бы."""
+    def named():
+        prompt = event("UserPromptSubmit", prompt="какой шаг кронштейнов у витража на фасаде")
+        text = context(hooks.run("UserPromptSubmit", prompt, env), "UserPromptSubmit")
+        return [line.split(" ")[1] for line in text.splitlines() if line.startswith("- atm:")]
+
     shown = records.commit(kb, [atom("s1", label="Шаг кронштейнов витража")], agent=AGENT).refs["@s1"]
     hidden = [atom(f"h{i}", label=f"Шаг кронштейнов витража, вариант {i}")
               for i in range(hooks.RELATED_COMMON_FLOOR + 1)]
     for item in hidden:
         item.payload["scope"] = {"visibility": "private"}
-    records.commit(kb, hidden, agent=AGENT)
-    out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="какой шаг кронштейнов у витража на фасаде"),
-                    env)
-    assert [line.split(" ")[1] for line in context(out, "UserPromptSubmit").splitlines() if line.startswith("- atm:")] \
-        == [shown]
+    records.commit(kb, hidden[:1], agent=AGENT)
+    with monkeypatch.context() as large:                         # большая база: слова считаются по всем записям, а
+        large.setattr(hooks, "COUNTED_MAX", 0)                   # скрытая и тогда не находится
+        assert named() == [shown]
+    records.commit(kb, hidden[1:], agent=AGENT)
+    assert named() == [shown]
     assert hooks_log(env) == ""
 
 
