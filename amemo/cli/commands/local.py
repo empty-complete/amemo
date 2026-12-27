@@ -1,13 +1,15 @@
 """Своя установка amemo без Docker и без прав администратора: setup и pg (amemo/localpg.py).
 
-`amemo setup --pg-bin DIR [--data DIR] [--docs DIR] [--lang ru|en] [--port N] [--embed [--embed-models DIR]]
-[--ocr ЯЗЫКИ] [--agents ПРОГРАММЫ] [--no-auto-update] [--progress]` — всё, что делает установщик (спецификация
-приложения для Windows, D1), одной командой без вопросов:
+`amemo setup --pg-bin DIR [--data DIR] [--docs DIR] [--lang ru|en] [--port N] [--restore DIR]
+[--embed [--embed-models DIR]] [--ocr ЯЗЫКИ] [--agents ПРОГРАММЫ] [--no-auto-update] [--progress]` — всё, что делает
+установщик (спецификация приложения для Windows, D1), одной командой без вопросов:
 1. кластер PostgreSQL в <data>/pg (initdb: роль amemo со случайным паролем, UTF8, только localhost, первый свободный
    порт от 5436), если его ещё нет;
 2. amemo.toml ($AMEMO_CONFIG или ~/.config/amemo/amemo.toml, права 0600): dsn, хранилище <data>/objects, состояние
    <data>/state, бэкапы <data>/backups, docs, lang, pg_bin, pg_data, auto_update;
-3. запуск кластера, база amemo и расширения vector, btree_gist (и в template1 — для backup verify);
+3. запуск кластера, база amemo и расширения vector, btree_gist (и в template1 — для backup verify); с --restore на
+   место пустой базы встаёт последняя целая копия автобэкапа из этой папки (amemo/cli/first_restore.py) — действие
+   человека, как --embed;
 4. миграции, словари и хранилище — как amemo init;
 5. --embed — смысловой поиск, как amemo embed enable (файлы модели из --embed-models или загрузка); --ocr — языки
    распознавания, как amemo ocr install; оба — действия человека: из окружения агента — отказ (код 2) до любых
@@ -17,8 +19,9 @@
    для аккаунта Claude setup не собирает: это `amemo install cowork [--out FILE]`.
 
 --progress — ход по шагам для приложения amemo для Windows: строки JSON `{"stage": …, "state": …}` в stderr
-(шаги database, store, search, ocr, agents; состояния running, done, skipped), как у экрана установки мастера. У
-agents в конце — left: программы, которые не подключились (поля нет, когда подключились все).
+(шаги database, restore — только с --restore, store, search, ocr, agents; состояния running, done, skipped), как у
+экрана установки мастера. Копию не взяли — restore, failed и причина словом в message (first_restore.Refused). У agents
+в конце — left: программы, которые не подключились (поля нет, когда подключились все).
 
 При повторной настройке явный --lang обновляет язык установки. Без этого аргумента сохраняется прежний выбор.
 Повторный запуск продолжает с того места, где остановился: кластер и amemo.toml, созданные setup, переиспользуются
@@ -57,6 +60,8 @@ def register(sub, shared) -> None:
     p.add_argument("--data", metavar="DIR", type=Path, help="data directory (default ~/amemo-data)")
     p.add_argument("--docs", metavar="DIR", type=Path, help="directory containing documents cited by amemo")
     p.add_argument("--port", type=int, help="PostgreSQL port (default: first available port starting at 5436)")
+    p.add_argument("--restore", metavar="DIR", type=Path,
+                   help="begin with the newest whole copy of the auto backup in this folder (person agents only)")
     p.add_argument("--embed", action="store_true", help="enable semantic search (person agents only)")
     p.add_argument("--embed-models", metavar="DIR", type=Path,
                    help="use local model files in fastembed cache layout to skip the download")
@@ -188,6 +193,7 @@ def _connect(ctx, name: str):
 
 def run_setup(ctx, args) -> int:
     from ... import localpg, settings as settings_
+    from .. import first_restore
     from . import embed as embed_cmd, ocr as ocr_cmd
     from .agents import _result_line
     from .setup import prepare
@@ -201,11 +207,12 @@ def run_setup(ctx, args) -> int:
             ctx._settings = settings_.load({k: v for k, v in ctx.env.items() if k != "AMEMO_CONFIG"})
         except settings_.SettingsError as e:
             raise CliError(str(e), exit=ENV, code="bad_config") from None
-    if (args.embed or args.ocr) and not ctx.is_person:             # отказ до любых изменений
+    if (args.embed or args.ocr or args.restore) and not ctx.is_person:         # отказ до любых изменений
         from ... import api
 
-        what = "turns on semantic search" if args.embed else "installs OCR languages"
-        raise api.Forbidden(f"only a person (person:) {what}, not {ctx.agent}: setup with --embed or --ocr "
+        what = ("restores a crystal from a copy" if args.restore else
+                "turns on semantic search" if args.embed else "installs OCR languages")
+        raise api.Forbidden(f"only a person (person:) {what}, not {ctx.agent}: setup with --embed, --ocr or --restore "
                             f"is run by a person")
     if args.embed_models and not args.embed:
         raise CliError("--embed-models goes only with --embed", exit=USAGE, code="bad_args")
@@ -264,12 +271,26 @@ def run_setup(ctx, args) -> int:
         ctx._settings = settings_.load(ctx.env)
         from psycopg.conninfo import make_conninfo
 
-        made = localpg.ensure_database(make_conninfo(ctx.dsn(), dbname="postgres"))
-        steps += made
+        admin = make_conninfo(ctx.dsn(), dbname="postgres")
+        with first_restore.alone(admin):
+            steps += localpg.ensure_database(admin)
+            if first_restore.settle(admin, ctx.settings, config):
+                steps.append("Finished the restore that was cut")
+            stage("database", "done")
+            if args.restore:
+                stage("restore", "running")
+                try:
+                    copy = first_restore.run(args.restore.expanduser().absolute(), admin, ctx.settings, config)
+                except first_restore.Refused as e:
+                    stage("restore", "failed", message=e.code)
+                    raise CliError(str(e), exit=ENV, code=f"restore_{e.code}") from None
+                steps.append(f"Restored from: {copy}" if copy else "The copy is in place already")
+                stage("restore", "done")
+        # копия несёт имя своего человека (agent в amemo.toml): дальше setup работает от него
+        ctx._settings, ctx._agent = settings_.load(ctx.env), None
     except localpg.LocalPgError as e:
         raise CliError(str(e), exit=ENV, code="local_pg") from None
 
-    stage("database", "done")
     stage("store", "running")
     applied, base, root = prepare(ctx)
     stage("store", "done")

@@ -1,0 +1,215 @@
+"""`amemo setup --restore DIR`: a first launch that begins with the newest whole copy of the autobackup in DIR (a20).
+
+amemo backup restore (amemo/backup.py) does the work, but into a place nobody uses yet: the base RESTORED of the same
+cluster and the folder restore.tmp beside the store. What is left to do after it is written into plan.json there. Then
+one step decides (_switch): the empty base amemo goes, and RESTORED takes its name. A cut before it — the power, a
+closed wizard — leaves nothing, a cut after it leaves a whole base; the next amemo setup puts either in order (settle).
+
+After the switch (_finish, it may run twice): the store and the held bytes take their places; this computer takes the
+name of the person of the copy, or their records and crystals would belong to somebody else under another user name of
+the system; the autobackup is on, with the folder the copy was found in; the step «Ваша Pass Card» comes, because no
+copy carries the private key (amemo/card_step.py).
+
+The copy is only read. A base that holds anything of a person is never replaced (taken)."""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import shutil
+from collections.abc import Iterator
+from datetime import datetime, timezone
+from pathlib import Path
+
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+
+from .. import autobackup, backup, card_step, localpg, portable
+from ..ocfl_store import INNER_DEPOSIT
+from ..settings import PERSON, Settings
+
+RESTORED = "amemo_restore"
+PLAN = "plan.json"
+SETUP_LOCK = 0x616D656D0000000C              # pg_advisory_lock of a setup, in the base postgres: «amemo» + 12
+# what a person can lose with a base; amemo setup alone leaves these empty
+MINE = ("atom", "object", "object_held", "changeset", "task", "crystal_log", "agent_chat_turn", "remote",
+        "keeper_account")
+DUMP_GROWS = 4                               # a base against its compressed dump, as in desktop/src-tauri/src/backup.rs
+BARE = {"0=ocfl_1.1", "ocfl_layout.json", "extensions", INNER_DEPOSIT}          # a store root without one file
+
+
+class Refused(Exception):
+    """The copy is not taken and nothing has changed. code — a word of the wizard (REFUSALS in web/src/setup/bridge.ts):
+    none, several, check, newer, away, full_here, taken."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+@contextlib.contextmanager
+def alone(admin: str) -> Iterator[None]:
+    """One amemo setup at a time in this cluster: a closed wizard may leave the old one at work, the next one waits."""
+    with _connect(admin) as conn:
+        conn.execute("SELECT pg_advisory_lock(%s)", (SETUP_LOCK,))
+        yield
+
+
+def settle(admin: str, settings: Settings, config: Path) -> bool:
+    """What a cut restore left: before the switch — away with it, after it — to the end. True — it was finished now."""
+    folder = _folder(settings)
+    with _connect(admin) as conn:
+        if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (RESTORED,)).fetchone() is not None:
+            conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(RESTORED)))
+    try:                                                     # any other failure to read it is one of this setup: the
+        plan = json.loads(portable.shared((folder / PLAN).read_text, encoding="utf-8"))      # store still lies there
+    except FileNotFoundError:
+        plan = None
+    decided = plan is not None and _base_id(settings.dsn) == plan["base_id"]
+    if decided:
+        _finish(folder, plan, settings, config)
+        portable.shared(os.unlink, folder / PLAN)            # or a later setup would do it again
+    shutil.rmtree(portable.long_path(folder), ignore_errors=True)
+    return decided
+
+
+def run(source: Path, admin: str, settings: Settings, config: Path) -> Path | None:
+    """The copy that has taken the place of the empty base; None — it stands there already: the wizard was closed after
+    the switch, and the person chose the same folder again. Refused changes nothing."""
+    try:
+        listed = _copy(source)
+        data = backup._read_json(listed)
+        if _in_place(settings.dsn, data):
+            return None
+        if not _untouched(settings):
+            raise Refused("taken", f"{settings.data.parent}: there are records here already, a backup is not restored "
+                                   "over them")
+        need = sum(item["size"] for item in backup._auto_files(data) or []) + DUMP_GROWS * data["size"]
+        if shutil.disk_usage(settings.data.parent).free < need:
+            raise Refused("full_here", f"{settings.data.parent}: no room for this backup")
+        _restore(listed, data, admin, settings)
+    except Refused:
+        raise
+    except Exception as e:
+        with contextlib.suppress(Exception):                 # else the next setup does it
+            settle(admin, settings, config)
+        code = _code(e, source)
+        if code is None:
+            raise
+        raise Refused(code, str(e)) from e
+    settle(admin, settings, config)
+    return listed
+
+
+def _connect(dsn: str) -> psycopg.Connection:
+    return psycopg.connect(dsn, autocommit=True, connect_timeout=10)
+
+
+def _folder(settings: Settings) -> Path:
+    return Path(settings.data).parent / "restore.tmp"
+
+
+def _base_id(dsn: str) -> str | None:
+    with _connect(dsn) as conn:
+        if conn.execute("SELECT to_regclass('meta')").fetchone()[0] is None:
+            return None
+        row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
+        return row[0] if row else None
+
+
+def _copy(source: Path) -> Path:
+    """The list of the newest whole copy, by the same rule as amemo backup restore."""
+    if not source.is_dir():
+        raise Refused("away", f"{source}: the folder is not available")
+    listed = backup.auto(source)
+    if listed is None:
+        raise Refused("none", f"{source}: no backup in this folder")
+    return listed
+
+
+def _in_place(dsn: str, data: dict) -> bool:
+    """The base is this very copy: its id, and not a row was added since."""
+    if _base_id(dsn) != data.get("base_id"):
+        return False
+    with _connect(dsn) as conn:
+        counts = backup._facts(conn)["counts"]
+    listed = data.get("counts")
+    return isinstance(listed, dict) and bool(listed) and all(counts.get(table) == n for table, n in listed.items())
+
+
+def _untouched(settings: Settings) -> bool:
+    root = Path(settings.data)
+    if root.exists() and {p.name for p in root.iterdir()} - BARE:
+        return False
+    with _connect(settings.dsn) as conn:
+        for table in MINE:
+            if conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is not None and conn.execute(
+                    sql.SQL("SELECT EXISTS (SELECT 1 FROM {})").format(sql.Identifier(table))).fetchone()[0]:
+                return False
+    return True
+
+
+def _restore(listed: Path, data: dict, admin: str, settings: Settings) -> None:
+    """Up to the switch and with it. The base is made before the folder and stands until the switch: by it settle
+    knows that nothing was decided."""
+    folder, root = _folder(settings), Path(settings.data)
+    place = listed.parent.parent                             # the folder around the own folder (autobackup.choose)
+    mount = autobackup.Disk().mount(place)
+    with _connect(admin) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(RESTORED),
+                                                                   sql.Identifier(localpg.ROLE)))
+    folder.mkdir(mode=0o700)
+    done = backup.restore(listed, make_conninfo(settings.dsn, dbname=RESTORED), objects_root=folder / "objects",
+                          held=folder)
+    agent = data.get("agent")
+    backup._write_json(folder / PLAN, {
+        "base_id": done["base_id"], "folder": portable.shown(place), "mount": mount,
+        "agent": agent if isinstance(agent, str) and PERSON.fullmatch(agent) else None})
+    if root.exists():                                        # the bare root of the empty base (_untouched)
+        for name in BARE:
+            path = root / name
+            shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+        root.rmdir()
+    _switch(admin)
+
+
+def _switch(admin: str) -> None:
+    """The decision. A cut between the two lines: the next setup makes an empty amemo and drops RESTORED."""
+    with _connect(admin) as conn:
+        conn.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(localpg.DATABASE)))
+        conn.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(RESTORED),
+                                                                      sql.Identifier(localpg.DATABASE)))
+
+
+def _finish(folder: Path, plan: dict, settings: Settings, config: Path) -> None:
+    if (folder / "objects").is_dir():
+        portable.shared(os.replace, folder / "objects", settings.data)
+        backup._fsync(Path(settings.data).parent)
+    if (folder / "held").is_dir():
+        held = Path(settings.state) / "held"
+        held.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for file in (folder / "held").iterdir():
+            shutil.move(file, held / file.name)
+    if plan["agent"] and plan["agent"] != settings.agent:
+        from .commands.local import set_config_value
+
+        set_config_value(config, "agent", plan["agent"])
+
+    def on(data: dict) -> None:
+        data.update(on=True, every="day", keep=10, folder=plan["folder"], path=plan["folder"], mount=plan["mount"],
+                    begun={**data["begun"], "runs": 0}, fail=None)
+
+    autobackup.State(Path(settings.state), plan["base_id"], lambda: datetime.now(timezone.utc)).change(on, strict=True)
+    card_step.mark_restored(settings.state)
+
+
+def _code(e: Exception, source: Path) -> str | None:
+    """The word for a failure of the restore; None — not one of the copy: the wizard shows it like any failed step."""
+    if isinstance(e, psycopg.errors.ObjectInUse):            # somebody works with the base amemo
+        return "taken"
+    if not source.is_dir():
+        return "away"
+    if isinstance(e, OSError) and autobackup.reason(e, near=True) == "full_here":
+        return "full_here"
+    return e.code if isinstance(e, backup.BackupError) and e.code != "tool" else None

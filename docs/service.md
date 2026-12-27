@@ -55,6 +55,10 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
   Settings → Apps. `--docs` sets the documents folder.
 - `--embed` turns on semantic search: it needs the package `amemo[web,embed]` and downloads the model (about 250 MB)
   without asking. `--ocr rus,eng` turns on scan recognition. Only a person can run `--embed` and `--ocr`, not an agent.
+- `--restore FOLDER` begins with the newest whole copy of the auto backup in this folder, also only by a person. The
+  computer takes the person of the copy (`agent` in `amemo.toml`), and auto backup goes on into the same folder. A base
+  with records is never replaced; a restore that was cut leaves nothing or a whole base. The private key is not in a
+  copy: enter it in the step «Your Pass Card» or make a new one. Connect cloud crystals and programs again.
 - A second run continues where the first stopped and keeps the password. If `amemo.toml` was not made by this command
   (for example, by `amemo init --dsn`), setup stops with an error and does not change the file: name another file in
   `AMEMO_CONFIG` or move the old one.
