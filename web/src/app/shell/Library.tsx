@@ -19,7 +19,7 @@ import { folderApi } from "../../api/folders";
 import { q, type TreeAuthor } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ExportForm } from "../../features/bundles/ExportForm";
-import { type Crystal, useCrystal } from "../../features/crystals/choice";
+import { type Crystal, rememberCrystal, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
 import { useReferenceWindow } from "../../features/references/open";
@@ -47,7 +47,7 @@ type Folder = components["schemas"]["Folder"];
  * «Все» and «Каталист» leave out Catalyst's own notes: they have a node of their own). */
 type TreeViewState = { crystal: string | null; author: TreeAuthor };
 const TreeView = createContext<TreeViewState>({ crystal: null, author: "library" });
-/** The address of a folder's or a crystal's list from the tree: the crystal becomes the chosen one. */
+/** The address of a folder's or a crystal's list from the tree. */
 const listSearch = (view: TreeViewState, folder?: string) => ({
   ...(folder ? { folder } : {}),
   ...(view.crystal ? { crystal: view.crystal } : {}),
@@ -565,6 +565,10 @@ function CrystalBranch({
           search={listSearch(view) as never}
           aria-current={current ? "true" : undefined}
           title={t("records.count", { count: tree.data?.total ?? c.atoms })}
+          onClick={(e) => {
+            // opened beside, it is only an address
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) rememberCrystal(c.id);
+          }}
         >
           <Icon name="crystal" />
           <span title={c.name}>{c.name}</span>
