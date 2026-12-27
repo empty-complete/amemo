@@ -1,5 +1,6 @@
 // «Экспорт» (literature 8.1, lit-26): П8.20 — the last program chosen stands at the next opening; the paths only for
-// .bib and .ris; «Обновлять файл в папке…» opens the path; a remembered file changed elsewhere asks «Заменить» or «Сохранить рядом».
+// .bib and .ris; «Обновлять файл в папке…» opens the path; a remembered file changed elsewhere asks «Заменить» or
+// «Сохранить рядом».
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";

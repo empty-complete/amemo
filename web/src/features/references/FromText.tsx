@@ -1,5 +1,6 @@
-// «Вставить текст статьи» (literature 8.3 and 8.4, lit-24): the person pastes the text of an article; the list is then
-// of the cards whose labels it cites, [@label] and \cite{label}, in the order of first use. A bare @name is not a label.
+// «Вставить текст статьи» (literature 8.3 and 8.4, lit-24): the person pastes the text of an article; the list is
+// then of the cards whose labels it cites, [@label] and \cite{label}, in the order of first use. A bare @name is not
+// a label.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 

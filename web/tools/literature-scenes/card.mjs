@@ -21,7 +21,7 @@ const BIB = {
   language: "ru",
 };
 
-/** The answers of the service about the card; `state` — where its file is, `cloud` — what a cloud crystal says of it. */
+/** The answers of the service about the card: `state` — where its file is, `cloud` — what a cloud crystal says. */
 export async function fakeCard(page, { state = "in_place", cloud } = {}) {
   const answer = (match, body) => page.route(match, (route) => route.fulfill({ json: body }));
   const file = { size: 1_843_200, digest: DIGEST, state };
