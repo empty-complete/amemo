@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Dialog, Modal, ModalOverlay } from "react-aria-components";
+import { Dialog } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import { api } from "../../api/client";
@@ -23,6 +23,7 @@ import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
+import { Window } from "../../ui/Window";
 import { CrystalTarget } from "../crystals/CrystalTarget";
 import { useCrystal } from "../crystals/choice";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
@@ -834,19 +835,17 @@ export function QuickWrite({
           <span className="undo">{notice}</span>
         </div>
       )}
-      <ModalOverlay
+      <Window
         isOpen={!!draft && !foreignDraft}
         onOpenChange={(open) => !open && close()}
         isDismissable
         isKeyboardDismissDisabled
-        className="modal-overlay"
+        className="quick"
       >
-        <Modal className="quick">
-          <Dialog aria-label={t("quick.title")} className="quick__in">
-            {form}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <Dialog aria-label={t("quick.title")} className="quick__in">
+          {form}
+        </Dialog>
+      </Window>
     </>
   );
 }

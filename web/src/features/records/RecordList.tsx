@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDrag } from "react-aria";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
@@ -16,6 +16,7 @@ import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { StatusText } from "../../ui/StatusText";
+import { Window } from "../../ui/Window";
 import { ExportForm } from "../bundles/ExportForm";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
@@ -324,19 +325,17 @@ export function RecordList({
           onMoved={clear}
         />
       )}
-      <ModalOverlay
+      <Window
         isOpen={exporting != null}
         onOpenChange={(o) => !o && setExporting(null)}
         isDismissable
-        className="modal-overlay"
+        className="modal modal--wide"
       >
-        <Modal className="modal modal--wide">
-          <Dialog className="modal__in" aria-label={t("bundles.dialog")}>
-            <Heading slot="title">{t("bundles.dialog")}</Heading>
-            {exporting && <ExportForm refs={exporting} />}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <Dialog className="modal__in" aria-label={t("bundles.dialog")}>
+          <Heading slot="title">{t("bundles.dialog")}</Heading>
+          {exporting && <ExportForm refs={exporting} />}
+        </Dialog>
+      </Window>
       {references.window}
     </section>
   );

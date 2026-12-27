@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useRef, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { contentUrl, type ObjectType, q } from "../../api/queries";
@@ -10,6 +10,7 @@ import { AuthedImg } from "../../ui/FileLink";
 import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { Window } from "../../ui/Window";
 import { fileVersion } from "../documents/fileVersion";
 import { useLook } from "../documents/useLook";
 import { MarkdownView, SelectQuote, SlidesView } from "../source/FileViews";
@@ -156,7 +157,7 @@ export function SourcePicker({
   };
 
   return (
-    <ModalOverlay
+    <Window
       isOpen={open}
       onOpenChange={(o) => {
         if (!o) {
@@ -165,316 +166,309 @@ export function SourcePicker({
         }
       }}
       isDismissable
-      className="modal-overlay"
+      className="modal modal--wide"
     >
-      <Modal className="modal modal--wide">
-        <Dialog className="modal__in" aria-label={t("pick.title")}>
-          <Heading slot="title">{obj ? obj.original_name : t("pick.title")}</Heading>
-          {err && (
-            <p className="fielderr" role="alert">
-              {err}
-            </p>
-          )}
-          {!obj ? (
-            <>
-              <Fold summary={t("documents.identifier")}>
-                <label>
-                  {t("documents.identifier")}
-                  <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
-                </label>
-                <label>
-                  {t("pick.quote")}
-                  <textarea value={quote} onChange={(e) => setQuote(e.target.value)} />
-                </label>
+      <Dialog className="modal__in" aria-label={t("pick.title")}>
+        <Heading slot="title">{obj ? obj.original_name : t("pick.title")}</Heading>
+        {err && (
+          <p className="fielderr" role="alert">
+            {err}
+          </p>
+        )}
+        {!obj ? (
+          <>
+            <Fold summary={t("documents.identifier")}>
+              <label>
+                {t("documents.identifier")}
+                <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+              </label>
+              <label>
+                {t("pick.quote")}
+                <textarea value={quote} onChange={(e) => setQuote(e.target.value)} />
+              </label>
+              <button
+                type="button"
+                disabled={!identifier.trim()}
+                onClick={() => {
+                  onPick({
+                    object: "",
+                    object_name: identifier,
+                    object_version: 1,
+                    identifier: identifier.trim(),
+                    quote: quote || null,
+                    selectors: [],
+                  });
+                  reset();
+                  onClose();
+                }}
+              >
+                {t("pick.done")}
+              </button>
+            </Fold>
+            <div className="pick__find">
+              <input
+                className="fld"
+                type="search"
+                aria-label={t("pick.search")}
+                placeholder={t("pick.search")}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
+              <Button variant="outline" onPress={() => fileInput.current?.click()}>
+                <Icon name="plus" />
+                {t("pick.upload")}
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                hidden
+                aria-label={t("pick.upload")}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    const o = await uploadObject(f);
+                    qc.invalidateQueries({ queryKey: ["objects"] });
+                    qc.invalidateQueries({ queryKey: ["documents"] }); // a document has its card at once
+                    setChosen(o);
+                  } catch (x) {
+                    setErr(x instanceof ApiError ? problemText(x) : (x as Error).message);
+                  }
+                }}
+              />
+            </div>
+            {/* biome-ignore lint/a11y/useSemanticElements: строка выбора рода файла, не поля формы */}
+            <div className="rfilters" role="group" aria-label={t("pick.types")}>
+              {([undefined, "pdf", "sheet", "doc", "slides", "image"] as const).map((k) => (
                 <button
+                  key={k ?? "all"}
                   type="button"
-                  disabled={!identifier.trim()}
-                  onClick={() => {
-                    onPick({
-                      object: "",
-                      object_name: identifier,
-                      object_version: 1,
-                      identifier: identifier.trim(),
-                      quote: quote || null,
-                      selectors: [],
-                    });
-                    reset();
-                    onClose();
-                  }}
+                  className="chipbtn"
+                  aria-pressed={type === k}
+                  onClick={() => setType(k)}
                 >
-                  {t("pick.done")}
+                  {t(`pick.t_${k ?? "all"}`)}
                 </button>
-              </Fold>
-              <div className="pick__find">
-                <input
-                  className="fld"
-                  type="search"
-                  aria-label={t("pick.search")}
-                  placeholder={t("pick.search")}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                />
-                <Button variant="outline" onPress={() => fileInput.current?.click()}>
-                  <Icon name="plus" />
-                  {t("pick.upload")}
-                </Button>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  hidden
-                  aria-label={t("pick.upload")}
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    try {
-                      const o = await uploadObject(f);
-                      qc.invalidateQueries({ queryKey: ["objects"] });
-                      qc.invalidateQueries({ queryKey: ["documents"] }); // a document has its card at once
-                      setChosen(o);
-                    } catch (x) {
-                      setErr(x instanceof ApiError ? problemText(x) : (x as Error).message);
-                    }
-                  }}
-                />
-              </div>
-              {/* biome-ignore lint/a11y/useSemanticElements: строка выбора рода файла, не поля формы */}
-              <div className="rfilters" role="group" aria-label={t("pick.types")}>
-                {([undefined, "pdf", "sheet", "doc", "slides", "image"] as const).map((k) => (
-                  <button
-                    key={k ?? "all"}
-                    type="button"
-                    className="chipbtn"
-                    aria-pressed={type === k}
-                    onClick={() => setType(k)}
-                  >
-                    {t(`pick.t_${k ?? "all"}`)}
-                  </button>
+              ))}
+            </div>
+            {list.isPending ? (
+              <RegionState state="loading" />
+            ) : !found.length ? (
+              <p className="muted">{t("pick.nothing")}</p>
+            ) : (
+              <ul className="pick__list">
+                {found.map((o) => (
+                  <li key={o.id}>
+                    <button type="button" className="cite" onClick={() => setChosen(o)}>
+                      <span className="ft" aria-hidden="true">
+                        {fileType(o, i18n.language)}
+                      </span>
+                      <span className="cite__main">
+                        <span>{o.original_name}</span>
+                        <span className="muted">{o.logical_paths?.[0]}</span>
+                      </span>
+                    </button>
+                  </li>
                 ))}
-              </div>
-              {list.isPending ? (
-                <RegionState state="loading" />
-              ) : !found.length ? (
-                <p className="muted">{t("pick.nothing")}</p>
-              ) : (
-                <ul className="pick__list">
-                  {found.map((o) => (
-                    <li key={o.id}>
-                      <button type="button" className="cite" onClick={() => setChosen(o)}>
-                        <span className="ft" aria-hidden="true">
-                          {fileType(o, i18n.language)}
-                        </span>
-                        <span className="cite__main">
-                          <span>{o.original_name}</span>
-                          <span className="muted">{o.logical_paths?.[0]}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                  {list.hasNextPage && (
-                    <li className="rows__more">
-                      <Button
-                        variant="ghost"
-                        isDisabled={list.isFetchingNextPage}
-                        onPress={() => void list.fetchNextPage()}
-                      >
-                        {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
-                      </Button>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </>
-          ) : (
-            <div className="pick__place">
-              {looking && <RegionState state="loading" />}
-              {kind === "pdf" && version && (
-                <>
-                  <div className="pick__row">
+                {list.hasNextPage && (
+                  <li className="rows__more">
                     <Button
-                      size="sm"
                       variant="ghost"
-                      isDisabled={page <= 1}
-                      onPress={() => setPage((p) => p - 1)}
-                      aria-label={t("pick.prev")}
+                      isDisabled={list.isFetchingNextPage}
+                      onPress={() => void list.fetchNextPage()}
                     >
-                      ←
+                      {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
                     </Button>
-                    <span>{t("source.page", { n: page })}</span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      isDisabled={!!pageCount && page >= pageCount}
-                      onPress={() => setPage((p) => p + 1)}
-                      aria-label={t("pick.next")}
-                    >
-                      →
-                    </Button>
-                    <span className="muted">{t("pick.select_hint")}</span>
-                  </div>
-                  <Suspense fallback={<RegionState state="loading" />}>
-                    <div className="pick__preview">
-                      <PdfPage
-                        url={contentUrl(obj.id, version.n)}
-                        page={page}
-                        quotes={quote ? [quote] : []}
-                        onSelectText={setQuote}
-                      />
-                    </div>
-                  </Suspense>
-                </>
-              )}
-              {kind === "sheet" && version && sheets.pending && <RegionState state="loading" />}
-              {kind === "sheet" && version && !sheets.pending && (
-                <>
-                  <p className="muted">{t("pick.range_hint")}</p>
-                  <SheetPreview
-                    id={obj.id}
-                    version={version.n}
-                    sheets={sheets.names}
-                    cited={[]}
-                    onPick={(sheet, range) =>
-                      setPlace([
-                        { type: "sheet", value: sheet },
-                        { type: "range", value: range },
-                      ])
-                    }
-                  />
-                  <label className="pick__row">
-                    {t("pick.range")}
-                    <input
-                      className="fld"
-                      value={place.find((p) => p.type === "range")?.value ?? ""}
-                      placeholder="B4:C9"
-                      onChange={(e) =>
-                        setPlace([
-                          {
-                            type: "sheet",
-                            value: place.find((p) => p.type === "sheet")?.value ?? sheets.names[0] ?? "",
-                          },
-                          { type: "range", value: e.target.value.toUpperCase() },
-                        ])
-                      }
-                    />
-                  </label>
-                </>
-              )}
-              {kind === "image" && version && (
-                <>
-                  <p className="muted">{t("pick.box_hint")}</p>
-                  <BoxPick
-                    src={contentUrl(obj.id, version.n)}
-                    alt={obj.original_name ?? ""}
-                    onPick={(b) => setPlace([{ type: "bbox", value: b }])}
-                  />
-                </>
-              )}
-              {kind === "text" && version && (
-                <>
-                  <p className="muted">{t("pick.select_hint")}</p>
+                  </li>
+                )}
+              </ul>
+            )}
+          </>
+        ) : (
+          <div className="pick__place">
+            {looking && <RegionState state="loading" />}
+            {kind === "pdf" && version && (
+              <>
+                <div className="pick__row">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    isDisabled={page <= 1}
+                    onPress={() => setPage((p) => p - 1)}
+                    aria-label={t("pick.prev")}
+                  >
+                    ←
+                  </Button>
+                  <span>{t("source.page", { n: page })}</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    isDisabled={!!pageCount && page >= pageCount}
+                    onPress={() => setPage((p) => p + 1)}
+                    aria-label={t("pick.next")}
+                  >
+                    →
+                  </Button>
+                  <span className="muted">{t("pick.select_hint")}</span>
+                </div>
+                <Suspense fallback={<RegionState state="loading" />}>
                   <div className="pick__preview">
-                    <TextFragment
-                      id={obj.id}
-                      version={version.n}
-                      quotes={quote ? [quote] : []}
-                      onSelectText={(s, [a, b]) => {
-                        setQuote(s);
-                        setPlace([{ type: "lines", value: a === b ? String(a) : `${a}-${b}` }]);
-                      }}
-                    />
-                  </div>
-                </>
-              )}
-              {kind === "docx" && version && (
-                <>
-                  <p className="muted">{t("pick.select_hint")}</p>
-                  <div className="pick__preview">
-                    <SelectQuote onQuote={setQuote}>
-                      <Suspense fallback={<RegionState state="loading" />}>
-                        <DocxView
-                          url={contentUrl(obj.id, version.n)}
-                          quotes={quote ? [quote] : []}
-                          fallback={
-                            <TextFragment id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
-                          }
-                        />
-                      </Suspense>
-                    </SelectQuote>
-                  </div>
-                </>
-              )}
-              {kind === "md" && version && (
-                <>
-                  <p className="muted">{t("pick.select_hint")}</p>
-                  <div className="pick__preview">
-                    <SelectQuote onQuote={setQuote}>
-                      <MarkdownView id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
-                    </SelectQuote>
-                  </div>
-                </>
-              )}
-              {kind === "slides" && version && (
-                <>
-                  <p className="muted">{t("pick.select_hint")}</p>
-                  <div className="pick__preview">
-                    <SlidesView
-                      id={obj.id}
-                      version={version.n}
-                      slide={slide}
-                      onSlide={setSlide}
+                    <PdfPage
+                      url={contentUrl(obj.id, version.n)}
+                      page={page}
                       quotes={quote ? [quote] : []}
                       onSelectText={setQuote}
                     />
                   </div>
-                </>
-              )}
-              {quote && (
-                <Fold summary={t("documents.context")}>
-                  <label>
-                    {t("documents.prefix")}
-                    <input value={prefix} onChange={(e) => setPrefix(e.target.value)} />
-                  </label>
-                  <label>
-                    {t("documents.suffix")}
-                    <input value={suffix} onChange={(e) => setSuffix(e.target.value)} />
-                  </label>
-                </Fold>
-              )}
-              {kind !== "sheet" && kind !== "image" && (
-                <label className="pick__quote">
-                  {t("pick.quote")}
-                  <textarea
+                </Suspense>
+              </>
+            )}
+            {kind === "sheet" && version && sheets.pending && <RegionState state="loading" />}
+            {kind === "sheet" && version && !sheets.pending && (
+              <>
+                <p className="muted">{t("pick.range_hint")}</p>
+                <SheetPreview
+                  id={obj.id}
+                  version={version.n}
+                  sheets={sheets.names}
+                  cited={[]}
+                  onPick={(sheet, range) =>
+                    setPlace([
+                      { type: "sheet", value: sheet },
+                      { type: "range", value: range },
+                    ])
+                  }
+                />
+                <label className="pick__row">
+                  {t("pick.range")}
+                  <input
                     className="fld"
-                    rows={2}
-                    value={quote}
-                    onChange={(e) => setQuote(e.target.value)}
+                    value={place.find((p) => p.type === "range")?.value ?? ""}
+                    placeholder="B4:C9"
+                    onChange={(e) =>
+                      setPlace([
+                        {
+                          type: "sheet",
+                          value: place.find((p) => p.type === "sheet")?.value ?? sheets.names[0] ?? "",
+                        },
+                        { type: "range", value: e.target.value.toUpperCase() },
+                      ])
+                    }
                   />
                 </label>
-              )}
-            </div>
-          )}
-          <div className="editor__foot">
-            {obj && (
-              <Button className="pillbtn" onPress={done} isDisabled={!version}>
-                {t("pick.done")}
-              </Button>
+              </>
             )}
-            {obj && (
-              <Button variant="ghost" onPress={reset}>
-                {t("pick.other")}
-              </Button>
+            {kind === "image" && version && (
+              <>
+                <p className="muted">{t("pick.box_hint")}</p>
+                <BoxPick
+                  src={contentUrl(obj.id, version.n)}
+                  alt={obj.original_name ?? ""}
+                  onPick={(b) => setPlace([{ type: "bbox", value: b }])}
+                />
+              </>
             )}
-            <Button
-              variant="ghost"
-              onPress={() => {
-                reset();
-                onClose();
-              }}
-            >
-              {t("edit.cancel")}
-            </Button>
+            {kind === "text" && version && (
+              <>
+                <p className="muted">{t("pick.select_hint")}</p>
+                <div className="pick__preview">
+                  <TextFragment
+                    id={obj.id}
+                    version={version.n}
+                    quotes={quote ? [quote] : []}
+                    onSelectText={(s, [a, b]) => {
+                      setQuote(s);
+                      setPlace([{ type: "lines", value: a === b ? String(a) : `${a}-${b}` }]);
+                    }}
+                  />
+                </div>
+              </>
+            )}
+            {kind === "docx" && version && (
+              <>
+                <p className="muted">{t("pick.select_hint")}</p>
+                <div className="pick__preview">
+                  <SelectQuote onQuote={setQuote}>
+                    <Suspense fallback={<RegionState state="loading" />}>
+                      <DocxView
+                        url={contentUrl(obj.id, version.n)}
+                        quotes={quote ? [quote] : []}
+                        fallback={
+                          <TextFragment id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
+                        }
+                      />
+                    </Suspense>
+                  </SelectQuote>
+                </div>
+              </>
+            )}
+            {kind === "md" && version && (
+              <>
+                <p className="muted">{t("pick.select_hint")}</p>
+                <div className="pick__preview">
+                  <SelectQuote onQuote={setQuote}>
+                    <MarkdownView id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
+                  </SelectQuote>
+                </div>
+              </>
+            )}
+            {kind === "slides" && version && (
+              <>
+                <p className="muted">{t("pick.select_hint")}</p>
+                <div className="pick__preview">
+                  <SlidesView
+                    id={obj.id}
+                    version={version.n}
+                    slide={slide}
+                    onSlide={setSlide}
+                    quotes={quote ? [quote] : []}
+                    onSelectText={setQuote}
+                  />
+                </div>
+              </>
+            )}
+            {quote && (
+              <Fold summary={t("documents.context")}>
+                <label>
+                  {t("documents.prefix")}
+                  <input value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+                </label>
+                <label>
+                  {t("documents.suffix")}
+                  <input value={suffix} onChange={(e) => setSuffix(e.target.value)} />
+                </label>
+              </Fold>
+            )}
+            {kind !== "sheet" && kind !== "image" && (
+              <label className="pick__quote">
+                {t("pick.quote")}
+                <textarea className="fld" rows={2} value={quote} onChange={(e) => setQuote(e.target.value)} />
+              </label>
+            )}
           </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+        )}
+        <div className="editor__foot">
+          {obj && (
+            <Button className="pillbtn" onPress={done} isDisabled={!version}>
+              {t("pick.done")}
+            </Button>
+          )}
+          {obj && (
+            <Button variant="ghost" onPress={reset}>
+              {t("pick.other")}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            onPress={() => {
+              reset();
+              onClose();
+            }}
+          >
+            {t("edit.cancel")}
+          </Button>
+        </div>
+      </Dialog>
+    </Window>
   );
 }

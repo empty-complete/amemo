@@ -4,22 +4,14 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  Dialog,
-  Heading,
-  Menu,
-  MenuItem,
-  MenuTrigger,
-  Modal,
-  ModalOverlay,
-  Popover,
-} from "react-aria-components";
+import { Dialog, Heading, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
 import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
+import { Window } from "../../ui/Window";
 import { shownId } from "../settings/identity/api";
 import { settingsWindow, teamOf } from "../settings/store";
 import {
@@ -448,17 +440,15 @@ export default function PersonPage() {
   const { t } = useTranslation();
   const who = usePersonPage();
   return (
-    <ModalOverlay
+    <Window
       isOpen={who != null}
       onOpenChange={(o) => !o && personPage.close()}
       isDismissable
-      className="modal-overlay"
+      className="modal people__modal"
     >
-      <Modal className="modal people__modal">
-        <Dialog className="modal__in" aria-label={t("people.title")}>
-          {who != null && <Body key={who} who={who} />}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      <Dialog className="modal__in" aria-label={t("people.title")}>
+        {who != null && <Body key={who} who={who} />}
+      </Dialog>
+    </Window>
   );
 }

@@ -4,11 +4,12 @@ import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { Window } from "../../ui/Window";
 import { useRemoteOf, writeGate } from "../team/state";
 import { useSubmit } from "../write/useSubmit";
 import { useKindsOf } from "./allowed";
@@ -102,52 +103,49 @@ export function AnswerQuestion({ view }: { view: View }) {
           {failure}
         </p>
       )}
-      <ModalOverlay
+      <Window
         isOpen={picking}
         onOpenChange={(open) => {
           setPicking(open);
           if (!open) setPicked(null);
         }}
         isDismissable
-        className="modal-overlay"
       >
-        <Modal className="modal">
-          <Dialog className="modal__in" aria-labelledby={`${base}-title`}>
-            <form
-              className="tw-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save();
-              }}
-            >
-              <Heading slot="title" id={`${base}-title`}>
-                {t("teamwork.answer.pick")}
-              </Heading>
-              <div className="tw-form__field">
-                <label htmlFor={`${base}-decision`} className="sr-only">
-                  {t("teamwork.answer.search")}
-                </label>
-                <RecordPick
-                  id={`${base}-decision`}
-                  value={picked}
-                  onChange={setPicked}
-                  search={t("teamwork.answer.search")}
-                  kind="decision"
-                  crystal={crystal}
-                />
-              </div>
-              <div className="tw-form__foot">
-                <Button variant="ghost" onPress={() => setPicking(false)}>
-                  {t("teamwork.deviation.cancel")}
-                </Button>
-                <Button type="submit" isDisabled={!picked}>
-                  {t("teamwork.answer.menu")}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <Dialog className="modal__in" aria-labelledby={`${base}-title`}>
+          <form
+            className="tw-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save();
+            }}
+          >
+            <Heading slot="title" id={`${base}-title`}>
+              {t("teamwork.answer.pick")}
+            </Heading>
+            <div className="tw-form__field">
+              <label htmlFor={`${base}-decision`} className="sr-only">
+                {t("teamwork.answer.search")}
+              </label>
+              <RecordPick
+                id={`${base}-decision`}
+                value={picked}
+                onChange={setPicked}
+                search={t("teamwork.answer.search")}
+                kind="decision"
+                crystal={crystal}
+              />
+            </div>
+            <div className="tw-form__foot">
+              <Button variant="ghost" onPress={() => setPicking(false)}>
+                {t("teamwork.deviation.cancel")}
+              </Button>
+              <Button type="submit" isDisabled={!picked}>
+                {t("teamwork.answer.menu")}
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      </Window>
     </>
   );
 }

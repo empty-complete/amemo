@@ -12,16 +12,7 @@ import {
   useState,
 } from "react";
 import { type DropItem, type TextDropItem, useDrag, useDrop } from "react-aria";
-import {
-  Dialog,
-  Heading,
-  Menu,
-  MenuItem,
-  Modal,
-  ModalOverlay,
-  Popover,
-  Separator,
-} from "react-aria-components";
+import { Dialog, Heading, Menu, MenuItem, Popover, Separator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText as apiProblemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
@@ -38,6 +29,7 @@ import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { Icon } from "../../ui/icons";
 import { useHeld } from "../../ui/motion/useHeld";
+import { Window } from "../../ui/Window";
 import { useFolderMove } from "./FolderMove";
 import {
   collapseAll,
@@ -340,20 +332,18 @@ function TreeDialogs({
   const moveMany = useMoveRecords();
   return (
     <>
-      <ModalOverlay
+      <Window
         isOpen={sharing != null}
         onOpenChange={(o) => !o && onClose()}
         isDismissable
-        className="modal-overlay"
+        className="modal modal--wide"
       >
-        <Modal className="modal modal--wide">
-          <Dialog className="modal__in" aria-label={t("tree.share_title")}>
-            <Heading slot="title">{t("tree.share_title")}</Heading>
-            <p className="muted">{t("tree.share_hint")}</p>
-            {sharing && <ExportForm refs={sharing} share />}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <Dialog className="modal__in" aria-label={t("tree.share_title")}>
+          <Heading slot="title">{t("tree.share_title")}</Heading>
+          <p className="muted">{t("tree.share_hint")}</p>
+          {sharing && <ExportForm refs={sharing} share />}
+        </Dialog>
+      </Window>
       <MoveDialog
         current={null}
         open={moving != null}
