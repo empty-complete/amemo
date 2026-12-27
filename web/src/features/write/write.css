@@ -275,34 +275,58 @@ textarea.fld {
   flex-wrap: wrap;
   gap: var(--s-3xs);
 }
-/* живой предпросмотр: разметка скрыта вне строки с курсором, вид — как у прочитанного текста (.prose) */
+/* живой предпросмотр: разметка скрыта вне строки с курсором, вид и размеры — как у прочитанного текста (.prose
+   в features/record/record.css) */
+.cm.cm--edit .cm-line {
+  padding: 0;
+}
 .cm--edit .cm-lp-h {
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
-.cm--edit .cm-lp-h * {
-  text-decoration: none;
+.cm--edit :is(.cm-lp-h3, .cm-lp-h4, .cm-lp-h5, .cm-lp-h6) {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
 }
-.cm--edit .cm-lp-h1 {
-  font-size: 1.5em;
+.cm.cm--edit .cm-lp-li {
+  padding-left: calc(24px * var(--lp-level));
+  text-indent: calc(-24px * var(--lp-level));
 }
-.cm--edit .cm-lp-h2 {
-  font-size: 1.3em;
+.cm--edit .cm-lp-mark {
+  display: inline-block;
+  min-width: calc(24px * var(--lp-level));
+  text-align: right;
+  text-indent: 0;
 }
-.cm--edit .cm-lp-h3 {
-  font-size: 1.15em;
-}
-.cm--edit .cm-lp-quote {
-  border-left: 3px solid var(--separator);
-  padding-left: var(--s-sm);
+.cm.cm--edit .cm-lp-quote {
+  padding-left: 16px;
+  border-left: 2px solid var(--separator);
   color: var(--ink-2);
 }
+.cm.cm--edit .cm-lp-quote.cm-lp-li {
+  padding-left: calc(16px + 24px * var(--lp-level));
+}
 .cm--edit .cm-lp-code {
-  padding: 0 0.2em;
+  padding: 0 4px;
   border-radius: 4px;
   background: var(--surface-secondary);
   font-family: var(--mono);
-  font-size: 0.92em;
+  font-size: 0.875em;
+}
+.cm.cm--edit .cm-lp-pre {
+  padding-inline: 16px;
+  background: var(--surface-secondary);
+  font-family: var(--mono);
+  font-size: var(--t-label);
+  line-height: 1.375rem;
+}
+.cm--edit .cm-lp-pre:not(.cm-lp-pre + .cm-lp-pre) {
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+}
+.cm--edit .cm-lp-pre:not(:has(+ .cm-lp-pre)) {
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
 }
 .cm--edit .cm-lp-wiki {
   color: var(--foreground);
@@ -311,9 +335,9 @@ textarea.fld {
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.15em;
 }
-.cm--edit .cm-lp-link,
-.cm--edit .cm-lp-link * {
-  color: var(--link);
+/* the parser takes [[name]] for a link too: one line under it, not two */
+.cm--edit .cm-lp-wiki * {
+  text-decoration: none;
 }
 .cm--edit .cm-lp-bullet {
   color: var(--muted);
@@ -352,8 +376,29 @@ textarea.fld {
 .cm.cm--edit .cm-content {
   min-height: 12rem;
   font-family: var(--font);
-  font-size: var(--t-body);
-  line-height: 1.6;
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+  hyphens: none;
+}
+/* the list under [[, @ and #: a menu of the app. CodeMirror gives it a light ground in both themes */
+.cm .cm-editor .cm-tooltip {
+  overflow: hidden;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--overlay);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.cm .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: var(--font);
+}
+.cm .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 4px 8px;
+  line-height: 1.25rem;
+}
+.cm .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--select);
+  color: var(--foreground);
 }
 .src--edit {
   cursor: default;
@@ -776,7 +821,6 @@ body:has(.editor__foot--stick) .undo-stack {
 }
 .editor .cm.cm--edit {
   border-radius: 0;
-  font-size: var(--t-body);
 }
 .editor .cm.cm--edit .cm-editor.cm-focused {
   outline: 0;

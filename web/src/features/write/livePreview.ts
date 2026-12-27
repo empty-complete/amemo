@@ -16,8 +16,14 @@ import { renderMath } from "../record/markdown";
 const hide = Decoration.replace({});
 const WIKI = Decoration.mark({ class: "cm-lp-wiki" });
 const CODE = Decoration.mark({ class: "cm-lp-code" });
-const LINK = Decoration.mark({ class: "cm-lp-link" });
 const QUOTE = Decoration.line({ class: "cm-lp-quote" });
+/** Блок кода стоит на своём фоне, строка за строкой. */
+const PRE = Decoration.line({ class: "cm-lp-pre" });
+/** Слова пункта стоят на 24 px за уровень, знак висит перед ними в своём месте — и на строке с курсором. */
+const item = (level: number) =>
+  Decoration.line({ class: "cm-lp-li", attributes: { style: `--lp-level: ${level}` } });
+// inclusive: the dot that replaces the dash begins where the mark does, and has to stand inside of it
+const MARK = Decoration.mark({ class: "cm-lp-mark", inclusive: true });
 const HEAD = [1, 2, 3, 4, 5, 6].map((n) => Decoration.line({ class: `cm-lp-h cm-lp-h${n}` }));
 
 class Bullet extends WidgetType {
@@ -99,7 +105,12 @@ export function previewDecorations(view: EditorView): DecorationSet {
       from,
       to,
       enter: (n) => {
-        if (n.name === "FencedCode" || n.name === "CodeBlock") return false;
+        if (n.name === "FencedCode" || n.name === "CodeBlock") {
+          const last = state.doc.lineAt(Math.min(n.to, to)).number;
+          for (let l = state.doc.lineAt(Math.max(n.from, from)).number; l <= last; l++)
+            out.push(PRE.range(state.doc.line(l).from));
+          return false;
+        }
         if (taken.some(([a, b]) => n.from >= a && n.to <= b)) return false;
         const parent = n.node.parent?.name ?? "";
         const head = n.name.match(/^ATXHeading(\d)$/);
@@ -114,10 +125,16 @@ export function previewDecorations(view: EditorView): DecorationSet {
           quoted.add(l);
         }
         if (n.name === "InlineCode") out.push(CODE.range(n.from, n.to));
-        if (n.name === "Link") out.push(LINK.range(n.from, n.to));
-        if (raw(n.from)) return;
-        // знак и пробел после него: «## », «> »
+        // знак и пробел после него: «## », «> », «- »
         const withSpace = () => (state.sliceDoc(n.to, n.to + 1) === " " ? n.to + 1 : n.to);
+        if (n.name === "ListMark") {
+          const line = state.doc.lineAt(n.from).from;
+          const indent = /[ \t]*$/.exec(state.sliceDoc(line, n.from))?.[0].length ?? 0;
+          let level = 0;
+          for (let p = n.node.parent; p; p = p.parent) if (p.name === "ListItem") level++;
+          out.push(item(level).range(line), MARK.range(n.from - indent, withSpace()));
+        }
+        if (raw(n.from)) return;
         if (n.name === "HeaderMark" && parent.startsWith("ATXHeading"))
           out.push(hide.range(n.from, withSpace()));
         else if (n.name === "QuoteMark") out.push(hide.range(n.from, withSpace()));
