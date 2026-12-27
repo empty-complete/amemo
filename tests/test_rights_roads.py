@@ -78,10 +78,10 @@ def test_a_program_reads_a_cloud_crystal_and_is_told_why_it_may_not_write(env, k
                 assert err and body["code"] == "not_found", (name, body)
                 assert str(shut) not in said and hidden not in said and "закрыта" not in said
 
-            # nothing of the refused batches was written; citing and linking to what is only read is a write of its own
+            # nothing of the refused batches was written; a link to what is only read is a write of its own
             assert count() == before
             err, done = await call(client, "amemo_submit", proposals=[new],
-                                   links=[{"rel": "see_also", "src": "@a", "dst": seen}])
+                                   links=[{"rel": "part_of", "src": "@a", "dst": seen}])
             assert not err, done
             choose(kb, "codex", "service", crystal=lab)
             err, done = await call(client, "amemo_move", ref=seen, folder="Архив")
