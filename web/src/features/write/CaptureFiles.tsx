@@ -37,6 +37,8 @@ export function AddFiles({ disabled, onAdd }: { disabled: boolean; onAdd: (files
   );
 }
 
+type FileEdit = { [K in "role" | "page" | "quote"]?: CaptureFile[K] };
+
 export function CaptureFiles({
   files,
   disabled,
@@ -45,7 +47,7 @@ export function CaptureFiles({
 }: {
   files: CaptureFile[];
   disabled: boolean;
-  onEdit: (id: string, patch: Partial<Pick<CaptureFile, "role" | "page" | "quote">>) => void;
+  onEdit: (id: string, patch: FileEdit) => void;
   onRemove: (id: string) => void;
 }) {
   const { t } = useTranslation();

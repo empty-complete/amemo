@@ -28,7 +28,7 @@ export function GeneralPage({ page, anchor, go }: PageProps) {
   return <Rows anchor={anchor} go={go} />;
 }
 
-function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
+function Rows({ anchor, go }: PageProps) {
   const { t } = useTranslation();
   const { met } = useNeeds();
   const shown = anchor === "version";
@@ -64,7 +64,7 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
 
 const SPOKEN = { ru: "Русский", en: "English" } as const;
 
-function DictationRow({ go }: Pick<PageProps, "go">) {
+function DictationRow({ go }: PageProps) {
   const { t } = useTranslation();
   const language = useQuery(speechSettings).data?.language;
   return (

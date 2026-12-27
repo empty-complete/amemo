@@ -198,7 +198,8 @@ export function DialogueComposer({
       }
       // /ontology in plain words: one ontologist run for the crystal; a built-in name or JSON is previewed here
       let ontologyWords: { crystal: string; message: string } | null = null;
-      if (/^\/ontology(?:\s|$)/.test(text)) {
+      const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
+      if (command === "ontology") {
         const crystals = entries.filter((e) => e.kind === "mention" && e.type === "crystal");
         const crystal = crystals[0];
         if (
@@ -237,7 +238,6 @@ export function DialogueComposer({
             ...contextPayload(text, await renewed(entries, langOf(i18n.language))),
             ui_language: langOf(i18n.language),
           };
-      const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
       const role = entries.find(
         (e) =>
           e.kind === "mention" &&
