@@ -24,7 +24,7 @@ import { useKindVocab } from "../crystals/kindVocab";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
 import { useReferenceWindow } from "../references/open";
-import { linkState } from "../team/state";
+import { linkState, writeGate } from "../team/state";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { failed, notice } from "../write/submitQueue";
@@ -236,10 +236,13 @@ export function RecordList({
       setBusy(false);
     }
   };
+  const readOnly = new Set(crystals.filter((c) => writeGate(c.remote).read).map((c) => c.id));
+  const writable = (r: Summary) => !readOnly.has(r.crystal?.id ?? crystal ?? "");
   const onlyAway = !!filter.away || (!!filter.status?.length && filter.status.every((s) => AWAY.includes(s)));
   const deeds = (records: Summary[], single = false): Deed[] => {
     const refs = records.map((r) => r.ref);
     const own = ready && records.every((r) => crystals.some((c) => c.id === r.crystal?.id && !c.remote));
+    const canEdit = person && ready && records.every(writable);
     const local = person && session?.local && !session.role && own;
     const out = records.length ? records.every(away) : onlyAway;
     const change = () =>
@@ -260,14 +263,14 @@ export function RecordList({
     }
     if (records.some(away)) return [];
     const result: Deed[] = [];
-    if (person && !session?.off?.includes("folders_move")) {
+    if (canEdit && !session?.off?.includes("folders_move")) {
       result.push({
         id: "folder",
         label: t("select.move"),
         run: () => open({ mode: "folder", rows: records }),
       });
     }
-    if (person && !session?.off?.includes("write")) {
+    if (canEdit && !session?.off?.includes("write")) {
       result.push({
         id: "tag",
         label: t("recordList.tag"),
@@ -437,6 +440,7 @@ export function RecordList({
                 !!subjects(filter).length,
               ),
               source: r,
+              canDrag: writable(r) && !away(r),
               need: need(r.ref),
               mark: labels && r.crystal && (
                 <span className="sr-only">
@@ -447,7 +451,11 @@ export function RecordList({
             selected={selected}
             choosing={choosing}
             onSelect={onFilter && pick}
-            drag={person && !onlyAway ? (r) => [{ [RECORD_MIME]: r.id, "text/plain": r.title }] : undefined}
+            drag={
+              person && ready && !onlyAway && !session?.off?.includes("folders_move")
+                ? (r) => [{ [RECORD_MIME]: r.id, "text/plain": r.title }]
+                : undefined
+            }
             open={(r, props) => (
               <Link
                 {...recordPath(r.id)}

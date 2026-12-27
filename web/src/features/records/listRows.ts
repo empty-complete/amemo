@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { formatValue, isCatalyst, KEEPER_AGENT, MERGING_AGENT, type ValueLike } from "../../ui/format";
+import { formatValue, isCatalyst, KEEPER_AGENT, MERGING_AGENT } from "../../ui/format";
 import type { GridRow } from "../../ui/RowGrid";
 import { listStart } from "./useFilterOptions";
 
@@ -16,25 +16,16 @@ export function writer(r: Summary) {
 export const places = (f: RecordFilter) => (f.crystal ? [f.crystal] : (f.crystals ?? []));
 export const subjects = (f: RecordFilter) => (f.about ? [f.about] : (f.subjects ?? []));
 
-function valueText(value: unknown, lang: string) {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.filter(Boolean).join(" ");
-  if (!value || typeof value !== "object") return "";
-  const v = value as ValueLike & { text?: string };
-  return formatValue({ ...v, value_text: v.value_text ?? v.text }, lang);
-}
-
 export function asRow(r: Summary, kind: string, lang: string, hideAbout = false): GridRow {
-  const extra = r as Summary & { value?: unknown; merged?: unknown };
   return {
     id: r.ref,
     title: r.label,
     kind: { code: r.kind_or_class, word: kind },
-    value: valueText(extra.value, lang),
+    value: formatValue(r.value, lang),
     about: hideAbout ? undefined : r.about?.[0]?.label,
     at: r.recorded_at,
     state: r.status,
-    merged: !!extra.merged,
+    merged: "merged" in r && r.merged === true,
   };
 }
 

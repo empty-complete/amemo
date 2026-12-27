@@ -1,14 +1,15 @@
-import { Button } from "@heroui/react";
+import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthNeeded } from "../../api/auth";
 import { draftFile, editorUnsaved, type LeftDraft, leftDrafts } from "../../features/write/drafts";
 import { Check } from "../../ui/Check";
-import { IconButton } from "../../ui/IconButton";
+import { Field, type Wrong } from "../../ui/Field";
+import { Icon } from "../../ui/icons";
 import { useCopy } from "../../ui/useCopy";
 
-/** Вход в общую службу: служба ответила 401 — нужен токен владельца (amemo token create). Поверх интерфейса,
+/** «Вход»: служба ответила 401 — нужен ключ доступа, его даёт владелец (amemo token create). Поверх интерфейса,
  * пока не войдёте; после входа запросы повторяются. */
 export function SignIn() {
   const { t } = useTranslation();
@@ -17,8 +18,8 @@ export function SignIn() {
   const input = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [remember, setRemember] = useState(false);
-  // токен уже был и служба снова ответила 401 — значит, не подошёл (отозван или опечатка)
-  const [rejected, setRejected] = useState(false);
+  // ключ уже ввели, а вход снова нужен — значит, не подошёл (отозван или опечатка)
+  const [rejected, setRejected] = useState<Wrong | null>(null);
   // an editor with unsaved text stays usable: the sign-in waits in a corner and takes no focus from it
   const aside = needed && editorUnsaved();
   useEffect(() => {
@@ -28,7 +29,7 @@ export function SignIn() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!value.trim()) return;
-    setRejected(true);
+    setRejected({ text: t("signin.rejected") });
     auth.set(value, remember);
     setValue("");
     void qc.invalidateQueries();
@@ -39,30 +40,41 @@ export function SignIn() {
         <h1 id="signin-title" className="title">
           {t("signin.title")}
         </h1>
-        <p className="muted">{t(aside ? "signin.text_here" : "signin.why")}</p>
-        {rejected && (
-          <p className="fielderr" role="alert">
-            {t("signin.rejected")}
-          </p>
-        )}
-        <label className="fl">
-          <span>{t("signin.token")}</span>
-          <input
-            ref={input}
-            className="fld"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-          />
-        </label>
+        {aside && <p className="muted">{t("signin.text_here")}</p>}
+        {/* a field told that it is wrong takes the focus: not from the editor */}
+        <Field label={t("signin.token")} wrong={aside ? null : rejected}>
+          {(field) => (
+            <>
+              <input
+                {...field}
+                ref={input}
+                className="fld"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={value}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setRejected(null);
+                }}
+              />
+              {!aside && !rejected && <p className="muted">{t("signin.why")}</p>}
+              {aside && rejected && (
+                <p className="fielderr" role="alert">
+                  {rejected.text}
+                </p>
+              )}
+            </>
+          )}
+        </Field>
         <Check className="chk" checked={remember} onChange={(on) => setRemember(on)}>
           {t("signin.remember")}
         </Check>
-        <Button type="submit" className="pillbtn" isDisabled={!value.trim()}>
-          {t("signin.enter")}
-        </Button>
+        <div className="signin__foot">
+          <Button size="sm" type="submit" isDisabled={!value.trim()}>
+            {t("signin.enter")}
+          </Button>
+        </div>
       </form>
       {!aside && <LeftDrafts />}
     </>
@@ -89,7 +101,8 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
-/** Drafts still in this browser (unsaved text): copy or download them without signing in. Nothing is removed. */
+/** Drafts still in this browser (unsaved text): copied without signing in, a file of one is under ⋯. Nothing is
+ * removed. */
 function LeftDrafts() {
   const { t } = useTranslation();
   const { copy, message } = useCopy(t("signin.copy_failed"));
@@ -106,16 +119,21 @@ function LeftDrafts() {
           return (
             <li key={d.key}>
               <span className="signin__name">{name}</span>
-              <IconButton
-                icon="copy"
-                label={t("signin.copy")}
-                onPress={() => void copy(d.text, t("signin.copied"))}
-              />
-              <IconButton
-                icon="download"
-                label={t("signin.download")}
-                onPress={() => download(d.name, d.text)}
-              />
+              <Button size="sm" variant="secondary" onPress={() => void copy(d.text, t("signin.copied"))}>
+                {t("signin.copy")}
+              </Button>
+              <Dropdown>
+                <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
+                  <Icon name="more" />
+                </Button>
+                <Dropdown.Popover>
+                  <Dropdown.Menu onAction={() => download(d.name, d.text)}>
+                    <Dropdown.Item id="download" textValue={t("signin.download")}>
+                      <Label>{t("signin.download")}</Label>
+                    </Dropdown.Item>
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
             </li>
           );
         })}

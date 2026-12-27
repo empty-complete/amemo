@@ -1,6 +1,6 @@
-// «Отправить в Zotero» (literature, lit-37; spec 9.6): one window and one button. «Создать 28» and «Уже есть: 12»;
+// «Отправить в Zotero» (literature, lit-37; spec 9.6): one window and one button. «Отправить 28» and «Уже есть: 12»;
 // the choice «Файлы» is remembered for the own library and for each group on its own (a group's choice leaves the own
-// library's as it was). Nothing is written before «Создать». With a one-time permission only the items are created:
+// library's as it was). Nothing is written before «Отправить». With a one-time permission only the items are created:
 // the files wait in «Файлы не переданы: 28.» with «Ссылками» and «Без файлов»; «Передать файлы» shows only when Zotero
 // said it remembers the permission, also in a window opened again (remember of the preview).
 import { Button } from "@heroui/react";
@@ -119,7 +119,7 @@ export function SendDialog({
           {p.files > 0 && (
             <div className="zsend__files">
               <span id="zsend-files">{t("zotero.send.files")}</span>
-              <Radios value={mode} onChange={choose} options={options} labelledBy="zsend-files" row />
+              <Radios value={mode} onChange={choose} options={options} labelledBy="zsend-files" />
               {mode === "stored" && (
                 <p className="zsend__note">
                   {t("zotero.send.size", { count: p.files, size: formatSize(p.bytes, i18n.language) })}{" "}
@@ -166,15 +166,11 @@ export function SendDialog({
           <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
             {t("crystals.cancel")}
           </Button>
-          {p && (
-            <Button
-              size="sm"
-              isPending={send.isPending}
-              isDisabled={p.create === 0}
-              onPress={() => send.mutate()}
-            >
+          {/* nothing to send: no button, «Уже есть» says why */}
+          {!!p?.create && (
+            <Button size="sm" isPending={send.isPending} onPress={() => send.mutate()}>
               <Icon name="archive" />
-              {t("zotero.send.do.create", { count: p.create })}
+              {t("zotero.send.do.send", { count: p.create })}
             </Button>
           )}
         </WindowFoot>

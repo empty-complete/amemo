@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import views from "../../../mocks/fixtures/records-b.json";
@@ -354,4 +354,100 @@ test("a refused save of the note stops the card: its form stays, the refused tex
   await user.click(screen.getByRole("button", { name: ru.docs.card.do.cancel }));
   expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Отчёт за год");
   expect(screen.getByText(REASON)).toBeVisible();
+});
+
+/** A card without a year, as the lists of references name it «Нет года». */
+function yearless() {
+  const bib = { type: "report", title: "Отчёт" };
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        ref: B,
+        sources: [],
+        payload: { kind: "document", label: { ru: "Отчёт" }, bib },
+      }),
+    ),
+    http.get(`/api/v1/documents/${B.slice(4)}`, () =>
+      HttpResponse.json({
+        id: B.slice(4),
+        card: B.slice(4),
+        revision: "0193b7c2-5e1a-7d40-9f2e-0000000000b2",
+        label: "Отчёт",
+        type: "report",
+        status: "draft",
+        bib,
+        bib_en: null,
+        bib_by: {},
+        records: 0,
+        proposals: 0,
+        files: [],
+        zotero: null,
+        unread: false,
+      }),
+    ),
+  );
+}
+const cancel = () => screen.getByRole("button", { name: ru.docs.card.do.cancel });
+
+test("a list of references leads to the year a card lacks: the form is open, the cursor in it", async () => {
+  yearless();
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(
+    <RecordPage recordRef={B} view="human" />,
+    `/atom/${B}?field=issued`,
+  );
+  expect(await screen.findByLabelText(ru.docs.field.issued)).toHaveFocus();
+  // a closed form is not asked for any more: a reload shows the card
+  await user.click(cancel());
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
+  expect(screen.queryByLabelText(ru.docs.field.issued)).toBeNull();
+});
+
+test("«Добавить» opens the form of the card that is already on the screen, each time", async () => {
+  yearless();
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  await screen.findByRole("heading", { level: 1, name: "Отчёт" });
+  // the second time after «Отмена»
+  for (let press = 0; press < 2; press++) {
+    expect(screen.queryByLabelText(ru.docs.field.issued)).toBeNull();
+    await act(() => router.history.push(`/atom/${B}?field=issued`));
+    await waitFor(() => expect(screen.getByLabelText(ru.docs.field.issued)).toHaveFocus());
+    await user.click(cancel());
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+  }
+});
+
+test("a save that ends after the person has left does not take them back to the card", async () => {
+  yearless();
+  let answer = () => {};
+  const written = new Promise<void>((done) => {
+    answer = done;
+  });
+  server.use(
+    http.post("/api/v1/submit", async () => {
+      await written;
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref: B, record_id: B.slice(4) }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  const { router, client } = await renderWithApp(
+    <RecordPage recordRef={B} view="human" />,
+    `/atom/${B}?field=issued`,
+  );
+  await user.type(await screen.findByLabelText(ru.docs.field.issued), "2024");
+  await user.click(save());
+  expect(client.isMutating()).toBe(1);
+  await act(() => router.history.push("/drafts"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/drafts"));
+  answer();
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(router.history.location.pathname).toBe("/drafts");
 });

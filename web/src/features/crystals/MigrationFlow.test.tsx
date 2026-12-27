@@ -27,7 +27,7 @@ async function openFlow() {
 test("the folder path is offered only to the owner of the local service; a .zip to everyone", async () => {
   await openFlow();
   expect(screen.getByText("Шаг 1 из 3 · Источник")).toBeInTheDocument();
-  expect(screen.queryByLabelText("Папка на этом компьютере")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Папка")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();
 });
 
@@ -44,7 +44,7 @@ test("the first step offers three apps; Obsidian is chosen, the others change th
   expect(screen.getByText("Архив выгрузки .zip")).toBeInTheDocument();
   expect(screen.getByLabelText("Архив выгрузки .zip")).toHaveAttribute("accept", ".zip,application/zip");
   await user.click(within(apps).getByRole("radio", { name: /Evernote/ }));
-  const files = screen.getByLabelText("Файлы .enex");
+  const files = screen.getByLabelText("Файлы .enex или .zip");
   expect(files).toHaveAttribute("accept", ".enex,.zip,application/zip");
   expect(files).toHaveAttribute("multiple");
   expect(screen.getByText("Не переносятся: шифрованный текст, напоминания, история.")).toBeInTheDocument();
@@ -84,13 +84,13 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
   );
   const user = await openFlow();
   await user.click(screen.getByRole("radio", { name: /Evernote/ }));
-  await user.upload(screen.getByLabelText("Файлы .enex"), [
+  await user.upload(screen.getByLabelText("Файлы .enex или .zip"), [
     new File(["<en-export/>"], "Работа.enex", { type: "application/xml" }),
     new File(["<en-export/>"], "Личное.enex", { type: "application/xml" }),
   ]);
   expect(await screen.findByRole("heading", { name: "Переезд из Evernote" })).toBeInTheDocument();
   expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
-  expect(screen.getByText("Работа.enex, Личное.enex")).toBeInTheDocument();
+  expect(screen.getByTitle("Работа.enex, Личное.enex")).toBeInTheDocument();
   expect(screen.getByText("Зашифрованный текст")).toBeInTheDocument();
   expect(screen.getByText("Напоминания")).toBeInTheDocument();
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
@@ -100,7 +100,7 @@ test("a Notion folder: the preview names the app and its not-carried kinds", asy
   asLocalOwner();
   const user = await openFlow();
   await user.click(screen.getByRole("radio", { name: /Notion/ }));
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Export-1");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Export-1");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   expect(await screen.findByRole("heading", { name: "Переезд из Notion" })).toBeInTheDocument();
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Notion")).toBeInTheDocument();
@@ -113,23 +113,29 @@ test("a Notion folder: the preview names the app and its not-carried kinds", asy
 test("preview with the service's numbers, the name of the new crystal, the run and «Остановить»", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Переезд из Obsidian" })).toBeInTheDocument();
-  const notes = screen.getByText("Заметки").closest(".migr__line") as HTMLElement;
-  // «Заметки» counts only what lies in the new crystal
-  expect(notes).toHaveTextContent("208");
-  expect(notes).not.toHaveTextContent("из");
-  expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeInTheDocument();
+  // the last folder of a long path is never the part that is cut
+  expect(screen.getByTitle("/home/sample/Vault").lastElementChild).toHaveTextContent(/^Vault$/);
+  // one line counts only what lies in the new crystal; the rest is folded
+  expect(screen.getByText(/^208 заметок, /)).toBeVisible();
+  expect(screen.getByText("Холсты .canvas")).not.toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Подробно" }));
+  expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeVisible();
   expect(screen.getByText("Холсты .canvas")).toBeInTheDocument();
   // the documents of the vault are not copied, so the vault must stay
   expect(screen.getByText(/На месте: 31/)).toBeInTheDocument();
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");
-  expect(screen.getByRole("alert")).toHaveTextContent("«Основной» уже есть");
-  expect(screen.getByRole("button", { name: "Перенести 208 заметок" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Перенести 208 заметок" }));
+  // the reason stands at the field and the cursor is in it
+  expect(screen.getByLabelText("Имя нового кристалла")).toHaveAccessibleDescription(
+    "Такой кристалл уже есть",
+  );
+  expect(screen.getByLabelText("Имя нового кристалла")).toHaveFocus();
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "Vault");
   await user.click(screen.getByRole("button", { name: "Перенести 208 заметок" }));
@@ -143,7 +149,7 @@ test("preview with the service's numbers, the name of the new crystal, the run a
 test("an error says the service's message and offers «Повторить»", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/нет");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/нет");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Не получилось");
@@ -153,7 +159,7 @@ test("an error says the service's message and offers «Повторить»", as
 test("a vault without notes: nothing to start, other sources offered", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/пусто");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/пусто");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   expect(await screen.findByText("В этой папке нет заметок Markdown")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Выбрать другую папку" })).toBeInTheDocument();
@@ -187,14 +193,37 @@ test("in the desktop app the folder dialog picks the folder and previews it; the
   }
 });
 
-test("a browser has no folder dialog: «Дальше» goes on with the typed path", async () => {
+test("a browser has no folder dialog: «Дальше» asks for the path and goes on with it", async () => {
   asLocalOwner();
-  await openFlow();
-  expect(await screen.findByLabelText("Папка на этом компьютере")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Дальше" })).toBeDisabled();
+  const user = await openFlow();
+  const path = await screen.findByLabelText("Папка");
+  expect(screen.queryByRole("button", { name: "Выбрать папку" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  expect(path).toHaveAccessibleDescription("Укажите папку");
+  expect(path).toHaveFocus();
 });
 
-test("again into an existing crystal: a taken name leads there; changed and edited notes are listed, edits stay unless ticked", async () => {
+test("a name that only the service knows is refused at its field, with the preview still there", async () => {
+  asLocalOwner();
+  server.use(
+    http.post("*/api/v1/migrations", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "a crystal named Сад exists", status: 409, code: "crystal_exists" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await user.clear(await screen.findByLabelText("Имя нового кристалла"));
+  await user.type(screen.getByLabelText("Имя нового кристалла"), "Сад");
+  await user.click(screen.getByRole("button", { name: "Перенести 208 заметок" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Такой кристалл уже есть");
+  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад");
+});
+
+test("again into an existing crystal: changed and edited notes are listed, own edits stay unless replaced", async () => {
   asLocalOwner();
   const { db } = await import("../../mocks/db");
   db.crystals.push({
@@ -214,32 +243,27 @@ test("again into an existing crystal: a taken name leads there; changed and edit
   server.events.on("request:start", listen);
   try {
     const user = await openFlow();
-    await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
+    await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
     await user.click(screen.getByRole("button", { name: "Дальше" }));
     expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("«Vault» уже есть");
-    await user.click(screen.getByRole("button", { name: "Подтянуть изменения в «Vault»" }));
-    expect(screen.getByRole("radio", { name: "В существующий" })).toBeChecked();
+    // the crystal that already holds this source is chosen by itself
+    await user.click(screen.getByRole("radio", { name: "В существующий" }));
     expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");
-    expect(screen.getByRole("heading", { name: "В источнике" })).toBeInTheDocument();
     const changes = await screen.findByRole("region", { name: "Что изменится" });
     const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
-    expect(line("Новые")).toHaveTextContent("3");
-    expect(line("Изменённые")).toHaveTextContent("5");
+    expect(within(changes).getByText("Новых 3, изменённых 5")).toBeVisible();
     expect(line("Нет в источнике")).toHaveTextContent("2");
     expect(within(changes).getByText("Проекты/Мачта.md")).toBeInTheDocument();
-    expect(within(changes).getByText("1 заметка изменена в amemo — останется как есть")).toBeInTheDocument();
+    expect(within(changes).getByText("Проекты/Растяжки.md")).toBeInTheDocument();
     expect(
       within(changes).getByText("2 записей больше нет в источнике: они останутся в кристалле"),
     ).toBeInTheDocument();
     expect(within(changes).queryByText("Эти записи остаются в кристалле")).not.toBeInTheDocument();
-    const box = within(changes).getByRole("checkbox", { name: "Заменить и изменённые в amemo" });
-    expect(box).not.toBeChecked();
+    const mine = within(changes).getByRole("radiogroup", { name: "Мои правки в amemo: 1" });
+    expect(within(mine).getByRole("radio", { name: "Оставить" })).toBeChecked();
     expect(within(changes).queryByRole("checkbox", { name: "Заменить заметки другой папки" })).toBeNull();
     expect(screen.getByRole("button", { name: "Подтянуть 8 изменений" })).toBeEnabled();
-    await user.click(box);
-    // the sentence that says the opposite of the ticked box goes away
-    expect(within(changes).queryByText("1 заметка изменена в amemo — останется как есть")).toBeNull();
+    await user.click(within(mine).getByRole("radio", { name: "Заменить текстом из Obsidian" }));
     await user.click(screen.getByRole("button", { name: "Подтянуть 9 изменений" }));
     expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -268,7 +292,7 @@ test("«В существующий» chooses nothing by itself; a crystal witho
     },
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   const select = selectTrigger("Кристалл");
@@ -360,7 +384,7 @@ async function intoLichnoe(into: Record<string, unknown>) {
     }),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Рецепты");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Рецепты");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   await choose(user, "Кристалл", "Личное");
@@ -385,7 +409,7 @@ test("notes of another vault at the same paths get their own box; a first move c
   const line = (name: string) => screen.getByText(name).closest(".migr__line") as HTMLElement;
   expect(line("Новые")).toHaveTextContent("3");
   expect(screen.getByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
-  expect(screen.queryByRole("checkbox", { name: "Заменить и изменённые в amemo" })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: /^Мои правки/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
   await user.click(screen.getByRole("checkbox", { name: "Заменить заметки другой папки" }));
   expect(screen.queryByText(other)).toBeNull();
@@ -395,7 +419,7 @@ test("notes of another vault at the same paths get their own box; a first move c
   expect(sent[0]).toMatchObject({ replace_other: true, overwrite: false });
 });
 
-test("notes moved in the source count as changed; the box names the records of other crystals it changes", async () => {
+test("notes moved in the source count as changed; replacing names the records of other crystals it changes", async () => {
   asLocalOwner();
   const { user } = await intoLichnoe({
     changed: 2,
@@ -417,9 +441,9 @@ test("notes moved in the source count as changed; the box names the records of o
   expect(screen.getByText("Пропущена 1 заметка: её облачный кристалл отключён")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Подтянуть 2 изменения" })).toBeEnabled();
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
-  await user.click(screen.getByRole("checkbox", { name: "Заменить и изменённые в amemo" }));
+  await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
   expect(line("Изменятся в других кристаллах")).toHaveTextContent("1");
-  expect(screen.getByText("Чужая.md")).toBeInTheDocument();
+  expect(screen.getAllByText("Чужая.md").at(0)).toBeVisible();
   expect(screen.getByRole("button", { name: "Подтянуть 3 изменения" })).toBeEnabled();
 });
 
@@ -430,11 +454,11 @@ test("exported notes that changed are not a first move, even when the crystal ha
   expect(screen.queryByText("В этом кристалле ещё нет заметок из этого источника.")).toBeNull();
 });
 
-test("an exported note edited in amemo: nothing to do without the box, one change with it", async () => {
+test("an exported note edited in amemo: nothing to do while it is kept, one change when replaced", async () => {
   asLocalOwner();
   const { user, sent } = await intoLichnoe({ known: false, edited: 1, edited_list: ["Записка.md"] });
   expect(await screen.findByRole("button", { name: "Изменений нет" })).toBeDisabled();
-  await user.click(screen.getByRole("checkbox", { name: "Заменить и изменённые в amemo" }));
+  await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
   await user.click(screen.getByRole("button", { name: "Подтянуть 1 изменение" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ overwrite: true });
@@ -448,7 +472,7 @@ test("a new crystal of notes that are all unchanged in other crystals says so an
     ),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Выгрузка");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Выгрузка");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   const line = (await screen.findByText("Уже есть в других кристаллах, без изменений")).closest(
     ".migr__line",
@@ -501,16 +525,20 @@ test("the result of a created crystal says which notes were kept and why others 
     ),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
-  expect(await screen.findByText("Кристалл «Сад» создан")).toBeInTheDocument();
-  expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
-  expect(screen.getByText("Справочник.md — лежит в кристалле «Команда»")).toBeInTheDocument();
+  expect(await screen.findByText("Перенесена 1 заметка")).toBeInTheDocument();
+  expect(screen.getByText("Сад")).toBeVisible();
   // the warnings of the run are on the result too, not only in the preview
   expect(
     screen.getByText("Книга.md: текст под отметкой amemo не перенесён: поднимите его выше"),
   ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Не перенесены 3 заметки" }));
+  const why = (path: string) => screen.getByText(path).closest("li");
+  expect(why("Справочник.md")).toHaveTextContent("лежит в кристалле «Команда»");
+  expect(why("Общая.md")).toHaveTextContent("облачный кристалл: меняйте там");
+  expect(why("Своя.md")).toHaveTextContent("изменена в amemo, осталась как есть");
 });
 
 test("the result of a run into an existing crystal says the changes were moved and what stayed", async () => {
@@ -523,28 +551,30 @@ test("the result of a run into an existing crystal says the changes were moved a
     created_at: "2026-12-01T10:00:00Z",
   });
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
-  await user.click(await screen.findByRole("button", { name: "Подтянуть изменения в «Vault»" }));
+  await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   await user.click(await screen.findByRole("button", { name: "Подтянуть 8 изменений" }));
   expect(
     await screen.findByText("Изменения перенесены в «Vault»", {}, { timeout: 8000 }),
   ).toBeInTheDocument();
-  expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
-  expect(screen.queryByText(/Влить его в основной/)).not.toBeInTheDocument();
+  // one filled button: the rest of the result is one line and two that open
+  expect(screen.getByRole("button", { name: "Открыть кристалл" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Подробно" })).toHaveAttribute("aria-expanded", "false");
 }, 15_000);
 
-test("«Новый кристалл» goes back to the name", async () => {
+test("«В новый кристалл» goes back to the typed name", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
-  await user.click(await screen.findByRole("radio", { name: "В существующий" }));
+  await user.type(await screen.findByLabelText("Имя нового кристалла"), " 2");
+  await user.click(screen.getByRole("radio", { name: "В существующий" }));
   await choose(user, "Кристалл", "Основной");
   expect(await screen.findByRole("region", { name: "Что изменится" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Имя нового кристалла")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("radio", { name: "Новый кристалл" }));
-  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад");
+  await user.click(screen.getByRole("radio", { name: "В новый кристалл" }));
+  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад 2");
 });
 
 test("a desktop shell that refuses the dialog hides it and asks to type the path", async () => {
@@ -557,9 +587,10 @@ test("a desktop shell that refuses the dialog hides it and asks to type the path
     const user = await openFlow();
     await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
     expect(await screen.findByText("Окно выбора не открылось: впишите путь.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Дальше" })).toBeDisabled();
-    await user.type(screen.getByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
-    expect(screen.getByRole("button", { name: "Дальше" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Выбрать папку" })).toBeNull();
+    await user.type(screen.getByLabelText("Папка"), "/home/sample/Vault");
+    await user.click(screen.getByRole("button", { name: "Дальше" }));
+    expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
   } finally {
     vi.unstubAllGlobals();
   }
@@ -599,7 +630,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
     ),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Выгрузка");
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Выгрузка");
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   const line = (await screen.findByText("Изменятся в других кристаллах")).closest(
     ".migr__line",
@@ -627,7 +658,7 @@ test("«Продолжить перенос» continues the same run: the servic
   server.events.on("request:start", listen);
   try {
     const user = await openFlow();
-    await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+    await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
     await user.click(screen.getByRole("button", { name: "Дальше" }));
     await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
     await user.click(await screen.findByRole("button", { name: "Остановить" }));
@@ -635,7 +666,7 @@ test("«Продолжить перенос» continues the same run: the servic
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({ again_of: expect.any(String), crystal: expect.any(String) });
     // the service keeps the choice of the first run: the crystal was created by it
-    expect(await screen.findByText(/Кристалл «Сад» создан/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Перенесено \d+ заметок$/)).toBeInTheDocument();
   } finally {
     server.events.removeListener("request:start", listen);
   }

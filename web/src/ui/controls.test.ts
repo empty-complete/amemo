@@ -17,7 +17,6 @@ const SHARED = new Set(["../ui/Select.tsx", "../ui/Fold.tsx", "../ui/Check.tsx",
 const KEEP: Record<string, string> = {
   "../features/settings/Row.tsx": "the settings switch: a checkbox with role switch, drawn by settings.css",
   "../ui/RowGrid.tsx": "the same box of the shared rows: Shift with a click picks a range",
-  "../features/drafts/DraftsPage.tsx": "the row selection box of the same rows (records.css .row__chk)",
   "../setup/Wizard.tsx": "the setup window is its own small bundle without React Aria",
 };
 

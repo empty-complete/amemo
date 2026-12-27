@@ -26,6 +26,7 @@ from psycopg.types.json import Jsonb
 from . import crystals, limits, owner_chain, team
 from .ids import uuid7
 from .owner_chain import AHEAD, moment
+from .records import in_use_sql
 
 TOPICS_MAX = 20
 ABOUT_MAX = 500
@@ -68,7 +69,7 @@ def _count(conn, crystal, stored: dict | None) -> dict:
     locked = conn.execute("SELECT counted FROM crystal_about WHERE crystal = %s FOR UPDATE", (crystal,)).fetchone()
     if locked and locked[0] and locked[0] != stored:
         return locked[0]
-    live = "a.status NOT IN ('rejected', 'retracted', 'superseded')"
+    live = in_use_sql("a")
     records = conn.execute(f"SELECT count(*) FROM atom a WHERE a.crystal = %s AND {live}", (crystal,)).fetchone()[0]
     tags = [{"tag": t, "n": n} for t, n in conn.execute(
         f"SELECT t, count(*) FROM atom a JOIN atom_current c ON c.atom_id = a.id, "
@@ -553,11 +554,11 @@ def kept(conn: psycopg.Connection, crystal_id) -> dict:
                                  "mine": waits["uid"] == str(member),
                                  "to": owner_to(conn, cid, uid)[0] if able and uid else None}
         return {**page_, "role": role, "url": url, "kept": True, "brief": brief, "owner_id": owner_id}
-    records = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status NOT IN "
-                           "('rejected', 'retracted', 'superseded')", (cid,)).fetchone()[0]
+    records = conn.execute(f"SELECT count(*) FROM atom a WHERE a.crystal = %s AND {in_use_sql('a')}",
+                           (cid,)).fetchone()[0]
     tags = [{"name": t, "tag": t, "n": n} for t, n in conn.execute(
         "SELECT t, count(*) FROM atom a JOIN atom_current c ON c.atom_id = a.id, "
-        "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t WHERE a.crystal = %s "
+        f"jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t WHERE a.crystal = %s AND {in_use_sql('a')} "
         "GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (cid, TOPICS_MAX))]
     return {"crystal": {"id": str(cid), "name": name}, "about": None, "chosen": [], "topics": tags,
             "records": records, "counted_at": None, "owner": None, "moved": None, "hash": None, "role": role,

@@ -248,6 +248,12 @@ def present_sql(atom: str) -> str:
             "AND r.review_state <> 'declined' ORDER BY (r.review_state = 'pending'), r.n DESC LIMIT 1)")
 
 
+def in_use_sql(atom: str) -> str:
+    """SQL: запись в обороте — не убрана, не отклонена и не заменена другой. Только такие считают папки, кристаллы,
+    виды, теги и карта. atom — таблица atom или её псевдоним в запросе."""
+    return f"{atom}.status NOT IN ('rejected', 'deprecated', 'superseded')"
+
+
 def _last_change_sql(target: Target) -> str:
     """Время последнего изменения записей вида target из массива %(ids)s: статус, ревизия, решение проверки,
     перенос в папку (folder_log, amemo/folders.py). Новое изменение — не раньше его."""
@@ -794,8 +800,9 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
 
 def _hide_outdated_links(conn, target: Target, record_id: uuid.UUID) -> None:
     """In the writer's own transaction, after an atom's current revision or status may have changed: a published
-    machine link pinned to an older revision (or to an inactive atom) is retired at once and its decision becomes
-    stale (link_review.reconcile), so no read path shows it until a new review. Manual links are never touched."""
+    machine link pinned to an older revision (or to a replaced atom) is retired at once and its decision becomes
+    stale (link_review.reconcile), so no read path shows it until a new review. Those of an atom put away or refuted
+    only rest (link_review.shown_sql). Manual links are never touched."""
     from . import link_review
     link_review.reconcile(conn, atoms=[record_id])
 
@@ -1083,7 +1090,7 @@ def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *
         require_completion_links(conn, record_id)
     conn.execute(f"UPDATE {target} SET status = %s, status_changed_at = %s WHERE id = %s", (status, at, record_id))
     _log_status(conn, target, record_id, status, agent, reason, at)
-    _hide_outdated_links(conn, target, record_id)  # an inactive atom keeps no machine link on the map
+    _hide_outdated_links(conn, target, record_id)  # a replaced atom keeps no machine link on the map
     if current[0] == "superseded":
         _end_redirect(conn, record_id, agent=agent, at=at)
 
@@ -1138,6 +1145,8 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
             conn.execute(f"UPDATE {target}_revision SET review_state = %s, reviewed_by = %s, reviewed_at = %s "
                          "WHERE id = %s", ("accepted" if accept else "declined", agent, at, revision_id))
         except psycopg.errors.RaiseException as e:
+            if str(e).startswith("amemo_right:"):
+                raise                                 # an agent that only reads this crystal (0096)
             raise RecordError(f"the revision {revision_id} is not waiting for review — it is already decided") from e
         try:
             _refresh(conn, target, record_id)

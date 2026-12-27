@@ -585,6 +585,8 @@ not confirmed it and where you confirm it, and records go to your personal cryst
 you signed in to the app: no command or MCP tool grants it, because a model with a shell can run any command a person
 can. `amemo project bind` writes the file and records the request; `amemo project trust` only says where to confirm
 (`--open` opens the page); `amemo project untrust` withdraws the trust of the repository's crystal on this device.
+Agents on a member's computer only read a cloud crystal by default; a trusted folder opens its crystal to them for
+writing, unless the member chose another right for that crystal. Catalyst keeps to reading whatever folders are trusted.
 Trust is kept for the repository root exactly as the agent's hook reported it and for the crystal: a renamed folder,
 another path through a symbolic link, or another crystal in the file asks again (with the service on Windows and the
 agent in WSL, the path is the one the service sees, as listed in the app). Only an agent with its own MCP session gets
@@ -614,10 +616,18 @@ device. `amemo news [CRYSTAL] [--topic TOPIC] [--all]`, `GET /api/v1/crystals/{i
 and the plugin command `/amemo:news [topic]` list what other people and their models did after the mark: new
 decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision and
 closed questions (`--all` adds notes and every other new record). Your own actions and your models' are never listed.
-Reading never moves the mark; only the person does, with `amemo news --read` or `POST /api/v1/crystals/{id}/read`
-(a model gets 403). In a bound repository the agent gets a short summary at the start of a session (at most five
-lines, once per session); it does not move the mark either. `GET /api/v1/crystals` carries the unread count of each
-crystal; on a member's device it comes from the last exchange.
+The mark of a new member stands at the moment of joining: what was written before is not news. Reading never moves the
+mark; only the person does, with `amemo news --read` or `POST /api/v1/crystals/{id}/read` (a model gets 403). In a
+bound repository the agent gets a short summary at the start of a session (at most five lines, once per session); it
+does not move the mark either. `GET /api/v1/crystals` carries the unread count of each crystal; on a member's device
+it comes from the last exchange.
+
+What needs an answer comes apart from the news: `GET /api/v1/needs` gives a person only the questions addressed to
+them. An edit, another version, an import or a contradiction goes to the authors of the texts it is about, a departure
+from a decision to the author of that decision, a request for access and a new id of a member to the administrators.
+The questions of an author who does not write here any more go to the administrators too. A reader and a model get
+none. The member's own amemo brings these questions with each exchange (amemo 0.1.0a20 on both sides) and sends the
+answer to the server, `POST /api/v1/needs/{key}`; `POST /api/v1/needs/answers/{id}/undo` takes it back.
 
 ## The crystal page, links and neighbours
 
@@ -627,9 +637,9 @@ the frequent tags are counted at most once an hour.
 
 Nobody outside sees the crystal until an administrator makes a link (`POST /api/v1/about/links`, at most 20 open). The
 link `https://<address>/about#<code>` shows only the name, «О чём», the chosen topics and the number rounded to two
-digits; the code is shown once and kept only as a hash. Its page begins with «Открыть в amemo» (Open in amemo): the
-reader's own amemo opens «Подключить кристалл» with this link and asks the server only after «Продолжить». Without a
-link, with a wrong or a closed one the server answers 404, the same way each time.
+digits; the code is shown once and kept only as a hash. At the foot of its page, lower right, stands «Открыть в amemo»
+(Open in amemo): the reader's own amemo opens «Подключить кристалл» with this link and asks the server only after
+«Продолжить». Without a link, with a wrong or a closed one the server answers 404, the same way each time.
 
 A neighbour is an introduction: the page of another crystal, added by its link (`POST /api/v1/neighbours`, at most 50).
 Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server
@@ -652,7 +662,8 @@ invitation code itself and sends only its hash (`POST /api/v1/asks` without a si
 and answers «Принять» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
 the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
-withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests.
+withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests. An answer given
+through `/api/v1/needs` can be taken back, an accepted one until the person has joined; then the request waits again.
 
 The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
@@ -663,7 +674,8 @@ the same id. A request signed by an id that is not accepted here names only an a
 
 Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
 100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
-closed link and an unknown hash all answer `404`. Every request and answer is in the access log (`ask`).
+closed link and an unknown hash all answer `404`. Every request, answer and answer taken back is in the access log
+(`ask`, `ask_answer`, `ask_reopen`).
 
 ### Moving the server to another address
 
@@ -723,8 +735,8 @@ rows, each with the mark «Есть и в кристалле …», until the pe
 ## Keeping a crystal in brief
 
 A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
-stay, but no copy of the records is made on the member's computer. The choice is in the connect window («Хранить:
-целиком · кратко», in full by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+stay, but no copy of the records is made on the member's computer. The choice is in the connect window (the switch
+«Хранить целиком», on by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
 
 - A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
   других» are each one click, and only that click reaches the server. In «Записи» the page «О кристалле» stands in
@@ -781,8 +793,8 @@ It is made from the current revision of the record; what each person typed befor
 closes 15 minutes after its last person left, and with every restart of the server; the first one who comes back then
 makes it again from the whole document of their editor. A document that comes back adds each letter once, however old
 it is, and an erased letter does not return. A revision written from outside while a room is open is merged into it; a
-single field in dispute keeps the room's value, and every editor sees «Не вошло: 1» · «Показать»: the value now and the
-one of its author side by side. A press on one sets it for everybody; a save waits for nobody's choice and writes the
+single field in dispute keeps the room's value, and every editor sees «Не вошло: 1» · «Показать»: the value now, marked,
+and the one of its author under it. A press on one sets it for everybody; a save waits for nobody's choice and writes the
 value that stands in the room. Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per
 stream. A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
 
@@ -799,15 +811,16 @@ it. The own amemo keeps the shared text as a draft on this computer (`/api/v1/li
 owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab, a
 restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in the
 editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
-closed record), or the shared text cannot go on, the text stays on the screen with «Своя версия» (an own record made of
-it, only in the own amemo), «Скопировать» and «Скачать».
+closed record), or the shared text cannot go on, the text stays on the screen with «Сохранить своей версией» (an own
+record made of it, only in the own amemo); «Скопировать» and «Скачать» are under «⋯» beside it, and on the server's own
+page they are the two buttons.
 
 ## Documents in a cloud crystal
 
 A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
 fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
-number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить
-файл» tick (Send file), off by default; pictures of notes go as before. The text of pages and the places of files
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить»
+tick (Send), off by default; pictures of notes go as before. The text of pages and the places of files
 never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared

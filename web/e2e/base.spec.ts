@@ -6,6 +6,7 @@ const labels = {
     menu: "Меню",
     scope: "Весь кристалл",
     details: "Служебные сведения",
+    packs: "Пакеты",
     profile: /Профиль$/,
     storage: "Кристаллы",
     main: "основной",
@@ -15,6 +16,7 @@ const labels = {
     menu: "Menu",
     scope: "Entire crystal",
     details: "Technical details",
+    packs: "Packs",
     profile: /Profile$/,
     storage: "Crystals",
     main: "main",
@@ -65,8 +67,7 @@ for (const locale of ["ru", "en"] as const) {
     }
     await main.getByRole("button", { name: copy.details, exact: true }).focus();
     await page.keyboard.press("Enter");
-    await expect(main.getByRole("table", { name: locale === "ru" ? "Пакеты" : "Packs" })).toContainText(
-      "meteo",
-    );
+    await expect(main.getByRole("term").filter({ hasText: copy.packs })).toBeVisible();
+    await expect(main.getByRole("definition").filter({ hasText: "meteo" })).toBeVisible();
   });
 }

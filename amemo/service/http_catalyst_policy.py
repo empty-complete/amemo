@@ -1,4 +1,4 @@
-"""Local settings controlled by the signed-in person."""
+"""How soon Catalyst looks at a crystal, and what he may do there: read here, chosen in http_rights."""
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 

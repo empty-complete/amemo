@@ -108,6 +108,22 @@ def test_ancestors_by_part_of(ready):
     assert len(profile.card(ready, sensor)["ancestors"]) == 1
 
 
+def test_an_agent_sees_neither_a_closed_ancestor_nor_a_closed_value(ready):
+    from amemo import crystals, visibility
+
+    shut = crystals.create(ready, "shut", agent=PERSON)["id"]
+    sensor = _entity(ready, "Датчик", "device")
+    rack = records.commit(ready, [Item("atom", entity("Стойка", cls="device"))], agent=PERSON, crystal=shut)
+    weight = atom("mass 40", kind="parameter", about=[sensor], sources=[], basis="author",
+                  content={"values": [value("mass", 40, "kg")]})
+    into = {"rel": "part_of", "src": sensor, "dst": f"atm:{rack.revisions[0].record_id}"}
+    records.commit(ready, [Item("atom", weight)], [into], agent=PERSON, crystal=shut)
+    assert len(profile.card(ready, sensor)["ancestors"]) == 1
+    with visibility.using([crystals.main_id(ready)]):
+        card = profile.card(ready, sensor)
+    assert card["ancestors"] == [] and _field(card, "mass")["state"] == "missing"
+
+
 def test_entity_without_profile_lists_extra(ready):
     doc = _entity(ready, "Паспорт", "document")
     _param(ready, doc, "mass", 1, "kg")

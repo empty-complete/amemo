@@ -6,6 +6,7 @@ import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import { showsMap } from "../../features/home/entry";
+import { useRightsNotice } from "../../features/rights/rights";
 import { ScopeSelect } from "../../features/search/ScopeSelect";
 import { useProfileName } from "../../features/settings/profile";
 import { settingsWindow, useCorePlugin } from "../../features/settings/store";
@@ -46,9 +47,10 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
     retry: false,
     refetchInterval: 10000,
   });
-  // «Новое»: непрочитанное по всем кристаллам (у командного — из последнего обмена)
+  // «Новое»: непрочитанное по всем кристаллам (у командного — из последнего обмена) и сообщение об обновлении
   const crystalList = useQuery(q.crystals());
-  const unread = (crystalList.data?.crystals ?? []).reduce((n, c) => n + (c.unread ?? 0), 0);
+  const told = useRightsNotice() ? 1 : 0;
+  const unread = (crystalList.data?.crystals ?? []).reduce((n, c) => n + (c.unread ?? 0), told);
   const { name } = useProfileName();
   const initial = Array.from(name)[0]?.toLocaleUpperCase();
   const profile = name ? `${name}, ${t("settings.profile")}` : t("settings.profile");

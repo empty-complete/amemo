@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { type LangString, pickText, slotOf } from "../ui/lang";
+import { catalystNotices, type NoticeAnswer } from "./catalystNotices";
 import { catalystUsage, emptyUsage } from "./catalystUsage";
 import { db, MAIN_CRYSTAL } from "./db";
 import graph from "./fixtures/graph-base.json";
@@ -174,6 +175,8 @@ export function chatHandlers(sample?: Talk) {
     },
   };
   let usageErased = false;
+  let offByHand = false;
+  const notices = catalystNotices();
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
     version: 0,
@@ -310,9 +313,8 @@ export function chatHandlers(sample?: Talk) {
       if (change.version !== crystalPolicy.version) return problem(409, "policy_changed");
       const row = crystalPolicy.crystals.find((c) => c.crystal === change.crystal);
       if (!row) return problem(404, "not_found");
-      if (row.mode !== change.mode || row.priority !== change.priority) {
-        if (row.mode !== change.mode) crystalPolicy.epoch++;
-        Object.assign(row, { mode: change.mode, effective: change.mode, priority: change.priority });
+      if (row.priority !== change.priority) {
+        row.priority = change.priority;
         crystalPolicy.version++;
       }
       return HttpResponse.json(crystalPolicy);
@@ -337,6 +339,13 @@ export function chatHandlers(sample?: Talk) {
     http.delete("*/api/v1/catalyst/usage", () => {
       usageErased = true;
       return HttpResponse.json(emptyUsage());
+    }),
+    http.get("*/api/v1/catalyst/notices", () => HttpResponse.json(notices.list())),
+    http.post("*/api/v1/catalyst/notices/:id", async ({ params, request }) => {
+      const { answer } = (await request.json()) as { answer: NoticeAnswer };
+      return notices.answer(String(params.id), answer)
+        ? HttpResponse.json(notices.list())
+        : problem(404, "not_found");
     }),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(agents())),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
@@ -427,6 +436,8 @@ export function chatHandlers(sample?: Talk) {
       };
       const [client, model] = (body.profile ?? "").split(":");
       const agent = state.agents.find((a) => a.slot === body.slot);
+      // as the service: the first agent turns the work in the background on, unless the person turned it off
+      if (body.slot === "linker" && client && !agent?.connected && !offByHand) state.enabled = true;
       if (agent)
         Object.assign(agent, {
           client,
@@ -437,7 +448,10 @@ export function chatHandlers(sample?: Talk) {
           reason: client ? null : "agent_not_connected",
         });
       if (body.slot === "linker") state.activity = { state: client ? "idle" : "disconnected", reason: null };
-      if (typeof body.process_new === "boolean") state.enabled = body.process_new;
+      if (typeof body.process_new === "boolean") {
+        state.enabled = body.process_new;
+        offByHand = !body.process_new;
+      }
       return HttpResponse.json(agents());
     }),
     http.get(path, ({ request }) => {

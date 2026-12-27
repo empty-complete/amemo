@@ -1,7 +1,8 @@
-// «Черновики» (the library, under «Все записи»): every draft of this vault and login in one list, built like the
-// records list. A row: the first line, when it was last changed, the crystal it goes to, why it is still a draft;
-// actions as icon buttons: continue in the capture field, remember now, delete (asks once).
-import { Button } from "@heroui/react";
+// «Черновики» (the library, under «Все записи»): every draft of this vault and login in one list. A row: the first
+// line, when it was last changed, why it is still a draft; a press on it continues the draft in the capture field.
+// One button saves it now, «Удалить» stands under ⋯ and asks once. A phone has no room for the button: its deed
+// stands under ⋯ too.
+import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -9,24 +10,53 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ChoiceBar } from "../../ui/ChoiceBar";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
-import { RelativeTime } from "../../ui/RelativeTime";
+import { RowGrid, RowsWait } from "../../ui/RowGrid";
 import { Window, WindowFoot } from "../../ui/Window";
-import { useCrystal } from "../crystals/choice";
+import { useTarget } from "../crystals/choice";
+import { onPhone } from "../settings/turn";
 import { useMentionKind } from "../write/mentionKind";
-import { continueDraft, type DraftRow, deleteDraft, rememberDraft, useDrafts } from "./drafts";
+import { continueDraft, type DraftRow, deleteDraft, type Reason, rememberDraft, useDrafts } from "./drafts";
 import "../records/records.css";
-import "../write/write.css";
 import "./drafts.css";
+
+/** Why it is still a draft. The words of a failure up to the colon have the warning colour. */
+function State({ reason }: { reason: Reason }) {
+  const { t } = useTranslation();
+  const [first, ...why] = t(`drafts.reason.${reason}`).split(":");
+  if (reason === "private" || reason === "public_saved") return <span>{first}</span>;
+  return (
+    <span>
+      <b className="drafts__failed">{first}</b>
+      {why.length > 0 && `:${why.join(":")}`}
+    </span>
+  );
+}
+
+/** What stands under ⋯ of a row; it is drawn as the menu opens, so it knows the window of that moment. */
+function RowDeeds({ save, remove }: { save?: { label: string; run: () => void }; remove: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Dropdown.Menu onAction={(id) => (id === "save" ? save?.run() : remove())}>
+      {save && onPhone() ? (
+        <Dropdown.Item id="save" textValue={save.label}>
+          <Label>{save.label}</Label>
+        </Dropdown.Item>
+      ) : null}
+      <Dropdown.Item id="delete" textValue={t("drafts.delete")}>
+        <Label>{t("drafts.delete")}</Label>
+      </Dropdown.Item>
+    </Dropdown.Menu>
+  );
+}
 
 export function DraftsPage() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { rows, scope, ready } = useDrafts(i18n.language);
-  const { writeId: crystalId, crystal, crystals, inbox, main } = useCrystal();
-  const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
+  const target = useTarget();
   const [markKind] = useMentionKind();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<DraftRow[] | null>(null);
@@ -43,13 +73,18 @@ export function DraftsPage() {
       }
       return next;
     });
-  const toggle = (key: string) =>
-    setSel((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const list = rows.map((r) => ({
+    id: r.key,
+    title: titleOf(r),
+    place: r.reason && <State reason={r.reason} />,
+    at: r.updated ?? undefined,
+    draft: r,
+  }));
+  // one button for one deed: a draft whose saving failed is saved again
+  const saving = (r: DraftRow) =>
+    r.canRemember
+      ? { label: t(r.reason ? "drafts.again" : "capture.save"), run: () => void remember(r) }
+      : undefined;
 
   function open(r: DraftRow) {
     // a shared text continues on its record («Продолжить» there)
@@ -63,7 +98,7 @@ export function DraftsPage() {
     mark([r.key], true);
     setNotice(null);
     try {
-      await rememberDraft(r, { scope, lang: i18n.language, markKind, crystal: crystalId, qc });
+      await rememberDraft(r, { scope, lang: i18n.language, markKind, crystal: target.id, qc });
       setNotice({ text: t("drafts.remembered") });
     } catch (e) {
       setNotice({ text: errorText(e, t("region.offline")), error: true });
@@ -101,6 +136,12 @@ export function DraftsPage() {
           onClear={() => setSel(new Set())}
         />
       )}
+      {target.crystal && target.crystals.length > 1 && rows.some((r) => r.canRemember) && (
+        <p className="drafts__target">
+          {t("crystals.target")}
+          <CrystalLabel name={target.crystal.name} />
+        </p>
+      )}
       <p
         className="drafts__notice"
         role={notice?.error ? "alert" : "status"}
@@ -109,74 +150,60 @@ export function DraftsPage() {
         {notice?.text ?? ""}
       </p>
       {!ready ? (
-        <RegionState state="loading" />
+        <RegionState state="loading" skeleton={<RowsWait count={4} />} />
       ) : rows.length === 0 ? (
         <RegionState state="empty" text={t("drafts.empty")} />
       ) : (
-        <ul className="rows" aria-labelledby="drafts-title">
-          {rows.map((r) => {
-            const title = titleOf(r);
-            const working = busy.has(r.key);
+        <RowGrid
+          rows={list}
+          selected={sel}
+          onSelect={setSel}
+          aria-labelledby="drafts-title"
+          open={({ draft }, props) => (
+            <button
+              type="button"
+              {...props}
+              disabled={busy.has(draft.key)}
+              onClick={(e) => {
+                props.onClick(e);
+                if (!e.defaultPrevented) open(draft);
+              }}
+            />
+          )}
+          menu={({ draft }) => {
+            const save = saving(draft);
+            const working = busy.has(draft.key);
             return (
-              <li key={r.key} data-selected={sel.has(r.key) || undefined}>
-                <input
-                  type="checkbox"
-                  className="row__chk"
-                  aria-label={t("select.one", { what: title })}
-                  checked={sel.has(r.key)}
-                  onChange={() => toggle(r.key)}
-                />
-                <div className="row drafts__row" aria-busy={working || undefined}>
-                  <span className="main">
-                    <span className="line1">
-                      <span className="ttl" data-private={r.title ? undefined : ""}>
-                        {title}
-                      </span>
-                    </span>
-                    {((crystals.length > 1 && target) || r.reason) && (
-                      <span className="line2">
-                        {crystals.length > 1 && target && (
-                          <CrystalLabel
-                            name={target.name}
-                            title={t("crystals.target", { name: target.name })}
-                          />
-                        )}
-                        {r.reason && <span>{t(`drafts.reason.${r.reason}`)}</span>}
-                      </span>
-                    )}
-                  </span>
-                  <span className="row__side">
-                    {r.updated && <RelativeTime at={r.updated} />}
-                    <span className="drafts__actions">
-                      <IconButton
-                        icon="pencil"
-                        label={t("drafts.continue")}
-                        isDisabled={working}
-                        onPress={() => open(r)}
-                      />
-                      {r.canRemember ? (
-                        <IconButton
-                          icon="remember"
-                          label={t("capture.save")}
-                          isDisabled={working}
-                          onPress={() => void remember(r)}
-                        />
-                      ) : (
-                        <span className="iconbtn" aria-hidden="true" />
-                      )}
-                      <IconButton
-                        icon="trash"
-                        label={t("drafts.delete")}
-                        isDisabled={working}
-                        onPress={() => setAsking([r])}
-                      />
-                    </span>
-                  </span>
-                </div>
-              </li>
+              <>
+                {save && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="drafts__save"
+                    isDisabled={working}
+                    onPress={save.run}
+                  >
+                    {save.label}
+                  </Button>
+                )}
+                <Dropdown>
+                  <Button
+                    isIconOnly
+                    size="sm"
+                    variant="ghost"
+                    aria-label={t("record.more")}
+                    isDisabled={working}
+                  >
+                    <Icon name="more" />
+                  </Button>
+                  <Dropdown.Popover>
+                    <RowDeeds save={save} remove={() => setAsking([draft])} />
+                  </Dropdown.Popover>
+                </Dropdown>
+              </>
             );
-          })}
-        </ul>
+          }}
+        />
       )}
       <Window
         title={

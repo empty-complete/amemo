@@ -191,7 +191,7 @@ def enable(ctx, args) -> dict:
 
 def state(ctx, conn) -> dict:
     """Состояние смыслового поиска: для amemo embed status и строки amemo doctor."""
-    from ... import embed, recipes, search
+    from ... import embed, recipes, search, visibility
 
     provider = ctx.provider()
     found = recipes.availability(conn, provider)
@@ -208,7 +208,8 @@ def state(ctx, conn) -> dict:
         "models_dir": str(embed.models_dir()),
         "model": embed._model_json(active) if active is not None else None,
         "coverage": embed.embedding_coverage(conn, active[0]) if active is not None else None,
-        "documents": conn.execute("SELECT count(*) FROM search_document").fetchone()[0],
+        "documents": conn.execute("SELECT count(*) FROM search_document d "
+                                  f"WHERE {visibility.record_sql('d.record_id')}").fetchone()[0],
     }
 
 

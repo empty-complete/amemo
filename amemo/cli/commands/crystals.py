@@ -87,7 +87,7 @@ def run_merge(ctx, args) -> int:
 def run_publish(ctx, args) -> int:
     from ... import api
 
-    done = api.crystal_publish(ctx.connect(), args.id, agent=ctx.settings.agent, refs=args.refs,
+    done = api.crystal_publish(ctx.connect(), args.id, agent=ctx.agent, refs=args.refs,
                                with_links=args.with_links, store=ctx.store())
     ctx.emit(done, lambda d: f"Published into {d['name']}: {', '.join(d['published']) or 'nothing'}")
     return 0

@@ -362,8 +362,9 @@ def split_undo(conn: psycopg.Connection, op_id, *, agent: str, reason: str | Non
                 report["modified"].append({"ref": ref, "revision": current[0] if current else later[0],
                                            "changed_by": later[1]})
             for link_id, rel, src, dst in conn.execute(
-                    "SELECT id, rel, src_atom, dst_atom FROM link "
-                    "WHERE retired_at IS NULL AND (src_atom = %s OR dst_atom = %s) ORDER BY id", (child, child)):
+                    "SELECT l.id, l.rel, l.src_atom, l.dst_atom FROM link l WHERE l.retired_at IS NULL "
+                    f"AND (l.src_atom = %s OR l.dst_atom = %s) AND {link_review.shown_sql()} ORDER BY l.id",
+                    (child, child)):
                 other = dst if src == child else src
                 report["external_links"].append({"link_id": str(link_id), "rel": rel, "child": ref,
                                                  "other": f"atm:{other}"})
@@ -408,8 +409,8 @@ def _members(conn, molecule_id: uuid.UUID) -> list[uuid.UUID]:
 def molecule_edges(conn, ids: list[uuid.UUID]) -> list:
     """Active links and split provenance that can connect these particular atoms in a molecule."""
     return conn.execute(
-        "SELECT src_atom, dst_atom FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
-        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) "
+        "SELECT l.src_atom, l.dst_atom FROM link l WHERE l.retired_at IS NULL AND l.rel = ANY(%(rels)s) "
+        f"AND l.src_atom = ANY(%(ids)s::uuid[]) AND l.dst_atom = ANY(%(ids)s::uuid[]) AND {link_review.shown_sql()} "
         "UNION SELECT c.atom_id, d.atom_id FROM atom_current c JOIN atom_derived d ON d.revision_id = c.id "
         "WHERE c.atom_id = ANY(%(ids)s::uuid[]) AND d.atom_id = ANY(%(ids)s::uuid[])",
         {"rels": list(CONNECTING), "ids": ids}).fetchall()

@@ -48,6 +48,8 @@ HOOK = "the plugin hook reads files on the machine of the service: on a team ser
 TAGS = ("renaming a tag rewrites every record that carries it; on a team server that is every member's records, "
         "and it is not offered there")
 TIDY = "a text of a cloud crystal is changed with its author's signature, in the editor of a member's own amemo"
+AWAY = ("putting records away and bringing them back is done with the records of a person's own crystals: a record of "
+        "a cloud crystal is every member's")
 CLOUD = ("access of apps by a sign-in or a key is a feature of the person's local amemo: a team server is never a "
          "direct entry for them")
 
@@ -106,6 +108,12 @@ HTTP: dict[tuple[str, str], Rule] = {
     # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
     # только сам человек: модель (X-Amemo-Agent) — 403
     ("GET", f"{V}/crystals/{{id}}/news"): R, ("POST", f"{V}/crystals/{{id}}/read"): _r(READER, person=True),
+    # страница «Новое»: вопросы, адресованные самому человеку, — никогда не модели; отвечает тот, кто пишет
+    ("GET", f"{V}/needs"): _r(READER, person=True), ("POST", f"{V}/needs/{{key}}"): _r(MEMBER, person=True),
+    ("POST", f"{V}/needs/{{key}}/later"): _r(MEMBER, person=True),
+    ("DELETE", f"{V}/needs/{{key}}/later"): _r(MEMBER, person=True),
+    ("POST", f"{V}/needs/{{key}}/seen"): _r(MEMBER, person=True),
+    ("POST", f"{V}/needs/answers/{{id:uuid}}/undo"): _r(MEMBER, person=True),
     # канал «сейчас» («Сейчас», «Адреса»): поток, посылки и список «кто правит» — только человек; читателю — beat
     ("GET", f"{V}/live"): _r(READER, person=True), ("POST", f"{V}/live"): _r(READER, person=True),
     ("GET", f"{V}/live/editing"): _r(READER, person=True),
@@ -144,6 +152,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     ("POST", f"{V}/records/{{ref}}/tidy"): _r(OFF, why=TIDY),
+    ("POST", f"{V}/records/away"): _r(OFF, why=AWAY), ("POST", f"{V}/records/back"): _r(OFF, why=AWAY),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
     ("POST", f"{V}/crystals"): A, ("POST", f"{V}/crystals/defaults"): OWN, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
@@ -255,10 +264,13 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/catalyst/team"): CAT, ("POST", f"{V}/catalyst/team/preview"): CAT,
     ("POST", f"{V}/catalyst/team/apply"): CAT, ("POST", f"{V}/catalyst/team/compare"): CAT,
     ("GET", f"{V}/catalyst/team/github"): CAT,
+    ("GET", f"{V}/catalyst/done"): CAT, ("POST", f"{V}/catalyst/done/seen"): CAT,
+    ("POST", f"{V}/catalyst/done/undo"): CAT,
     ("GET", f"{V}/catalyst/jobs"): CAT, ("POST", f"{V}/catalyst/jobs"): CAT,
     ("GET", f"{V}/catalyst/jobs/{{id:uuid}}"): CAT, ("POST", f"{V}/catalyst/jobs/{{id:uuid}}/actions"): CAT,
     ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,
     ("GET", f"{V}/catalyst/usage"): CAT, ("DELETE", f"{V}/catalyst/usage"): CAT,
+    ("GET", f"{V}/catalyst/notices"): CAT, ("POST", f"{V}/catalyst/notices/{{id:uuid}}"): CAT,
     ("GET", f"{V}/catalyst/consent"): CAT, ("GET", f"{V}/catalyst/memory"): CAT, ("PUT", f"{V}/catalyst/memory"): CAT, ("POST", f"{V}/catalyst/memory"): CAT,
     ("POST", f"{V}/catalyst/memory/{{atom:uuid}}"): CAT,
     ("GET", f"{V}/catalyst/destinations"): CAT, ("PUT", f"{V}/catalyst/destinations"): CAT,
@@ -275,7 +287,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/chat/threads/{{slot}}/{{thread_id}}/followups"): CAT,
     ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
     ("GET", f"{V}/catalyst/policy"): CAT, ("PUT", f"{V}/catalyst/policy"): CAT,
+    ("GET", f"{V}/rights"): CAT, ("PUT", f"{V}/rights"): CAT,
+    ("GET", f"{V}/rights/notice"): CAT, ("POST", f"{V}/rights/notice"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
+    ("POST", f"{V}/maintenance/stop"): CAT,
     ("GET", f"{V}/maintenance/lessons"): CAT, ("DELETE", f"{V}/maintenance/lessons/{{id}}"): CAT,
     ("GET", f"{V}/maintenance/notes"): CAT, ("POST", f"{V}/maintenance/notes/{{ref}}/move"): CAT,
     ("POST", f"{V}/maintenance/notes/{{ref}}/keep"): CAT,
@@ -517,9 +532,30 @@ CLOUD_NEVER = frozenset({
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })
 # closed to cloud chats, but limited by the visible crystals themselves (visibility.sql): a local session keeps them
-# when another crystal is only read, removed or closed to AI (programs-6); the hook likewise, else one closed crystal
-# would silence the plugin in every session
-CLOUD_NEVER_VISIBLE = frozenset({"amemo_document", "amemo_hook"})
+# when another crystal is closed to it (programs-6). The hook too, else one closed crystal would silence the plugin in
+# every session; the status of a document and the tasks name only files a visible record cites or none does; an item
+# of the review is given only for a record the program may write. What is in CLOUD_NEVER and not here is refused while
+# a crystal is closed: amemo_references, whose queries do not know the crystals
+CLOUD_NEVER_VISIBLE = frozenset({
+    "amemo_document", "amemo_hook", "amemo_mark_object", "amemo_object_status", "amemo_review_claim",
+    "amemo_review_release", "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done",
+    "amemo_task_release", "amemo_tasks",
+})
+# the routes of the HTTP API whose queries know the crystals and the hidden records (visibility), as the tools above do:
+# a program with a closed crystal keeps them. Any other route answers a program only while every crystal is open to it
+# (programs.refusal): what is not listed is closed, not open
+PROGRAM_HTTP: frozenset[tuple[str, str]] = frozenset({
+    *(("GET", f"{V}/{path}") for path in (
+        "session", "updates", "base", "crystals", "crystals/{id}/news", "folders", "find", "search", "similar",
+        "suggest", "records", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
+        "records/{ref}/properties", "records/{ref}/replacements", "entities/{ref}/card", "graph", "graph/roles",
+        "graph/roles/bridge", "changes", "tags", "vocab/{scheme}", "templates", "objects", "objects/{id}",
+        "objects/{id}/versions/{n}/content", "objects/{id}/versions/{n}/text", "objects/{id}/versions/{n}/sheet",
+        "review/items", "review/items/{id}", "review/stats", "duplicates/candidates", "tasks")),
+    *(("POST", f"{V}/{path}") for path in (
+        "submit", "thought-suggestions", "records/move", "objects", "review/items/{id}/resolve", "tasks")),
+    ("PATCH", f"{V}/records/{{ref}}/folder"),
+})
 CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
 # навыки (skill://ИМЯ/SKILL.md) и команды (подсказки MCP) — тексты из пакета amemo, без данных кристалла: облачному
 # чату они отдаются как есть. tests/test_cloud_access.py сверяет, что каждый объявленный — именно такой текст

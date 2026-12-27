@@ -1,10 +1,10 @@
 // The bar of a choice: how many rows are chosen, what can be done with them, each deed by its name, and ✕. On a phone
 // it is one row at the bottom of the screen; the deeds that do not fit into it stand under «Ещё».
-import { Button, Dropdown, Label } from "@heroui/react";
+import { Button } from "@heroui/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "./IconButton";
-import { Icon } from "./icons";
+import { More } from "./More";
 import "./ui.css";
 
 export type Deed = { id: string; label: string; run: () => void; disabled?: boolean; overflow?: boolean };
@@ -67,31 +67,7 @@ export function ChoiceBar({
           </Button>
         ))}
       </div>
-      {rest.length > 0 && (
-        <Dropdown>
-          <Button
-            isIconOnly
-            size="sm"
-            variant="ghost"
-            aria-label={t("record.more")}
-            isDisabled={rest.every((d) => d.disabled)}
-          >
-            <Icon name="more" />
-          </Button>
-          <Dropdown.Popover>
-            <Dropdown.Menu
-              disabledKeys={rest.filter((d) => d.disabled).map((d) => d.id)}
-              onAction={(id) => rest.find((d) => d.id === id)?.run()}
-            >
-              {rest.map((d) => (
-                <Dropdown.Item key={d.id} id={d.id} textValue={d.label}>
-                  <Label>{d.label}</Label>
-                </Dropdown.Item>
-              ))}
-            </Dropdown.Menu>
-          </Dropdown.Popover>
-        </Dropdown>
-      )}
+      {rest.length > 0 && <More deeds={rest} />}
       {onClear && <IconButton icon="cross" label={t("select.clear")} onPress={onClear} />}
     </div>
   );

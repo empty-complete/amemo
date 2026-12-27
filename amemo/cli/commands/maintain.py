@@ -57,6 +57,10 @@ def _text(s: dict) -> str:
         lines += [f"  - {text}" for text in lr["reason_labels"]]
     else:
         lines.append("Last pass: never.")
+    if s["held"]:
+        from ...maintenance import runner
+
+        lines.append(f"Waiting until {s['held']['until']}: {runner.reason_label(s['held']['reason'])}")
     lines.append(f"Checkpoint: {s['checkpoint'] or 'none (the next pass reads the whole crystal)'}")
     for role in ("linker", "reviewer"):
         e = s["executors"][role]

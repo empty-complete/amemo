@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 import psycopg
 
-from . import authorship, lookup, records, vocab
+from . import authorship, lookup, records, visibility, vocab
 from .check import templates, units
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -58,7 +58,7 @@ def _atoms_about(conn, entity_id: uuid.UUID) -> dict[str, list[dict]]:
         "WHERE r.atom_id = ANY(ARRAY(SELECT ar.atom_id FROM atom_about g "
         "JOIN atom_revision ar ON ar.id = g.revision_id WHERE g.about_id = ANY(%(e)s::uuid[]))) "
         "AND EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = ANY(%(e)s::uuid[])) "
-        "AND a.kind = ANY(%(kinds)s) AND a.status <> ALL(%(retired)s) "
+        f"AND a.kind = ANY(%(kinds)s) AND a.status <> ALL(%(retired)s) AND {visibility.sql('a')} "
         "AND EXISTS (SELECT 1 FROM atom_property p WHERE p.revision_id = r.id) ORDER BY r.atom_id",
         {"e": [str(x) for x in lookup.merged_family(conn, entity_id)], "kinds": ["parameter", "question"],
          "retired": list(RETIRED)}).fetchall()
@@ -208,7 +208,8 @@ def _one(conn, ctx: _Context, entity_id: uuid.UUID) -> dict:
 
 def _parents(conn, entity_id: uuid.UUID) -> list[uuid.UUID]:
     rows = conn.execute("SELECT DISTINCT dst_atom FROM link WHERE rel = 'part_of' AND src_atom = %s "
-                        "AND retired_at IS NULL ORDER BY dst_atom", (entity_id,)).fetchall()
+                        f"AND retired_at IS NULL AND {visibility.record_sql('dst_atom')} ORDER BY dst_atom",
+                        (entity_id,)).fetchall()
     return [r[0] for r in rows]
 
 

@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from amemo import crystals, db, visibility
+from amemo import crystals, db, rights, visibility
 from amemo.catalyst import dispatch, jobs, recovery, resources, scope
 
 URL = "/api/v1/catalyst/jobs"
@@ -129,14 +129,14 @@ def test_priority_preserves_a_job_but_restoring_access_does_not_revive_it(pg, ds
         return {"scope": context["scope"], "revision": "probe/1", "inputs": {}, "tools": ["usage"]}
 
     def change(mode):
-        scope.update(pg, principal, {"version": scope.settings(pg, principal)["version"],
-                                     "crystal": str(crystal), "mode": mode, "priority": "high"})
+        rights.choose(pg, principal, "catalyst", seen=rights.version(pg, principal), crystal=crystal, mode=mode)
 
     reg.register_intent("scoped_usage", lambda snapshot: [dispatch.Step("summary", "usage")], resolve=resolve)
     body = {**BODY, "intent": "scoped_usage", "context": {"scope": {"crystals": [str(crystal)], "atoms": None}}}
     job = jobs.create(pg, reg, owner, body)["id"]
     assert recovery.tick(lambda: db.connect(dsn), reg, owner, lambda: True)
-    change("service")
+    scope.update(pg, principal, {"version": rights.version(pg, principal), "crystal": str(crystal),
+                                 "priority": "high"})
     assert jobs.inspect(pg, reg, owner, job)["state"] == "completed"
     for mode in ("deny", "service"):
         change(mode)

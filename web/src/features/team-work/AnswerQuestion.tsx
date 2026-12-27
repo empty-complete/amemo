@@ -1,4 +1,5 @@
 // «Ответить» на странице открытого вопроса: новое решение со связью answers или выбор уже записанного решения.
+// Нажатие на запись отвечает и закрывает окно; пакет ждёт окна отмены, до его конца служба об ответе не знает.
 // Связь answers из решения закрывает вопрос (RecordParts), событие «Вопрос закрыт» строит служба (amemo/news.py).
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,11 +9,11 @@ import { useTranslation } from "react-i18next";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { Window, WindowFoot } from "../../ui/Window";
+import { Window } from "../../ui/Window";
 import { useRemoteOf, writeGate } from "../team/state";
 import { useSubmit } from "../write/useSubmit";
 import { useKindsOf } from "./allowed";
-import { type Picked, RecordPick } from "./RecordPick";
+import { RecordPick } from "./RecordPick";
 import "./parts.css";
 import "./team-work.css";
 
@@ -33,20 +34,19 @@ export function AnswerQuestion({ view }: { view: View }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const submit = useSubmit();
-  const base = useId();
+  const field = useId();
   const session = useQuery(q.session());
   const crystal = view.crystal?.id ?? null;
   const gate = writeGate(useRemoteOf(crystal).remote).create;
   const allowed = useKindsOf(crystal);
   const [picking, setPicking] = useState(false);
-  const [picked, setPicked] = useState<Picked>(null);
   // the link is sent after the undo window: a refusal is said here, next to «Ответить», not lost
   const [failure, setFailure] = useState("");
   const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
   const person = !!session.data?.can_write && !!session.data.agent.startsWith("person:");
   if (!mayAnswer({ person, live, create: gate, allowed })) return null;
-  const save = () => {
-    if (!picked) return;
+  const answer = (picked: { ref: string; label: string }) => {
+    setPicking(false);
     setFailure("");
     submit(
       {
@@ -66,8 +66,6 @@ export function AnswerQuestion({ view }: { view: View }) {
         onIssues: (list, message) => setFailure(list[0] ? issueText(list[0]) : message),
       },
     );
-    setPicking(false);
-    setPicked(null);
   };
   return (
     <>
@@ -102,43 +100,18 @@ export function AnswerQuestion({ view }: { view: View }) {
           {failure}
         </p>
       )}
-      <Window
-        title={t("teamwork.answer.pick")}
-        isOpen={picking}
-        onOpenChange={(open) => {
-          setPicking(open);
-          if (!open) setPicked(null);
-        }}
-      >
-        <form
-          className="tw-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save();
-          }}
-        >
-          <div className="tw-form__field">
-            <label htmlFor={`${base}-decision`} className="sr-only">
-              {t("teamwork.answer.search")}
-            </label>
-            <RecordPick
-              id={`${base}-decision`}
-              value={picked}
-              onChange={setPicked}
-              search={t("teamwork.answer.search")}
-              kind="decision"
-              crystal={crystal}
-            />
-          </div>
-          <WindowFoot>
-            <Button variant="ghost" onPress={() => setPicking(false)}>
-              {t("teamwork.deviation.cancel")}
-            </Button>
-            <Button type="submit" isDisabled={!picked}>
-              {t("teamwork.answer.menu")}
-            </Button>
-          </WindowFoot>
-        </form>
+      <Window title={t("teamwork.answer.which")} isOpen={picking} onOpenChange={setPicking}>
+        <label htmlFor={field} className="sr-only">
+          {t("teamwork.answer.search")}
+        </label>
+        <RecordPick
+          id={field}
+          value={null}
+          onChange={(p) => p && answer(p)}
+          search={t("teamwork.answer.search")}
+          kind="decision"
+          crystal={crystal}
+        />
       </Window>
     </>
   );

@@ -226,7 +226,7 @@ def test_init_refuses_empty_store_of_a_base_with_files(run, kb, store, docs, tmp
 def test_base_summary_and_name(run, base, start):
     code, out, _ = run("base", "--json")
     assert code == 0
-    assert js(out) == start().get(f"{V1}/base").json()
+    assert js(out) == start(page=True).get(f"{V1}/base").json()
     code, out, _ = run("base", "name", "Рабочая база")
     assert code == 0 and "Рабочая база" in out
     assert js(run("base", "name", "--json")[1]) == {"name": "Рабочая база"}
@@ -493,7 +493,7 @@ def test_search_text_json_and_journal(run, base, start, tmp_path):
     assert code == 0 and "Анкер М10 держит кронштейн КБ-14" in out and base["@anchor"] in out
     code, out, _ = run("search", "анкер М10", "--json", "--limit", "5")
     mine = js(out)
-    client = start({"AMEMO_STATE": str(tmp_path / "state")})
+    client = start({"AMEMO_STATE": str(tmp_path / "state")}, page=True)
     http = client.get(f"{V1}/search", params={"q": "анкер М10", "limit": 5}).json()
     for body in (mine, http):
         assert body.pop("retrieval_id")
@@ -526,7 +526,7 @@ def test_journal_only_for_explicit_search(run, base, tmp_path):
 def test_get_timeline_card(run, base, start):
     code, out, _ = run("get", base["@bracket"], "--json")
     assert code == 0
-    http = start().get(f"{V1}/records/{base['@bracket']}").json()
+    http = start(page=True).get(f"{V1}/records/{base['@bracket']}").json()
     assert js(out) == [http]
     code, out, _ = run("get", base["@bracket"], base["@node"])
     assert code == 0 and "Кронштейн крепится к закладной анкером" in out and "Узел крепления" in out
@@ -540,7 +540,7 @@ def test_get_timeline_card(run, base, start):
     assert "depends_on" in out and "Анкер М10" in out
 
     code, out, _ = run("card", base["@node"], "--json")
-    assert code == 0 and js(out) == start().get(f"{V1}/entities/{base['@node']}/card").json()
+    assert code == 0 and js(out) == start(page=True).get(f"{V1}/entities/{base['@node']}/card").json()
     code, out, _ = run("card", "Узел крепления")                 # текст с явным лидером
     assert code == 0 and "Узел крепления  [artifact]" in out
 
@@ -753,7 +753,8 @@ def test_review_list_claim_release_resolve_stats(run, kb, store, docs, start):
     item = queued(by_bot, "semantic")
     judge = {"AMEMO_AS_MODEL": "judge"}
     code, out, _ = run("review", "list", "--json", "--reason", "semantic")
-    assert code == 0 and js(out) == start().get(f"{V1}/review/items", params={"reason": "semantic"}).json()
+    http = start(page=True).get(f"{V1}/review/items", params={"reason": "semantic"}).json()
+    assert code == 0 and js(out) == http
     assert f"{item}  semantic  queued  Анкер ставят в бетон класса B25" in run("review", "list", "--lang", "ru")[1]
     assert run("review", "list", "--state", "done")[1] == "No review items.\n"
 
@@ -780,7 +781,7 @@ def test_review_list_claim_release_resolve_stats(run, kb, store, docs, start):
     assert run("review", "resolve", "не-uuid", "confirmed")[0] == 2
 
     code, out, _ = run("review", "stats", "--json")
-    mine, http = js(out), start().get(f"{V1}/review/stats").json()
+    mine, http = js(out), start(page=True).get(f"{V1}/review/stats").json()
     mine.pop("now"), http.pop("now")
     assert code == 0 and mine == http
     assert "days: 7" in run("review", "stats")[1]
@@ -801,7 +802,7 @@ def test_tasks_list_and_cancel(run, kb, store, docs, start):
     task, _ = tasks.create(kb, "parse", version.object_id, version.n, agent="model:bot", note="разобрать узел")
     task_id = str(task["id"])
     code, out, _ = run("tasks", "list", "--json")
-    assert code == 0 and js(out) == start().get(f"{V1}/tasks").json()
+    assert code == 0 and js(out) == start(page=True).get(f"{V1}/tasks").json()
     assert task_id in run("tasks")[1] and "(created by model:bot) — разобрать узел" in run("tasks", "list")[1]
     tasks.claim(kb, task_id, agent="model:reader")
     assert "claimed by model:reader until " in run("tasks", "list", "--state", "claimed")[1]
@@ -825,7 +826,7 @@ def test_tasks_list_and_cancel(run, kb, store, docs, start):
 
 def test_folders(run, base, start):
     code, out, _ = run("folders", "--json")
-    assert code == 0 and js(out) == start().get(f"{V1}/folders").json()
+    assert code == 0 and js(out) == start(page=True).get(f"{V1}/folders").json()
     tree = run("folders", "tree")[1]
     assert "Проекты  (0)" in tree and "Unfiled: 4" in tree and "Total records: 4" in tree    # и карточка документа
     assert run("folders", "create", "Проекты/Узлы")[:2] == (0, "Created folder: Проекты/Узлы\n")

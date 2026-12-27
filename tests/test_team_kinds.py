@@ -229,10 +229,10 @@ def test_a_deviation_by_a_person_supersedes_the_original(kb, store, docs):
     row = kb.execute("SELECT agent, reason FROM status_log WHERE record_id = %s AND status = 'superseded'",
                      (uuid.UUID(original[4:]),)).fetchone()
     assert row == (PERSON, f"superseded by deviation {ref(made)}")
-    # «Виды записей»: число записей кристалла по видам
+    # «Виды записей»: число записей кристалла по видам, без выведенной из оборота
     main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
     counts = api.crystal_kinds(kb, main, counts="true")["counts"]
-    assert counts["decision"] == 1 and counts["deviation"] == 1
+    assert "decision" not in counts and counts["deviation"] == 1
     # без ?counts — без подсчёта: поле записи спрашивает список видов на каждой новой записи
     assert "counts" not in api.crystal_kinds(kb, main)
 

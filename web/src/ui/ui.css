@@ -747,6 +747,7 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .uifilter__chip {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: var(--s-3xs);
   height: 28px;
@@ -757,8 +758,14 @@ input[type="number"]::-webkit-outer-spin-button {
   font-size: var(--t-meta);
   white-space: nowrap;
 }
+.uifilter__chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .uifilter__chip button {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 20px;
   height: 20px;
@@ -803,6 +810,16 @@ input[type="number"]::-webkit-outer-spin-button {
 .uifilter__row .fld {
   width: 100%;
 }
+/* the list of tags is wider than its field: it grows to the left, over the names of the rows, not out of the page */
+.uifilter__row .suggest {
+  right: 0;
+  left: auto;
+}
+@media (max-width: 40rem) {
+  .modal__in :is(.uifilter__row, .uifilter__group) :is(.uisel__field, .fld, .chipbtn) {
+    height: 2.75rem;
+  }
+}
 
 /* A field of a form (ui/Field.tsx): its name over it, what is wrong with it in one red line under it */
 .uifield {
@@ -814,7 +831,7 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--ink-2);
   font-size: var(--t-label);
 }
-.uifield > [aria-invalid] {
+.uifield [aria-invalid] {
   border-color: var(--danger);
 }
 .fielderr,

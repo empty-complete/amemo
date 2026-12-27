@@ -2,7 +2,8 @@
 // labels of a pasted text as a reference list. The style opens on the last choice (Elsevier at first); the order, the
 // language and «Латиницей» are remembered on this computer (ui/remember). A style that sorts itself has no order; a
 // style with its own language has no language; «Латиницей» is there for a CSL style when a card is not in Latin
-// script. A long list is a job: «Готово 1 200 из 5 000» and «Стоп».
+// script. A long list is a job: «Готово 1 200 из 5 000» and «Стоп». One button copies; for LaTeX, into a file and the
+// text of an article are in ⋯. A card without a year leads to its field.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -15,10 +16,13 @@ import {
   referenceApi,
 } from "../../api/references";
 import { Check } from "../../ui/Check";
+import type { Deed } from "../../ui/ChoiceBar";
+import { More } from "../../ui/More";
 import { Radios } from "../../ui/Radios";
 import { keep, recall } from "../../ui/remember";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
+import { settingsWindow } from "../settings/store";
 import { FromText } from "./FromText";
 import { Lines } from "./Lines";
 import { StyleSelect } from "./StyleSelect";
@@ -121,6 +125,17 @@ export default function ReferenceWindow({
     );
   const count = (n: number | null | undefined) => (n ?? 0).toLocaleString(i18n.language);
   const error = answer.error ?? job.error;
+  const rest: Deed[] = [];
+  if (list?.lines.length)
+    rest.push(
+      {
+        id: "latex",
+        label: t("refs.do.latex"),
+        run: () => void copied(navigator.clipboard.writeText(list.latex)),
+      },
+      { id: "save", label: t("refs.do.save"), run: () => save(list) },
+    );
+  if (text === null) rest.push({ id: "text", label: t("refs.from_text"), run: () => setText("") });
   return (
     <Window title={t("refs.title")} onOpenChange={(open) => !open && onClose()}>
       <div className="refs__controls">
@@ -166,7 +181,7 @@ export default function ReferenceWindow({
             {t("refs.latin")}
           </Check>
         )}
-        <FromText value={text} onChange={setText} />
+        {text !== null && <FromText value={text} onChange={setText} />}
       </div>
       <div
         className="refs__body"
@@ -182,6 +197,11 @@ export default function ReferenceWindow({
             lines={list.lines}
             missing={list.missing}
             left={[...(text?.trim() ? [] : left), ...(list.left ?? [])]}
+            onLeave={() => {
+              // the list of a tag is opened over the settings: they go too
+              settingsWindow.close();
+              onClose();
+            }}
           />
         ) : running ? (
           <p className="refs__progress" role="status">
@@ -211,29 +231,9 @@ export default function ReferenceWindow({
         <span className="refs__note" aria-live="polite">
           {message}
         </span>
-        <Button
-          size="sm"
-          variant="outline"
-          isDisabled={!list?.lines.length}
-          onPress={() => list && copied(copyList(list))}
-        >
+        {rest.length > 0 && <More deeds={rest} />}
+        <Button size="sm" isDisabled={!list?.lines.length} onPress={() => list && copied(copyList(list))}>
           {t("refs.do.copy")}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          isDisabled={!list?.lines.length}
-          onPress={() => list && copied(navigator.clipboard.writeText(list.latex))}
-        >
-          {t("refs.do.latex")}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          isDisabled={!list?.lines.length}
-          onPress={() => list && save(list)}
-        >
-          {t("refs.do.save")}
         </Button>
       </WindowFoot>
     </Window>

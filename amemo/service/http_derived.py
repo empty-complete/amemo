@@ -27,7 +27,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import derived, lookup, verbatim
+from .. import derived, link_review, lookup, verbatim
 from . import problems
 from .app import API, connection
 from .http_v1 import _body, _call
@@ -124,7 +124,6 @@ def _redact_op(op: dict, labels: dict) -> dict:
 
 def _parent_text(conn, ref: str) -> dict:
     """The text that split spans index (link_review.revision_text of the current revision) and its revision."""
-    from .. import link_review
     row = conn.execute("SELECT c.n, c.payload, c.id FROM atom_current c WHERE c.atom_id = %s",
                        (uuid.UUID(ref[4:]),)).fetchone()
     # the exact text (amemo.verbatim): what the record shows, and what derived._parent_revision checks spans against
@@ -146,8 +145,9 @@ def _molecule_view(conn, view: dict, owner: bool) -> dict:
     hidden = {r for r, d in labels.items() if d.get("hidden")}
     ids = [uuid.UUID(r[4:]) for r in members]
     links = [{"link_id": str(i), "rel": rel, "src": f"atm:{s}", "dst": f"atm:{d}"} for i, rel, s, d in conn.execute(
-        "SELECT id, rel, src_atom, dst_atom FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
-        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) ORDER BY id",
+        "SELECT l.id, l.rel, l.src_atom, l.dst_atom FROM link l WHERE l.retired_at IS NULL AND l.rel = ANY(%(rels)s) "
+        "AND l.src_atom = ANY(%(ids)s::uuid[]) AND l.dst_atom = ANY(%(ids)s::uuid[]) "
+        f"AND {link_review.shown_sql()} ORDER BY l.id",
         {"rels": list(derived.CONNECTING), "ids": ids})]
     provenance = [{"rel": "derived_from", "src": f"atm:{c}", "dst": f"atm:{p}"} for c, p in conn.execute(
         "SELECT c.atom_id, d.atom_id FROM atom_current c JOIN atom_derived d ON d.revision_id = c.id "

@@ -124,13 +124,15 @@ function expectSameCamera(actual: number[], before: number[]) {
 for (const mode of ["2D", "3D"]) {
   test(`${mode} Back restores the filtered map selection, focus and moved camera by history entry`, async ({
     page,
+    isMobile,
   }) => {
     await page.goto("./?view=map");
     await expect(page.locator(".home canvas").first()).toBeVisible();
-    const filters = page.getByRole("button", { name: "Filters", exact: true });
-    await filters.press("Enter");
-    await chooseValue(page, selectButton(page, "Kind"), "parameter");
-    await filters.press("Enter");
+    await page.getByRole("button", { name: "Filters", exact: true }).press("Enter");
+    const filters = page.getByRole("dialog", { name: "Filters" });
+    await chooseValue(page, selectButton(filters, "Kind"), "parameter");
+    await filters.press("Escape");
+    await expect(filters).toHaveCount(0);
     await expect(page).toHaveURL(/kind=parameter/);
     const mapUrl = page.url();
     const memoryMap = page.getByRole("application");
@@ -190,8 +192,11 @@ for (const mode of ["2D", "3D"]) {
     await expectRecord(page, href);
     await sample(page, "forward-record");
     await page.locator(".wordmark").click();
-    const mapEntry = page.getByRole("link", { name: "Memory Map", exact: true });
-    await mapEntry.click();
+    const start = page.locator("textarea[data-home-input]");
+    await expect(start).toBeVisible();
+    // on a phone the map is in the menu
+    if (isMobile) await page.locator(".bar__menu").click();
+    await page.getByRole("link", { name: "Memory Map", exact: true }).click();
     await expect(page).toHaveURL(mapUrl);
     await expect(open).toHaveCount(0);
     await expect(three).toHaveAttribute("aria-pressed", "false");
@@ -200,7 +205,7 @@ for (const mode of ["2D", "3D"]) {
     const fresh = await sample(page, "fresh-home");
     expect(fresh).not.toEqual(before);
     await page.goBack();
-    await expect(mapEntry).toBeVisible();
+    await expect(start).toBeVisible();
     await page.goBack();
     await expectRecord(page, href);
     await page.goBack();
@@ -212,7 +217,7 @@ for (const mode of ["2D", "3D"]) {
     await page.goForward();
     await expectRecord(page, href);
     await page.goForward();
-    await expect(mapEntry).toBeVisible();
+    await expect(start).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(mapUrl);
     await expect(open).toHaveCount(0);

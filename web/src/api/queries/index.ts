@@ -127,11 +127,11 @@ export const q = {
       queryKey: ["records", folder],
       queryFn: async () => data(await api.GET("/records", { params: { query: recordQuery(folder, {}) } })),
     }),
-  writerRow: (author: string) =>
+  writerRow: (author: string, status = LIVE) =>
     queryOptions({
-      queryKey: ["writer-row", author],
+      queryKey: ["writer-row", author, status],
       queryFn: async () => {
-        const query = { author, limit: 1, status: [...LIVE, ...AWAY] };
+        const query = { author, limit: 1, status };
         return data(await api.GET("/records", { params: { query } })).items[0] ?? null;
       },
       staleTime: 30_000,
@@ -331,10 +331,11 @@ export const q = {
   ofKind: (kind: string) =>
     queryOptions({
       queryKey: ["records", "of-kind", kind],
-      queryFn: async () =>
-        data(await api.GET("/records", { params: { query: { kind: [kind], limit: 200 } } })).items.map(
-          (r) => ({ ref: r.ref, label: r.label }),
-        ),
+      queryFn: async () => {
+        const query = { kind: [kind], limit: 200, status: LIVE };
+        const { items } = data(await api.GET("/records", { params: { query } }));
+        return items.map((r) => ({ ref: r.ref, label: r.label }));
+      },
       staleTime: 30_000,
     }),
   /** Теги на записях с частотой (подсказки # и поля тегов); text — начало тега; recent — сначала теги последних записей;

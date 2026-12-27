@@ -20,17 +20,23 @@ from .http_v1 import _body, _call
 PERSON = "an action about versions of a record"
 
 
-def _uuid_param(request: Request, name: str, *, required: bool = True) -> str | None:
+def _uuid_param(request: Request, name: str) -> str:
     import uuid
     raw = request.query_params.get(name)
     if raw is None or raw == "":
-        if required:
-            raise problems.Problem(400, "bad_request", f"{name}: a revision id is required")
-        return None
+        raise problems.Problem(400, "bad_request", f"{name}: a revision id is required")
     try:
         return str(uuid.UUID(raw))
     except ValueError:
         raise problems.Problem(400, "bad_request", f"{name}: a revision id (uuid) is required") from None
+
+
+def _dot_param(request: Request, name: str) -> str | None:
+    """A version named in an address: an id, its last signs or a number (view._wanted); an empty name is none."""
+    raw = request.query_params.get(name)
+    if raw and (len(raw) > 64 or not raw.isascii()):
+        raise problems.Problem(400, "bad_request", f"{name}: a revision id or number is required")
+    return raw or None
 
 
 def _limit(request: Request) -> int:
@@ -48,11 +54,9 @@ def _ctx(request: Request) -> dict:
 
 async def get_versions(request: Request) -> JSONResponse:
     from ..versions import view
-    ref, at, cursor, limit = (request.path_params["ref"], _uuid_param(request, "at", required=False),
+    ref, at, cursor, limit = (request.path_params["ref"], _dot_param(request, "at"),
                               request.query_params.get("cursor"), _limit(request))
-    revision = request.query_params.get("revision")
-    if revision is not None and (len(revision) > 64 or not revision.isascii()):
-        raise problems.Problem(400, "bad_request", "revision: a revision id or number is required")
+    revision = _dot_param(request, "revision")
     ctx = _ctx(request)
     return JSONResponse(await _call(request, lambda conn: _people(request, conn, view.graph(
         conn, ref, at=at, cursor=cursor, limit=limit, revision=revision, **ctx))))

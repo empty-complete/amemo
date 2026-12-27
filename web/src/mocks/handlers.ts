@@ -3,6 +3,7 @@ import type { components } from "../api/schema";
 import { accessHandlers } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree, MAIN_CRYSTAL } from "./db";
+import { problem as refusal } from "./documents";
 import base from "./fixtures/base.json";
 import search from "./fixtures/search.json";
 import searchSemanticOff from "./fixtures/search-semantic-off.json";
@@ -11,6 +12,7 @@ import vocabClass from "./fixtures/vocab-entity_class.json";
 import vocabKind from "./fixtures/vocab-kind.json";
 import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
+import vocabRel from "./fixtures/vocab-rel.json";
 import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
@@ -128,6 +130,13 @@ function folders(url: URL) {
   return { ...tree, keeper };
 }
 
+/** прочие словари пакетов: неизвестная схема — пустой список, как у службы */
+const vocabs: Record<string, unknown[]> = {
+  parameter_group: vocabGroup,
+  parameter_origin: vocabOrigin,
+  rel: vocabRel,
+};
+
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
   http.get("/api/v1/session", () =>
@@ -203,11 +212,13 @@ export const handlers = [
   }),
   ...(["away", "back"] as const).map((action) =>
     http.post(`/api/v1/records/${action}`, async ({ request }) => {
-      if (!db.session.local) return problem(403, "forbidden");
+      if (db.session.role) return refusal(403, "off_in_team");
+      if (!db.session.local) return refusal(403, "person_required");
       const { refs } = (await request.json()) as { refs: string[] };
-      if (!Array.isArray(refs) || !refs.length || refs.length > 2000) return problem(400, "bad_request");
+      if (!Array.isArray(refs) || !refs.length) return refusal(400, "bad_request");
+      if (refs.length > 2000) return refusal(400, "too_many_chosen");
       const result: components["schemas"]["RecordsAway"] = { done: [], skipped: [] };
-      for (const ref of refs) {
+      for (const ref of new Set(refs)) {
         const row = db.records.find((r) => r.ref === ref);
         const cloud = db.crystals.find((c) => c.id === crystalIdOf(ref))?.remote;
         const skip = (why: (typeof result.skipped)[number]["why"]) => result.skipped.push({ ref, why });
@@ -377,12 +388,5 @@ export const handlers = [
   }),
   http.get("/api/v1/vocab/kind", () => HttpResponse.json(vocabKind)),
   http.get("/api/v1/vocab/entity_class", () => HttpResponse.json(vocabClass)),
-  // прочие словари пакетов (parameter_group, parameter_origin…): неизвестная схема — пустой список, как у службы
-  http.get("/api/v1/vocab/:scheme", ({ params }) =>
-    HttpResponse.json(
-      ({ parameter_group: vocabGroup, parameter_origin: vocabOrigin } as Record<string, unknown[]>)[
-        String(params.scheme)
-      ] ?? [],
-    ),
-  ),
+  http.get("/api/v1/vocab/:scheme", ({ params }) => HttpResponse.json(vocabs[String(params.scheme)] ?? [])),
 ];

@@ -3,7 +3,8 @@ import pymupdf
 import pytest
 
 import contract
-from amemo import api, cards_fill, check, crystals, document_list, objects, page_text, places, visibility
+from amemo import api, away, cards_fill, check, crystals, document_list, objects, page_text, places, rights, \
+    visibility
 from amemo.catalyst import destinations, scope
 from amemo.check import Proposal
 from test_service_write import MD, MODEL, PERSON, V1, batch, fact, post_submit
@@ -89,8 +90,7 @@ def test_a_file_an_agent_quotes_has_a_card_at_once_and_an_old_one_still_waits(st
 def test_an_agent_that_may_not_write_to_the_main_crystal_leaves_no_card_there(kb, store, docs):
     """The record went into the inbox of agents, and the card of its file into the crystal closed for them."""
     destinations.ensure(kb, PERSON)
-    scope.update(kb, PERSON, {"version": scope.settings(kb, PERSON)["version"], "crystal": str(crystals.main_id(kb)),
-                              "mode": "read", "priority": "auto"})
+    rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), crystal=crystals.main_id(kb), mode="read")
     asked = batch(fact())["proposals"]
     with scope.operation(kb, PERSON, service=True):
         inbox = destinations.for_submit(kb, asked, None, external=True, owner=PERSON)
@@ -267,6 +267,32 @@ def test_removed_ones_have_a_filter_of_their_own_and_come_back_as_they_were(star
     assert listed() == before and listed("removed") == []
     assert not page_text.forgotten(kb, v.digest) and page_text.forgotten(kb, w.digest)
     assert client.post(f"{V1}/documents/restore", json={"ids": ids}).status_code == 404
+
+
+def test_a_card_put_away_as_a_record_goes_with_its_file(kb, store, docs, tmp_path):
+    """POST /records/away: «Убрать» of «Документы» by another door, or the file would stay there without a card. A file
+    that records cite stays in use, and only the card goes."""
+    text = "Ветровая нагрузка на фасад определяется по своду правил."
+    files = [pdf(tmp_path / "free.pdf", text="Каталог анкеров для навесных фасадов."),
+             pdf(tmp_path / "cited.pdf", text=text)]
+    free, cited = (objects.add_file(kb, store, f, agent=PERSON).version for f in files)
+    cards_ = [cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=f)
+              for v, f in zip((free, cited), files)]
+    note = {"ref": "@n", "kind": "document", "label": {"ru": "Заметка о фасаде"},
+            "sources": [{"object": f"obj:{cited.object_id}", "object_version": cited.n, "digest": cited.digest,
+                         "quote": text, "selectors": [{"type": "page", "value": "1"}]}]}
+    assert check.submit(kb, store, docs, [Proposal("atom", note)], agent=PERSON).state == "approved"
+
+    def seen():
+        return [kb.execute("SELECT status FROM atom WHERE id = %s", (c,)).fetchone()[0] for c in cards_]
+
+    refs, before = [f"atm:{c}" for c in cards_], seen()
+    assert away.put_away(kb, refs, agent=PERSON) == {"done": refs, "skipped": []}
+    assert seen() == ["deprecated"] * 2 and (live_places(kb, free), live_places(kb, cited)) == (0, 1)
+    assert str(free.object_id) not in {x["object"] for x in rows(kb, store)["items"]}
+    assert away.bring_back(kb, refs, agent=PERSON) == {"done": refs, "skipped": []}
+    assert seen() == before and (live_places(kb, free), live_places(kb, cited)) == (1, 1)
+    assert set(map(str, cards_)) <= {x["card"] for x in rows(kb, store)["items"]}
 
 
 def test_a_file_with_no_live_place_has_its_text_back_and_no_older_place(kb, store, tmp_path):

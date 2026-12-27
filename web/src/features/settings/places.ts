@@ -92,7 +92,10 @@ export const PLACES: readonly Place[] = [
     title: "keeper.title",
     needs: ["catalyst"],
     aliases: ["agents", "linking"],
-    pages: [{ id: "team", title: "teamBuilder.title", needs: ["owner"] }],
+    pages: [
+      { id: "crystals", title: "settings.s_storage", needs: ["owner"] },
+      { id: "team", title: "teamBuilder.title", needs: ["owner"] },
+    ],
   },
   {
     id: "general",
@@ -285,6 +288,14 @@ export const SETTINGS: readonly Setting[] = [
       "provider model effort check with another model background work costs memory",
   },
   { id: "specialists", at: "keeper/team", words: "специалисты роли стиль specialists roles style git" },
+  {
+    id: "keeper-crystals",
+    at: "keeper/crystals",
+    words:
+      "доступ к кристаллам права агента читать писать облачные " +
+      "crystal access rights of the agent read write cloud",
+    needs: ["owner"],
+  },
   {
     id: "usage",
     at: "keeper",

@@ -20,9 +20,9 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, records, verbatim, visibility, witness
+from . import authorship, cards, records, verbatim, visibility, witness
 from .catalyst import credits
-from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
+from .legacy_entities import QUOTE_JOIN, QUOTE_STATE, as_atom_payload
 from .maintenance import access
 from .ids import uuid7
 from .records import as_target
@@ -539,22 +539,25 @@ def _wire(conn, t: str, revision_id) -> str:
 
 
 def _by_wire(conn, t: str, record_id: uuid.UUID, wire) -> tuple | None:
-    """(id, payload, review_state, n) ревизии записи по её общему id (у копии свой id может отличаться)."""
+    """(id, payload, review_state, n) ревизии записи по её общему id; у копии свой id может отличаться, и пункт,
+    пришедший с обменом, называет базу им (sync._details)."""
     try:
         wire = uuid.UUID(str(wire))
     except ValueError:
         return None
-    return conn.execute(f"SELECT id, payload, review_state, n FROM {t}_revision WHERE {t}_id = %s "
-                        "AND coalesce(origin, id) = %s ORDER BY n LIMIT 1", (record_id, wire)).fetchone()
+    return conn.execute(f"SELECT id, payload, review_state, n FROM {t}_revision WHERE {t}_id = %(record)s "
+                        "AND (coalesce(origin, id) = %(wire)s OR id = %(wire)s) "
+                        "ORDER BY coalesce(origin, id) <> %(wire)s, n LIMIT 1",
+                        {"record": record_id, "wire": wire}).fetchone()
 
 
-def _base_body(conn, t: str, record_id: uuid.UUID, details: dict) -> dict | None:
-    """Точка отсчёта принятия — ревизия основной линии, от которой сделан первый шаг ветки (решение server-1):
-    от базы предложения (base_revision_id, у прежнего расхождения — номер base_revision) вверх по базам предложений,
-    пока ревизия сама — предложение (принятое предложение, которое ни одно объединение не называет вторым родителем, было
-    основной версией само — на нём остановка). Иначе продолженная ветка потеряла бы прежние шаги: основная версия их не
-    держала, и merge3 счёл бы их убранными. Нет ревизии — None: общего прошлого не доказано."""
-    row, seen = None, set()
+def _steps(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[tuple], bool]:
+    """Ревизии (id, payload, review_state, n, details их пункта), от которых сделано предложение, ближайшая первой, и
+    доказано ли начало: от его базы (base_revision_id, у прежнего расхождения — номер base_revision) вверх по базам
+    предложений, пока ревизия сама — предложение (принятое предложение, которое ни одно объединение не называет вторым
+    родителем, было основной версией само — на нём остановка). Базы нет в истории — цепочка обрывается, начало не
+    доказано."""
+    steps, seen = [], set()
     while True:
         if details.get("base_revision_id"):
             row = _by_wire(conn, t, record_id, details["base_revision_id"])
@@ -563,23 +566,74 @@ def _base_body(conn, t: str, record_id: uuid.UUID, details: dict) -> dict | None
                                (record_id, details["base_revision"])).fetchone()
         else:
             row = None
-        if row is None or row[2] == "none" or row[0] in seen:
-            break
+        if row is None:
+            return steps, False
+        steps.append((*row, {}))
+        if row[2] == "none" or row[0] in seen:
+            return steps, True
         if row[2] == "accepted" and not conn.execute(
                 f"SELECT 1 FROM {t}_revision m, {t}_revision r WHERE r.id = %s AND m.{t}_id = r.{t}_id "
                 "AND m.parents[2] = coalesce(r.origin, r.id)", (row[0],)).fetchone():
             # an accepted proposal that no merge names as its second parent became the main version itself (accepted
             # before merges were written separately): the main line went through it, so it is the base (fixes-server-3)
-            break
+            return steps, True
         seen.add(row[0])
         up = conn.execute(
             f"SELECT details FROM review_item WHERE {t}_revision_id = %s AND reason = 'divergence' "
             "ORDER BY created_at, id LIMIT 1", (row[0],)).fetchone()
         if up is None or not (up[0] or {}).get("base_revision_id") and not isinstance(
                 (up[0] or {}).get("base_revision"), int):
-            break
+            return steps, True
         details = up[0]
-    return None if row is None else verbatim.overlay(conn, t, row[0], row[1])
+        steps[-1] = (*row, details)
+
+
+def _whole(details: dict, text: dict, before: dict | None) -> dict:
+    """Текст предложения целиком; before — текст, от которого оно сделано. Карточку документа присылают без полей,
+    которые остаются дома (cards.wire): аннотации или заметки в присланной версии нет не потому, что её убрали."""
+    return cards.keep_home(before, text) if before is not None and details.get("proposal") is True else text
+
+
+def _texts(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[dict], bool]:
+    """Точные тексты шагов предложения (_steps), ближайший первым, и доказано ли начало."""
+    steps, proven = _steps(conn, t, record_id, details)
+    texts: list[dict] = []
+    for revision_id, payload, _, _, asked in reversed(steps):
+        text = verbatim.overlay(conn, t, revision_id, payload)
+        texts.insert(0, _whole(asked, text, texts[0] if texts else None))
+    return texts, proven
+
+
+def _is_one_of(conn, main: dict, texts: list[dict]) -> bool:
+    """Нынешний текст кристалла (main) — один из этих. Сравнивается содержание (version_key): служебная ревизия и
+    равная правка — не новый текст, возврат к чужому прежнему — новый. Карточка — вся (whole): аннотацию или заметку
+    мог написать человек прямо на сервере."""
+    from .versions import store as versions_store
+    main, texts = as_atom_payload(main), [as_atom_payload(text) for text in texts]
+    keys = versions_store.Keys(conn)
+    keys.prepare([main, *texts])
+    return keys.key(main, whole=True) in {keys.key(text, whole=True) for text in texts}
+
+
+def nothing_since(conn, record_id: uuid.UUID, details: dict, main: dict, proposal: dict | None = None) -> bool:
+    """После начала предложения никто не писал другого: нынешний текст кристалла (main) — один из тех, от которых оно
+    сделано, или само предложение. Тогда принять его — ничего не потерять, иначе тексты объединяет человек."""
+    texts, _ = _texts(conn, "atom", record_id, details)
+    if proposal is not None:
+        texts.append(_whole(details, proposal, texts[0] if texts else None))
+    return _is_one_of(conn, main, texts)
+
+
+def merge_sides(conn, t: str, record_id: uuid.UUID, details: dict, main: dict,
+                proposal: dict) -> tuple[dict | None, dict]:
+    """(точка отсчёта, предложение целиком) — с чем объединяется нынешняя основная версия (main; оба текста точные).
+    Отсчёт — ревизия основной линии, от которой сделан первый шаг ветки (решение server-1): иначе продолженная ветка
+    потеряла бы прежние шаги — основная версия их не держала, и merge3 счёл бы их убранными. Основная версия сама —
+    один из шагов (прежний шаг уже принят) — отсчёт от неё: места, которые ветка с тех пор поменяла ещё раз, никто
+    другой не трогал, и спора в них нет. None — общего прошлого не доказано."""
+    texts, proven = _texts(conn, t, record_id, details)
+    base = main if _is_one_of(conn, main, texts) else texts[-1] if proven else None
+    return base, _whole(details, proposal, texts[0] if texts else None)
 
 
 _OWN_FIELDS = ("key", "provenance", "confidence")     # always those of the main version (versions.merge RULES)
@@ -697,8 +751,8 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
         records.decide(conn, t, revision_id, True, agent=agent)
         return
     details = item.get("details") or {}
-    base = _base_body(conn, t, record_id, details)
     own = verbatim.overlay(conn, t, current[0], current[1])
+    base, exact = merge_sides(conn, t, record_id, details, own, exact)
     if shown is not None:
         moved = (str(shown.get("main")) != _wire(conn, t, current[0])
                  or str(shown.get("proposal")) != _wire(conn, t, revision_id))
@@ -772,16 +826,20 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
 
 
 def reopen(conn, t: str, record_id: uuid.UUID, proposal_wire, *, agent: str, at: datetime,
-           changeset_id: uuid.UUID) -> uuid.UUID | None:
+           changeset_id: uuid.UUID, reason: str = "undo of an accept: the version waits again",
+           question: str = "divergence") -> uuid.UUID | None:
     """Отмена принятия (records.revert ревизии объединения): предложение снова ждёт решения (server-3). Решённую
     ревизию не открыть заново, поэтому её точный текст пишется новой ждущей ревизией (подпись — автора предложения,
-    родитель — она сама) с тем же вопросом divergence; основная версия при этом уже возвращена к тексту до
-    принятия. Предложения нет — None. Вызывается в транзакции отмены, запись заблокирована."""
+    родитель — она сама) с тем же вопросом (пакет пункта — прежний, автор в нём — он же); основная версия при этом уже
+    возвращена к тексту до принятия. Отмена отказа (take_back) — то же, основная версия не меняется. Предложения нет —
+    None. Вызывается в транзакции отмены, запись заблокирована.
+    question — по какой причине спрошено: divergence, а у «Вернуть» ответа «Нового» (needs.undo) также edit и imported;
+    так же снова ждёт и нерешённая правка, над которой встал прежний текст."""
     row = _by_wire(conn, t, record_id, proposal_wire)
     if row is None:
         return None
-    asked = conn.execute(f"SELECT details FROM review_item WHERE {t}_revision_id = %s AND reason = 'divergence' "
-                         "ORDER BY created_at DESC, id DESC LIMIT 1", (row[0],)).fetchone()
+    asked = conn.execute(f"SELECT details, changeset_id FROM review_item WHERE {t}_revision_id = %s AND reason = %s "
+                         "ORDER BY created_at DESC, id DESC LIMIT 1", (row[0], question)).fetchone()
     if asked is None:
         return None
     body = verbatim.overlay(conn, t, row[0], row[1])
@@ -789,13 +847,68 @@ def reopen(conn, t: str, record_id: uuid.UUID, proposal_wire, *, agent: str, at:
                                          parents=[uuid.UUID(_wire(conn, t, row[0]))]),
                             record_id, f"{records.PREFIX[t]}:{record_id}", new=False)
     records._prepare_body(conn, plan, {})
-    made = records._write_revision(conn, plan, changeset_id, agent, "undo of an accept: the version waits again", at)
+    made = records._write_revision(conn, plan, changeset_id, agent, reason, at)
     credits.copy(conn, made.revision_id, row[0])
     now = conn.execute(f"SELECT id, n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
-    insert_item(conn, t, record_id, made.revision_id, "divergence", changeset_id=changeset_id,
+    insert_item(conn, t, record_id, made.revision_id, question, changeset_id=asked[1] or changeset_id,
                 details={**(asked[0] or {}), "current_revision_id": _wire(conn, t, now[0]),
                          "current_revision": now[1], "reopened_from": _wire(conn, t, row[0])}, agent=agent, at=at)
     return made.revision_id
+
+
+def take_back(conn: psycopg.Connection, item_id: uuid.UUID | str, *, agent: str,
+              now: datetime | None = None) -> uuid.UUID:
+    """Отменить отказ («Не принимать»): предложение снова ждёт решения. Только человек. Решённую ревизию не открыть
+    заново, поэтому её текст ждёт новой ревизией (reopen), и вопрос о нём — новый пункт: его id и возвращается, с ним
+    отказ и отмена повторяются сколько угодно раз. Второе нажатие по тому же пункту находит уже открытый вопрос и
+    ничего не пишет. Принятое отменяется пакетом (records.revert), отозванное автором не возвращается: closed. Автор уже
+    прислал новое предложение с того же компьютера — оно и ждёт: stale."""
+    _require_autocommit(conn)
+    item_id = _id(item_id)
+    if _kind(agent) != "human":
+        raise ReviewError("only a person takes back a decision about a version", code="forbidden")
+    now = _now(now)
+    head = conn.execute(f"SELECT record_id FROM review_item ri WHERE id = %s AND {visible_item()}",
+                        (item_id,)).fetchone()
+    if head is None:
+        raise ReviewError(f"no queue item {item_id}", code="not_found")
+    record_id = head[0]
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        at = max(now, records._lock(conn, "atom", record_id))
+        item = _row(conn.execute(f"{_ITEM} WHERE ri.id = %s", (item_id,)).fetchone())
+        if item["reason"] != "divergence":
+            raise ReviewError(f"the item {item_id} is not a proposed version", code="invalid")
+        while True:                                  # the question that stands now: each undo asked it anew
+            wire = _wire(conn, "atom", item["revision_id"])
+            again = conn.execute(f"{_ITEM} WHERE ri.record_id = %s AND ri.reason = 'divergence' "
+                                 "AND ri.details->>'reopened_from' = %s ORDER BY ri.created_at DESC, ri.id DESC "
+                                 "LIMIT 1", (record_id, wire)).fetchone()
+            if again is None:
+                break
+            item = _row(again)
+        if item["state"] in OPEN:
+            return item["id"]
+        if item["state"] != "done" or _review_state(conn, "atom", item["revision_id"]) != "declined":
+            raise _closed(conn, f"the item {item_id} was not declined ({item['state']})", item["id"], item["closed_at"])
+        status = conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0]
+        if status in CLOSING_STATUSES:
+            raise ReviewError(f"a record with the status {status} asks no questions", code="stale")
+        # one waiting version for a person and a computer: a newer one of the same line stands in place of this one
+        details = item["details"] or {}
+        if conn.execute(
+                "SELECT 1 FROM review_item ri WHERE ri.record_id = %(record)s AND ri.reason = 'divergence' "
+                "AND ri.state = ANY(%(open)s) AND ri.details->>'proposal' = 'true' "
+                "AND ri.details->>'person' = %(person)s AND (ri.details->>'device' = %(device)s "
+                "OR ri.details->>'installation' = %(installation)s) LIMIT 1",
+                {"record": record_id, "open": list(OPEN), "person": details.get("person"),
+                 "device": details.get("device"), "installation": details.get("installation")}).fetchone():
+            raise ReviewError("the author has sent a newer version since: it waits instead", code="stale")
+        reason = "undo of a decline: the version waits again"
+        cs = records.new_changeset(conn, agent=agent, reason=reason, at=at)
+        made = reopen(conn, "atom", record_id, wire, agent=agent, at=at, changeset_id=cs, reason=reason)
+        return conn.execute("SELECT id FROM review_item WHERE atom_revision_id = %s AND reason = 'divergence'",
+                            (made,)).fetchone()[0]
 
 
 # --- предложения версий: отозвать своё ---

@@ -78,6 +78,8 @@ export function Select({
   disabled,
   id,
   placement = "bottom start",
+  defaultOpen,
+  onOpenChange,
   "aria-describedby": describedBy,
 }: {
   /** The accessible name (there is no visible label inside the control). */
@@ -92,6 +94,10 @@ export function Select({
   disabled?: boolean;
   id?: string;
   placement?: "bottom start" | "bottom end" | "top start" | "top end";
+  /** The menu stands open from the start: the control has just been asked for. */
+  defaultOpen?: boolean;
+  /** A chosen entry closes the menu too; onChange comes first. */
+  onOpenChange?: (open: boolean) => void;
   "aria-describedby"?: string;
 }) {
   const groups = readOptions(children);
@@ -119,6 +125,8 @@ export function Select({
       selectedKey={toKey(value)}
       disabledKeys={disabledKeys}
       isDisabled={disabled}
+      defaultOpen={defaultOpen}
+      onOpenChange={onOpenChange}
       onSelectionChange={(key) => {
         if (key != null) onChange(fromKey(String(key)));
       }}

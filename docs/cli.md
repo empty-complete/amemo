@@ -12,7 +12,7 @@ the database address from `AMEMO_DSN` or from `~/.config/amemo/amemo.toml`, wher
 ```
 # setup and running
 amemo init [--dsn DSN] [--ocr LANGS]      database and file store; --ocr rus,eng — recognise scans
-amemo setup --pg-bin DIR [--data DIR]     own PostgreSQL in a data folder, amemo.toml, database (--docs --embed --ocr --agents)
+amemo setup --pg-bin DIR [--data DIR]     own PostgreSQL in a data folder, amemo.toml, database (--docs --restore --embed --ocr --agents)
 amemo pg start|stop|status                the PostgreSQL that amemo setup created
 amemo serve [--host --port --no-auth]     HTTP API, /mcp and the web UI
 amemo doctor [--project DIR]              check: database, store, model, documents, OCR, agents, service
@@ -84,6 +84,10 @@ belongs to an agent, the command runs as a model: `CLAUDECODE=1` gives `model:cl
 give `model:codex`, `AMEMO_AS_MODEL=name` gives `model:name`. `--agent` sets the agent explicitly, but never `person:`
 inside an agent's environment.
 
+A command run by a model sees and changes only what you opened to its program: by default it reads and writes your own
+crystals and only reads the cloud ones ([agents.md](agents.md)). Private records and closed crystals do not exist for
+it, in lists and counts too. Your own commands know no such limit.
+
 A model may run `amemo backup create`, but without rotation: `--keep` and `restore` are for people. Only a person
 installs OCR languages, turns on semantic search, changes crystals and issues tokens.
 
@@ -137,9 +141,11 @@ restore FILE` restores into an empty database; `--objects DIR` puts the snapshot
 `AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
 
 **Auto backup** (Settings → Crystals) makes a folder `amemo-…` in the folder you chose. Its copies share the files, so
-keep it whole. To restore, stop the service, create an empty database, put it as `dsn` and a new empty folder as `data`
-into `amemo.toml` and run `amemo backup restore FOLDER` with the folder you chose: the newest whole copy comes back,
-the database and the files. The `.json` of an older copy instead of the folder restores that one.
+keep it whole. A new computer begins with it by «Restore from a backup» in the installer (the step of the data folder)
+or by `amemo setup --restore FOLDER`. To restore by hand, stop the service, create an empty database, put it as `dsn`
+and a new empty folder as `data` into `amemo.toml` and run `amemo backup restore FOLDER` with the folder you chose: the
+newest whole copy comes back, the database and the files. The `.json` of an older copy instead of the folder restores
+that one.
 
 ## Settings and environment
 

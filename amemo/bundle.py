@@ -279,7 +279,7 @@ def count(conn: psycopg.Connection, selection: Selection, *, owner: str | None =
 
 def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]:
     """Текущие ревизии записей одним запросом: id → строка записи и ревизии. target — только atom (entity — то же,
-    устаревшее имя)."""
+    устаревшее имя). Записи, которой вызов не видит (visibility), для него нет."""
     if not ids:
         return {}
     with conn.cursor(row_factory=dict_row) as cur:
@@ -288,7 +288,7 @@ def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]
             "r.schema_version, "
             "r.content_hash, r.payload, r.review_state, r.recorded_at, r.changeset_id, cs.agent FROM atom_current r "
             "JOIN atom rec ON rec.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
-            "WHERE rec.id = ANY(%s)", (list(ids),)).fetchall()
+            f"WHERE rec.id = ANY(%s) AND {visibility.sql('rec')}", (list(ids),)).fetchall()
     return {r["record_id"]: r for r in rows}
 
 
@@ -343,6 +343,10 @@ def _closure(conn, s: Selection, chosen: dict[uuid.UUID, dict], *,
         return atoms, []
     held = _held(refs, refused)
     left = _blocked(chosen, held)
+    if not leave_out and visibility.current() is not None:
+        # an agent does not see some of them: none is named (amemo.rights)
+        raise BundleError("records of the bundle refer to records that cannot be exported — leave out the records "
+                          "that refer to them (leave_out)", code="bundle_blocked", blocked=[], records=left)
     if not leave_out:
         targets = ", ".join(f"atm:{atom_id} ({'no current revision' if why == 'missing' else why})"
                             for atom_id, why in refused.items())
@@ -2068,8 +2072,9 @@ def _stale_sources(conn, rec: _Rec) -> dict | None:
 
 
 def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust: str = "keep",
-            dry_run: bool = False, tmp_dir: Path | None = None, crystal=None) -> Imported:
-    """Влить подборку (папку или zip): id сохраняются, ничего не затирается (спецификация 3c, разд. 4.3).
+            dry_run: bool = False, tmp_dir: Path | None = None, crystal=None, name: str | None = None) -> Imported:
+    """Влить подборку (папку или zip): id сохраняются, ничего не затирается (спецификация 3c, разд. 4.3). name — имя
+    файла, который загрузил человек: его называет вопрос «Нового» об этом импорте (activity: в обмен не уходит).
 
     Порядок: манифест и sha256 частей → пакеты (bundle_pack_missing) → строки и хэши тел (и истории) → объекты
     (сопоставление с локальными, bundle_object_conflict) и план записей и связей, коллизии ключей и id связей
@@ -2255,7 +2260,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                     _adopt_kinds(conn, kinds, agent=agent)
                 reason = f"import {origin_base} {manifest['created_at']}"
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
-                                    agent=agent, origin_base=origin_base, reason=reason, machine=machine,
+                                    agent=agent, origin_base=origin_base, reason=reason, machine=machine, name=name,
                                     crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
                 _pair_imported(conn, recs)
                 _take_signatures(conn, recs, key_rows, crystal)
@@ -2376,7 +2381,8 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
 def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID], object_rows: list[dict],
            concepts: list[dict], history: list[tuple], vmap: dict[SourceKey, SourceKey], warnings: list[str], *,
            agent: str, origin_base: str, reason: str,
-           machine: dict[str, str | None] | None = None, crystal=None, confirmed_credit=False) -> tuple[uuid.UUID | None, list[dict]]:
+           machine: dict[str, str | None] | None = None, crystal=None, confirmed_credit=False,
+           name: str | None = None) -> tuple[uuid.UUID | None, list[dict]]:
     """Запись импорта в уже открытой транзакции (функции записи ниже становятся точками сохранения). Порядок
     блокировок — как у submit (разд. 7.5 спецификации 3, шаги 1–2): агент, разделяемая блокировка объектов, записи."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -2431,7 +2437,11 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         authors = {f"{PREFIX[r.target]}:{r.record_id}": _original_author(r.row) for r in created}
         persons = {f"{PREFIX[r.target]}:{r.record_id}":
                    (_person_ref(r.row.get("author_person"), r.ref) or {}).get("uid") for r in created}
-        done = records.commit(conn, items, new_links, agent=agent, reason=reason, keep_ids=True,
+        activity = uuid7() if name else None
+        if activity:
+            conn.execute("INSERT INTO activity (id, kind, label, started_at) VALUES (%s, 'task', %s, now())",
+                         (activity, name))
+        done = records.commit(conn, items, new_links, agent=agent, activity=activity, reason=reason, keep_ids=True,
                               check_report=authorship.import_report(origin_base, authors, persons), crystal=crystal)
         cs = done.changeset_id
         for r, rev in zip(writing, done.revisions):

@@ -130,6 +130,20 @@ def test_adopt_keeps_the_later_read_mark(kb):
     assert rows == [(other, True)]
 
 
+def test_adopt_takes_the_marks_and_answers_of_the_news_page_along(kb):
+    """«Новое» (0094): what was put off under the old uid does not ask again under the new one; an answer goes back."""
+    write(kb, "Запись", ANN)
+    mine, other = identity.find(kb, ANN)["uid"], ids.uuid7()
+    kb.execute("INSERT INTO need_mark (person, key, later_until, times) VALUES (%s, 'key:a', now(), 2), "
+               "(%s, 'key:b', now(), 1), (%s, 'key:b', now(), 3)", (mine, mine, other))
+    kb.execute("INSERT INTO need_answer (id, person, key, kind, answer) VALUES (%s, %s, 'file:a', 'file', 'right')",
+               (ids.uuid7(), mine))
+    identity.adopt(kb, ANN, str(other))
+    assert kb.execute("SELECT person, key, times FROM need_mark ORDER BY key").fetchall() == \
+        [(other, "key:a", 2), (other, "key:b", 3)]
+    assert kb.execute("SELECT person FROM need_answer").fetchall() == [(other,)]
+
+
 def test_adopt_is_refused_while_a_cloud_crystal_knows_the_person_under_another_id(kb):
     """Аудит C2: облачный кристалл знает человека под uid A — adopt другого uid отказывает и называет кристалл;
     uid A — можно."""

@@ -140,6 +140,26 @@ def test_skipped_run_records_reason(kb):
     assert row["state"] == "skipped" and row["reason"] == "executor_missing" and row["finished_at"]
 
 
+def test_the_first_agent_turns_the_work_on_unless_the_person_turned_it_off(kb):
+    opus, sonnet = "claude-code:claude-opus-5-5", "claude-code:claude-sonnet-5-5"
+    assert not runs.set_executor(kb, "reviewer", sonnet)["enabled"]
+    assert runs.set_executor(kb, "linker", opus)["enabled"]
+    runs.set_flags(kb, enabled=False)
+    assert not runs.set_executor(kb, "linker", sonnet)["enabled"]        # another one is not the first
+    runs.set_executor(kb, "linker", None)
+    assert not runs.set_executor(kb, "linker", opus)["enabled"]          # off by hand stays off
+
+
+def test_a_wish_to_stop_lives_as_long_as_the_pass(kb, other):
+    runs.ask_stop(kb)
+    assert not runs.stop_asked(kb)                                       # nothing runs
+    with runs.lease(kb, holder="host-a"):
+        runs.ask_stop(other)
+        assert runs.stop_asked(kb)
+    with runs.lease(kb, holder="host-a"):
+        assert not runs.stop_asked(kb)
+
+
 def test_flags_and_result(kb):
     runs.set_flags(kb, enabled=True)
     runs.set_flags(kb, paused=True)

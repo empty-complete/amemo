@@ -52,6 +52,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "catalyst_team": (LOCAL, None), "catalyst_team_commit": (LOCAL, None),
     "catalyst_role_state": (LOCAL, None), "catalyst_team_preview": (LOCAL, None),
     "catalyst_policy": (LOCAL, None), "catalyst_policy_epoch": (LOCAL, None),
+    "crystal_right": (LOCAL, None),                       # what agents may do here: of this computer, never sent
     "catalyst_run_scope": (LOCAL, None),
     "catalyst_app_lease": (LOCAL, None),
     "catalyst_report": (LOCAL, None), "catalyst_snapshot_item": (LOCAL, None),
@@ -95,6 +96,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # отметка «прочитано»: в своём amemo — личных кристаллов; на сервере — участников, читается только маршрутами
     # /crystals/{id}/news и /read, в обмен не входит
     "read_mark": (LOCAL, None),
+    # «Новое» (0094): «Позже», «открыто» и как вернуть ответ — там, где отвечали; сами вопросы не хранятся
+    "need_mark": (LOCAL, None), "need_answer": (LOCAL, None),
     # подтверждение привязки репозитория человеком — только это устройство
     "project_trust": (LOCAL, None),
     # карточки документов (0071, литература 4.3): ключи выводятся из блока bib тела; имена-метки, записи как пришли

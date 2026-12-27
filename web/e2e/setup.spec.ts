@@ -17,7 +17,8 @@ async function open(page: Page, query: string, theme: "light" | "dark") {
 }
 
 async function axe(page: Page) {
-  const result = await new AxeBuilder({ page }).analyze();
+  // the announcer of React Aria keeps «busy» of a button for 7 s and names it by an element that is gone by then
+  const result = await new AxeBuilder({ page }).exclude("[data-live-announcer]").analyze();
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
@@ -36,7 +37,62 @@ for (const lang of ["ru", "en"] as const) {
           path: `setup-shots/${lang}-${theme}-${STEPS.indexOf(step) + 1}-${step}.png`,
         });
         await info.attach(`${lang}-${theme}-${step}`, { body: shot, contentType: "image/png" });
+        if (step !== "orca") continue;
+        // Orca спрашивает разрешение — вид после «Подключить»
+        await page.getByRole("button", { name: lang === "en" ? "Connect" : "Подключить" }).click();
+        await expect(page.getByRole("button", { name: lang === "en" ? "Allow" : "Разрешить" })).toBeVisible();
+        await page.screenshot({ path: `setup-shots/${lang}-${theme}-6-orca-permission.png` });
       }
+    });
+  }
+}
+
+const BACKUP = {
+  ru: {
+    link: "Восстановить из бэкапа",
+    found: "Бэкап от 26 декабря, 21:40",
+    none: "В папке нет бэкапа",
+    next: "Далее",
+    install: "Установить",
+    stage: "Восстановление из бэкапа",
+  },
+  en: {
+    link: "Restore from a backup",
+    found: "Backup of 26 December, 21:40",
+    none: "No backup in this folder",
+    next: "Next",
+    install: "Install",
+    stage: "Restoring from the backup",
+  },
+} as const;
+
+// первый запуск из бэкапа: отказ, найденная копия и её шаг установки (сама ссылка — на снимке шага data)
+for (const lang of ["ru", "en"] as const) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`снимки бэкапа: ${lang}, ${theme}`, async ({ page }, info) => {
+      const words = BACKUP[lang];
+      const press = (name: string) => page.getByRole("button", { name }).click();
+      const shoot = async (name: string) => {
+        await axe(page);
+        const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-${name}.png` });
+        await info.attach(`${lang}-${theme}-${name}`, { body: shot, contentType: "image/png" });
+      };
+      await open(page, `lang=${lang}&step=data&backup=none&fast=1`, theme);
+      await press(words.link);
+      await expect(page.getByRole("alert")).toHaveText(words.none);
+      await expect(page.getByRole("button", { name: words.next })).toBeEnabled();
+      await shoot("2-data-no-backup");
+
+      await open(page, `lang=${lang}&step=data&freeze=restore&fast=1`, theme);
+      await press(words.link);
+      await expect(page.getByRole("status")).toHaveText(words.found);
+      await shoot("2-data-backup");
+      await press(words.next);
+      await press(words.next);
+      await press(words.install);
+      await expect(page.locator('.wz__stage[data-state="running"]')).toContainText(words.stage);
+      await expect(page.locator(".car__img")).toBeVisible();
+      await shoot("5-install-restore");
     });
   }
 }
@@ -167,6 +223,14 @@ for (const lang of ["ru", "en"] as const) {
         await axe(page);
         const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-${state}.png` });
         await info.attach(`${lang}-${theme}-start-${state}`, { body: shot, contentType: "image/png" });
+        if (state !== "paused") continue;
+        // мысль, записанная, пока amemo стоит: «Сохранено на устройстве» и строка черновика под полем
+        const save = lang === "en" ? "Save on device" : "Сохранить на устройстве";
+        await page.getByRole("textbox").fill("Проверить крепление датчика на мачте\nпосле ветра");
+        await page.getByRole("button", { name: save }).click();
+        await expect(page.getByRole("listitem")).toHaveCount(1);
+        await axe(page);
+        await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-draft.png` });
       }
     });
   }

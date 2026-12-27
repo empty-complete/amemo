@@ -1,6 +1,8 @@
 // «Опубликовать в кристалл…» (spec 2026-12-14-amemo-crystal-sync-design, «Связи между кристаллами и публикация»):
-// choose the team crystal → the service's answer about what the record refers to → only this record, the whole chain,
-// or by hand → a confirmation that names how many records go and that this cannot be taken back, only copied.
+// choose the cloud crystal → the service's answer about what the record refers to → with the linked records or by
+// hand → a last step that says who will see it and that it cannot be taken back, and lists what leaves. The number on
+// the button is the number of what leaves: records and copies of cards. Nothing is chosen beforehand, and a button
+// that does not work says why beside it.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
@@ -13,6 +15,8 @@ import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
+import { Row } from "../settings/Row";
+import { firstNames } from "./names";
 import { Outgoing } from "./Outgoing";
 import { PublishDocuments } from "./PublishDocuments";
 import { PublishFiles } from "./PublishFiles";
@@ -68,7 +72,7 @@ function Publish({
   const [failure, setFailure] = useState("");
   // the mark (net-2): ticked; unticked, the records leave without same
   const [mark, setMark] = useState(true);
-  // the ticks «Отправить файл» (lit-31): a document goes only with its own tick, off; the preview and the click
+  // the ticks «Отправить» of the files (lit-31): a document goes only with its own tick, off; the preview and the click
   // carry the same map, so the digest is the one of what was shown
   const [send, setSend] = useState<Record<string, boolean>>({});
   const files = Object.keys(send).length ? send : undefined;
@@ -89,12 +93,12 @@ function Publish({
   const there = thereOf(p, seen.error);
   const going = refs.filter((r) => !there.some((x) => x.ref === r));
   const chain = p?.chain ?? [];
+  const linked = chain.map((r) => r.label || r.ref);
   const person = chain.some((r) => r.person);
-  // nothing personal is chosen without a press: with personal references neither choice is taken at first
+  // nothing personal is chosen without a press: with personal references neither choice is taken at first. A record
+  // about a person among them stops the publishing: a chosen record takes along everything it refers to
   const effective: Mode | null = mode ?? (p ? (p.missing.length ? null : "only") : null);
   const missing = mode === "hand" ? (hand.size ? (check.data?.missing ?? []) : (p?.missing ?? [])) : [];
-  const count =
-    effective === "only" ? going.length : effective === "chain" ? going.length + chain.length : chosen.length;
   // the click carries the digest of the preview that was shown: a text changed since then is refused
   const digest =
     effective === "hand"
@@ -104,15 +108,6 @@ function Publish({
       : effective === "chain"
         ? p?.digest_with_links
         : p?.digest;
-  // exactly what leaves, as the preview of the records that will go built it
-  const outgoing =
-    effective === "hand"
-      ? hand.size
-        ? (check.data?.outgoing ?? [])
-        : (p?.outgoing ?? []).filter((o) => refs.includes(o.record))
-      : effective === "chain"
-        ? (p?.outgoing ?? []).filter((o) => !o.document)
-        : (p?.outgoing ?? []).filter((o) => refs.includes(o.record));
   // cited cards leave as copies: the same choice of preview as the digest
   const documents =
     effective === "hand" && hand.size
@@ -120,6 +115,15 @@ function Publish({
       : effective === "chain"
         ? (p?.documents ?? [])
         : (p?.documents ?? []).filter((d) => !d.chain);
+  // exactly what leaves, records and copies of cards, as the preview of the records that will go built it
+  const outgoing =
+    effective === "hand" && hand.size
+      ? (check.data?.outgoing ?? [])
+      : effective === "chain"
+        ? (p?.outgoing ?? [])
+        : (p?.outgoing ?? []).filter(
+            (o) => refs.includes(o.record) || (o.document && documents.some((d) => d.ref === o.record)),
+          );
   // links whose other end stays where it is: they stay at home for good, the window names them
   const homeLinks =
     effective === "hand" && hand.size
@@ -136,13 +140,15 @@ function Publish({
     !!digest &&
     !seen.isFetching &&
     !refused &&
-    !(effective === "chain" && person) &&
-    !(
-      effective === "hand" &&
-      (missing.length > 0 ||
-        check.isFetching ||
-        [...hand].some((r) => chain.find((c) => c.ref === r)?.person))
-    );
+    !person &&
+    !(effective === "hand" && (missing.length > 0 || check.isFetching));
+  // the service did not answer about the chosen set: said with «Повторить», the button has nothing to send yet
+  const unchecked = effective === "hand" && hand.size > 0 && check.isError && !seen.isError;
+  // why the button does not work: beside it, not above
+  let why = "";
+  if (p && person) why = t("team.publish.person_block");
+  else if (p && !effective) why = t("team.publish.choose");
+  else if (missing.length && !check.isFetching) why = t("team.publish.missing", { count: missing.length });
 
   const marked = [...new Set((p?.records ?? []).flatMap((r) => r.same ?? []))];
   // a record carries a mark whenever the field is there, also with no crystal name: the box is shown then too
@@ -185,10 +191,8 @@ function Publish({
       {/* the confirmation names each record that leaves: the title is not said twice */}
       {!(confirming && outgoing.length > 0) && <p className="teamdlg__muted teamdlg__record">{label}</p>}
       {targets.length > 1 && (
-        <div className="crymerge__target">
-          <span>{t("team.publish.crystal")}</span>
+        <Row label={t("team.publish.crystal")}>
           <Select
-            look="pill"
             label={t("team.publish.crystal")}
             value={into}
             onChange={(v) => {
@@ -204,7 +208,7 @@ function Publish({
               </option>
             ))}
           </Select>
-        </div>
+        </Row>
       )}
       {seen.isPending ? (
         <p className="teamdlg__note" id={`${ids}-text`}>
@@ -219,11 +223,10 @@ function Publish({
           retry={() => seen.refetch()}
         />
       ) : confirming ? (
-        <div id={`${ids}-text`} className="teamdlg__confirm">
-          <p>{t("team.publish.confirm", { count, crystal: crystal?.name ?? "" })}</p>
-          <p className="crymerge__warn">
+        <div className="teamdlg__confirm">
+          <p id={`${ids}-text`} className="modal__lead">
             <Icon name="warn" />
-            <span>{t("team.publish.final")}</span>
+            <span>{t("team.publish.seen", { crystal: crystal?.name ?? "" })}</span>
           </p>
           <Outgoing items={outgoing.filter((o) => !o.document)} />
           {homeLinks.length > 0 && (
@@ -241,16 +244,7 @@ function Publish({
           )}
           <PublishFiles
             shown={!!p.server_files}
-            items={
-              effective === "hand" && hand.size
-                ? (check.data?.outgoing ?? [])
-                : effective === "chain"
-                  ? (p.outgoing ?? [])
-                  : (p.outgoing ?? []).filter(
-                      (o) =>
-                        refs.includes(o.record) || (o.document && documents.some((d) => d.ref === o.record)),
-                    )
-            }
+            items={outgoing}
             busy={seen.isFetching || check.isFetching}
             onChange={(digests, on) =>
               setSend((was) => ({ ...was, ...Object.fromEntries(digests.map((d) => [d, on])) }))
@@ -260,10 +254,7 @@ function Publish({
             documents={documents}
             already={(effective === "hand" && hand.size ? check.data : p)?.already_there?.length ?? 0}
             server={p.server_cards}
-            items={(effective === "hand" && hand.size
-              ? (check.data?.outgoing ?? [])
-              : (p.outgoing ?? [])
-            ).filter((o) => o.document)}
+            items={outgoing.filter((o) => o.document)}
           />
         </div>
       ) : p.missing.length === 0 ? (
@@ -272,29 +263,35 @@ function Publish({
         </p>
       ) : (
         <>
-          <p id={`${ids}-text`} className="teamdlg__muted">
-            {t("team.publish.refers", { count: p.missing.length })}
-          </p>
-          <Radios
-            label={t("team.publish.title")}
-            value={mode}
-            onChange={setMode}
-            options={[
-              {
-                value: "chain",
-                label: `${t("team.publish.chain")} (${refs.length + chain.length})`,
-                disabled: person,
-              },
-              { value: "hand", label: t("team.publish.hand") },
-            ]}
-          />
-          <ul className="teampub__chain" aria-label={t("team.publish.chain")}>
-            {chain.map((r) => (
-              <li key={r.ref}>
-                {mode === "hand" ? (
+          {person ? (
+            <ul className="teampub__chain">
+              {chain
+                .filter((r) => r.person)
+                .map((r) => (
+                  <li key={r.ref}>{r.label || r.ref}</li>
+                ))}
+            </ul>
+          ) : (
+            <Radios
+              label={t("team.publish.title")}
+              value={mode}
+              onChange={setMode}
+              options={[
+                {
+                  value: "chain",
+                  label: t("team.publish.with", { count: chain.length }),
+                  detail: firstNames(t, linked),
+                },
+                { value: "hand", label: t("team.publish.hand") },
+              ]}
+            />
+          )}
+          {mode === "hand" && (
+            <ul className="teampub__chain" aria-label={t("team.publish.hand")}>
+              {chain.map((r) => (
+                <li key={r.ref}>
                   <Check
                     className="teampub__pick"
-                    disabled={r.person}
                     checked={hand.has(r.ref)}
                     onChange={(on) =>
                       setHand((x) => {
@@ -307,24 +304,9 @@ function Publish({
                   >
                     {r.label || r.ref}
                   </Check>
-                ) : (
-                  <span>{r.label || r.ref}</span>
-                )}
-                {r.person && <span className="teampub__person">{t("team.publish.person")}</span>}
-              </li>
-            ))}
-          </ul>
-          {person && (
-            <p className="crymerge__warn">
-              <Icon name="warn" />
-              <span>{t("team.publish.person_block")}</span>
-            </p>
-          )}
-          {mode === "hand" && missing.length > 0 && (
-            <p className="crymerge__warn" role="status">
-              <Icon name="warn" />
-              <span>{t("team.publish.missing", { count: missing.length })}</span>
-            </p>
+                </li>
+              ))}
+            </ul>
           )}
         </>
       )}
@@ -336,12 +318,24 @@ function Publish({
       )}
       {/* a record that may not leave says why before anything is confirmed */}
       {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
+      {unchecked && (
+        <RegionState
+          state="error"
+          message={errorText(check.error, t("region.offline"))}
+          retry={() => check.refetch()}
+        />
+      )}
       {failure && (
         <p className="crymerge__error" role="alert">
           {failure}
         </p>
       )}
       <WindowFoot>
+        {why && !confirming && (
+          <p id={`${ids}-text`} className="teamdlg__why" role="status">
+            {why}
+          </p>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -352,12 +346,14 @@ function Publish({
         </Button>
         {confirming ? (
           <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
-            {t("team.publish.do")} ({count})
+            {t("team.publish.do")} ({outgoing.length})
           </Button>
         ) : (
-          <Button size="sm" isDisabled={!ready} onPress={() => setConfirming(true)}>
-            {t("team.publish.do")}…
-          </Button>
+          p && (
+            <Button size="sm" isDisabled={!ready} onPress={() => setConfirming(true)}>
+              {t("team.publish.do")}…
+            </Button>
+          )
         )}
       </WindowFoot>
     </Window>

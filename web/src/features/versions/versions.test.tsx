@@ -274,6 +274,10 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText("Новые теги: #закалка")).toBeInTheDocument();
+  // who will see it stands before what changes
+  const seen = within(dialog).getByText(V.send.seen_by.replace("{{crystal}}", LAB.name));
+  const changes = within(dialog).getByText(V.send.changes);
+  expect(seen.compareDocumentPosition(changes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(within(dialog).getByText(V.send.files_title)).toBeInTheDocument();
   expect(within(dialog).getByText("паспорт-стекла.pdf")).toBeInTheDocument();
   // a page shows its name, its kind and its address, as in the publish window
@@ -345,23 +349,42 @@ test("more personal records than the list carries: «И ещё N» from mentions
   expect(await within(dialog).findByText(/Мой черновик/)).toHaveTextContent("И ещё 30.");
 });
 
-test("a reader cannot send: the reason, and the button is off", async () => {
+test("sending that cannot be: only the reason and one button, which tries again without a connection", async () => {
+  const user = userEvent.setup();
   versionsMock.state = "mine_newer";
   versionsMock.role = "reader";
-  await renderWithApp(
-    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={() => {}} />,
+  const onClose = vi.fn();
+  const { unmount } = await renderWithApp(
+    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={onClose} onDone={() => {}} />,
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(V.send.blocked.reader)).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: V.send.do })).toBeDisabled();
+  expect(within(dialog).queryByText(V.send.changes)).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: V.send.do })).toBeNull();
+  await user.click(within(dialog).getByText(M.window.close));
+  expect(onClose).toHaveBeenCalled();
+  unmount();
+  versionsMock.role = "member";
+  versionsMock.connection = "offline";
+  await renderWithApp(
+    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={() => {}} />,
+  );
+  expect(await screen.findByText(V.send.blocked.offline)).toBeInTheDocument();
+  versionsMock.connection = "online";
+  await user.click(screen.getByRole("button", { name: M.region.retry }));
+  expect(await screen.findByRole("button", { name: V.send.do })).toBeEnabled();
   expect(calls("send")).toHaveLength(0);
 });
 
 // --- the summary of a crystal ---
 
+/** The rows of the summary stand behind «Открыть» of its one line. */
+const openRows = async () => userEvent.click(await screen.findByRole("button", { name: V.summary.open }));
+
 test("the summary lists only rows with records; «Обновить» carries the stamp of the numbers shown", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
   const summary = await screen.findByRole("region", {
     name: V.summary.title.replace("{{crystal}}", LAB.name),
   });
@@ -398,7 +421,7 @@ test("records the server refused: one line with the number, «Показать»
       }),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText("Не приняты: 1.")).toBeInTheDocument();
   await user.click(screen.getAllByRole("button", { name: V.summary.show }).at(-1) as HTMLElement);
   expect(await screen.findByRole("link", { name: "Отчёт" })).toBeInTheDocument();
@@ -409,14 +432,15 @@ test("records the server refused: one line with the number, «Показать»
 test("«Показать» of the summary closes the windows over the page it opens", async () => {
   const user = userEvent.setup();
   const onLeave = vi.fn();
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" onLeave={onLeave} />);
+  await renderWithApp(<CrystalSummary crystal={LAB} onLeave={onLeave} />);
+  await openRows();
   await user.click(await screen.findByRole("link", { name: V.summary.show }));
   expect(onLeave).toHaveBeenCalledTimes(1);
 });
 
 test("in the crystal row the summary is one line with «Открыть»", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Новее: 20\..*Посмотреть: 5\./)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: V.summary.open }));
   expect(await screen.findByText(V.summary.newer)).toBeInTheDocument();
@@ -462,7 +486,7 @@ test("a finished bulk run is read from the summary: its state, the skipped and o
       return HttpResponse.json({ undone: 18, skipped: 0 });
     }),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Пропущено, изменились: 2/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: V.act.undo }));
   await waitFor(() => expect(undone).toEqual({ changeset: "0193b7c2-0000-7000-8000-0000000c5001" }));
@@ -482,8 +506,9 @@ test("after «Обновить» the pairing shows its own result, not the earli
       pairing: null,
     },
   });
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Обновлено: 18/)).toBeInTheDocument();
+  await openRows();
   await user.click(screen.getByRole("button", { name: V.summary.pair }));
   expect(await screen.findByText(/Одна запись: 3/)).toBeInTheDocument();
   expect(screen.queryByText(/Обновлено: 18/)).toBeNull();
@@ -540,7 +565,7 @@ test("a run that ended on an error is not shown as done", async () => {
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Прервано ошибкой/)).toBeInTheDocument();
   expect(screen.queryByText(/^Обновлено/)).toBeNull();
 });
@@ -557,7 +582,7 @@ test("the progress counts against the total fixed at the click", async () => {
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/15 из 20/)).toBeInTheDocument();
 });
 
@@ -571,7 +596,8 @@ test("«Показать» opens the records of this crystal", async () => {
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
   const link = await screen.findByRole("link", { name: V.summary.show });
   expect(link.getAttribute("href")).toContain(`crystal=${LAB.id}`);
 });
@@ -586,7 +612,7 @@ test("the row never says «Всё совпадает.» while kept records diffe
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
   expect(await screen.findByText(/Оставлены свои: 3/)).toBeInTheDocument();
   expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
   expect(screen.getByRole("button", { name: V.summary.open })).toBeInTheDocument();
@@ -601,7 +627,8 @@ test("the bulk «Обновить» names the chats that would read the cloud te
       ),
     ),
   );
-  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  await openRows();
   await user.click(await screen.findByRole("button", { name: V.summary.update }));
   expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
   expect(calls("crystal")).toHaveLength(0);
@@ -941,6 +968,59 @@ test("in a suggestion «Сравнить» opens the suggested text and names it
   expect(strip).toHaveTextContent("Пётр");
   await user.click(within(strip).getByRole("button", { name: V.strip.compare }));
   await waitFor(() => expect(JSON.stringify(router.state.location.search)).toContain(R.proposal));
+});
+
+test("others wrote after a suggestion began: «Объединить» opens its own merge", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "suggested_other";
+  versionsMock.since = true;
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
+  const merge = await screen.findByRole("button", { name: V.act.merge });
+  expect(screen.queryByRole("button", { name: V.act.accept })).toBeNull();
+  await user.click(merge);
+  await waitFor(() => expect(calls("proposals/preview")).toHaveLength(1));
+  expect(calls("merge/preview")).toEqual([]);
+});
+
+test("a suggestion that was not accepted waits again after «Отменить»", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "suggested_other";
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
+  await user.click(await screen.findByRole("button", { name: V.act.branch }));
+  const done = await screen.findByText(V.done.branch);
+  await user.click(within(done).getByRole("button", { name: V.act.undo }));
+  expect(await screen.findByText(V.done.undone)).toBeInTheDocument();
+  expect(calls("proposals").map((c) => c.body)).toEqual([{ answer: "branch" }, { answer: "reopen" }]);
+  expect(versionsMock.declined).toBe(false);
+});
+
+test("an accepted suggestion is taken back by the changeset of its merge", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "suggested_other";
+  const reverted: string[] = [];
+  server.use(
+    http.post("/api/v1/changesets/:id/revert", ({ params }) => {
+      reverted.push(String(params.id));
+      return HttpResponse.json({
+        changeset_id: ITEM,
+        reverted: String(params.id),
+        retired: [],
+        restored: [CLOUD_REF],
+        declined: [],
+        skipped: [],
+        links: 0,
+        reopened: [CLOUD_REF],
+      });
+    }),
+  );
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
+  await user.click(await screen.findByRole("button", { name: V.act.accept }));
+  const step = await screen.findByRole("region", { name: V.merge.title });
+  await user.click(within(step).getByRole("button", { name: V.act.accept }));
+  const done = await screen.findByText(V.done.accept);
+  await user.click(within(done).getByRole("button", { name: V.act.undo }));
+  await waitFor(() => expect(reverted).toHaveLength(1));
+  expect(calls("undo")).toEqual([]);
 });
 
 // --- quote links: every link opens the dot its address names ---

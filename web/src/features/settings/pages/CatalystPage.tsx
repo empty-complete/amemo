@@ -1,5 +1,5 @@
-// «Каталист»: какая модель отвечает, работа в фоне, память; команда — страница за своей строкой; и расход лимитов
-// в строке состояния.
+// «Каталист»: какая модель отвечает, что ему открыто, работа в фоне, память; кристаллы и команда — страницы за своими
+// строками; и расход лимитов в строке состояния.
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,12 +15,19 @@ const KeeperSettings = lazy(() =>
   import("../../keeper/KeeperSettings").then((m) => ({ default: m.KeeperSettings })),
 );
 
+const RightsList = lazy(() => import("../../rights/RightsList").then((m) => ({ default: m.RightsList })));
 const TeamBuilder = lazy(() => import("../../keeper/TeamBuilder").then((m) => ({ default: m.TeamBuilder })));
 
 export function CatalystPage({ page, go }: PageProps) {
   const { t } = useTranslation();
   const generation = useSyncExternalStore(auth.subscribe, auth.generation, auth.generation);
   const session = useQuery(q.session());
+  if (page === "crystals")
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        <RightsList who="catalyst" />
+      </Suspense>
+    );
   if (page === "team") {
     const scope = [session.data?.base, session.data?.agent, generation];
     return (
@@ -32,7 +39,7 @@ export function CatalystPage({ page, go }: PageProps) {
   return (
     <>
       <Suspense fallback={<RegionState state="loading" />}>
-        <KeeperSettings />
+        <KeeperSettings go={go} />
       </Suspense>
       <Group>
         {session.data?.owner && (

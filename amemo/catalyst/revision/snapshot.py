@@ -193,6 +193,7 @@ def pin(conn, rid, parts, crystals):
 
 def metadata_sql(crystals):
     # The same projection checks freshness when 07 consumes a report finding.
+    from ... import link_review
     return f"""
         WITH visible AS MATERIALIZED (
           SELECT a.id,a.crystal,a.kind,a.status,r.id AS revision,r.content_hash,nullif(r.payload->'tags','null') tags,
@@ -218,7 +219,7 @@ def metadata_sql(crystals):
                  coalesce(oc.body->'pairs' ? 'atom>atom',oc.body IS NOT NULL) AS valid
           FROM link l JOIN visible src ON src.id=l.src_atom JOIN visible dst ON dst.id=l.dst_atom
           LEFT JOIN ontology_code oc ON oc.snapshot=src.snapshot AND oc.scheme=l.rel_scheme AND oc.code=l.rel
-          WHERE l.retired_at IS NULL AND src.fragments='[]' AND dst.fragments='[]'
+          WHERE l.retired_at IS NULL AND {link_review.shown_sql()} AND src.fragments='[]' AND dst.fragments='[]'
           UNION ALL
           SELECT concat(dep.rel,':',src.revision,':',dst.id),src.id,dst.id,dep.rel,
                  src.crystal<>dst.crystal,true
@@ -233,8 +234,10 @@ def metadata_sql(crystals):
         ), pairs AS (
           -- every link a record has, both ways, as (record, far end): plain links, and what a current revision is
           -- about or derived from
-          SELECT l.src_atom id,l.dst_atom far_id FROM link l JOIN visible v ON v.id=l.src_atom WHERE l.retired_at IS NULL
-          UNION ALL SELECT l.dst_atom,l.src_atom FROM link l JOIN visible v ON v.id=l.dst_atom WHERE l.retired_at IS NULL
+          SELECT l.src_atom id,l.dst_atom far_id FROM link l JOIN visible v ON v.id=l.src_atom
+          WHERE l.retired_at IS NULL AND {link_review.shown_sql()}
+          UNION ALL SELECT l.dst_atom,l.src_atom FROM link l JOIN visible v ON v.id=l.dst_atom
+          WHERE l.retired_at IS NULL AND {link_review.shown_sql()}
           UNION ALL SELECT v.id,x.target FROM visible v JOIN (
             SELECT revision_id,about_id target FROM atom_about UNION ALL SELECT revision_id,atom_id FROM atom_derived
           ) x ON x.revision_id=v.revision

@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import records
+from . import records, visibility
 from .ids import uuid7
 
 KINDS = ("parse",)
@@ -92,9 +92,18 @@ def _row(row, now: datetime) -> dict:
     return task
 
 
+def _seen(file: str = "task.object_id") -> str:
+    """Задача о файле, который цитируют только закрытые для агента записи, для него не существует. Файл, который ещё
+    никто не цитирует, — как раз работа для агента; человеку видно всё (visibility.current() — None)."""
+    if visibility.current() is None:
+        return "TRUE"
+    return (f"({visibility.object_sql(file)} "
+            f"OR NOT EXISTS (SELECT 1 FROM source seen_s WHERE seen_s.object_id = {file}))")
+
+
 def _lock(conn, task_id: uuid.UUID, now: datetime) -> tuple[dict, tuple]:
     """Задача под блокировкой: (как её видит список, сырые state и claimed_by из базы)."""
-    row = conn.execute(f"{_SELECT} WHERE id = %s FOR UPDATE", (task_id,)).fetchone()
+    row = conn.execute(f"{_SELECT} WHERE id = %s AND {_seen()} FOR UPDATE", (task_id,)).fetchone()
     if row is None:
         raise TaskError(f"no task {task_id}", code="not_found")
     return _row(row, now), (row[5], row[8])
@@ -130,8 +139,8 @@ def create(conn: psycopg.Connection, kind: str, object_id: uuid.UUID, version: i
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise TaskError(f"version {version!r}: a version number from 1 is required", code="invalid")
     now = _now(now)
-    found = conn.execute("SELECT kind FROM object_version WHERE object_id = %s AND n = %s",
-                         (object_id, version)).fetchone()
+    found = conn.execute("SELECT kind FROM object_version WHERE object_id = %s AND n = %s "
+                         f"AND {_seen('object_version.object_id')}", (object_id, version)).fetchone()
     if found is None:
         raise TaskError(f"the object {object_id} has no version {version}", code="not_found")
     if kind == "parse" and found[0] != "file":
@@ -163,7 +172,7 @@ def list_(conn: psycopg.Connection, *, state: str | None = None, object_id: uuid
         raise TaskError(f"limit {limit}: from 1 to {LIST_MAX} is required", code="invalid")
     now = _now(now)
     effective = "(CASE WHEN state = 'claimed' AND claimed_until < %(now)s THEN 'open' ELSE state END)"
-    where, params = [], {"now": now, "limit": limit}
+    where, params = [_seen()], {"now": now, "limit": limit}
     if state is not None:
         where.append(f"{effective} = %(state)s")
         params["state"] = state
@@ -175,7 +184,7 @@ def list_(conn: psycopg.Connection, *, state: str | None = None, object_id: uuid
     if agent is not None:
         where.append(f"({effective} = 'open' OR (state = 'claimed' AND claimed_by = %(agent)s))")
         params["agent"] = agent
-    sql = f"{_SELECT}{' WHERE ' + ' AND '.join(where) if where else ''} ORDER BY created_at DESC, id DESC LIMIT %(limit)s"
+    sql = f"{_SELECT} WHERE {' AND '.join(where)} ORDER BY created_at DESC, id DESC LIMIT %(limit)s"
     return [_row(row, now) for row in conn.execute(sql, params)]
 
 
@@ -196,7 +205,7 @@ def claim(conn: psycopg.Connection, task_id=None, *, agent: str, kind: str | Non
         if task_id is None:
             row = conn.execute(
                 f"{_SELECT} WHERE (state = 'open' OR (state = 'claimed' AND claimed_until < %(now)s)) "
-                "AND (%(kind)s::text IS NULL OR kind = %(kind)s) "
+                f"AND (%(kind)s::text IS NULL OR kind = %(kind)s) AND {_seen()} "
                 "ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED", {"now": now, "kind": kind}).fetchone()
             if row is None:
                 return None

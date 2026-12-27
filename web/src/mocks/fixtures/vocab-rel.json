@@ -1,0 +1,87 @@
+[
+  {
+    "code": "contradicts",
+    "label": {
+      "ru": "противоречит",
+      "en": "contradicts"
+    },
+    "definition": {
+      "ru": "A противоречит B — нужен разбор."
+    },
+    "pack": "core",
+    "broader": null,
+    "inverse_label": {
+      "ru": "противоречит"
+    }
+  },
+  {
+    "code": "depends_on",
+    "label": {
+      "ru": "зависит от",
+      "en": "depends on"
+    },
+    "definition": {
+      "ru": "Значение A зависит от B."
+    },
+    "pack": "core",
+    "broader": null,
+    "inverse_label": {
+      "ru": "влияет на"
+    }
+  },
+  {
+    "code": "feeds",
+    "label": {
+      "ru": "питает",
+      "en": "feeds"
+    },
+    "definition": null,
+    "pack": "meteo",
+    "broader": null,
+    "inverse_label": null
+  },
+  {
+    "code": "governed_by",
+    "label": {
+      "ru": "регулируется",
+      "en": "governed by"
+    },
+    "definition": null,
+    "pack": "meteo",
+    "broader": null,
+    "inverse_label": {
+      "ru": "регулирует",
+      "en": "governs"
+    }
+  },
+  {
+    "code": "see_also",
+    "label": {
+      "ru": "см. также",
+      "en": "see also"
+    },
+    "definition": {
+      "ru": "Слабая связь, когда другие не подходят. Заметка обязательна."
+    },
+    "pack": "core",
+    "broader": null,
+    "inverse_label": {
+      "ru": "см. также"
+    }
+  },
+  {
+    "code": "used_in",
+    "label": {
+      "ru": "применяется в",
+      "en": "used in"
+    },
+    "definition": {
+      "ru": "A применяется в B — инструмент в проекте, методика в расчёте."
+    },
+    "pack": "core",
+    "broader": null,
+    "inverse_label": {
+      "ru": "использует"
+    }
+  }
+]

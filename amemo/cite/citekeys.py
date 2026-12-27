@@ -175,7 +175,7 @@ def resolve(conn, key: str) -> uuid.UUID | None:
     return resolve_many(conn, [key]).get(key)
 
 
-# --- «Из текста» (литература, 8.3): метки из текста статьи ---
+# --- метки из текста статьи (литература, 8.3) ---
 
 _PANDOC = re.compile(r"\[([^\[\]]*@[^\[\]]*)\]")
 _PANDOC_KEY = re.compile(r"(?:^|[\s;,\-])-?@([A-Za-z0-9_][\w:.#$%&+?<>~/\-]*)")

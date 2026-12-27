@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import limits, records
+from amemo import limits, records, rights
 from amemo.agents import chat, chat_followups
 from amemo.catalyst import memory_policy, recovery, scope
 from amemo.maintenance.executors import Result, Usage
@@ -155,12 +155,25 @@ def test_an_answer_without_questions_gets_them_once(connected, pg):  # noqa: F81
 
 
 def test_an_answer_that_is_no_longer_shown_is_not_sent_to_a_model(connected, pg):  # noqa: F811
-    turn = talk(pg, "Два насоса.")
-    scope.revoke(pg, OWNER)
-    calls = []
+    turn, calls = talk(pg, "Два насоса."), []
+    rec = records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Насос"}, "body": {"ru": "Насос"}})],
+                         agent=OWNER).revisions[0]
+    pg.execute("UPDATE agent_chat_turn SET memory_context=%s WHERE client_key=%s", ([rec.revision_id], turn["id"]))
+    assert len(opened(pg, turn["thread"])["turns"]) == 1
+    rights.choose(pg, OWNER, "catalyst", seen=rights.version(pg, OWNER), sort="own", mode="deny")
+    assert opened(pg, turn["thread"])["turns"] == []
     with pytest.raises(chat.ChatError) as refused:
         questions(pg, turn["thread"], calls=calls)
     assert refused.value.code == "policy_changed" and not calls
+
+
+def test_an_answer_made_under_other_rights_stays_and_is_not_sent_to_a_model(connected, pg):  # noqa: F811
+    turn, calls = talk(pg, "Два насоса."), []
+    scope.revoke(pg, OWNER)
+    [shown] = opened(pg, turn["thread"])["turns"]
+    assert shown["answer"] == "Два насоса." and shown["followups_pending"]
+    assert questions(pg, turn["thread"], calls=calls) == [] and not calls
+    assert not opened(pg, turn["thread"])["turns"][0]["followups_pending"]              # and it is not asked again
 
 
 def test_the_questions_can_be_turned_off(connected, pg):  # noqa: F811

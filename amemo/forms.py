@@ -212,10 +212,10 @@ def views(conn: psycopg.Connection, *, target: str | None = None, code: str | No
     """TemplateView[] видов (code — один вид), по коду. target — atom; устаревший entity (до 0.3.0) — только виды
     семьи object."""
     ctx = _vocab(conn, crystal, library=library)
-    from . import visibility
+    from . import records, visibility
     counts = {('atom', c): n for c, n in conn.execute(
-        f"SELECT kind,count(*) FROM atom a WHERE crystal=coalesce(%s,amemo_main_crystal()) AND {visibility.sql('a')} GROUP BY kind",
-        (crystal,))}
+        f"SELECT kind,count(*) FROM atom a WHERE crystal=coalesce(%s,amemo_main_crystal()) AND {visibility.sql('a')} "
+        f"AND {records.in_use_sql('a')} GROUP BY kind", (crystal,))}
     only_objects = target == "entity"
     out = []
     for t in ("atom",):

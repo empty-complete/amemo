@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { dismissFailure, holdUndo, undo, useFailures, usePending } from "./submitQueue";
 import "./write.css";
 
-/** «Записано: вопрос · Отменить» — одна строка на пакет, пока идёт окно отмены; не вышло — строка с причиной. */
+/** «Записано: вопрос · Отменить» — одна строка на пакет, пока идёт окно отмены; не вышло — строка с причиной, без связи
+ * с кнопкой «Повторить». */
 export function UndoToasts() {
   const { t } = useTranslation();
   const pending = usePending();
@@ -36,8 +37,14 @@ export function UndoToasts() {
       {failures.map((f) => (
         <div key={f.id} className="undo undo-failed" role="alert">
           <span>{f.text}</span>
-          <button type="button" onClick={() => dismissFailure(f.id)}>
-            {t("write.close")}
+          <button
+            type="button"
+            onClick={() => {
+              dismissFailure(f.id);
+              f.again?.();
+            }}
+          >
+            {t(f.again ? "write.again" : "write.close")}
           </button>
         </div>
       ))}

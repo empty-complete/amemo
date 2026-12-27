@@ -355,10 +355,6 @@
 .vsum__note {
   color: var(--ink-2);
 }
-.vsum__acts {
-  display: flex;
-  justify-content: flex-end;
-}
 
 @media (max-width: 40rem) {
   .versions__body {
@@ -448,8 +444,4 @@
 }
 .vfamily__error {
   color: var(--danger, inherit);
-}
-/* «Сначала объедините» stands level with its button */
-.vsend .crymerge__warn:has(> button) {
-  align-items: center;
 }

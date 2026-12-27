@@ -1,9 +1,9 @@
 // «Экспорт» (literature 8.1, lit-26): the person picks a program, amemo picks the format and shows it as a small tail.
-// «LaTeX · .bib» is chosen at first; the last choice is remembered. «С путями» only for .bib and .ris (CSL-JSON has no
-// field for a path). «Сохранить» gives the file at once. «Папка» remembers it in a folder the person chose: the app's
-// folder dialog, or the field «Путь» in a browser; amemo names the file. A remembered file is written only by
-// «Обновить»; one changed elsewhere asks «Заменить» or «Сохранить рядом». What is not in the file just written is
-// named: «Не вошли: …», and with paths «Без пути: 3».
+// «LaTeX · .bib» is chosen at first; the last choice is remembered. «Указать, где лежат файлы» only for .bib and .ris
+// (CSL-JSON has no field for a path). «Сохранить файл» gives the file at once. «Обновлять файл в папке…» is another
+// deed: it remembers a file in a folder the person chose — the app's folder dialog, or the field «Путь» in a browser;
+// amemo names the file. A remembered file is written only by «Обновить»; one changed elsewhere asks «Заменить» or
+// «Сохранить рядом». What is not in the file just written is named: «Не вошли: …», and with paths «Без пути: 3».
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -11,14 +11,14 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { Check } from "../../ui/Check";
 import { namesText } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
-import { Radios } from "../../ui/Radios";
 import { keep, recall, recalled } from "../../ui/remember";
-import { Window } from "../../ui/Window";
+import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
+import { Switch } from "../settings/Row";
 import "./i18n/load";
 
 type Remembered = components["schemas"]["ExportFileRemembered"];
@@ -155,7 +155,9 @@ export default function Export({
   const [paths, setPaths] = useState(false);
   const [path, setPath] = useState(() => recalled("docs-folder"));
   const [oldApp, setOldApp] = useState(false);
-  // the answer of the last «Сохранить» or «В папку»
+  // a browser has no dialog for a folder: the button gives way to the field of the path
+  const [asking, setAsking] = useState(false);
+  // the answer of the last «Сохранить файл» or «В папку»
   const [written, setWritten] = useState<Written | null>(null);
   const format = PROGRAMS[program];
   const withPaths = paths && format !== "csl";
@@ -174,10 +176,12 @@ export default function Export({
     onMutate: () => setWritten(null),
     onSuccess: (got) => {
       setWritten(got);
+      setAsking(false);
       void client.invalidateQueries({ queryKey: ["export-files"] });
     },
   });
   const folder = async () => {
+    if (!app) return setAsking(true);
     try {
       const ticket = await pickFiles("folder");
       if (ticket) remember.mutate({ ticket });
@@ -193,38 +197,37 @@ export default function Export({
   const error = save.error ?? remember.error;
   return (
     <Window title={t("docs.export.do.export")} onOpenChange={(open) => !open && onClose()}>
-      <Radios
-        label={t("docs.export.do.export")}
-        value={program}
-        onChange={(v) => {
-          setProgram(v as Program);
-          keep("export-program", v);
-        }}
-        options={NAMES.map((name) => ({ value: name, label: t(`docs.export.${name}`) }))}
-      />
-      {format !== "csl" && (
-        <Check checked={paths} onChange={setPaths}>
-          {t("docs.export.paths")}
-        </Check>
-      )}
-      <div className="docs-export__acts">
-        <Button size="sm" isDisabled={save.isPending} onPress={() => save.mutate()}>
-          <Icon name="download" />
-          {t("docs.export.do.save")}
-        </Button>
-        {app && (
-          <Button
-            size="sm"
-            variant="secondary"
-            isDisabled={remember.isPending || oldApp}
-            onPress={() => void folder()}
-          >
-            <Icon name="folder" />
-            {t("docs.export.do.folder")}
-          </Button>
-        )}
+      <div className="uifield">
+        <span aria-hidden="true">{t("docs.export.format")}</span>
+        <Select
+          label={t("docs.export.format")}
+          value={program}
+          onChange={(v) => {
+            setProgram(v as Program);
+            keep("export-program", v);
+          }}
+        >
+          {NAMES.map((name) => (
+            <option key={name} value={name}>
+              {t(`docs.export.${name}`)}
+            </option>
+          ))}
+        </Select>
       </div>
-      {!app && (
+      {format !== "csl" && (
+        <div className="docs-export__paths">
+          <span aria-hidden="true">{t("docs.export.paths")}</span>
+          <Switch label={t("docs.export.paths")} checked={paths} onChange={setPaths} />
+        </div>
+      )}
+      {!!files.data?.length && (
+        <ul className="docs-export__files">
+          {files.data.map((file) => (
+            <FileRow key={file.id} file={file} />
+          ))}
+        </ul>
+      )}
+      {asking ? (
         <form className="docs-add__path" onSubmit={typed}>
           <label>
             <span>{t("docs.path")}</span>
@@ -235,6 +238,8 @@ export default function Export({
               spellCheck={false}
               autoComplete="off"
               placeholder="C:\Docs\…"
+              // biome-ignore lint/a11y/noAutofocus: the field is opened by a press, to type in it at once
+              autoFocus
             />
           </label>
           <Button size="sm" variant="secondary" type="submit" isDisabled={remember.isPending || !path.trim()}>
@@ -242,19 +247,28 @@ export default function Export({
             {t("docs.export.do.folder")}
           </Button>
         </form>
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="docs-export__keep"
+          isDisabled={remember.isPending || oldApp}
+          onPress={() => void folder()}
+        >
+          {t("docs.export.keep")}
+        </Button>
       )}
-      <p role="status" aria-live="polite">
+      <p role="status" aria-live="polite" className="docs-add__status">
         {oldApp && t("docs.old_app")}
       </p>
       {written && <LeftOut got={written} left={left} />}
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-      {!!files.data?.length && (
-        <ul className="docs-export__files">
-          {files.data.map((file) => (
-            <FileRow key={file.id} file={file} />
-          ))}
-        </ul>
-      )}
+      <WindowFoot>
+        <Button size="sm" isDisabled={save.isPending} onPress={() => save.mutate()}>
+          <Icon name="download" />
+          {t("docs.export.do.save")}
+        </Button>
+      </WindowFoot>
     </Window>
   );
 }

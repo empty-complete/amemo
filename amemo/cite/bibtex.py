@@ -191,7 +191,7 @@ def entry_fields(bib: dict, paths: list[str] | None = None) -> tuple[str, list[t
 
 
 def write(cards: list[dict], *, paths: dict[str, list[str]] | None = None) -> str:
-    """Файл .bib: cards — [{id, bib, key}] (как reference_list.collect), paths — {id: [путь]} только с «С путями»."""
+    """Файл .bib: cards — [{id, bib, key}] (как reference_list.collect), paths — {id: [путь]}, когда их просили."""
     out = []
     for card, names in citekeys.names_of(cards):
         entry, fields = entry_fields(card.get("bib") or {}, (paths or {}).get(card.get("id")))

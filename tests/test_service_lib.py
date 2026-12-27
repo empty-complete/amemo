@@ -421,6 +421,9 @@ def test_vocab_family_and_entries(kb, monkeypatch):
     statuses = {e["code"]: e for e in vocab.entries(kb, "status")}
     assert statuses["draft"]["pack"] == "schema" and statuses["draft"]["label"]["ru"] == "не проверен"
     assert vocab.entries(kb, "no_such_scheme") == []
+    rels = {e["code"]: e for e in vocab.entries(kb, "rel")}          # the words of a link read from its other end
+    assert rels["derived_from"]["inverse_label"] == {"ru": "основа для"}
+    assert all("inverse_label" not in e for e in kinds)
     json.dumps(kinds)
 
 

@@ -107,7 +107,7 @@ function fresh() {
     /** Apps with access (GET /cloud-access/grants): in force, and switched off by a restore of a copy. */
     access: { grants: [], restored: [] } as { grants: Grant[]; restored: Grant[] },
     /** Fields over the session fixture (an e2e run seeds { local: true } for the person of the local app). */
-    session: {} as { local?: boolean },
+    session: {} as { local?: boolean; role?: components["schemas"]["Session"]["role"] },
   };
 }
 

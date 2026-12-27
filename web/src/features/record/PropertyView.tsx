@@ -6,6 +6,8 @@ import { formatValue, unitLabel } from "../../ui/format";
 import { langString } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { SummaryRows } from "../records/RecordList";
+import { useRemoteOf } from "../team/state";
+import { usePlaceAbout } from "../team-work/allowed";
 import { useSubmit } from "../write/useSubmit";
 import { CardTable, ExtraValues, type Fill, usePropertyName } from "./properties/CardTable";
 import { type Card, ORDER, summarize } from "./properties/card";
@@ -56,86 +58,76 @@ function Summary({ card }: { card: Card }) {
   );
 }
 
-/** Заполнение свойств на месте: значение, вопрос или принятое умолчание — новые атомы «о» записи. */
-function useFill(recordRef: string, card: Card | undefined): Fill {
+/** Заполнение свойств на месте: значение, вопрос или принятое умолчание — новые записи «о» этой. Ложатся в её кристалл,
+ * когда он их принимает, иначе — к себе. Запись облачного кристалла: строка с «Отменить» говорит, кто это увидит. */
+function useFill(recordRef: string, crystal: string | undefined, card: Card | undefined): Fill {
   const { t, i18n } = useTranslation();
   const submit = useSubmit();
+  const place = usePlaceAbout(crystal);
+  const { remote } = useRemoteOf(crystal);
   const about = [recordRef];
+  const write = (
+    kind: "parameter" | "question",
+    label: string,
+    what: string,
+    payload: Record<string, unknown>,
+  ) => {
+    const to = place(kind);
+    const seen = to?.remote ? t("session.saved_seen", { crystal: to.name }) : t("session.saved_own");
+    submit(
+      {
+        proposals: [
+          {
+            target: "atom",
+            record_id: null,
+            payload: { kind, label: langString(label, i18n.language), about, ...payload },
+          },
+        ],
+        crystal: to?.id,
+      },
+      {
+        label,
+        what,
+        toast: to && remote ? seen : undefined,
+        kind,
+        about,
+        family: kind === "parameter" ? "source" : undefined,
+      },
+    );
+  };
   return {
     value: (f, v) => {
       const label = `${f.label ?? f.property}: ${[v.amount ?? v.value_text, v.unit ? unitLabel(v.unit, i18n.language) : ""].filter((x) => x != null && x !== "").join(" ")}`;
-      submit(
-        {
-          proposals: [
-            {
-              target: "atom",
-              record_id: null,
-              payload: {
-                kind: "parameter",
-                label: langString(label, i18n.language),
-                about,
-                basis: "author",
-                content: { values: [{ property: f.property, ...v }] },
-              },
-            },
-          ],
-        },
-        { label, what: t("card.what_value"), kind: "parameter", about, family: "source" },
-      );
+      write("parameter", label, t("card.what_value"), {
+        basis: "author",
+        content: { values: [{ property: f.property, ...v }] },
+      });
     },
     unknown: (f) => {
       const label = t("card.question_label", { what: (f.label ?? f.property).toLowerCase() });
-      submit(
-        {
-          proposals: [
-            {
-              target: "atom",
-              record_id: null,
-              payload: {
-                kind: "question",
-                label: langString(label, i18n.language),
-                about,
-                basis: "author",
-                content: { values: [{ property: f.property, value_state: "unknown" }] },
-              },
-            },
-          ],
-        },
-        { label, what: t("card.what_question"), kind: "question", about },
-      );
+      write("question", label, t("card.what_question"), {
+        basis: "author",
+        content: { values: [{ property: f.property, value_state: "unknown" }] },
+      });
     },
     accept: (f) => {
       const v = (f.default ?? {}) as Record<string, unknown>;
       const label = `${f.label ?? f.property}: ${formatValue(v as never, i18n.language)}`;
-      submit(
-        {
-          proposals: [
-            {
-              target: "atom",
-              record_id: null,
-              payload: {
-                kind: "parameter",
-                label: langString(label, i18n.language),
-                about,
-                basis: "default",
-                derived_from: [`profile:${card?.profile ?? ""}#${f.property}`],
-                content: { values: [{ property: f.property, ...v }] },
-              },
-            },
-          ],
-        },
-        { label, what: t("card.what_default"), kind: "parameter", about, family: "source" },
-      );
+      write("parameter", label, t("card.what_default"), {
+        basis: "default",
+        derived_from: [`profile:${card?.profile ?? ""}#${f.property}`],
+        content: { values: [{ property: f.property, ...v }] },
+      });
     },
   };
 }
 
 /** «Свойства» записи (спецификация objects-as-atoms, разд. 2.5): поля профиля её вида и значения вне профиля.
  * У вида без профиля и без значений блока нет. */
-export function PropertyView({ recordRef }: { recordRef: string }) {
+export function PropertyView({ recordRef, crystal }: { recordRef: string; crystal?: string }) {
   const { t } = useTranslation();
   const card = useQuery(q.card(recordRef));
-  const fill = useFill(recordRef, card.data);
+  const fill = useFill(recordRef, crystal, card.data);
   if (card.isPending) return null;
   if (card.isError) {
     return (

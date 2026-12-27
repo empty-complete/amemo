@@ -2,7 +2,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { q, type RecordFilter, VERSIONS_ROWS } from "../../api/queries";
+import { q, type RecordFilter, recordQuery, VERSIONS_ROWS } from "../../api/queries";
 import { FilterChip } from "../../ui/FilterPill";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
@@ -57,8 +57,8 @@ export function TagFilter({
   const [focused, setFocused] = useState(false);
   const typed = text.trim().replace(/^#/, "");
   const query = useDebounced(typed);
-  const pool = useTagPool(query, focused);
   const crystal = useCrystal().id ?? undefined;
+  const pool = useTagPool(query, focused, crystal ?? null);
   // the tags as of the last change: a lookup that answers late adds to them, not to the value of its own render
   const current = useRef(value);
   current.current = value;
@@ -252,9 +252,10 @@ export function RecordFilters({
     return agentName(id, i18n.language, id.startsWith("person:") ? person : undefined);
   };
   const authors = new Map(rows.map((r) => [writer(r), who(r)] as const));
+  const { status } = recordQuery(folder, value);
   const others = useQueries({
     queries: picked.writers.map((id) => ({
-      ...q.writerRow(id),
+      ...q.writerRow(id, status),
       enabled: !loading && !authors.has(id) && id.startsWith("person:") && writerId(id),
     })),
   });

@@ -28,6 +28,7 @@ export type GridRow = {
   value?: string;
   need?: string;
   merged?: boolean;
+  canDrag?: boolean;
   state?: components["schemas"]["Status"];
   /** Older callers supply the place and a mark. */
   place?: ReactNode;
@@ -138,7 +139,7 @@ export function RowGrid<R extends GridRow>({
             onPick={onSelect && ((range) => pick(row.id, range))}
             open={open}
             menu={choosing ? undefined : menu}
-            drag={drag}
+            drag={row.canDrag === false ? undefined : drag}
             after={after}
           />
         ))}
