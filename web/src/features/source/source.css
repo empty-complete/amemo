@@ -433,7 +433,8 @@ blockquote.quote {
 }
 
 /* файл Markdown — отрисованным, на поверхности, как текст источника */
-.mdfile {
+.prose.mdfile {
+  max-width: none;
   padding: var(--s-md);
   background: var(--surface);
   border-radius: var(--radius);

@@ -215,28 +215,34 @@ a.pill:hover {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
+/* the text of a record. The editor shows the same text with the same measures: features/write/write.css, .cm--edit */
 .prose {
-  font-size: var(--t-body);
-  line-height: 1.6;
-  text-wrap: pretty;
-  overflow-wrap: break-word;
+  max-width: 680px;
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+.prose :is(p, ul, ol, blockquote) {
+  margin: 0 0 14px;
 }
 .prose h2 {
-  font-size: var(--t-section);
-  margin: var(--s-lg) 0 var(--s-xs);
+  margin: 28px 0 6px;
+  font-size: inherit;
+  font-weight: 600;
 }
 .prose h3 {
-  font-size: var(--t-body);
-  margin: var(--s-md) 0 var(--s-2xs);
+  margin: 20px 0 4px;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1.25rem;
 }
-.prose p,
-.prose ul,
-.prose ol {
-  margin: 0 0 var(--s-sm);
+.prose strong {
+  font-weight: 600;
 }
-.prose ul,
-.prose ol {
-  padding-left: 1.25rem;
+.prose :is(ul, ol) {
+  padding-left: 24px;
 }
 .prose ul {
   list-style: disc;
@@ -244,29 +250,101 @@ a.pill:hover {
 .prose ol {
   list-style: decimal;
 }
-.prose blockquote p {
-  margin: 0;
+.prose li::marker {
+  color: var(--muted);
+}
+.prose li + li,
+.prose li > :is(ul, ol) {
+  margin-top: 4px;
+}
+.prose blockquote {
+  padding-left: 16px;
+  border-left: 2px solid var(--separator);
+  color: var(--ink-2);
+}
+/* a wide table and a long line of code scroll in their own box, the page never sideways */
+.prose__table {
+  overflow-x: auto;
+  margin: 6px 0 20px;
+}
+.prose table {
+  border-collapse: collapse;
+  font-size: var(--t-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25rem;
+  /* not «anywhere»: a narrow page would break a short mark letter by letter instead of scrolling */
+  overflow-wrap: break-word;
+}
+.prose :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--separator);
+  text-align: left;
+  vertical-align: top;
+}
+.prose th {
+  font-weight: 600;
+}
+.prose code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-secondary);
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+.prose pre {
+  overflow-x: auto;
+  margin: 6px 0 20px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  font-family: var(--mono);
+  font-size: var(--t-label);
+  line-height: 1.375rem;
+}
+.prose pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.prose hr {
+  margin: 28px 0;
+  border: 0;
+  border-top: 1px solid var(--separator);
+}
+.prose img {
+  margin: 6px 0 20px;
+  border-radius: 8px;
+}
+.prose .katex-display {
+  margin: 6px 0 20px;
+  overflow: auto hidden;
 }
 .prose a {
   color: var(--link);
   text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
 }
 .prose a.wiki {
   color: var(--foreground);
   text-decoration-color: var(--fam-object);
   text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.15em;
 }
-.prose code {
-  font-family: var(--mono);
-  font-size: 0.875em;
-  background: var(--surface-secondary);
-  padding: 0 var(--s-2xs);
-  border-radius: 4px;
+/* the first and the last thing of a text, of a quote and of an item stand on its edge */
+.prose > :first-child {
+  margin-top: 0;
 }
-.prose .katex-display {
-  margin: var(--s-sm) 0;
-  overflow: auto hidden;
+.prose > :last-child,
+.prose :is(li, blockquote) > :last-child {
+  margin-bottom: 0;
+}
+/* the last line of a text has no gap of its own: what stands under it on a page keeps one */
+.note > .prose + .widget {
+  margin-top: var(--s-lg);
+}
+.widget > .prose:not(:last-child) {
+  margin-bottom: var(--s-sm);
 }
 
 .widgets {
