@@ -6,12 +6,13 @@
 test_service_write, test_team_service."""
 import json
 import re
+import unicodedata
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from amemo import api, check, model_v1, packs, records, textform
+from amemo import api, check, model_v1, packs, records, textform, verbatim
 from amemo.agents import install
 from amemo.check import Proposal, level1, writing
 from amemo.check.report import Report
@@ -187,6 +188,17 @@ def test_an_old_record_can_be_corrected_in_one_place():
     # прежний абзац с поправленными пробелами — не новый
     wide = claim(body={"en": WALL.replace(". ", ".  ")})
     assert judged({**wide, "body": {"en": f"{WALL}\n\nOiled."}}, wide) == {}
+
+
+def test_an_edit_is_not_refused_for_an_old_paragraph():
+    """В прежнем тесном абзаце неразрывный и двойной пробел: он стоит, как стоял, и отказа за него нет."""
+    dense = " ".join(CREW).replace("Section 2", "Section\u00a02").replace(" Section 3", "  Section 3")
+    old = claim(body={"en": dense})
+    assert judged(old) == {"text_wall": "violation"}
+    for sent in (dense, dense.replace("\u00a0", " ")):
+        edit, _ = textform.tidied(claim(body={"en": f"{sent}\n\nOiled."}), old)
+        assert edit["body"] == {"en": f"{dense}\n\nOiled."}
+        assert judged(edit, old) == {}
 
 
 def test_quotes_of_an_old_record_can_be_corrected():
@@ -367,6 +379,17 @@ def test_an_edit_of_a_tag_leaves_the_text_of_a_person(kb, store, docs):
     # своё программа приводит в порядок, абзацы человека — нет
     assert edited("Балки", body={"ru": UNTIDY + "\n\nСрок  - весна."}) == {
         "ru": "Нужно:\n• доски\n• масло\n\nНочью  -5 °C.\n\nСрок – весна."}
+
+
+def test_an_old_paragraph_keeps_the_letters_it_was_typed_with(kb, store, docs):
+    """«й» из двух знаков и неразрывный пробел: программа прислала абзац с обычными, а в записи он прежний."""
+    typed = unicodedata.normalize("NFD", "Край настила") + " —\u00a0доска."
+    body = note("Край", ref=None, body={"ru": typed})
+    made = submit(kb, store, docs, body, agent=PERSON)["records"][0]["record_id"]
+    sent = unicodedata.normalize("NFC", typed).replace("\u00a0", " ") + "\n\nСрок  - весна."
+    done = submit(kb, store, docs, {**body, "body": {"ru": sent}}, record_id=made, outside=True, tidy=True)
+    exact = verbatim.overlay(kb, "atom", done["records"][0]["revision_id"], body_of(kb, done))
+    assert exact["body"] == {"ru": f"{typed}\n\nСрок – весна."}
 
 
 def test_a_thought_of_the_talk_does_not_go_to_the_person(kb, store, docs):

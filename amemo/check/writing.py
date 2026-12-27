@@ -318,7 +318,8 @@ def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collecti
     kept = {p for _, text in _slots(old, "body", "description") for shown in (text, textform.tidy(text))
             for p in paragraphs(shown)}                # прежний абзац с поправленным оформлением — не новый
     for path, text in _slots(payload, "body"):
-        walls = [wall for p in paragraphs(text) if p not in kept and (wall := _wall(p))]
+        walls = [wall for p in paragraphs(unicodedata.normalize("NFC", text))     # как в прежнем теле
+                 if p not in kept and (wall := _wall(p))]
         if walls:
             length, sentences, values = max(walls)
             add("text_wall", "violation", path,

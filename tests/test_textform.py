@@ -76,6 +76,16 @@ def test_an_edit_leaves_the_text_it_did_not_touch():
     assert paths == ["body.ru", "body.en"]
 
 
+def test_an_old_paragraph_keeps_its_unseen_signs():
+    """Неразрывные пробелы, мягкие переносы и «\\n» буквами — тоже прежний текст, прислала их правка или заменила."""
+    mine = "Пролёт\u00a042 м ,  опо\u00adра.\n\n-\u00a0трос  - новый\n\nПервое  - да.\\n\\nВторое."
+    plain = mine.replace("\u00a0", " ").replace("\u00ad", "")
+    assert tidy(mine) == "Пролёт 42 м, опора.\n\n- трос – новый\n\nПервое – да.\\n\\nВторое."
+    for sent in (mine, plain):
+        out, _ = tidied({"body": {"ru": sent + "\n\nИтог  - ясен."}}, {"body": {"ru": mine}})
+        assert out["body"] == {"ru": mine + "\n\nИтог – ясен."}
+
+
 def test_a_place_in_the_text_moves_by_its_letters():
     old = "Нужно:\n•трос\n•  смазка при -5 °C"
     new = tidy(old)

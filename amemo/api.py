@@ -4153,10 +4153,10 @@ def _tidy_texts(conn, proposals: list) -> list:
     for p in proposals:
         payload, base = (p.get("payload"), p.get("base_revision")) if isinstance(p, dict) else (None, None)
         if isinstance(payload, dict) and type(base) is int and not cards.is_card(payload.get("kind"), payload):
-            row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+            row = conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
                                (_state_id(p.get("record_id")), base)).fetchone()
             if row is not None:
-                p = {**p, "payload": textform.tidied(payload, row[0])[0]}
+                p = {**p, "payload": textform.tidied(payload, verbatim.overlay(conn, "atom", *row))[0]}
         out.append(p)
     return out
 

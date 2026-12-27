@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from .. import canon, cards, lang, legacy_entities, model_v1, packs, textform
+from .. import canon, cards, lang, legacy_entities, model_v1, packs, textform, verbatim
 from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
 from . import templates, units, writing
 from .report import Report
@@ -437,11 +437,12 @@ class _Level1:
         (код, путь поля) сказанного, чтобы не повторять."""
         row = None
         if item.record_id is not None and item.base_revision is not None:
-            row = self.conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+            row = self.conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
                                     (item.record_id, item.base_revision)).fetchone()
         if item.record_id is not None and row is None:
-            row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (item.record_id,)).fetchone()
-        before = row[0] if row else None
+            row = self.conn.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s",
+                                    (item.record_id,)).fetchone()
+        before = row[1] if row else None
         fields = item.rules.fields
         moved = writing.to_body(item.payload, fields=fields, before=before) if self.outside else None
         if moved is not None:
@@ -449,7 +450,8 @@ class _Level1:
             self.add("info", "text_place", f"{item.label}: description",
                      "description was moved to body: all text of a record goes there.")
         if self.tidy:
-            item.payload, tidied = textform.tidied(item.payload, before)
+            exact = verbatim.overlay(self.conn, "atom", row[0], before) if row else None
+            item.payload, tidied = textform.tidied(item.payload, exact)
             for path in tidied:
                 self.add("info", "text_form", f"{item.label}: {path}",
                          "The layout was tidied: lists, spaces, minus signs. Start the next edit from amemo_get.")

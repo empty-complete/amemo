@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
 
 from . import lang
 
@@ -197,13 +198,14 @@ def _table(rows: list[str]) -> list[str]:
     return [rows[0], "|" + "---|" * (min(bars) - 1), *rows[1:]]
 
 
-def _once(text: str, keep: frozenset[str]) -> str:
+def _once(text: str, keep: Mapping[str, list[str]]) -> str:
     blocks = _blocks(text)
     titled = any(kind == "head" for kind, _ in blocks)
     done: list[tuple[str, list[str]]] = []
     for at, (kind, lines) in enumerate(blocks):
-        if kind in ("empty", "code", "closed", "math", "quote") or (keep and _nfc("\n".join(lines)) in keep):
-            done.append((kind, lines))
+        own = keep.get(_nfc("\n".join(lines))) if keep else None
+        if own or kind in ("empty", "code", "closed", "math", "quote"):
+            done.append((kind, own or lines))
             continue
         last = len(lines) - 1
         lines = [s.rstrip(" ") + ("  " if s.endswith("  ") and i < last and kind in ("para", "item") else "")
@@ -254,14 +256,22 @@ def _paragraph(lines: list[str], titled: bool, after: list) -> list[tuple[str, l
     return [("para", [_line(s) for s in lines])]
 
 
-def _plain(text: str) -> str:
-    """Те же строки: переводы строк одни, невидимых знаков нет; «\\n\\n» буквами — перевод строки, если других нет."""
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
+def _ends(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _broken(text: str) -> str:
+    """«\\n\\n» буквами — перевод строки, если других нет."""
     if "\n" not in text.strip(" \n") and "\\n\\n" in text:
         shown, held = _mask(text)                                      # не в коде и не в пути
         if "\\n\\n" in shown:
             shown = re.sub(r"\\n(?=(?:[-*+]|[0-9]{1,3}[.)]) )", "\n", shown.replace("\\n\\n", "\n\n"))
         text = _unmask(shown, held)
+    return text
+
+
+def _clear(text: str) -> str:
+    """Те же строки без невидимых знаков."""
     out, closed = [], ""
     for line in text.split("\n"):
         if not closed:                                                 # отступ — уровень списка: табуляция — 4 знака
@@ -279,18 +289,30 @@ def _plain(text: str) -> str:
     return "\n".join(out)
 
 
+def _plain(text: str) -> str:
+    return _clear(_broken(_ends(text)))
+
+
 def _words(text: str) -> tuple[str, list[str], list[str]]:
     """Буквы по порядку, обозначения и сами слова: без последнего «трос опора» → «тросопора» прошло бы."""
     return "".join(c for c in text if c not in SIGNS), CODE.findall(text), RUN.findall(text)
 
 
-def parts(text: str) -> frozenset[str]:
-    """Абзацы текста, который уже стоял в записи, — для keep."""
-    return frozenset(_nfc("\n".join(lines)) for kind, lines in _blocks(_plain(text)) if kind != "empty")
+def parts(text: str) -> dict[str, list[str]]:
+    """Абзацы текста, который уже стоял в записи, — для keep: каким абзац видит правка → его строки буква в букву."""
+    text = _ends(text)
+    own, at = text.split("\n"), 0
+    out: dict[str, list[str]] = {}
+    for kind, lines in _blocks(_clear(text)) if HELD not in text else ():
+        if kind != "empty":
+            out.setdefault(_nfc("\n".join(lines)), own[at:at + len(lines)])
+        at += len(lines)
+    return out
 
 
-def tidy(text: str, keep: frozenset[str] = frozenset()) -> str:
-    """Текст с поправленным оформлением. keep — parts() прежнего текста: их правка не трогает.
+def tidy(text: str, keep: Mapping[str, list[str]] | None = None) -> str:
+    """Текст с поправленным оформлением. keep — parts() прежнего текста: эти абзацы стоят, как стояли, и невидимые
+    знаки в них те же.
 
     Доказательство на каждом тексте: слова, числа и обозначения те же, следующий прогон ничего не меняет. Не так —
     текст возвращается буква в букву."""
@@ -299,9 +321,9 @@ def tidy(text: str, keep: frozenset[str] = frozenset()) -> str:
         return text
     plain = out = _plain(text)
     for _ in range(PASSES):
-        before, out = out, _once(_plain(out), keep)
+        before, out = out, _once(_plain(out), keep or {})
         if out == before:
-            return out if _words(out) == _words(plain) else text
+            return out if _words(_nfc(_plain(out))) == _words(_nfc(plain)) else text
     return text
 
 
@@ -309,7 +331,7 @@ def tidied(payload: dict, before: dict | None = None) -> tuple[dict, list[str]]:
     """Тело с поправленным оформлением и пути полей, которые поправлены. before — тело до правки: поле, которое она не
     меняла, и прежние абзацы остаются буква в букву."""
     old = [text for name in FIELDS for _, text in lang.texts((before or {}).get(name))]
-    same, keep = {_nfc(text) for text in old}, frozenset().union(*map(parts, old))
+    same, keep = {_nfc(text) for text in old}, {k: own for text in old for k, own in parts(text).items()}
     out, paths = dict(payload), []
     for name in FIELDS:
         for slot, text in lang.texts(payload.get(name)):
