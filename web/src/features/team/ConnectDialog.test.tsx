@@ -395,6 +395,14 @@ test.each([
   expect(looked).toEqual([]);
 });
 
+test("приглашение другого сервера внутри адреса из #open= не принимается", async () => {
+  await renderWithApp(
+    <ConnectDialog offered="https://team.example.org/?to=https://other.example.org/join#c0de" onClose={() => {}} />,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.go_on }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.not_https);
+});
+
 test("«Перейти» на сервер, созданный заново: «Попросите новую ссылку», и окно берёт ссылку на кристалл", async () => {
   server.use(
     http.post("/api/v1/about/look", () =>

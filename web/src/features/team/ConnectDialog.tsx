@@ -432,10 +432,13 @@ export function ConnectDialog({
                     // a link from another page: only an explicit https:// — the http exception and a host without a
                     // scheme are for an address typed here
                     const https = /^\s*https:\/\//i.test(waiting);
-                    const link = https ? splitLink(waiting) : null;
-                    // a link to a crystal: its page opens here; the server asked is the one named in this window
-                    const about = https && !link ? splitAbout(waiting) : null;
-                    if (about && hostOf(about) === hostOf(waiting)) {
+                    // the server asked is the one named in this window, never another address inside the text
+                    const named = (url: string) => hostOf(url) === hostOf(waiting);
+                    const found = https ? splitLink(waiting) : null;
+                    const link = found && named(found.url) ? found : null;
+                    // a link to a crystal: its page opens here
+                    const about = https && !found ? splitAbout(waiting) : null;
+                    if (about && named(about)) {
                       setWaiting(null);
                       setText(about);
                       void lookAbout(about);
