@@ -457,13 +457,16 @@ test("one trouble per crystal, heaviest first, one More and no automatic navigat
   expect(screen.getByTestId("settings")).toHaveTextContent("storage");
 });
 
-test("a refusal is not described as successful exchange", async () => {
-  const user = userEvent.setup();
-  server.use(crystals({ rejected: 1 }));
-  const { bar: footer } = await bar();
-  await user.click(await within(footer).findByRole("button", { name: "Meteo: exchange stopped" }));
-  await screen.findByText("The server answered with an error.");
-});
+test.each([{ rejected: 1 }, { diverged: 1 }, { unsent: 2, rejected: 1 }])(
+  "a single record issue does not stop exchange: %o",
+  async (issue) => {
+    server.use(crystals({ state: "in_sync", ...issue }));
+    const { bar: footer, client } = await bar();
+    await waitFor(() => expect(client.getQueryData(["crystals"])).toBeDefined());
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(footer.querySelector(".sbar__trouble")).toBeNull();
+  },
+);
 
 test("a connection must stay down for twenty seconds", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });

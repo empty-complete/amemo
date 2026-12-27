@@ -45,9 +45,6 @@ export function rank(r: Remote): Entry["order"] | null {
       return r.unsent ? 4 : 7;
     case "partial":
       return 6;
-    case "in_sync":
-    case "pending":
-      return r.diverged || r.rejected ? 2 : null;
     default:
       return null;
   }
@@ -77,7 +74,7 @@ export function words(t: TFunction, e: Entry, lang: string, app: boolean) {
         return t("statusbar.cannot_change");
       case 2:
         if (r?.error && readable(r.error)) return r.error;
-        return t(`team.state.${r?.state === "in_sync" ? "conflict" : r?.state}`, { defaultValue: "" });
+        return t(`team.state.${r?.state}`, { defaultValue: "" });
       case 3:
         return t("statusbar.old_version");
       case 4:
