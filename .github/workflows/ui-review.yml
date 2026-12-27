@@ -6,7 +6,7 @@ name: ui-review
 # ширина содержимого изменилась, когда страница стала прокручиваться (failures в layout-shift.json), запрос страницы
 # остался без ответа дольше 4 с (slow в scenes.json) или медиана GET-запроса страниц выше 2 с (request-times.json).
 # On a pull request that can change a screen: light desktop and dark phone. By hand (workflow_dispatch, once before a
-# tag): all four, joined into the artifact ui-review.
+# tag): all four, joined into the artifact ui-review, and the live application on sample data (sample-app).
 on:
   workflow_dispatch:
   pull_request:
@@ -186,6 +186,30 @@ jobs:
           retention-days: 14
       - if: failure()
         run: tail -n +1 /tmp/service*.log || true
+
+  # the live application on sample data: every page and every motion can be tried without a service and a base. Unpack
+  # it, `npx vite preview --outDir dist-mock --port 5174` in web/ (or any server of static files on this computer)
+  sample-app:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build:mock
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample-app
+          path: web/dist-mock
+          if-no-files-found: error
+          retention-days: 14
 
   artifact:
     needs: shots
