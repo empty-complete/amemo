@@ -90,7 +90,9 @@ export function DialogueComposer({
   const entries = state.entries ?? live;
   const qc = useQueryClient();
   const [caret, setCaret] = useState(0);
-  const token = mentionAt(state.text.slice(0, caret));
+  // The keyup after a pick can move the caret back after the inserted space.
+  const [pickedEnd, setPickedEnd] = useState(0);
+  const token = caret === pickedEnd ? null : mentionAt(state.text.slice(0, caret));
   const filterId = (type: string) =>
     entries.flatMap((e) => (e.kind === "mention" && e.type === type ? [e.id] : [])).at(-1);
   const crystalFilter = filterId("crystal"),
@@ -130,6 +132,7 @@ export function DialogueComposer({
       const prefix =
         state.text.slice(0, token.start) + token.prefix + item.label + (token.prefix === "[[" ? "]] " : " ");
       if (draft(key).text !== state.text) return;
+      setPickedEnd(prefix.length);
       updateDraft(key, {
         text: prefix + state.text.slice(caret),
         scoped: true,
@@ -270,6 +273,7 @@ export function DialogueComposer({
     lastKey.current = key;
     setCheck(null);
     setCaret(0);
+    setPickedEnd(0);
     resetPick();
     resetSend();
   }, [key, resetPick, resetSend]);
@@ -387,7 +391,10 @@ export function DialogueComposer({
         resumeKey={key}
         sending={send.isPending || legacySending}
         onPick={first ? () => !pick.isPending && pick.mutate(first) : undefined}
-        onChange={(value) => writeDraft(owner, key, value)}
+        onChange={(value) => {
+          setPickedEnd(0);
+          writeDraft(owner, key, value);
+        }}
         onCaret={setCaret}
         onSend={() => {
           if (team) openTeam();
