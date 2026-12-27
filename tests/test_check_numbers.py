@@ -122,3 +122,9 @@ def test_groups_with_fraction_and_two_groups():
 
 def test_minus_zero():
     assert D("0") in text_numbers("−0")
+
+
+def test_a_hash_read_as_a_huge_number_does_not_fail():
+    """«3e7654321» внутри хэша — запись с экспонентой за пределами контекста Decimal: знак меняется без Overflow."""
+    assert {D("3e7654321"), D("-3e7654321")} <= text_numbers("9b1-3e7654321d0f")
+    assert D("-1234567890123456789012345678901234567") in text_numbers("−1234567890123456789012345678901234567")

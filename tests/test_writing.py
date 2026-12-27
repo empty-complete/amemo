@@ -118,6 +118,15 @@ def test_a_clean_claim_a_table_and_a_computed_number_pass():
     assert judged(claim(body={"en": f"The planks:\n\n- {WALL}\n\n```\n{WALL}\n```\n\n$$\n{WALL}\n$$"})) == {}
 
 
+def test_a_hash_in_a_quote_does_not_stop_the_check():
+    """«3e7654321» в хэше коммита читается числом, у которого abs() даёт Overflow: ответ — отчёт, а не сбой."""
+    commit = quoted("Built from commit 9b1c3e7654321d0f")
+    assert judged(claim(body={"en": SIZES}, sources=[commit])) == {"numbers_unquoted": "violation"}
+    far = quoted("Release notes of the Friday build 9b1c3e7654321d0f")
+    assert judged(claim(body={"en": "Planks of larch lie across the steel beams."}, sources=[far])) == {
+        "quote_beside": "info"}
+
+
 def test_a_thing_without_a_word_about_it_is_noticed():
     assert judged({"kind": "project", "label": {"en": "Mill Lane footbridge"}}) == {"about_missing": "info"}
 

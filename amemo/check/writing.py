@@ -130,8 +130,8 @@ def measured(text: str) -> dict[tuple[Decimal, ...], str]:
 
 
 def _numbers(text: str) -> set[Decimal]:
-    """Числа текста во всех прочтениях, без знака."""
-    return {abs(n) for n in numbers.text_numbers(_POWER.sub("", text))}
+    """Числа текста во всех прочтениях, без знака. copy_abs: в хэше бывает «3e7654321», и abs() на нём падает."""
+    return {n.copy_abs() for n in numbers.text_numbers(_POWER.sub("", text))}
 
 
 # --- части тела ---
@@ -248,7 +248,7 @@ def beside(quote: str, payload: dict) -> bool:
     words = {stem for text in texts for stem in _stems(text) if _script(stem) == script}
     if script == "other" or len(words) < QUOTE_WORDS or said & words:
         return False
-    known = {abs(n) for _, n, _ in numbers.atom_numbers(payload)}
+    known = {n.copy_abs() for _, n, _ in numbers.atom_numbers(payload)}
     for text in texts:
         known |= _numbers(text)
     return not known & _numbers(quote)
