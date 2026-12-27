@@ -41,8 +41,8 @@ function Frame() {
 
 function Page() {
   const path = useLocation({ select: (location) => location.pathname });
-  const search: ComponentProps<typeof NewRecord> = useSearch({ strict: false }) as never;
-  return path === "/new" ? <NewRecord {...search} /> : null;
+  const search = useSearch({ strict: false });
+  return path === "/new" ? <NewRecord {...(search as unknown as ComponentProps<typeof NewRecord>)} /> : null;
 }
 
 /** The window with the folder of «Работа» in its tree, while the other crystal is the remembered one. */

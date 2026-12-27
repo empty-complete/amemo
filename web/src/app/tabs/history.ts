@@ -8,7 +8,7 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import { inApp } from "../shell/WindowControls";
-import { HOME, pageOf, type PlaceState, type Tabs, tabs } from "./store";
+import { HOME, type PlaceState, pageOf, type Tabs, tabs } from "./store";
 
 /** The library keeps its reading of an address to itself; its history in memory lends it. */
 const parse = (href: string, state: PlaceState): HistoryLocation => ({
