@@ -10,7 +10,7 @@ import psycopg
 import pytest
 
 import amemo
-from amemo import api, crystals, db, derived, folders, records, rights, visibility
+from amemo import api, crystals, db, derived, folders, oauth, records, rights, visibility
 from amemo.catalyst import scope
 from amemo.ids import uuid7
 from conftest import app_connect
@@ -41,6 +41,13 @@ def server_crystal(conn, name, role="member") -> uuid.UUID:
 
 def choose(conn, who, mode, *, sort=None, crystal=None) -> dict:
     return rights.choose(conn, OWNER, who, seen=rights.version(conn, OWNER), sort=sort, crystal=crystal, mode=mode)
+
+
+def give(conn, chosen, *, own="service", cloud="read") -> str:
+    """An access key with these rights, as rights.choose names it."""
+    grant, _ = oauth.create_key(conn, name="Cursor", own=own, cloud=cloud,
+                                crystals={str(c): mode for c, mode in chosen.items()})
+    return rights.grant_of(grant["id"])[0]
 
 
 def right(conn, who, crystal) -> str:
@@ -117,16 +124,49 @@ def test_a_group_does_not_open_what_was_closed_by_name(kb):
     assert right(kb, "codex", a) == "read"
 
 
-def test_a_site_or_a_key_is_narrowed_only_by_the_name_of_the_crystal(kb):
-    """What the person has granted already is not changed by a default that came later."""
-    lab, home = server_crystal(kb, "lab"), crystals.main_id(kb)
-    grant = [lab, home]
-    choose(kb, "*", "deny", sort="own")
+def test_a_site_or_a_key_has_rights_of_its_own_and_a_new_crystal_is_closed_to_it(kb):
+    home, diary, lab = crystals.main_id(kb), own_crystal(kb, "diary"), server_crystal(kb, "lab")
+    key = give(kb, {home: "service", diary: "deny", lab: "read"})
+    choose(kb, "*", "deny", crystal=home)                          # a choice for programs says nothing about it
     choose(kb, "*", "deny", sort="cloud")
-    assert rights.modes(kb, OWNER, grant=grant) == {lab: "service", home: "service"}
-    choose(kb, "*", "read", crystal=home)
+    trust(kb, lab)
+    fresh = own_crystal(kb, "fresh")
+
+    def have():
+        return [right(kb, key, crystal) for crystal in (home, diary, fresh, lab)]
+
+    assert have() == ["service", "deny", "deny", "read"]
+    # a choice for a group moves what stands with it; what stands apart stays closed, whatever the group says next
+    choose(kb, key, "read", sort="own")
+    assert have() == ["read", "deny", "deny", "read"]
+    choose(kb, key, "deny", sort="own")
+    choose(kb, key, "service", sort="own")
+    assert have() == ["service", "deny", "deny", "read"]
+    choose(kb, key, None, crystal=fresh)                           # the person gives it: with all own ones again
+    shown = choose(kb, key, "service", crystal=lab)
+    assert {c["name"] for c in shown["crystals"] if c["named"]} >= {"diary", "lab"}
+    assert have() == ["service", "deny", "service", "service"]
     kb.execute("UPDATE remote SET role = 'reader' WHERE crystal = %s", (lab,))
-    assert rights.modes(kb, OWNER, grant=grant) == {lab: "read", home: "read"}
+    assert rights.of(kb, OWNER, (key,)).writable == {home, fresh} and right(kb, key, lab) == "read"
+
+    def word():
+        return kb.execute("SELECT scope FROM oauth_grant").fetchone()[0]
+
+    assert word() == "amemo.read amemo.write"
+    for sort in ("own", "cloud"):
+        choose(kb, key, "deny", sort=sort)
+    choose(kb, key, "deny", crystal=lab)
+    assert have() == ["deny"] * 4 and word() == "amemo.read"        # seeing nothing is a choice too
+    oauth.revoke_grant(kb, key.removeprefix(rights.GRANT), "person")
+    with pytest.raises(api.Missing):
+        rights.listing(kb, OWNER, key)
+
+
+def test_an_own_crystal_that_becomes_a_cloud_one_falls_to_the_choice_for_cloud_ones(kb):
+    home = own_crystal(kb, "home")
+    key, by_name = give(kb, {home: "service"}), give(kb, {home: "service"}, own="read")
+    kb.execute("UPDATE crystal SET mirror = %s::jsonb WHERE id = %s", ('{"url": "https://team.example"}', home))
+    assert right(kb, key, home) == "read" and right(kb, by_name, home) == "service"
 
 
 def test_a_program_is_known_by_its_name_and_never_becomes_catalyst(kb):
@@ -216,6 +256,58 @@ def test_the_update_keeps_what_was_chosen_and_tells_the_rest_once(pg, migrations
     choose(pg, "*", "read", sort="cloud")
     rights.answer_notice(pg, OWNER, undo=True)                        # a page left open says nothing any more
     assert right(pg, "codex", made["cloud-plain"]) == "read"
+
+
+def test_the_update_keeps_every_access_as_it_was_the_minute_before(pg, migrations_before):
+    """0099. Until now: the list of the access, one word for all of it, and a choice for all programs that names the
+    crystal. After: the same right in every crystal, letter by letter, and groups that would not change it."""
+    names = ("home", "shut", "half", "lab", "far")
+    with migrations_before("0099_grant_rights.sql"):
+        db.prepare(pg)
+        made = {name: (cloud_crystal if name in ("lab", "far") else own_crystal)(pg, name) for name in names}
+        for name, mode in (("shut", "deny"), ("half", "read")):
+            pg.execute("INSERT INTO crystal_right(owner, who, crystal, mode) VALUES (%s, '*', %s, %s)",
+                       (OWNER, made[name], mode))
+
+        def old(scope, *given) -> str:
+            grant = uuid7()
+            pg.execute("INSERT INTO oauth_grant (id, kind, client_name, agent, scope, crystals, key_tail) "
+                       "VALUES (%s, 'key', 'Cursor', 'model:cloud-key', %s, %s, 'abcd')",
+                       (grant, scope, [made[name] for name in given]))
+            return rights.grant_of(grant)[0]
+
+        writes, reads = old("amemo.read amemo.write", *names[:-1]), old("amemo.read", "home", "lab")
+        cloud = old("amemo.read amemo.write", "lab")
+        pg.execute("INSERT INTO oauth_client (id, kind, name, redirect_uris) VALUES ('client-1', 'dcr', 'Claude', "
+                   "ARRAY['https://claude.ai/cb'])")
+
+        def allowed(handle, *given) -> str:
+            """Allowed in amemo, and the code is typed after the update."""
+            pg.execute("INSERT INTO oauth_request (id, handle_hash, confirm, client, redirect_uri, code_challenge, "
+                       "scope, resource, expires_at, approved_at, approved_scope, approved_crystals) VALUES (%s, %s, "
+                       "'ABC-DEF', 'client-1', 'https://claude.ai/cb', %s, 'amemo.read', 'r', "
+                       "now() + interval '5 minutes', now(), 'amemo.read amemo.write', %s)",
+                       (uuid7(), oauth.digest(oauth.HANDLE_PREFIX + handle), "x" * 43, [made[name] for name in given]))
+            return oauth.HANDLE_PREFIX + handle
+
+        waits = allowed("wide", "home", "shut", "half"), allowed("narrow", "half")
+    db.migrate(pg)
+
+    def have(who):
+        return [right(pg, who, made[name]) for name in names]
+
+    assert have(writes) == ["service", "deny", "read", "service", "deny"]
+    assert have(reads) == ["read", "deny", "deny", "read", "deny"]
+    assert have(cloud) == ["deny", "deny", "deny", "service", "deny"]
+    signed = [oauth.confirm(pg, handle, "ABC-DEF")["grant"] for handle in waits]
+    wide, narrow = (rights.grant_of(grant)[0] for grant in signed)
+    assert have(wide) == ["service", "deny", "read", "deny", "deny"]          # «shut» and «half» stay as they were
+    assert have(narrow) == ["deny", "deny", "read", "deny", "deny"]
+    assert [pg.execute("SELECT scope FROM oauth_grant WHERE id = %s", (grant,)).fetchone()[0] for grant in signed] == [
+        f"{oauth.READ} {oauth.WRITE}", oauth.READ]
+    shown = [rights.listing(pg, OWNER, who) for who in (writes, reads, cloud, wide, narrow)]
+    assert [(page["own"]["mode"], page["cloud"]["mode"]) for page in shown] == [
+        ("service", "service"), ("read", "read"), ("deny", "service"), ("service", "deny"), ("read", "deny")]
 
 
 def test_nothing_is_told_where_no_right_has_changed(pg, migrations_before):
@@ -338,6 +430,7 @@ def test_a_refusal_says_what_is_closed_and_where_it_is_opened_and_nothing_hidden
             assert str(missing.value) == "no such record"
     rights.require_records(kb, [open_, hidden])                       # the person
     assert "Settings → Catalyst → Crystals" in rights.sentence(lab, ("catalyst",))
+    assert "Settings → Apps → this app → Crystals" in rights.sentence(lab, rights.grant_of(uuid7()))
     assert "Settings" not in rights.sentence(lab, ("codex",), server="read")       # not the person's to open
 
 

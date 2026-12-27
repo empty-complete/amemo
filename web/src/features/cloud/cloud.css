@@ -93,24 +93,12 @@
   padding: var(--s-xs) 0;
   border-bottom: 1px solid var(--separator);
 }
-.cloud-item__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .cloud-item__code {
   font-family: ui-monospace, monospace;
   font-size: var(--t-section);
   letter-spacing: 0.08em;
 }
-.cloud-item__acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-  margin-left: auto;
-}
-/* «Чат просит доступ»: the first block of «Подключения»; out of the flow while nothing waits, so it adds no gap */
+/* «Claude просит доступ»: the first block of «Подключения»; out of the flow while nothing waits, so it adds no gap */
 .cloud-asks {
   display: flex;
   flex-direction: column;
@@ -140,59 +128,27 @@
 .cloud-item--ask {
   align-items: flex-start;
 }
+/* an address is read whole: a long one wraps */
 .cloud-item__title {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
+  overflow-wrap: anywhere;
 }
 .cloud-item__warn {
   color: var(--danger);
   font-size: var(--t-label);
   font-weight: 500;
 }
-.cloud-item__code-label {
-  flex-basis: 100%;
-  font-size: var(--t-meta);
-}
-.cloud-item__crystals {
-  display: flex;
-  flex-basis: 100%;
-  flex-direction: column;
-  gap: var(--s-xs);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.cloud-item__crystal {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-xs);
-}
-.cloud-item__crystal > .uicheck__text > span {
-  display: flex;
-  flex-direction: column;
-}
-.cloud-item__team {
-  font-size: var(--t-meta);
-}
 .cloud-item__secret {
   flex-basis: 100%;
   margin: 0;
 }
-/* a granted chat: the switch and the crystals stand under its name, each at the full width */
+/* an error stands under its row */
 .cloud-item__wide {
   flex-basis: 100%;
   min-width: 0;
   margin: 0;
-}
-.cloud-item__given {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s-md);
-}
-.cloud-item__given > .uifold {
-  min-width: 0;
 }
 /* одна кнопка «Открыть доступ облачным чатам», шаги входа и разрешения, свёрнутый «Свой адрес» */
 /* «Подключить чат»: the button, then its hint at the column's full width (no narrow column beside it on a phone) */
@@ -255,19 +211,4 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
-}
-/* phone: «Отказать» (the cross) closes the row of the main button; the quiet «Только читать» goes under them */
-@media (max-width: 40rem) {
-  .cloud-item__acts:has(> .cloud-item__read) {
-    display: grid;
-    grid-template-columns: auto auto;
-    justify-content: space-between;
-    width: 100%;
-    margin-left: 0;
-  }
-  .cloud-item__acts > .cloud-item__read {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
 }

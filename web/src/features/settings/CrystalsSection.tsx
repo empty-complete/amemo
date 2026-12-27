@@ -14,6 +14,8 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
 import { migrationView, useMigrationOpen } from "../crystals/migrationView";
+import { AgentsButton } from "../rights/AgentsButton";
+import { useSetsRights } from "../rights/rights";
 import { ConnectDialog, MyAsks } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
@@ -55,6 +57,7 @@ function CrystalList() {
   const off = new Set(session.data?.off ?? []);
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const editable = person && !off.has("crystals_edit");
+  const setsRights = useSetsRights();
   // «Добавить в кристалл» on the page of own kinds opens the wizard of the main crystal on «Мои виды»
   const asked = useSettingsWindow() === ONTOLOGY_LIBRARY;
   const [ontologyId, setOntologyId] = useState<string | null>(null);
@@ -208,6 +211,7 @@ function CrystalList() {
                 <span className="cryrow__acts">
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
                   <KindsButton crystal={c} person={editable} />
+                  {setsRights && person && <AgentsButton of={c} />}
                   {editable && (
                     <>
                       <IconButton

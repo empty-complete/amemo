@@ -1,7 +1,7 @@
 // A connected team crystal in Settings → Кристаллы: a row like the local ones with the team mark, the role, the state
-// of the exchange as one icon, the count of records not sent, and a menu — «О кристалле», exchange now, synchronisation
-// on or off, connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when
-// opened.
+// of the exchange as one icon, the count of records not sent, and a menu — «О кристалле», «Агенты», exchange now,
+// synchronisation on or off, connect again, disconnect. Under the row: what to do in an abnormal state, and the
+// «Команда» section when opened.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -13,6 +13,8 @@ import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { desktop, openLink } from "../../ui/desktop";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { Agents } from "../rights/AgentsButton";
+import { useSetsRights } from "../rights/rights";
 import { KindsButton } from "../team-work/KindsButton";
 import { ConnectDialog, LeaveDialog, MovedLook, TeamSection } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
@@ -57,6 +59,8 @@ export function RemoteRow({
   // «Тот же id» on the page of a person leads straight to «Команда» of this crystal
   const asked = useSettingsWindow() === teamOf(crystal.id);
   const [open, setOpen] = useState(asked);
+  const setsRights = useSetsRights();
+  const [agents, setAgents] = useState(false);
   const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
   // the connect window: opened from the row or the menu, or by a refusal of the key («Попросите новую ссылку»)
   const [reconnecting, setReconnecting] = useState<"asked" | "refused" | null>(null);
@@ -227,6 +231,7 @@ export function RemoteRow({
                       void navigate({ to: "/crystal/$id", params: { id: crystal.id } });
                       settingsWindow.close();
                     }
+                    if (key === "agents") setAgents(true);
                     if (key === "now") void run({ action: "now" }, t("team.synced"));
                     if (key === "sync") {
                       if (remote.sync) setLeaving("disable");
@@ -240,6 +245,11 @@ export function RemoteRow({
                   <Dropdown.Item id="about" textValue={t("crystals.about_page")}>
                     <Label>{t("crystals.about_page")}</Label>
                   </Dropdown.Item>
+                  {setsRights && (
+                    <Dropdown.Item id="agents" textValue={t("rights.agents")}>
+                      <Label>{t("rights.agents")}</Label>
+                    </Dropdown.Item>
+                  )}
                   {remote.sync ? (
                     <Dropdown.Item id="now" textValue={t("team.now")}>
                       <Label>{t("team.now")}</Label>
@@ -353,6 +363,7 @@ export function RemoteRow({
           {failure}
         </p>
       )}
+      <Agents of={crystal} open={agents} onClose={() => setAgents(false)} />
       <Suspense fallback={null}>
         {open && (
           <TeamSection

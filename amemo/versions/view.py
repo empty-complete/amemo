@@ -306,8 +306,10 @@ def exposure(conn, own_crystal: uuid.UUID, cloud_crystal: uuid.UUID, *, agent: s
     """Readers of my crystal that cannot read the cloud one: taking cloud text into my record lets them read it.
     The confirmation names them (the check, rights: «Copied cloud text becomes visible …»)."""
     chats = [{"id": str(i), "name": n} for i, n in conn.execute(
-        "SELECT id, client_name FROM oauth_grant WHERE revoked_at IS NULL AND %s = ANY(crystals) "
-        "AND NOT %s = ANY(crystals) ORDER BY client_name, id", (own_crystal, cloud_crystal))]
+        "SELECT g.id, g.client_name FROM oauth_grant g WHERE g.revoked_at IS NULL "
+        "AND amemo_right('', 'grant:' || g.id::text, %s) <> 'deny' "
+        "AND amemo_right('', 'grant:' || g.id::text, %s) = 'deny' ORDER BY g.client_name, g.id",
+        (own_crystal, cloud_crystal))]
     catalyst = False
     try:
         from ..catalyst import scope

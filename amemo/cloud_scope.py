@@ -1,7 +1,7 @@
 """Какие кристаллы видит облачный чат (план 2026-12-15-amemo-cloud-access, разд. 8; ревью P1-1).
 
-Выданный доступ называет свои кристаллы (oauth_grant.crystals). Слой библиотеки фильтра по кристаллам не знает,
-поэтому облачный вызов инструмента MCP проходит здесь с двух сторон:
+Выданный доступ называет свои кристаллы (права в каждом — amemo/rights.py). Слой библиотеки фильтра по кристаллам не
+знает, поэтому облачный вызов инструмента MCP проходит здесь с двух сторон:
 
 - check_inputs — до инструмента: кристалл в аргументах (crystal) только из выданных; ссылка на запись (atm:/ent:,
   UUID или ключ) — только на запись выданного кристалла и не скрытую (visibility: private); у amemo_submit назначение новой
@@ -25,8 +25,7 @@ from dataclasses import dataclass
 
 import psycopg
 
-from . import crystals as crystals_, textform, visibility
-
+from . import textform, visibility
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _UUID = re.compile(UUID, re.IGNORECASE)
 _REF_UUID = re.compile(rf"\b(?:atm|ent):({UUID})", re.IGNORECASE)
@@ -299,10 +298,12 @@ def keep_hidden(conn: psycopg.Connection, proposals):
 
 
 def require_every_crystal(conn: psycopg.Connection, scope: Scope) -> None:
-    """Роли графа считаются по всем кристаллам: облачному чату — только если ему выданы все действующие."""
+    """Роли графа считаются по всем кристаллам: облачному чату — только если он видит все, кроме тех, куда сервер не
+    пускает никого."""
     from .service import problems
 
-    active = {uuid.UUID(str(c["id"])) for c in crystals_.listing(conn)}
+    active = {row[0] for row in conn.execute(
+        "SELECT id FROM crystal WHERE retired_at IS NULL AND amemo_right_server(id) <> 'deny'")}
     if not active <= scope.crystals:
         raise problems.Problem(403, "off_for_cloud", "graph roles are computed over every crystal: they are "
                                "available only to an app that may read every crystal")

@@ -289,6 +289,15 @@ def rows(env: Mapping[str, str], state_dir: Path | None = None) -> list[Row]:
     return [row(program, env, log) for program in PROGRAMS]
 
 
+def in_use(env: Mapping[str, str], state_dir: Path | None = None) -> set[str]:
+    """Программы этого компьютера, которые работают с amemo: настроены здесь или обращались отсюда или из WSL."""
+    log = seen.read(state_dir) if state_dir is not None else {}
+    called = {seen.parts(k)[2] for k in log}
+    return {p.id for p in PROGRAMS if p.kind == "agent" and (
+        any(_last_seen(p, log, place)[0] for place in called | {None})
+        or row(p, env, log).state in ("connected", "never_called", "old_version"))}
+
+
 # облачный чат → имена, на которые он возвращает вход OAuth (адрес возврата выдачи); только для состояния строки
 CLOUD_HOSTS = {"chatgpt": ("chatgpt.com", "openai.com"), "claude-web": ("claude.ai", "claude.com")}
 

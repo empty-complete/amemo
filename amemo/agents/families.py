@@ -119,8 +119,9 @@ def _local(row: Row, env: Mapping[str, str], busy: set[str], failed: Mapping[str
             out.state, out.action, out.reason, out.detail = "failed", "retry", why or "refused", detail
         return out
     out.state = "connected" if row.last_seen else "waiting"
-    out.menu = [item for item in ("check", "disconnect") if item in row.actions and
-                not (item == "disconnect" and row.way == "manual")]
+    # «Кристаллы» — у каждой подключённой: право у программы одно, на каком бы месте она ни стояла (amemo/rights.py)
+    out.menu = [item for item in ("check", "crystals", "disconnect") if item == "crystals" or
+                item in row.actions and not (item == "disconnect" and row.way == "manual")]
     if {"fix", "update_plugin"} & set(row.actions):
         out.action, out.detail = "repair", row.detail
         out.reason = "old_plugin" if row.state == "old_version" else \
@@ -156,7 +157,7 @@ def _distros(env: Mapping[str, str], state_dir: Path | None, log: dict[str, dict
                 continue
             found = True
             out = Place(wsl.place(program, name), program, "wsl", BY_ID[program].name, "connected", where=name,
-                        does="command", last_seen=last, menu=["look", "disconnect"])
+                        does="command", last_seen=last, menu=["look", "crystals", "disconnect"])
             if last is None:
                 # заглянуть снова: программу убрали или рядом поставили другую, а память о «Проверить» сама не проходит
                 out.state, out.action, out.menu = "step", "show", ["look"]
