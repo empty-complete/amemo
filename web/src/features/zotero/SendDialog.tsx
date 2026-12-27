@@ -20,7 +20,14 @@ import "./i18n/load";
 import "./zotero.css";
 
 type Mode = "stored" | "linked" | "none";
-type Sent = components["schemas"]["ZoteroSent"];
+/** how: the press that the count of files answers. */
+type Sent = components["schemas"]["ZoteroSent"] & { how?: Mode };
+
+const WENT: Record<Mode, string> = {
+  stored: "zotero.send.sent",
+  linked: "zotero.send.linked",
+  none: "zotero.send.without",
+};
 
 /** The remembered «Файлы»: the own library starts at «С файлами», a group at «Без файлов». */
 function first(library: string): Mode {
@@ -60,7 +67,7 @@ export function SendDialog({
     mutationFn: async (files: Mode) =>
       // only the files of the cards this window was opened for (cards-zotero-4); no records — all of the library
       data(await api.POST("/zotero/send/files", { body: { records, library, files } })),
-    onSuccess: (got) => setSent((was) => (was ? { ...was, ...got } : got)),
+    onSuccess: (got, how) => setSent((was) => ({ ...was, ...got, how })),
   });
   const choose = (value: Mode) => {
     setMode(value);
@@ -135,6 +142,7 @@ export function SendDialog({
           {sent && (
             <div className="zsend__result" role="status">
               {sent.created !== undefined && <p>{t("zotero.send.created", { count: sent.created })}</p>}
+              {sent.how && (sent.files ?? 0) > 0 && <p>{t(WENT[sent.how], { count: sent.files })}</p>}
               {sent.not_sent > 0 && <p>{t("zotero.send.not_sent", { count: sent.not_sent })}</p>}
               {sent.not_linked > 0 && <p>{t("zotero.send.not_linked", { count: sent.not_linked })}</p>}
               {sent.not_sent > 0 && (

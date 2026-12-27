@@ -218,10 +218,10 @@ def preview(conn: psycopg.Connection, store, *, records: list | None = None, lib
 
 
 def _windows_path(conn, digest: str) -> str | None:
-    """Путь Windows живого места файла, который виден Zotero (для «Ссылками»)."""
+    """Путь Windows живого места файла, который виден Zotero (для «Ссылками»): место хранит прямые косые."""
     for place in places.live(conn, digest):
-        if place.host == "windows":
-            return place.value
+        if place.host == "win":
+            return place.value.replace("/", "\\")
     return None
 
 
@@ -460,15 +460,15 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
           base: str | None = None, records: list | None = None) -> dict:
     """Файлы, которые не ушли (zotero_sent: asked или failed). stored — «Передать файлы»: окно разрешения; ключ на один
     раз — amemo не пишет ничего, счёт прежний (remember false); linked — «Ссылками»; none — «Без файлов»: строка
-    уходит. records — только файлы этих карточек (окно одной карточки), без него — все. Ответ: {not_sent, not_linked,
-    remember}."""
+    уходит. records — только файлы этих карточек (окно одной карточки), без него — все. Ответ: {files — сколько ушло,
+    привязано или снято, not_sent, not_linked, remember}."""
     if mode not in MODES:
         raise ReadError("bad_request", f"mode: one of {', '.join(MODES)}", 400)
     chosen = _chosen(conn, records)
     if mode == "none":
-        conn.execute("UPDATE zotero_sent SET file = 'none' WHERE " + _waiting_sql(chosen),
-                     (library, *([chosen] if chosen is not None else [])))
-        return {"not_sent": 0, "not_linked": 0, "remember": False}
+        gone = conn.execute("UPDATE zotero_sent SET file = 'none' WHERE " + _waiting_sql(chosen),
+                            (library, *([chosen] if chosen is not None else []))).rowcount
+        return {"files": gone, "not_sent": 0, "not_linked": 0, "remember": False}
     if library != "user" and mode == "linked":
         raise ReadError("bad_request", "a group keeps no links to files", 400)
     base = base or zfiles._base()
@@ -479,7 +479,7 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
 
 def _files(conn, store, mode: str, library: str, base: str, state, chosen: list | None = None) -> dict:
     writer = _Writer(library, base, state.server_id, None, conn)
-    result = {"not_sent": 0, "not_linked": 0, "remember": False}
+    result = {"files": 0, "not_sent": 0, "not_linked": 0, "remember": False}
     try:
         writer.ask()
         rows = conn.execute("SELECT atom_id, item_key, attachment_key, file FROM zotero_sent WHERE "
@@ -493,7 +493,8 @@ def _files(conn, store, mode: str, library: str, base: str, state, chosen: list 
         jobs = []
         for atom, item_key, attachment, state in rows:
             own = _own_file(conn, atom)
-            if own is None:
+            if own is None:                         # the card lost its file: the row waits until «Без файлов»
+                result["not_linked" if mode == "linked" else "not_sent"] += 1
                 continue
             # Zotero is asked whether the attachment is there (repairs-docs-3): a failed upload and an interrupted
             # sending both leave one, whatever the row says
@@ -525,6 +526,7 @@ def _files(conn, store, mode: str, library: str, base: str, state, chosen: list 
                 if job.get("attached"):
                     conn.execute("UPDATE zotero_sent SET file = 'linked' WHERE atom_id = %s AND library = %s",
                                  (job["atom"], library))
+                    result["files"] += 1
                 elif job.get("no_link"):
                     conn.execute("UPDATE zotero_sent SET file = 'none' WHERE atom_id = %s AND library = %s",
                                  (job["atom"], library))
@@ -532,8 +534,11 @@ def _files(conn, store, mode: str, library: str, base: str, state, chosen: list 
                 else:
                     result["not_linked"] += 1       # Zotero refused the link: the file is offered again
         else:
-            _upload_files(conn, store, writer, [j for j in jobs if j.get("attached")], library, result)
-            result["not_sent"] += sum(1 for j in jobs if not j.get("attached"))
+            ready = [j for j in jobs if j.get("attached")]
+            missed = result["not_sent"]
+            _upload_files(conn, store, writer, ready, library, result)
+            result["files"] = len(ready) - (result["not_sent"] - missed)
+            result["not_sent"] += len(jobs) - len(ready)
     except WriteError as e:
         raise _stop(e) from None
     return result

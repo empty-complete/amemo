@@ -9230,6 +9230,7 @@ components:
       properties:
         created: { type: integer }
         there: { type: integer }
+        files: { type: integer, description: "Сколько файлов ушло по «Передать файлы», «Ссылками» или «Без файлов»" }
         not_sent: { type: integer }
         not_linked: { type: integer }
         remember: { type: boolean, description: "Zotero запомнил разрешение: видна «Передать файлы»" }

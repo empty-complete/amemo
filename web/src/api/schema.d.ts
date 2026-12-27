@@ -8834,6 +8834,8 @@ export interface components {
         ZoteroSent: {
             created?: number;
             there?: number;
+            /** @description Сколько файлов ушло по «Передать файлы», «Ссылками» или «Без файлов» */
+            files?: number;
             not_sent: number;
             not_linked: number;
             /** @description Zotero запомнил разрешение: видна «Передать файлы» */
