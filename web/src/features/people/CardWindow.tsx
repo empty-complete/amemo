@@ -5,11 +5,10 @@
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useId, useState } from "react";
-import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { InfoTip } from "../../ui/InfoTip";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { IDENTITY } from "../settings/identity/api";
 import { useProfileName } from "../settings/profile";
 import { Row, Switch } from "../settings/Row";
@@ -202,86 +201,84 @@ export function CardWindow({
 
   return (
     <Window
-      onOpenChange={(o) => !o && !busy && away(onClose)}
-      isDismissable
-      className="modal people__cardwin"
+      title={t("people.card.title")}
+      busy={busy}
+      onOpenChange={(o) => !o && away(onClose)}
+      className="modal modal--page"
     >
-      <Dialog className="modal__in">
-        <Heading slot="title">{t("people.card.title")}</Heading>
-        <div className="people__cardgrid">
-          <div className="people__cardface">
-            <PassCard {...(same ? ownFace(own, name) : { ...words, id: own.id, draft: true })} />
-          </div>
-          <div className="people__cardform">
-            {field("name", renamed && own.crystals.length > 0 ? t("settings.name_everywhere") : "")}
-            {field("about")}
-            {address("site")}
-            {address("link")}
-            {own.crystals.length > 0 ? (
-              <fieldset className="people__whom">
-                <legend>
-                  {t("people.card.where")}
-                  <InfoTip>{t("people.card.line")}</InfoTip>
-                </legend>
-                {own.crystals.map((c) => (
-                  <Row key={c.remote} label={c.crystal} hint={c.older ? t("people.card.older") : undefined}>
-                    <Switch
-                      label={c.crystal}
-                      checked={where.includes(c.remote)}
-                      disabled={!!c.older}
-                      onChange={(on) => {
-                        setTouched(true);
-                        setWhere((w) => (on ? [...w, c.remote] : w.filter((x) => x !== c.remote)));
-                      }}
-                    />
-                  </Row>
-                ))}
-              </fieldset>
-            ) : (
-              <p className="people__line people__muted">
-                {t("people.card.no_crystal")}
-                <Button size="sm" variant="ghost" onPress={() => away(onConnect)}>
-                  {t("people.card.connect")}
-                </Button>
-              </p>
-            )}
-            {password !== null && (
-              <label className="people__label">
-                <span>{t("people.card.password")}</span>
-                <input
-                  ref={focus}
-                  className="fld"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => {
-                    setError("");
-                    setPassword(e.target.value);
-                  }}
-                />
-              </label>
-            )}
-            {error && (
-              <p className="fielderr" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="people__acts">
-              <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => away(onClose)}>
-                {t("people.card.cancel")}
-              </Button>
-              <Button
-                size="sm"
-                isPending={busy}
-                isDisabled={!name || idle || password === ""}
-                onPress={() => void go()}
-              >
-                {t(`people.card.${press}`)}
-              </Button>
-            </div>
-          </div>
+      <div className="people__cardgrid">
+        <div className="people__cardface">
+          <PassCard {...(same ? ownFace(own, name) : { ...words, id: own.id, draft: true })} />
         </div>
-      </Dialog>
+        <div className="people__cardform">
+          {field("name", renamed && own.crystals.length > 0 ? t("settings.name_everywhere") : "")}
+          {field("about")}
+          {address("site")}
+          {address("link")}
+          {own.crystals.length > 0 ? (
+            <fieldset className="people__whom">
+              <legend>
+                {t("people.card.where")}
+                <InfoTip>{t("people.card.line")}</InfoTip>
+              </legend>
+              {own.crystals.map((c) => (
+                <Row key={c.remote} label={c.crystal} hint={c.older ? t("people.card.older") : undefined}>
+                  <Switch
+                    label={c.crystal}
+                    checked={where.includes(c.remote)}
+                    disabled={!!c.older}
+                    onChange={(on) => {
+                      setTouched(true);
+                      setWhere((w) => (on ? [...w, c.remote] : w.filter((x) => x !== c.remote)));
+                    }}
+                  />
+                </Row>
+              ))}
+            </fieldset>
+          ) : (
+            <p className="people__line people__muted">
+              {t("people.card.no_crystal")}
+              <Button size="sm" variant="ghost" onPress={() => away(onConnect)}>
+                {t("people.card.connect")}
+              </Button>
+            </p>
+          )}
+          {password !== null && (
+            <label className="people__label">
+              <span>{t("people.card.password")}</span>
+              <input
+                ref={focus}
+                className="fld"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => {
+                  setError("");
+                  setPassword(e.target.value);
+                }}
+              />
+            </label>
+          )}
+          {error && (
+            <p className="fielderr" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+      <WindowFoot>
+        <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => away(onClose)}>
+          {t("people.card.cancel")}
+        </Button>
+        <Button
+          size="sm"
+          isPending={busy}
+          isDisabled={!name || idle || password === ""}
+          onPress={() => void go()}
+        >
+          {t(`people.card.${press}`)}
+        </Button>
+      </WindowFoot>
     </Window>
   );
 }
@@ -299,6 +296,7 @@ export function RemoveCard({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const ids = useId();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -323,42 +321,45 @@ export function RemoveCard({
     }
   };
   return (
-    <Window onOpenChange={(o) => !o && !busy && onClose()} isDismissable>
-      <Dialog className="modal__in">
-        <Heading slot="title">{t("people.card.remove_title")}</Heading>
-        <p>{t("people.card.remove_line")}</p>
-        {(held || offered) && (
-          <label className="people__label">
-            <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
-            <input
-              className="fld"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-        )}
-        {error && (
-          <p className="fielderr" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="people__acts">
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={onClose}>
-            {t("people.card.cancel")}
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            isPending={busy}
-            isDisabled={held && !password}
-            onPress={() => void remove()}
-          >
-            {t("people.card.remove")}
-          </Button>
-        </div>
-      </Dialog>
+    <Window
+      title={t("people.card.remove_title")}
+      role="alertdialog"
+      describedBy={`${ids}-text`}
+      busy={busy}
+      onOpenChange={(o) => !o && onClose()}
+    >
+      <p id={`${ids}-text`}>{t("people.card.remove_line")}</p>
+      {(held || offered) && (
+        <label className="people__label">
+          <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
+          <input
+            className="fld"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+      )}
+      {error && (
+        <p className="fielderr" role="alert">
+          {error}
+        </p>
+      )}
+      <WindowFoot>
+        <Button size="sm" variant="ghost" isDisabled={busy} onPress={onClose}>
+          {t("people.card.cancel")}
+        </Button>
+        <Button
+          size="sm"
+          variant="danger"
+          isPending={busy}
+          isDisabled={held && !password}
+          onPress={() => void remove()}
+        >
+          {t("people.card.remove")}
+        </Button>
+      </WindowFoot>
     </Window>
   );
 }

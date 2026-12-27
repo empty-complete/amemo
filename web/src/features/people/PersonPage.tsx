@@ -4,16 +4,15 @@
 // назвал id (net-6); карточки других его id — словами: чужой рисунок рядом сошёл бы за второго человека.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Dialog, Heading, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+import { useEffect, useRef, useState } from "react";
+import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
 import { dayText } from "../../ui/format";
-import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { shownId } from "../settings/identity/api";
 import { settingsWindow, teamOf } from "../settings/store";
 import {
@@ -282,43 +281,22 @@ function OnlyYou() {
   return <p className="people__muted">{t("people.card.only_you")}</p>;
 }
 
-/** The title and the cross: they stand while the answer is on its way and when it did not come, too. */
-function Bar({ title }: { title: string }) {
-  const { t } = useTranslation();
-  return (
-    <div className="setwin__bar">
-      <Heading slot="title" className="setwin__title">
-        {title}
-      </Heading>
-      <IconButton icon="cross" label={t("window.close")} onPress={() => personPage.close()} />
-    </div>
-  );
-}
-
-function Body({ who }: { who: string }) {
+function Body({ p }: { p: Page }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const page = useQuery(people.one(who));
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
   const act = useMutation({ mutationFn: (run: () => Promise<void>) => run(), onSuccess: refresh });
-  const p = page.data;
-  if (!p)
-    return (
-      <>
-        <Bar title={t("people.title")} />
-        {page.isError ? (
-          <RegionState state="error" message={t("people.failed")} retry={() => void page.refetch()} />
-        ) : (
-          <RegionState state="loading" />
-        )}
-      </>
-    );
+  // a page to read: the focus starts on the window, not in the field «Имя у меня»
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = top.current?.closest<HTMLElement>('[role="dialog"]');
+    if (box && !box.contains(document.activeElement)) box.focus();
+  }, []);
   const where = crystalsOf(p.met);
   const card = p.card && !p.card.gone ? p.card : null;
   return (
     <>
-      <Bar title={p.me ? t("people.you") : nameOf(p)} />
-      <div className="people__page">
+      <div ref={top} className="people__page">
         {card && (
           <div className="people__own">
             <PassCard
@@ -426,33 +404,33 @@ function Body({ who }: { who: string }) {
             </Button>
           </p>
         )}
-        {!p.me && (
-          <div className="people__acts">
-            {p.removed ? (
-              <>
-                <span className="people__muted">{t("people.removed")}</span>
-                <Button size="sm" variant="outline" onPress={() => act.mutate(() => restore(p.who))}>
-                  {t("people.return")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <SameAs page={p} onDone={() => void refresh()} />
-                <FromServer page={p} onDone={() => void refresh()} />
-                <OldId page={p} />
-                <Button size="sm" variant="ghost" onPress={() => act.mutate(() => remove(p.who))}>
-                  {t("people.remove")}
-                </Button>
-              </>
-            )}
-          </div>
-        )}
         {act.isError && (
           <p className="fielderr" role="alert">
             {t("people.failed")}
           </p>
         )}
       </div>
+      {!p.me && (
+        <WindowFoot>
+          {p.removed ? (
+            <>
+              <span className="people__muted">{t("people.removed")}</span>
+              <Button size="sm" variant="outline" onPress={() => act.mutate(() => restore(p.who))}>
+                {t("people.return")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <SameAs page={p} onDone={() => void refresh()} />
+              <FromServer page={p} onDone={() => void refresh()} />
+              <OldId page={p} />
+              <Button size="sm" variant="ghost" onPress={() => act.mutate(() => remove(p.who))}>
+                {t("people.remove")}
+              </Button>
+            </>
+          )}
+        </WindowFoot>
+      )}
     </>
   );
 }
@@ -460,16 +438,21 @@ function Body({ who }: { who: string }) {
 export default function PersonPage() {
   const { t } = useTranslation();
   const who = usePersonPage();
+  const page = useQuery({ ...people.one(who ?? ""), enabled: who != null });
+  const p = page.data;
   return (
     <Window
+      title={p ? (p.me ? t("people.you") : nameOf(p)) : t("people.title")}
       isOpen={who != null}
       onOpenChange={(o) => !o && personPage.close()}
-      isDismissable
-      className="modal people__modal"
     >
-      <Dialog className="modal__in" aria-label={t("people.title")}>
-        {who != null && <Body key={who} who={who} />}
-      </Dialog>
+      {p ? (
+        <Body key={who} p={p} />
+      ) : page.isError ? (
+        <RegionState state="error" message={t("people.failed")} retry={() => void page.refetch()} />
+      ) : (
+        <RegionState state="loading" />
+      )}
     </Window>
   );
 }

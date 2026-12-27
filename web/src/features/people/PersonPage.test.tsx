@@ -45,6 +45,17 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
   expect(await screen.findByRole("button", { name: ru.people.remove })).toBeInTheDocument();
 });
 
+test("a person opened again: the focus is on the window with their name, not in «Имя у меня»", async () => {
+  await renderWithApp(<PersonPage />);
+  const named = { name: "Анна Петрова (2)" };
+  act(() => personPage.open(SECOND));
+  expect(await screen.findByRole("dialog", named)).toBeInTheDocument();
+  act(() => personPage.close());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+  act(() => personPage.open(SECOND));
+  expect(await screen.findByRole("dialog", named)).toHaveFocus();
+});
+
 test("the page of a person shows their card as they signed it; an address on it is a link, nothing else is", async () => {
   const user = userEvent.setup();
   await renderWithApp(<PersonPage />);

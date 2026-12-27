@@ -18,8 +18,10 @@ test("страница с текстом записи сама берёт его
 
 test("название части и слова окна не задают вид тексту внутри них", () => {
   expect(src("record/record.css")).toContain("\n.widget h2:not(:where(.prose *)) {");
-  for (const tag of ["h2", "p"])
-    expect(src("../ui/window.css")).toContain(`\n.modal__in ${tag}:not(:where(.prose *)) {`);
+  const css = src("../ui/window.css");
+  expect(css).toContain("\n.modal__in h2:not(:where(.prose *)) {");
+  // у Pass Card в окне тоже свои цвета и размеры
+  expect(css).toContain("\n.modal__in p:not(:where(.prose *, .pcard *)) {");
 });
 
 test("сетка, в которой стоит текст, не шире своей страницы", () => {

@@ -44,10 +44,10 @@ const askRemoval = async (user: UserEvent) => {
   const dialog = await open(user, w.edit);
   for (const on of within(dialog).getAllByRole("switch", { checked: true })) await user.click(on);
   await user.click(within(dialog).getByRole("button", { name: w.remove }));
-  return screen.findByRole("dialog", { name: w.remove_title });
+  return screen.findByRole("alertdialog", { name: w.remove_title });
 };
-const gone = (name: string) =>
-  waitFor(() => expect(screen.queryByRole("dialog", { name })).toBeNull(), { timeout: 3000 });
+const gone = (name: string, role = "dialog") =>
+  waitFor(() => expect(screen.queryByRole(role, { name })).toBeNull(), { timeout: 3000 });
 
 test("shown to nobody: «Показать» puts the card with the words typed there where it is switched on", async () => {
   const user = userEvent.setup();
@@ -86,7 +86,8 @@ test("a window only looked at writes nothing; words typed and left wait as a dra
   expect(within(dialog).getByText(w.not_address)).toBeInTheDocument();
   await user.clear(site);
   await user.type(site, "lab.example.org");
-  await user.click(within(dialog).getByRole("button", { name: w.cancel }));
+  // × of the window keeps the words as «Отмена» does
+  await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
   await gone(w.title);
   // only the line typed here: the others stay as they are on the card, whoever signs it next
   const draft = () => (client.getQueryData(["people", "me"]) as OwnCard).draft;
@@ -159,7 +160,7 @@ test("a removal that fails says why in its window and keeps the card shown", asy
   const ask = await askRemoval(user);
   await user.click(within(ask).getByRole("button", { name: w.remove }));
   expect(await within(ask).findByRole("alert")).toHaveTextContent(ru.people.failed);
-  expect(screen.getByRole("dialog", { name: w.remove_title })).toBeInTheDocument();
+  expect(screen.getByRole("alertdialog", { name: w.remove_title })).toBeInTheDocument();
   expect(peopleMock.own.card?.gone).toBe(false);
 });
 
@@ -170,7 +171,7 @@ test("a removal that met no connection stays as a row, and «Убрать» send
   await renderWithApp(<Card name="anna" />);
   expect(await screen.findByText(at("leaves", KITCHEN))).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: w.remove }));
-  const ask = await screen.findByRole("dialog", { name: w.remove_title });
+  const ask = await screen.findByRole("alertdialog", { name: w.remove_title });
   expect(within(ask).queryByLabelText(w.password)).toBeNull();
   await user.click(within(ask).getByRole("button", { name: w.remove }));
   await waitFor(() => expect(screen.queryByText(at("leaves", KITCHEN))).toBeNull());
@@ -325,7 +326,7 @@ test("no removal signed here: «Убрать» offers the password for the other
   await user.click(within(ask).getByRole("button", { name: w.remove }));
   expect(await screen.findByText(w.unsigned)).toBeInTheDocument();
   expect(peopleMock.own.signed).toBe(true);
-  await gone(w.remove_title);
+  await gone(w.remove_title, "alertdialog");
 
   // the field may stay empty: the servers drop the card, as before; the former password is not kept in the window
   stands({ revocable: false });
@@ -344,7 +345,7 @@ test("a server kept the card: «Убрать» asks for the password and sends t
   await renderWithApp(<Card name="anna" />);
   expect(await screen.findByText(w.held)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: w.remove }));
-  const ask = await screen.findByRole("dialog", { name: w.remove_title });
+  const ask = await screen.findByRole("alertdialog", { name: w.remove_title });
   expect(within(ask).getByRole("button", { name: w.remove })).toBeDisabled();
   await user.type(within(ask).getByLabelText(w.password), SAMPLE_PASSWORD);
   await user.click(within(ask).getByRole("button", { name: w.remove }));

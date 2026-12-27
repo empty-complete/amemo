@@ -63,24 +63,10 @@
   margin: 8px 0;
   color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
 }
-.people__modal {
-  width: min(480px, calc(100vw - 24px));
-}
-/* a card stands inside: on a low screen the window scrolls */
-.people__modal,
-.people__cardwin {
-  max-height: calc(100dvh - 2 * var(--s-sm));
-  overflow-y: auto;
-}
-/* the title stands on the same edge as the text under it */
-.people__modal .setwin__bar {
-  padding-inline: 0;
-}
 .people__page {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 8px;
 }
 .people__page p {
   margin: 0;
@@ -158,9 +144,6 @@
   display: grid;
 }
 /* «Изменить»: the card on the left lives while one types, the fields stand on the right */
-.people__cardwin {
-  width: min(47rem, calc(100vw - 24px));
-}
 .people__cardgrid {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -192,14 +175,6 @@
 .people__whom .settings__row {
   grid-template-columns: minmax(0, 1fr) auto;
   min-height: 2.5rem;
-}
-.people__acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-xs);
-  padding-top: var(--s-2xs);
 }
 @media (max-width: 45rem) {
   .people__cardgrid {

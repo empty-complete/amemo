@@ -6286,7 +6286,7 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "84-pass-card-back");
     await win.getByRole("button", { name: t("people.card.edit"), exact: true }).click();
-    const edit = page.locator(".people__cardwin");
+    const edit = page.getByRole("dialog", { name: t("people.card.title"), exact: true });
     await edit.getByRole("textbox", { name: t("pcard.about"), exact: true }).fill("Метеоролог");
     await page.waitForTimeout(400);
     await shot(page, "84-pass-card-edit", { dialog: await box(edit) });

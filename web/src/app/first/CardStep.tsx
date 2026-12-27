@@ -134,7 +134,7 @@ export function CardStep({ onDone }: { onDone: () => void }) {
 
   const shown = signed ? ownFace(signed, name) : { name, ...words(own.data), draft: true };
   return (
-    <Window className="modal first" isKeyboardDismissDisabled>
+    <Window className="modal first" isDismissable={false} isKeyboardDismissDisabled>
       <Dialog className="first__in">
         <form className="first__stage" onSubmit={(e) => void submit(e)}>
           <div ref={card}>
