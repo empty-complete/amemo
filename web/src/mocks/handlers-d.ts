@@ -335,9 +335,11 @@ export const handlersD = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.post("/api/v1/submit", async ({ request }) => {
-    const body = (await request.json()) as { proposals: Proposal[]; links?: LinkP[] };
+    const body = (await request.json()) as { proposals: Proposal[]; links?: LinkP[]; client_key?: string };
     writeLog.push("submit");
     db.submits += 1;
+    const same = db.answered[body.client_key ?? ""];
+    if (same) return HttpResponse.json({ ...same, replayed: true });
     // устаревший target entity (до 0.3.0): предложение — атом вида семьи object
     for (const p of body.proposals)
       if (p.target === "entity") {
@@ -361,14 +363,10 @@ export const handlersD = [
         { status: 422, headers: { "content-type": "application/problem+json" } },
       );
     const records = write(body.proposals, body.links ?? []);
+    const answer = { changeset_id: newId("task"), complete: true, records, queued: [], report: {} };
+    if (body.client_key) db.answered[body.client_key] = answer;
     db.save();
-    return HttpResponse.json({
-      changeset_id: newId("task"),
-      complete: true,
-      records,
-      queued: [],
-      report: {},
-    });
+    return HttpResponse.json(answer);
   }),
 
   http.get("/api/v1/templates", ({ request }) => {
