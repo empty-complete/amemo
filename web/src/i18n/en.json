@@ -959,6 +959,7 @@
     "ask_many_many": "Delete {{count}} drafts?",
     "ask_many_other": "Delete {{count}} drafts?",
     "ask_text": "The text is deleted for good.",
+    "saved": "Saved: {{count}}",
     "remembered": "Thought saved.",
     "deleted_one": "{{count}} draft deleted.",
     "deleted_few": "{{count}} drafts deleted.",

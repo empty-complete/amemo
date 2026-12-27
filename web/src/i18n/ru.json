@@ -959,6 +959,7 @@
     "ask_many_many": "Удалить {{count}} черновиков?",
     "ask_many_other": "Удалить {{count}} черновика?",
     "ask_text": "Текст удалится насовсем.",
+    "saved": "Сохранено: {{count}}",
     "remembered": "Мысль сохранена.",
     "deleted_one": "Удалён {{count}} черновик.",
     "deleted_few": "Удалено {{count}} черновика.",

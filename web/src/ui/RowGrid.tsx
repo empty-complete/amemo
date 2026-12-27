@@ -26,7 +26,7 @@ export type GridRow = {
   kind?: { code: string; word: string };
   about?: string;
   value?: string;
-  need?: string;
+  need?: ReactNode;
   merged?: boolean;
   canDrag?: boolean;
   state?: components["schemas"]["Status"];

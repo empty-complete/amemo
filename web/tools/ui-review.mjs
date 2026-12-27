@@ -5067,20 +5067,29 @@ const scenes = {
     await open(page, "/ui/drafts");
     const rows = page.locator(".drafts .rowgrid__row");
     await rows.first().waitFor();
+    const failed = rows.nth(1);
+    const reason = failed.locator(".rowgrid__need");
+    await reason.waitFor();
+    if (await reason.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+      throw new Error("the draft reason is cut off");
     await shot(page, "39-drafts-list", { rows: await rows.count() });
-    await rows.first().locator(".rowgrid__chk").check();
-    await page.locator(".drafts .choicebar").waitFor();
+    const bar = page.locator(".drafts .choicebar");
+    const row = failed.locator(".rowgrid__open");
+    if (phone) {
+      await row.dispatchEvent("pointerdown", { pointerType: "touch" });
+      await bar.waitFor();
+      await row.dispatchEvent("pointerup", { pointerType: "touch" });
+    } else await failed.locator(".rowgrid__chk").check();
+    await bar.getByRole("button", { name: t("capture.save"), exact: true }).waitFor();
     await shot(page, "39-drafts-selected");
-    await rows.first().locator(".rowgrid__chk").uncheck();
-    // a failed draft: on a phone its one button stands under ⋯
-    await rows
-      .nth(1)
-      .getByRole("button", { name: t("record.more"), exact: true })
-      .click();
-    const remove = page.getByRole("menuitem", { name: t("drafts.delete") });
-    await remove.waitFor();
-    await shot(page, "39-drafts-row-menu");
-    await remove.click();
+    if (phone) await deed(page, t("drafts.delete"));
+    else {
+      await failed.locator(".rowgrid__chk").uncheck();
+      await row.press("Shift+F10");
+      await page.getByRole("menuitem", { name: t("drafts.again") }).waitFor();
+      await shot(page, "39-drafts-row-menu");
+      await page.getByRole("menuitem", { name: t("drafts.delete") }).click();
+    }
     await page.getByRole("dialog", { name: t("drafts.ask_one").split("{{")[0].trim() }).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "39-drafts-delete");
