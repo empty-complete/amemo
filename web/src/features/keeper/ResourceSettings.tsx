@@ -10,6 +10,7 @@ import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { asks, ResourceDecision } from "../chat/ResourceDecision";
 import { Row, Switch } from "../settings/Row";
+import { intoView } from "../settings/turn";
 
 type Update = components["schemas"]["CatalystSettingsUpdate"];
 // OpenCode is listed by the service but runs no Catalyst step
@@ -40,7 +41,7 @@ export function localTrial(
   return repeated ? { threads, memory } : null;
 }
 
-export function ResourceSettings({ scope }: { scope: unknown[] }) {
+export function ResourceSettings({ scope, usage }: { scope: unknown[]; usage?: boolean }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const key = ["catalyst-resources", ...scope];
@@ -89,7 +90,11 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
   return (
     <>
       <section className="kcard" aria-labelledby="job-resources">
-        <h3 id="job-resources" className="settings__sub">
+        <h3
+          id="job-resources"
+          className="settings__sub"
+          ref={usage && current?.usage.length === 0 ? intoView : undefined}
+        >
           {t("keeper.resources")}
         </h3>
         {(query.error || save.error || pending.error) && (
@@ -121,7 +126,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
             </Row>
             {/* what a person decides stays in sight: the daily money and the runs of the own subscription */}
             {primary.map((name) => numberRow(name))}
-            <Fold summary={t("keeper.resource_more")} className="kcard__more">
+            <Fold summary={t("keeper.resource_more")} className="kcard__more" defaultOpen={usage}>
               {current.tariff.stale && (
                 <p className="muted" role="status">
                   {t("keeper.resource_tariff_stale", {
@@ -230,7 +235,9 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
               {secondary.map((name) => numberRow(name))}
               {current.usage.length > 0 && (
                 <>
-                  <h4 className="kcard__subhead">{t("keeper.resource_report")}</h4>
+                  <h4 className="kcard__subhead" ref={usage ? intoView : undefined}>
+                    {t("keeper.resource_report")}
+                  </h4>
                   <p className="muted">{t("keeper.resource_meaning")}</p>
                   {current.usage.map((row) => (
                     <Row

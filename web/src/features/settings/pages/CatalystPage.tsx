@@ -18,7 +18,7 @@ const KeeperSettings = lazy(() =>
 const RightsList = lazy(() => import("../../rights/RightsList").then((m) => ({ default: m.RightsList })));
 const TeamBuilder = lazy(() => import("../../keeper/TeamBuilder").then((m) => ({ default: m.TeamBuilder })));
 
-export function CatalystPage({ page, go }: PageProps) {
+export function CatalystPage({ page, anchor, go }: PageProps) {
   const { t } = useTranslation();
   const generation = useSyncExternalStore(auth.subscribe, auth.generation, auth.generation);
   const session = useQuery(q.session());
@@ -39,7 +39,7 @@ export function CatalystPage({ page, go }: PageProps) {
   return (
     <>
       <Suspense fallback={<RegionState state="loading" />}>
-        <KeeperSettings go={go} />
+        <KeeperSettings go={go} anchor={anchor} />
       </Suspense>
       <Group>
         {session.data?.owner && (

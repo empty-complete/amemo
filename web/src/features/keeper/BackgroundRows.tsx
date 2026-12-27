@@ -10,6 +10,7 @@ import { formatDate } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
+import { intoView } from "../settings/turn";
 import { CatalystMemory } from "./CatalystMemory";
 
 function Runs({ runs }: { runs: MaintenanceRun[] }) {
@@ -50,7 +51,7 @@ function Runs({ runs }: { runs: MaintenanceRun[] }) {
   );
 }
 
-export function BackgroundRows() {
+export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
   const { t } = useTranslation();
   const m = useMaintenance();
   const act = useMaintenanceActions();
@@ -110,7 +111,7 @@ export function BackgroundRows() {
         {owner && <CatalystMemory />}
       </section>
       <section className="kcard" aria-labelledby="keeper-background">
-        <h3 id="keeper-background" className="settings__sub">
+        <h3 id="keeper-background" className="settings__sub" ref={shown ? intoView : undefined}>
           {t("keeper.h_background")}
         </h3>
         {/* the card's status line: the state, and why publication is off */}
