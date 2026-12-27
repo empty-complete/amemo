@@ -513,9 +513,9 @@ def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
     if need is None:
         return Refusal(403, "off_for_cloud", f"the tool {name} is not available to cloud chats")
     if need == CLOUD_WRITE and not write:
-        return Refusal(403, "insufficient_scope", f"the tool {name} writes, and this cloud chat only reads. The person "
-                       "allows it in amemo, without a new sign-in: Settings → Connections, the switch «Read and write» "
-                       "at this chat («Настройки → Подключения», «Чтение и запись»)")
+        return Refusal(403, "insufficient_scope", f"the tool {name} writes, and this app only reads. The person allows "
+                       "it in amemo, without a new sign-in or key: Settings → Apps, «Read and write» at this app "
+                       "(«Настройки → Приложения», «Читать и писать»)")
     return None
 
 

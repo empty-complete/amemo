@@ -8,7 +8,6 @@ import json
 import re
 import urllib.parse
 import uuid
-from pathlib import Path
 
 import pytest
 
@@ -147,12 +146,6 @@ def _open_mcp(client, token) -> str:
     return sid
 
 
-def _words(language) -> dict:
-    """The texts of the app: what a page or a refusal calls a button must be its name on the screen."""
-    return json.loads((Path(__file__).resolve().parents[1] / "web/src/i18n" / f"{language}.json")
-                      .read_text(encoding="utf-8"))
-
-
 def _tool(client, token, sid, name, arguments) -> dict:
     answer = _mcp(client, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                            "params": {"name": name, "arguments": arguments}}, token, sid)
@@ -268,17 +261,20 @@ def test_full_flow_and_no_token_without_the_person(svc):
     assert grants[0]["last_used_at"] is not None
 
 
-def test_the_sign_in_page_names_what_to_press_in_the_app():
+def test_the_sign_in_page_names_the_app_and_where_to_go():
+    """The place and the two rights are called as in the app; Claude and ChatGPT are apps, no page says «чат»."""
     from amemo.service import http_cloud
 
-    for language in ("ru", "en"):
-        words = _words(language)
-        waiting = http_cloud._page(language, "waiting", client="Claude").body.decode()
-        refused = http_cloud._page(language, "refused").body.decode()
-        for page in (waiting, refused):
-            assert f"{words['settings']['title']} → {words['connections']['title']}" in page
-        assert words["cloud"]["allow_write"] in waiting and words["cloud"]["allow_read"] in waiting
-        assert words["cloud"]["connect"] in refused
+    words = {"ru": ("Настройки → Приложения", "Читать и писать", "Только читать", "Вернитесь в Claude"),
+             "en": ("Settings → Apps", "Read and write", "Read only", "Go back to Claude")}
+    for language, (place, write, read, back) in words.items():
+        pages = {kind: http_cloud._page(language, kind, client="Claude", handle="amow_x").body.decode()
+                 for kind in ("waiting", "code", "refused", "done", "expired", "unknown", "error")}
+        assert place in pages["waiting"] and place in pages["refused"]
+        assert write in pages["waiting"] and read in pages["waiting"] and back in pages["expired"]
+        for kind, page in pages.items():
+            text = re.sub(r"<style>.*?</style>|<[^>]+>", " ", page, flags=re.S).lower()
+            assert "чат" not in text and "chat" not in text and "{" not in text, (language, kind)
 
 
 def test_deny_redirects_with_access_denied(svc):
@@ -385,11 +381,9 @@ def test_read_only_cannot_write_and_never_gets_maintenance_tools(svc):
     sid = _open_mcp(svc, token)
     refused = _tool(svc, token, sid, "amemo_helpful", {"retrieval_id": "x", "refs": []})
     assert refused["isError"] and refused["structuredContent"]["code"] == "insufficient_scope"
-    # the chat tells the person where the switch is, by its name on the screen
-    for language in ("ru", "en"):
-        words = _words(language)
-        assert f"«{words['cloud']['scope_write']}»" in refused["structuredContent"]["detail"]
-        assert words["connections"]["title"] in refused["structuredContent"]["detail"]
+    # the app tells the person where the right is, by its name on the screen
+    for name in ("Settings → Apps", "«Read and write»", "«Настройки → Приложения»", "«Читать и писать»"):
+        assert name in refused["structuredContent"]["detail"]
     hook = _tool(svc, token, sid, "amemo_hook", {"event": "SessionStart"})
     assert hook["isError"] and hook["structuredContent"]["code"] == "off_for_cloud"
 
@@ -724,7 +718,7 @@ def test_sign_in_needs_the_connect_window_and_a_fresh_request(svc, kb):
     svc.open_()
     client_id = _register(svc)
     closed = _authorize(svc, client_id, window=False)
-    assert closed.status_code == 400 and "Подключить чат" in closed.text
+    assert closed.status_code == 400 and "Вход не начат" in closed.text
     assert svc.get(f"{API}/requests").json()["requests"] == []
     assert svc.post(f"{API}/window", headers={"X-Amemo-Agent": "model:x"}).status_code == 403   # person only
     assert svc.post(f"{API}/window").json()["window_until"] is not None

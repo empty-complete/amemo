@@ -176,7 +176,8 @@ async def wait(request: Request) -> Response:
                      refresh=f"{WAIT}?request={urllib.parse.quote(handle)}")
     if found["state"] == "code":
         return _page(language, "code", client=found["client_name"], handle=handle)
-    return _page(language, found["state"], status=200 if found["state"] == "done" else 410)
+    return _page(language, found["state"], client=found.get("client_name"),
+                 status=200 if found["state"] == "done" else 410)
 
 
 async def wait_code(request: Request) -> Response:
@@ -264,31 +265,29 @@ def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
 # --- страницы входа ---
 
 TEXT = {
-    "ru": {"title": "Вход в amemo", "client": "Программа",
-           "steps": ("Откройте amemo на компьютере: «Настройки → Подключения».",
+    "ru": {"title": "Вход в amemo", "client": "Приложение", "app": "приложение",
+           "steps": ("Откройте amemo на компьютере: «Настройки → Приложения».",
                      "Выберите «Читать и писать» или «Только читать».",
                      "Введите здесь код, который покажет amemo."),
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "code_prompt": "Введите код, который показывает amemo на вашем компьютере.",
            "code": "Код из amemo", "enter": "Войти", "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
-           "refused": "Вход не начат. Откройте amemo на компьютере: «Настройки → Подключения». Нажмите "
-                      "«Подключить чат» и начните вход снова.",
+           "refused": "Вход не начат. Начните его в amemo на компьютере: «Настройки → Приложения».",
            "done": "Вход завершён. Эту страницу можно закрыть.",
-           "expired": "Время вышло. Начните вход в чате снова.",
-           "unknown": "Запрос входа не найден. Начните вход в чате снова.", "error": "Вход невозможен.",
+           "expired": "Время вышло. Вернитесь в {client} и начните вход снова.",
+           "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
            "repeated": "Параметр запроса повторяется."},
-    "en": {"title": "Sign in to amemo", "client": "Program",
-           "steps": ("Open amemo on your computer: “Settings → Connections”.",
+    "en": {"title": "Sign in to amemo", "client": "App", "app": "the app",
+           "steps": ("Open amemo on your computer: “Settings → Apps”.",
                      "Choose “Read and write” or “Read only”.",
                      "Type here the code that amemo shows."),
            "keep": "Keep this page open. It updates itself.",
            "code_prompt": "Type the code that amemo shows on your computer.",
            "code": "Code from amemo", "enter": "Sign in", "code_wrong": "The code is wrong. Tries left: {left}.",
-           "refused": "The sign-in did not start. Open amemo on your computer: “Settings → Connections”. Press "
-                      "“Connect a chat” and start the sign-in again.",
+           "refused": "The sign-in did not start. Start it in amemo on your computer: “Settings → Apps”.",
            "done": "Sign-in is complete. You can close this page.",
-           "expired": "Time is up. Start the sign-in in the chat again.",
-           "unknown": "The sign-in request is not found. Start the sign-in in the chat again.",
+           "expired": "Time is up. Go back to {client} and start the sign-in again.",
+           "unknown": "The sign-in request is not found. Start the sign-in again.",
            "error": "Sign-in is not possible.", "repeated": "A request parameter is repeated."},
 }
 
@@ -316,7 +315,7 @@ def _page(language: str, kind: str, *, client: str | None = None, handle: str | 
                     f'<label for=code>{e(t["code"])}</label><input id=code name=code class=code autocomplete=off '
                     f'inputmode=text maxlength=9 required autofocus><button type=submit>{e(t["enter"])}</button></form>')
     else:
-        body.append(f"<p>{e(t.get(kind, t['error']))}</p>")
+        body.append(f"<p>{e(t.get(kind, t['error']).format(client=client or t['app']))}</p>")
         if detail:
             body.append(f"<p class=muted>{e(detail)}</p>")
     meta = f'<meta http-equiv="refresh" content="3;url={e(refresh)}">' if refresh else ""

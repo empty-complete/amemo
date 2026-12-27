@@ -488,8 +488,7 @@ def room(conn: psycopg.Connection) -> None:
     «Подключить чат» открыто человеком в приложении и в списке ожидания есть место."""
     open_until = conn.execute("SELECT window_until FROM cloud_access").fetchone()
     if open_until is None or open_until[0] is None or open_until[0] <= _now():
-        raise WindowClosed("window_closed", "open amemo on your computer and press «Connect a chat», then sign in "
-                           "again")
+        raise WindowClosed("window_closed", "start the sign-in in amemo on your computer: Settings → Apps")
     waiting_now = conn.execute("SELECT count(*) FROM oauth_request WHERE decision IS NULL AND expires_at > now()"
                                ).fetchone()[0]
     if waiting_now >= MAX_WAITING:
@@ -572,7 +571,7 @@ def wait(conn: psycopg.Connection, handle, cloud: Cloud) -> dict:
     request_id, approved_at, name, uri, state_, decision, code_hash, expires = row
     if decision is None:
         if expires <= _now():
-            return {"state": "expired"}
+            return {"state": "expired", "client_name": name}
         # одобрен в приложении — страница просит код из приложения; иначе ждёт
         return {"state": "code" if approved_at is not None else "waiting", "client_name": name}
     if decision == "denied":
@@ -702,7 +701,7 @@ def granted_crystals(conn: psycopg.Connection, chosen) -> list[uuid.UUID]:
 
 
 class TooOld(LookupError):
-    """Запрос старше APPROVE_WITHIN: его не пускают — пусть чат начнёт вход снова."""
+    """Запрос старше APPROVE_WITHIN: его не пускают — пусть приложение начнёт вход снова."""
 
 
 def _decide_step(conn, rid, *, approve, write, chosen=None):
@@ -716,7 +715,7 @@ def _decide_step(conn, rid, *, approve, write, chosen=None):
         conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE id = %s", (rid,))
         return {"id": str(rid), "decision": "denied"}
     if approved_at is None and created < _now() - APPROVE_WITHIN:
-        return TooOld("the sign-in request is older than 2 minutes: start the sign-in in the chat again")
+        return TooOld("the sign-in request is older than 2 minutes: start the sign-in in the app again")
     # объём решает человек, а не просьба чата; какой выдан — называет каждый ответ токенов (RFC 6749, 3.3)
     granted = f"{READ} {WRITE}" if write else READ
     try:
