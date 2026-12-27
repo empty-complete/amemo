@@ -1,0 +1,155 @@
+// The typed texts of this browser beyond their pages (land.ts). A closed window left some: they are ended here, or wait
+// for the person where others would see them. What nobody answered goes again by itself. Nothing is drawn.
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { auth, useAuthNeeded } from "../../api/auth";
+import { q } from "../../api/queries";
+import { i18n } from "../../app/i18n";
+import { tabs } from "../../app/tabs/store";
+import { recordPath } from "../record/ref";
+import { linkState } from "../team/state";
+import { landWaitingWith, readRecord } from "./afterOwnSaves";
+import { ASIDE, authorOf, dropDraft, EDIT, keysOf, loadDraft, oldTexts, onTexts, refOf } from "./drafts";
+import { alone, HAND, livingHands } from "./hands";
+import { endText, idOf, landText, leadTo, nextTry, onScreen, openWith, tryAgain } from "./land";
+import { abandoned, rouse } from "./rest";
+import { keptWords, settle } from "./session";
+import { notice, usePending, wayOf } from "./submitQueue";
+
+/** How often texts of windows that are gone are looked for. */
+const SWEEP_MS = 120_000;
+/** How long a text put aside is kept. */
+const ASIDE_MS = 7 * 24 * 3600_000;
+/** The texts of 0.1.0a19 were looked for. */
+const FOUND = "amemo.session.found";
+
+/** Ends what a window that is gone left typed, and what has ended here but found no way. The answer: their names, once
+ * they are saved. */
+async function leftovers(qc: QueryClient, by: string): Promise<{ ref: string; title: string }[]> {
+  const lives = await livingHands();
+  const saved = keysOf(EDIT).map(async (key) => {
+    const left = loadDraft(key);
+    const s = left?.session;
+    const ref = refOf(key);
+    if (!s || s.by !== by || wayOf(idOf(key))) return [];
+    if (s.state === "written") {
+      const now = await readRecord(qc, ref).catch(() => null);
+      if (now) settle(key, now);
+      return [];
+    }
+    const own = s.hand === HAND && s.state === "ended" && !s.silent;
+    if (!own && (lives(s) || !["typing", "ended"].includes(s.state))) return [];
+    const fate = await endText(qc, key, "leave", {}, true);
+    return fate === "written" && !onScreen(ref) ? [{ ref, title: left.label }] : [];
+  });
+  return (await Promise.all(saved)).flat();
+}
+
+function sweepAside() {
+  for (const key of keysOf(ASIDE)) {
+    const kept = loadDraft(key)?.kept;
+    // what stands in <private> is in no record: it goes only by hand
+    if (kept && kept.as !== "private" && Date.now() - kept.at > ASIDE_MS) dropDraft(key);
+  }
+}
+
+/** True once in this browser: at the first start after 0.1.0a19. */
+function firstStart(): boolean {
+  try {
+    if (window.localStorage.getItem(FOUND)) return false;
+    window.localStorage.setItem(FOUND, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export default function Sessions() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const session = useQuery(q.session());
+  const crystals = useQuery(q.crystals());
+  const signin = useAuthNeeded();
+  const pending = usePending();
+  const who = session.data;
+  const by = who ? authorOf(who) : "";
+  const writes = !!who?.can_write && who.agent.startsWith("person:");
+  // after a sign-in whose texts these are is known once the service has said who it is
+  const known = session.dataUpdatedAt >= auth.since();
+  const ready = writes && crystals.isSuccess && !signin && known;
+
+  useEffect(() => openWith((ref) => void navigate(recordPath(ref))), [navigate]);
+  // its tab is closed, or shows another page
+  useEffect(
+    () =>
+      tabs.subscribe(() => {
+        for (const key of abandoned()) void endText(qc, key, "leave");
+      }),
+    [qc],
+  );
+  // another deed writes the record: what is typed there goes first
+  useEffect(
+    () =>
+      landWaitingWith((id) => {
+        for (const key of keysOf(EDIT).filter((x) => idOf(x) === id)) {
+          const s = loadDraft(key)?.session;
+          if (rouse(key)) void endText(qc, key, "leave", {}, true);
+          else if (s?.state === "ended" && s.hand === HAND && !wayOf(id)) void landText(qc, key, {}, true);
+        }
+      }),
+    [qc],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pending — a text came back without an answer
+  useEffect(() => {
+    if (!ready) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const plan = () => {
+      clearTimeout(timer);
+      const at = nextTry(by);
+      if (at !== null) timer = setTimeout(() => tryAgain(qc, by), Math.max(at - Date.now(), 0));
+    };
+    plan();
+    const stop = onTexts(plan);
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [ready, by, qc, pending]);
+
+  // there may be an answer now: the network is back, the server of a crystal is, or the person signed in
+  const links = JSON.stringify(crystals.data?.crystals.map((c) => c.remote && linkState(c.remote)));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: links — the server of a crystal went or came
+  useEffect(() => {
+    if (!ready) return;
+    const again = () => tryAgain(qc, by, true);
+    again();
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [ready, by, qc, links]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const sweep = () =>
+      alone(async () => {
+        sweepAside();
+        const saved = await leftovers(qc, by);
+        const [one] = saved;
+        if (!one) return;
+        const go = { word: i18n.t("session.show"), press: () => void navigate({ to: "/records" }) };
+        notice(keptWords(saved.map((x) => x.title)), saved.length === 1 ? leadTo(one.ref) : go);
+      });
+    void sweep();
+    const timer = setInterval(() => void sweep(), SWEEP_MS);
+    return () => clearInterval(timer);
+  }, [ready, by, qc, navigate]);
+
+  useEffect(() => {
+    if (!ready || !firstStart()) return;
+    const n = oldTexts().length;
+    const go = { word: i18n.t("session.show"), press: () => void navigate({ to: "/drafts" }) };
+    if (n) notice(i18n.t("session.found", { n }), go, true);
+  }, [ready, navigate]);
+  return null;
+}
