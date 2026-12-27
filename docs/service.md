@@ -71,6 +71,10 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
   the cookie (scripts, agents) write as a model, and their writes go through the checks.
 - **Cloud chats.** While access for cloud chats is open, the service also listens on `127.0.0.1:8768`.
   `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
+- **Access key.** An app with an access key (`Authorization: Bearer amk_…`) reaches only `/mcp`, with the right and the
+  crystals the person gave the key. A wrong or deleted key, or any other `Authorization` at `/mcp`, answers `401`:
+  such a request never passes as a program of this computer. A key made for this computer does not work from the
+  internet. A key limits the app that uses it; it does not lock amemo from other programs on this computer.
 - **No proxy.** A personal service on `127.0.0.1` cannot be opened through your own proxy: requests with
   proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For chats there is Settings → Connections
   → Cloud chats, for several people a [server](team-server.md).

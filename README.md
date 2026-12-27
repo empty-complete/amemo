@@ -238,6 +238,7 @@ connects the programs found. From a terminal: `amemo connect`, `amemo connect al
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
 | Orca IDE | its own plugin from the releases page |
 | ChatGPT, claude.ai chat | a public address: Cloud chats |
+| Any other app that takes an MCP address and a key | an access key: Settings → Apps → Another app |
 
 An agent writes as a model, never as you, and its records go through the checks. Hooks remind it to search amemo
 first and to record its findings at the end.
@@ -250,6 +251,10 @@ copy the address. When the chat asks for access, allow it in Connections and typ
 page. A chat you allow reads and writes in every crystal that is open to AI; you can let it only read or untick
 crystals, then or later. Access is off by default. A chat works while the computer is on and amemo is running. ChatGPT
 has not been tried on a real account yet.
+
+**Access key.** An app that cannot sign in uses a key. You name the app, choose **Read and write** or **Read only** and
+tick the crystals; amemo shows the key once and keeps only its hash. You can change the rights later or delete the key.
+After you restore a backup, every key and every sign-in stops working and has to be made again.
 
 MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md).
 

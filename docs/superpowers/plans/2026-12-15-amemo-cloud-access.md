@@ -403,3 +403,22 @@ decision of 27 December: by default every crystal, reading and writing, still wi
 - **One press to connect.** «Добавить в Claude» opens the page of Claude with the name and the address
   (<https://claude.com/docs/connectors/building/directory-vs-custom>) and the 10-minute window together. ChatGPT has no
   such link: its page opens and the address is copied.
+
+## 12. Access keys (a20)
+
+For an app without an OAuth sign-in: `POST /api/v1/cloud-access/keys` (person-only) makes a grant of kind `key` and
+answers with the key once. It is the same `oauth_grant` row, so the list, `PATCH`, `DELETE`, the crystals and the tool
+list of a cloud chat apply without a second set of rules (`amemo/sql/0088_access_keys.sql`).
+
+- **Both ports, one rule.** At `/mcp` of the main port a request without `Authorization` is still a program of this
+  computer with the full right. A request that shows any `Authorization`, or a key in another header or in the query,
+  is an app that means to sign in: a valid key or `401`, never a silent local entry.
+- **Where a key works.** On this computer only by default; `outside: true` lets it in at the public address too. A key
+  is not bound to that address: a new address ends the sign-ins and leaves the keys.
+- **Not an OAuth token.** The token and revocation endpoints do not know keys, and a key opens nothing but `/mcp`. The
+  kind is checked in the base, not by the prefix `amk_`.
+- **Where the key can leak.** The base and the lists hold its sha256 and last 4 characters; a backup holds neither the
+  key nor the hash. The access log cuts the query of `/mcp` and any `amk_…` in an address.
+- **After a restore** the grants stay with `revoked_why = 'restored'` and come in `restored` of the list until the
+  person deletes the row, makes the key again (`replaces`), or the app signs in again.
+- **Known limit.** A key limits the app that uses it. Any program of this computer can still call `/mcp` without one.
