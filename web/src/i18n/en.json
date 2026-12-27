@@ -3115,6 +3115,9 @@
   "text": {
     "task_done": "Done",
     "task_open": "Not done",
+    "picture_from": "Picture: {{address}}",
+    "picture_show": "Show",
+    "picture_failed": "The picture did not open",
     "callout": {
       "note": "Note",
       "info": "Info",

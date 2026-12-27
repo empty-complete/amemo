@@ -19,6 +19,7 @@ import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
 import { handlersNeeds } from "./needs";
+import { handlersPictures } from "./pictures";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
 import { sampleTalk } from "./talk";
@@ -39,6 +40,7 @@ export const worker = setupWorker(
   ...handlersAutobackup,
   ...handlersCare,
   ...handlersNeeds,
+  ...handlersPictures,
   ...handlersDocuments,
   ...handlersU,
   ...handlersConnections,

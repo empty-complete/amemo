@@ -501,7 +501,7 @@ export function WholeText({ recordRef, n, open }: { recordRef: string; n: number
       ) : (
         <div className="vwhole">
           <OutgoingFields body={{ label, summary_plain }} />
-          <RecordText payload={payload} />
+          <RecordText payload={payload} pictures={{ id: recordRef, kept: true }} />
           <OutgoingFields body={rest} />
         </div>
       )}
