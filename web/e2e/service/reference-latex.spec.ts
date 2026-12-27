@@ -75,9 +75,10 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
 
   await more.click();
   await page.getByRole("menuitem", { name: "Вставить текст статьи" }).click();
-  await dialog
-    .getByRole("textbox", { name: "Вставить текст статьи" })
-    .fill(`As shown [@${key}] and @ann, \\cite{nobody${n}}.`);
+  const text = dialog.getByRole("textbox", { name: "Вставить текст статьи" });
+  // the cursor is there once the menu has gone: the person pastes at once
+  await expect(text).toBeFocused();
+  await text.fill(`As shown [@${key}] and @ann, \\cite{nobody${n}}.`);
   await expect(dialog.getByText(`@nobody${n}`)).toBeVisible();
 
   await tick(dialog.getByRole("checkbox", { name: "Латиницей" }));

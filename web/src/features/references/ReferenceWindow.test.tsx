@@ -163,7 +163,8 @@ test("one button copies, the rest is in ⋯; a card without a year leads to its 
     "Вставить текст статьи",
   ]);
   await user.click(screen.getByRole("menuitem", { name: "Вставить текст статьи" }));
-  expect(await screen.findByRole("textbox", { name: "Вставить текст статьи" })).toHaveFocus();
+  const text = await screen.findByRole("textbox", { name: "Вставить текст статьи" });
+  await waitFor(() => expect(text).toHaveFocus());
   // the card with a year has nothing to add
   await user.click(screen.getByRole("link", { name: "Добавить" }));
   expect(close).toHaveBeenCalledOnce();
