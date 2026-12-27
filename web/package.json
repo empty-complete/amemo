@@ -35,6 +35,7 @@
     "@heroui/react": "^3.2.7",
     "@heroui/styles": "^3.2.7",
     "@internationalized/date": "^3.12.4",
+    "@lezer/highlight": "^1.2.5",
     "@react-aria/ssr": "^3.10.1",
     "@react-aria/utils": "^3.34.1",
     "@tanstack/react-query": "^5.106.1",

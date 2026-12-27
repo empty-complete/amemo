@@ -1,9 +1,10 @@
 // Исходник записи только для чтения: CodeMirror с подсветкой Markdown. Модуль грузится лениво.
 import { markdown } from "@codemirror/lang-markdown";
-import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { syntaxHighlighting } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef } from "react";
+import { markdownStyle } from "../text/markdownStyle";
 
 export default function SourceView({ doc, label }: { doc: string; label: string }) {
   const box = useRef<HTMLDivElement>(null);
@@ -19,7 +20,7 @@ export default function SourceView({ doc, label }: { doc: string; label: string 
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": label, "aria-readonly": "true" }),
           markdown(),
-          syntaxHighlighting(defaultHighlightStyle),
+          syntaxHighlighting(markdownStyle),
         ],
       }),
     });

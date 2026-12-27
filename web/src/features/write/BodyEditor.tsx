@@ -3,10 +3,11 @@
 import { autocompletion, type Completion, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { markdownStyle } from "../text/markdownStyle";
 import { livePreview } from "./livePreview";
 
 export interface BodyEditorApi {
@@ -214,7 +215,7 @@ const BodyEditor = forwardRef<
           EditorView.cursorScrollMargin.of(CLEAR),
           followInPage,
           markdown(),
-          syntaxHighlighting(defaultHighlightStyle),
+          syntaxHighlighting(markdownStyle),
           p.live ? livePreview : [],
           hint.of(ph(p.placeholder)),
           autocompletion({ override: [source], icons: false }),
