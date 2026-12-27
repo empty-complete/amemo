@@ -24,6 +24,11 @@ the product's docs or source, on a web search only, or on a test. No row was tes
 | Алиса AI | plugins are MCP servers, but placement goes through a moderated application form (beta); the agent «Действуй!» takes an MCP address, reachable from Yandex's cloud | address + OAuth (part 3), then the form | shows «needs a public address» | part 3 | alice.yandex.ru/support/ru/assistant/chat/plugins | search only |
 | OpenCode | `opencode.json` → `mcp` | command (already supported) | as now | nothing | existing installer | existing installer, tested in CI |
 
+Changed on 27 December (a20): the Claude app is connected by `claude_desktop_config.json`, not by a plugin ZIP. VS Code is
+added: `code --add-mcp '{"name":"amemo","type":"http",…}'` writes the user's `mcp.json`, without the command `code` the
+person opens a `vscode:mcp/install?…` link (code.visualstudio.com/docs/agent-customization/mcp-servers; docs read).
+Claude Code and Codex inside WSL: one command for the person, see the spec, part 1.
+
 Programs that are not found on the machine are listed folded. Programs without MCP are listed as unavailable,
 with the reason. No closed or undocumented endpoints are used.
 
@@ -80,8 +85,10 @@ Not verified here: whether Cowork in the Claude app loads skills over MCP. The o
   `broken`, `not_installed`, `unavailable`.
 - `amemo connect [--all | PROGRAM] [--check PROGRAM] [--dry-run] [--json]` and the same through HTTP:
   `GET /api/v1/connections`, `POST /api/v1/connections/connect {program | "all"}`, `POST /api/v1/connections/check
-  {program}`, `POST /api/v1/connections/wizard`; the plugin ZIP for the Claude app is `connect claude-app`. Writes are person-only (`session.person_only`).
-- Last call: the service keeps `agent → {time, plugin_api}` for `/mcp` requests in memory and in
+  {program}`, `POST /api/v1/connections/wizard`. Since a20 there is no `claude-app` row and no plugin ZIP on the screen
+  (`amemo install cowork` stays), `GET` also gives families of places, a place in WSL is `claude-code@wsl:NAME`, and
+  `POST /api/v1/connections/look {place}` looks into a distribution. Writes are person-only (`session.person_only`).
+- Last call: the service keeps `agent, client, place → {time, plugin_api}` for `/mcp` requests in memory and in
   `STATE/connections-seen.json` (written at most once a minute per agent).
 - «Проверить»: runs the program's own way: stdio command → `initialize`, `tools/call amemo_search`; address →
   the same over HTTP. Result in words: service not running, program not set up, old version, OK.

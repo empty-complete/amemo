@@ -45,11 +45,12 @@ amemo identity [adopt UID] [--name ИМЯ]   ваш постоянный id и �
 amemo token create|list|revoke            токены общей службы
 
 # агенты
-amemo connect [ПРОГРАММА|all]             программы этого компьютера и их подключение
+amemo connect [ПРОГРАММА|all]             программы этого компьютера и их подключение; ПРОГРАММА@wsl:ИМЯ печатает
+                                          команду для дистрибутива WSL
 amemo install|uninstall АГЕНТ             подключить или отключить одного агента
 amemo tasks list|cancel                   задачи агентам
 amemo maintain enable|disable|pause|resume|status|now|configure   фоновая работа Каталиста
-amemo mcp [--agent model:ИМЯ]             сервер MCP на stdio; его запускает агент
+amemo mcp [--agent model:ИМЯ]             сервер MCP на stdio; его запускает агент (--place wsl:ИМЯ — из WSL)
 amemo hook СОБЫТИЕ                        хук; его запускает агент
 ```
 

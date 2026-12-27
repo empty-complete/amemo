@@ -226,16 +226,16 @@ rejects.
 ## Agents
 
 Settings → Connections shows the programs on this computer: how each one is connected, when it last called amemo,
-and one action (**Connect**, **Fix**, **Update the plugin**, **Make the plugin file** or **Check**). **Connect all**
-connects the programs found. From a terminal: `amemo connect`, `amemo connect all`.
+and one action (**Connect**, **Fix**, **Update the plugin** or **Check**). **Connect all** connects the programs
+found. From a terminal: `amemo connect`, `amemo connect all`.
 
 | Program | How amemo connects it |
 |---|---|
 | Claude Code | the `amemo@amemo` plugin with auto-update |
-| Claude app | the plugin file `~/amemo-plugin.zip`; you upload it: Customize → Plugins → Add → Upload plugin |
-| Claude Desktop | a command in `claude_desktop_config.json`, when there is no plugin |
+| Claude app (Claude Desktop) | a command in `claude_desktop_config.json` |
 | Codex, OpenCode | a command in their settings, and the skills |
-| Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
+| Gemini CLI, Cursor, Kimi Code, VS Code | the address of the amemo service on this computer |
+| Claude Code, Codex inside WSL | one command to run in the terminal of the distribution |
 | Orca IDE | its own plugin from the releases page |
 | ChatGPT, claude.ai chat | a public address: Cloud chats |
 | Any other app that takes an MCP address and a key | an access key: Settings → Apps → Another app |
