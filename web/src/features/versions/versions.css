@@ -446,6 +446,3 @@
   color: var(--danger, inherit);
 }
 /* «Сначала объедините» stands level with its button */
-.vsend .crymerge__warn:has(> button) {
-  align-items: center;
-}

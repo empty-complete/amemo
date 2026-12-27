@@ -71,21 +71,6 @@
   display: grid;
   gap: var(--s-sm);
 }
-/* the one line that must be read before the last press */
-.teamdlg__lead {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-xs);
-  color: var(--foreground) !important;
-  font-size: 0.9375rem !important;
-  font-weight: 600;
-  line-height: 20px;
-}
-.teamdlg__lead svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--warning);
-}
 /* why the button beside it does not work */
 .teamdlg__why {
   flex: 1 1 12rem;

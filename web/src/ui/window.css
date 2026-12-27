@@ -54,6 +54,21 @@
   color: var(--ink-2);
   font-size: var(--t-label);
 }
+/* the one line that must be read before the last press: it stands first */
+.modal__in .modal__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 20px;
+}
+.modal__lead svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
 .modal__bar {
   position: sticky;
   z-index: 2;

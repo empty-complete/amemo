@@ -222,7 +222,7 @@ function Publish({
         />
       ) : confirming ? (
         <div className="teamdlg__confirm">
-          <p id={`${ids}-text`} className="teamdlg__lead">
+          <p id={`${ids}-text`} className="modal__lead">
             <Icon name="warn" />
             <span>{t("team.publish.seen", { crystal: crystal?.name ?? "" })}</span>
           </p>

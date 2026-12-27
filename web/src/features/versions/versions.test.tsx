@@ -274,6 +274,10 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText("Новые теги: #закалка")).toBeInTheDocument();
+  // who will see it stands before what changes
+  const seen = within(dialog).getByText(V.send.seen_by.replace("{{crystal}}", LAB.name));
+  const changes = within(dialog).getByText(V.send.changes);
+  expect(seen.compareDocumentPosition(changes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(within(dialog).getByText(V.send.files_title)).toBeInTheDocument();
   expect(within(dialog).getByText("паспорт-стекла.pdf")).toBeInTheDocument();
   // a page shows its name, its kind and its address, as in the publish window
@@ -345,15 +349,30 @@ test("more personal records than the list carries: «И ещё N» from mentions
   expect(await within(dialog).findByText(/Мой черновик/)).toHaveTextContent("И ещё 30.");
 });
 
-test("a reader cannot send: the reason, and the button is off", async () => {
+test("sending that cannot be: only the reason and one button, which tries again without a connection", async () => {
+  const user = userEvent.setup();
   versionsMock.state = "mine_newer";
   versionsMock.role = "reader";
-  await renderWithApp(
-    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={() => {}} />,
+  const onClose = vi.fn();
+  const { unmount } = await renderWithApp(
+    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={onClose} onDone={() => {}} />,
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(V.send.blocked.reader)).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: V.send.do })).toBeDisabled();
+  expect(within(dialog).queryByText(V.send.changes)).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: V.send.do })).toBeNull();
+  await user.click(within(dialog).getByText(M.window.close));
+  expect(onClose).toHaveBeenCalled();
+  unmount();
+  versionsMock.role = "member";
+  versionsMock.connection = "offline";
+  await renderWithApp(
+    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={() => {}} />,
+  );
+  expect(await screen.findByText(V.send.blocked.offline)).toBeInTheDocument();
+  versionsMock.connection = "online";
+  await user.click(screen.getByRole("button", { name: M.region.retry }));
+  expect(await screen.findByRole("button", { name: V.send.do })).toBeEnabled();
   expect(calls("send")).toHaveLength(0);
 });
 
