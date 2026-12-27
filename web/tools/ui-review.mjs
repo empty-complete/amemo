@@ -1538,9 +1538,10 @@ function wslPlaces() {
   const run = `"$(wslpath '${exe}')" mcp --agent model:claude-code --place wsl:Debian`;
   const text = `claude mcp add --transport stdio --scope user amemo -- ${run}`;
   const step = { kind: "command", text, file: null };
+  const left = { state: "step", action: "show", menu: ["look"], step };
   const called = { state: "connected", last_seen: new Date(Date.now() - 60 * 60_000).toISOString() };
   return [
-    { ...at, id: "claude-code@wsl:Debian", where: "Debian", state: "step", action: "show", step },
+    { ...at, id: "claude-code@wsl:Debian", where: "Debian", ...left },
     { ...at, id: "claude-code@wsl:work", where: "work", ...called, menu: ["look", "disconnect"] },
   ];
 }

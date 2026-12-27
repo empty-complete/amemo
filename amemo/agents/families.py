@@ -158,7 +158,8 @@ def _distros(env: Mapping[str, str], state_dir: Path | None, log: dict[str, dict
             out = Place(wsl.place(program, name), program, "wsl", BY_ID[program].name, "connected", where=name,
                         does="command", last_seen=last, menu=["look", "disconnect"])
             if last is None:
-                out.state, out.action, out.menu = "step", "show", []
+                # заглянуть снова: программу убрали или рядом поставили другую, а память о «Проверить» сама не проходит
+                out.state, out.action, out.menu = "step", "show", ["look"]
                 out.step = {"kind": "command", "text": wsl.connect_command(program, name, env), "file": None}
             inside.append(out)
         if not found:

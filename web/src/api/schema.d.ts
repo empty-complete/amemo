@@ -8931,7 +8931,7 @@ export interface components {
              * @enum {string|null}
              */
             action: "connect" | "show" | "retry" | "repair" | "choose" | "look" | "renew" | null;
-            /** @description disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
+            /** @description look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
             menu: ("check" | "look" | "crystals" | "disconnect")[];
             /** @enum {string|null} */
             reason: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | "parts" | "old_plugin" | "twice" | "two_servers" | "no_command" | "looking" | "nothing_found" | "address_closed" | "address_wait" | "address_down" | "address_changed" | null;

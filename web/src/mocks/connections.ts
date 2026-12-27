@@ -236,7 +236,7 @@ function inside(program: string): Place[] {
     if (last_seen)
       return place({ ...own, does: "command", state: "connected", menu: ["look", "disconnect"], last_seen });
     const step = { kind: "command", text: inWsl(program, d), file: null } as const;
-    return place({ ...own, does: "command", state: "step", action: "show", step });
+    return place({ ...own, does: "command", state: "step", action: "show", menu: ["look"], step });
   });
 }
 

@@ -224,7 +224,13 @@ def test_only_the_press_looks_into_a_distribution_and_only_a_call_connects(env, 
     assert after["claude-code@wsl:Debian"]["state"] == "connected" and not after["claude-code"]["last_seen"]
     left = connections.disconnect("claude-code@wsl:Debian", env, state)      # it came by the plugin
     assert left.command == "claude plugin uninstall amemo@amemo --scope user"
-    assert shown(env, state)["claude-code@wsl:Debian"]["state"] == "step" and calls() == [LOOK]
+    place = shown(env, state)["claude-code@wsl:Debian"]
+    assert (place["state"], place["menu"]) == ("step", ["look"]) and calls() == [LOOK]
+
+    # Claude Code was removed there and Codex was installed
+    assert wsl.look("Debian", {**env, "STUB_SAID": "amemo:codex\namemo:end\n"}, state).found == ("codex",)
+    after = shown(env, state)
+    assert "claude-code@wsl:Debian" not in after and after["codex@wsl:Debian"]["menu"] == ["look"]
 
 
 def test_a_name_is_one_argument_of_the_command(env):
