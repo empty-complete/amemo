@@ -4,6 +4,7 @@
 //
 // The copy holds the whole document: brought back into the room it adds each letter once, however old it is.
 import { api } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { same } from "./fields";
 
 const EVERY = 1000; // ms: the copy follows the text this often
@@ -151,6 +152,12 @@ export class Keeper {
     return localKept(this.record);
   }
 
+  /** The copies in this browser of the text of that lineage which this tab did not write. */
+  others(origin: string | null): Kept[] {
+    const all = [this.other(), ...asideKept(this.record)];
+    return all.filter((k): k is Kept => !!k && (k.origin ?? null) === origin);
+  }
+
   /** The text is written, or the person deleted it. */
   drop(origin: string | null): Promise<void> {
     this.stop();
@@ -195,7 +202,7 @@ async function put(record: string, text: string): Promise<boolean> {
 
 /** The copy to offer when the editor opens. The service joins the one of this browser with its own and says whether
  * it is written already; without a service the browser's copy is offered unless the record holds it. One that lies
- * aside comes after the others. */
+ * aside comes after the others: the service keeps one text of a record, so it goes there only when there is none. */
 export async function findKept(
   record: string,
   service: boolean,
@@ -210,16 +217,24 @@ export async function findKept(
     }
     return null;
   }
-  for (const copy of here)
-    if (await put(record, JSON.stringify(copy))) {
-      dropLocal(record, { origin: copy.origin ?? null });
-      break; // the service keeps one text of a record: the others wait here for their turn
-    }
+  if (first && (await put(record, JSON.stringify(first)))) {
+    dropLocal(record, { origin: first.origin ?? null });
+  }
+  let there = await onService(record);
+  const [aside] = asideKept(record);
+  if (there === "none" && aside && (await put(record, JSON.stringify(aside)))) {
+    dropLocal(record, { origin: aside.origin ?? null });
+    there = await onService(record);
+  }
+  return typeof there === "string" ? (localKept(record) ?? asideKept(record)[0] ?? null) : there;
+}
+
+/** The copy the own service keeps. none: it keeps nothing, or that text is written already; unknown: no answer. */
+async function onService(record: string): Promise<Kept | "none" | "unknown"> {
   try {
     const { data } = await api.GET("/live/drafts/{ref}", { params: at(record) });
-    if (isKept(data)) return data;
-  } catch {
-    // 404: none there
+    return isKept(data) ? data : "none";
+  } catch (e) {
+    return e instanceof ApiError && e.status === 404 ? "none" : "unknown";
   }
-  return localKept(record) ?? asideKept(record)[0] ?? null;
 }

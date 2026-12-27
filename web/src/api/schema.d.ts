@@ -6943,6 +6943,8 @@ export interface components {
             client?: number;
             /** @description room.resume: the lineage of the text (room.open gives it). A room.open with moved: true brings the text in a new document of another lineage: the room went on with a revision the document sent lacks */
             origin?: string;
+            /** @description room.resume: the number of this try, in the order the editor made them. The room.open that answers it has the same try: one of an earlier try brings an older text and is passed over */
+            try?: number;
             /** @description answer: the body language of this screen; a new room opens with it */
             slot?: string;
             /** @description room.change, room.freeze: a Yjs update, base64 */

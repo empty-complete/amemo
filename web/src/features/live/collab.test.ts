@@ -112,6 +112,7 @@ class FakeRoom {
         fields: {},
         you: 1,
         ...(moved ? { moved } : {}),
+        ...(body.try === undefined ? {} : { try: body.try }),
       });
       return ok({ room: this.id });
     }
@@ -334,8 +335,8 @@ describe("back into the room (read-13 live-0, live-1)", () => {
 
   it("the room went on with another revision: its new document comes in, each letter once (read-16)", async () => {
     const { room, a, before } = await wentOn();
-    const was: (string | null)[] = [];
-    a.o.onMoved = (origin) => was.push(origin);
+    const was: [string | null, boolean][] = [];
+    a.o.onMoved = (origin, all) => was.push([origin, all]);
     a.o.here = () => ({ anchor: 4, head: 4, focused: true });
     typing(room, a, " три");
     await a.enter();
@@ -343,7 +344,7 @@ describe("back into the room (read-13 live-0, live-1)", () => {
     expect(a.landed()).toEqual({ anchor: 4, head: 4, focused: true });
     expect(await a.flush()).toBe(true);
     expect(room.text).toBe("один два три\nот Веры");
-    expect(was).toEqual(["origin-1"]);
+    expect(was).toEqual([["origin-1", true]]);
     expect(a.doc.guid).not.toBe(before[0]);
     expect(a.doc.clientID).toBe(before[1]); // the room knows the editor by it
     expect(a.kept()).toMatchObject({ origin: "origin-2", room: "room-2", dirty: false });
@@ -351,6 +352,51 @@ describe("back into the room (read-13 live-0, live-1)", () => {
     type(a, 0, "0 ");
     await a.flush();
     expect(room.text).toBe("0 один два три\nот Веры");
+  });
+
+  it("a copy of another tab with letters of its own is told of when the text moves (read-17 live-browser-0)", async () => {
+    const copy = (state: string) => ({ origin: "origin-1", payload: {}, state }) as unknown as Kept;
+    for (const [there, all] of [
+      [(a: SharedText) => copy(b64(Y.encodeStateAsUpdate(a.doc))), true],
+      [() => copy(docOf("из другой вкладки")), false],
+    ] as [(a: SharedText) => Kept, boolean][]) {
+      const { a } = await wentOn();
+      const kept = there(a);
+      const told: boolean[] = [];
+      a.o.others = (origin) => (origin === "origin-1" ? [kept] : []);
+      a.o.onMoved = (_was, whole) => told.push(whole);
+      await a.enter();
+      expect(told).toEqual([all]);
+    }
+  });
+
+  it("the room.open of an earlier try is passed over: what was typed since stays (read-17 live-browser-1)", async () => {
+    const { room, a } = await wentOn();
+    let late: Body = {};
+    const receive = a.receive.bind(a);
+    // the first answer is on its way when the stream is made again
+    a.receive = (event, data) => {
+      if (event === "room.open") late = data as Body;
+    };
+    await a.enter();
+    a.receive = receive;
+    a.broken();
+    type(a, a.text.length, " три");
+    a.o.post = async (body) => {
+      if (body.type === "room.resume") a.receive("room.open", late);
+      return ok({ room: "room-2" });
+    };
+    await a.enter();
+    expect(late.try).toBeDefined();
+    expect(a.text.toString()).toBe("один два три");
+    expect(a.kept()).toMatchObject({ origin: "origin-1", dirty: true });
+    expect(room.text).toContain("от Веры");
+  });
+
+  it("a change of a room this text is not in is passed over", async () => {
+    const { a } = await two("Мачта.");
+    a.receive("room.change", { room: "room-9", update: docOf("Чужое."), version: 9 });
+    expect(a.text.toString()).toBe("Мачта.");
   });
 
   it("what was typed meanwhile cannot go into the new document: all of it stays on the screen", async () => {

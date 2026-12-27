@@ -962,6 +962,110 @@ def test_a_line_that_a_later_revision_took_out_does_not_come_back():
     assert str(hub.rooms[RECORD].text) == "A\n"
 
 
+# --- reading 17 ---
+
+@pytest.mark.parametrize("road", ["take", "bring"])
+@pytest.mark.parametrize("change, end", [
+    (lambda text: (text.index("[ ] buy glass") + 1, 1, "x"), "- [ ] call Anna\n- [x] buy glass\n- [ ] measure\n"),
+    (lambda text: (text.index("- [ ] buy glass"), len("- [ ] buy glass\n"), ""), "- [ ] call Anna\n- [ ] measure\n"),
+    (lambda text: (text.index("buy glass"), 0, "Moscow: "),
+     "- [ ] call Anna\n- [ ] Moscow: buy glass\n- [ ] measure\n"),
+], ids=["tick", "deletion", "word"])
+def test_a_line_added_above_one_that_begins_alike_takes_none_of_its_letters(road, change, end):
+    """read-17 live-server-0: the revision's «- [ ] call Anna» took the first letters of the next line, and the tick
+    Boris had made without a connection landed in it. take — the room is open when he is back; bring — it was made
+    again from the copy of Anna."""
+    hub, clock = _hub()
+    clock.now += live.TIMES["settle"]
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    three = _revision(3, "- [ ] buy glass\n- [ ] measure\n")
+    four = _revision(4, "- [ ] call Anna\n- [ ] buy glass\n- [ ] measure\n")
+    room = hub._new_room(RECORD, {"current": three}, "ru")
+    anna, boris = _in(room, "anna", a.id, 1), _in(room, "boris", b.id, 2)
+    into = (room.key, room.origin)
+    room.leave(a.id, clock()), room.leave(b.id, clock())
+    boris.edit(*change(str(boris)))
+    base = {"current": four, "ancestor": three["payload"], "since": 3}
+    if road == "take":
+        hub.revision(RECORD, four, by="vera")
+    else:
+        del hub.rooms[RECORD]
+        _back(hub, a, pa, into, anna, base, at=three["id"])
+    _back(hub, b, pb, into, boris, base, at=three["id"])
+    room = hub.rooms[RECORD]
+    assert str(room.text) == end and room.variants == 0 and (room.origin == into[1]) is (road == "take")
+
+
+def test_a_line_taken_out_after_the_save_stays_out_for_a_copy_from_before_it():
+    """read-17 live-server-2: Boris has the line of Anna in his document, and breaks off. She saves revision 4 from the
+    room; revision 5, written elsewhere, takes the line out. His copy is based on revision 3."""
+    hub, clock = _hub()
+    clock.now += live.TIMES["settle"]
+    b, pb = _stream(hub, "boris", "t2")
+    three = _revision(3, "One.\n")
+    four = _revision(4, "One.\nWrong 7.\n", together={"room": "R", "version": 2, "with": [], "more": False})
+    five = _revision(5, "One.\n")
+    boris = _typed(2, "One.\nWrong 7.\n")
+    boris.edit(0, 0, "Boris.\n")                               # typed without a connection
+    _back(hub, b, pb, ("k", ORIGIN), boris, {"current": five, "ancestor": three["payload"], "since": 3, "shared": True,
+                                             "last": four}, at=three["id"], room="R", version=2,
+          synced="One.\nWrong 7.\n")
+    assert str(hub.rooms[RECORD].text) == "Boris.\nOne.\n"
+    # a step after the save: what the document had more than revision 4 is typed since
+    hub.rooms.clear()
+    _back(hub, b, pb, ("k", ORIGIN), boris, {"current": five, "ancestor": three["payload"], "since": 3, "shared": True,
+                                             "last": four}, at=three["id"], room="R", version=3)
+    assert str(hub.rooms[RECORD].text) == "Boris.\nOne.\n"
+
+
+def test_a_text_saved_alone_does_not_make_the_copy_hold_its_revision():
+    """Its own field was never in the room: the copy at the same step has all the letters, and not that field."""
+    own = {"room": "R", "version": 2, "with": [], "more": False, "alone": True}
+    share = {"room": "R", "version": 2}
+    assert live.Hub._has(share, {"together": {k: v for k, v in own.items() if k != "alone"}})
+    assert not live.Hub._has(share, {"together": own})
+    uid = "66666666-6666-7666-8666-666666666666"
+    assert live.together_ok({**own, "room": uid}) == {**own, "room": uid}
+    assert live.together_ok({**own, "room": uid, "alone": False}) is None
+
+
+def test_the_same_editor_comes_again_when_the_answer_was_lost():
+    """After a shared revision no other copy of the old lineage is let in; the editor the room was made from is: his
+    letters are all known, and what he typed since comes in once."""
+    hub, clock = _hub()
+    clock.now += live.TIMES["settle"]
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    three, five = _revision(3, "One.\n"), _revision(5, "One.\nFive.\n", together={"room": "other", "version": 9})
+    base = {"current": five, "ancestor": three["payload"], "since": 3, "shared": True, "last": None}
+    boris = _typed(2, "One.\nBoris.\n")
+    anna = _typed(1, "")
+    anna.take(boris.doc.get_update())
+    anna.edit(0, 0, "Anna.\n")
+    _back(hub, b, pb, ("k", ORIGIN), boris, base, at=three["id"])
+    room = hub.rooms[RECORD]
+    text = str(room.text)
+    boris.edit(0, 0, "Again.\n")
+    _back(hub, b, pb, ("k", ORIGIN), boris, base, at=three["id"])
+    assert hub.rooms[RECORD] is room and str(room.text) == "Again.\n" + text
+    with pytest.raises(live.Refused) as e:
+        _back(hub, a, pa, ("k", ORIGIN), anna, base, at=three["id"])
+    assert e.value.code == "other_text" and str(room.text) == "Again.\n" + text
+
+
+def test_the_answer_names_the_try_it_belongs_to():
+    """Two room.resume of one editor on their way: the app takes the room.open of the last one only."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    anna = _typed(7, "текст")
+    for number, told in ((3, 3), (None, None), ("x", None)):
+        hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "origin": ORIGIN, "client": 7,
+                               "try": number, "share": {"state": live_room.b64(anna.doc.get_update()),
+                                                        "base": BASE["id"], "slot": "ru", "fields": {}}}, _based(""))
+        assert next(d for e, d in _events(a) if e == "room.open").get("try") == told
+
+
 class Member:
     """A person with the app, as collab.ts does it: the document, its base, room and step follow the stream."""
 
@@ -1022,10 +1126,12 @@ def test_random_breaks_restarts_and_revisions_keep_every_line_once():
             count += 1
             return f"строка {count}\n"
 
-        def base(id_):
+        def base(id_, room_=None):                            # as base_rows reads it
             hit = next((r for r in revisions if r["id"] == id_), None)
+            shared = [r for r in revisions[hit["n"] if hit else 0:] if r.get("together")]
+            own = [r for r in shared if r["together"]["room"] == room_]
             return {"current": revisions[-1], "ancestor": hit and hit["payload"], "since": hit and hit["n"],
-                    "shared": any(r.get("together") for r in revisions[hit["n"] if hit else 0:])}
+                    "shared": bool(shared), "last": own[-1] if own else None}
 
         def write(text: str, **extra) -> dict:
             n = len(revisions) + 1
@@ -1075,7 +1181,7 @@ def test_random_breaks_restarts_and_revisions_keep_every_line_once():
                 p.connect()
                 had = p.lines()
                 try:
-                    _back(hub, p.stream, p.who, p.into, p.editor, base(p.base), at=p.base, **p.share())
+                    _back(hub, p.stream, p.who, p.into, p.editor, base(p.base, p.room), at=p.base, **p.share())
                 except live.Refused as e:
                     if e.code == "room_waits":
                         waited += 1

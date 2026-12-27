@@ -33,7 +33,7 @@ gone is made again only from a document that already holds the current revision;
 by line, into a new document of a new lineage (Room.renew). So no two documents of one lineage hold one revision in
 different letters, and joining them never doubles a line. The next copy of the old lineage is joined with the old
 document, and only what it adds there goes into the new one (Room.bring); one that may hold a line of a revision the
-old document took from outside stays with its person (Room.knows).
+old document took from outside stays with its person (Room.knows), unless the room was made from that very copy.
 """
 from __future__ import annotations
 
@@ -141,27 +141,58 @@ def _document(state: bytes | None = None) -> tuple[pycrdt.Doc, pycrdt.Text]:
 
 
 def _segments(old: str, new: str) -> list[tuple[int, int, str]]:
-    """The changes from old to new: (start, end in old, inserted text), in order. A common start and end first, then
-    difflib on the middle when it is small (a change of a few places), else the middle as one change."""
+    """The changes from old to new: (start, end in old, inserted text), in order. Whole lines first, then letters
+    inside the lines that changed: a line added above another one that begins alike («- [ ] ») is a line of its own,
+    and the letters of the other one stay in it (read-17 live-server-0)."""
     if old == new:
         return []
+    a, b = old.splitlines(keepends=True), new.splitlines(keepends=True)
     start = 0
-    top = min(len(old), len(new))
-    while start < top and old[start] == new[start]:
+    top = min(len(a), len(b))
+    while start < top and a[start] == b[start]:
         start += 1
     end = 0
-    while end < top - start and old[len(old) - 1 - end] == new[len(new) - 1 - end]:
+    while end < top - start and a[len(a) - 1 - end] == b[len(b) - 1 - end]:
         end += 1
-    a, b = old[start:len(old) - end], new[start:len(new) - end]
-    counts = Counter(b)
-    # the cost of difflib is the pairs of equal characters, not the lengths (read-2 live-5: 41 s for 2000 characters)
-    if not a or not b or sum(counts[x] for x in a) > merge_.MAX_PAIRS:
-        return [(start, start + len(a), b)]
+    at, a, b = sum(map(len, a[:start])), a[start:len(a) - end], b[start:len(b) - end]
     out = []
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if op != "equal":
-            out.append((start + i1, start + i2, b[j1:j2]))
+    for i1, i2, j1, j2 in _opcodes(a, b) or [(0, len(a), 0, len(b))]:
+        place = at + sum(map(len, a[:i1]))
+        out += [(place + i, place + j, text) for i, j, text in _letters("".join(a[i1:i2]), "".join(b[j1:j2]),
+                                                                        alike=i2 - i1 == j2 - j1)]
     return out
+
+
+def _opcodes(a, b) -> list[tuple[int, int, int, int]] | None:
+    """The ranges in which a and b differ; None when the comparison costs too much: difflib visits every pair of equal
+    items, whatever the lengths (read-2 live-5: 41 s for 2000 characters)."""
+    counts = Counter(b)
+    if sum(counts[x] for x in a) > merge_.MAX_PAIRS:
+        return None
+    return [tuple(rest) for op, *rest in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+            if op != "equal"]
+
+
+def _letters(a: str, b: str, *, alike: bool) -> list[tuple[int, int, str]]:
+    """The changes inside lines that changed. alike — as many lines as before: their common start and end are the same
+    letters. Else (a line added beside one that changed) they may belong to another line: the longest common pieces
+    decide, when that comparison is small enough."""
+    start = 0
+    top = min(len(a), len(b))
+    while start < top and a[start] == b[start]:
+        start += 1
+    end = 0
+    while end < top - start and a[len(a) - 1 - end] == b[len(b) - 1 - end]:
+        end += 1
+    small, new = a[start:len(a) - end], b[start:len(b) - end]
+    if not small or not new:                          # only added or only erased: a line parted, two lines joined
+        return [(start, start + len(small), new)]
+    if not alike and (codes := _opcodes(a, b)) is not None:
+        return [(i1, i2, b[j1:j2]) for i1, i2, j1, j2 in codes]
+    codes = _opcodes(small, new)
+    if codes is None:
+        return [(start, start + len(small), new)]
+    return [(start + i1, start + i2, new[j1:j2]) for i1, i2, j1, j2 in codes]
 
 
 def follow(marks: list[int], old: str, new: str, mark: int) -> list[int]:
@@ -211,6 +242,15 @@ class Snapshot:
     field_by: dict[str, set[int]] = field(default_factory=dict)
 
 
+@dataclass
+class Old:
+    """What a room was made again from when it got a new document (renew)."""
+    origin: str
+    doc: pycrdt.Doc
+    since: int | None                             # the number of the revision it was based on; None — see renew
+    client: Any                                   # the Yjs client id of the editor that brought it
+
+
 class Room:
     """One shared text of one record. base: {"id", "n", "payload"} of the current main revision on the server.
     origin — the lineage of the document: a room made again keeps it, a room made from a revision has a new one."""
@@ -239,7 +279,7 @@ class Room:
         self.empty_since: float | None = now
         self.numbers = 0
         self.saving = 0                           # saves of this text under way: its own revision is not a foreign one
-        self.old: tuple[str, pycrdt.Doc, int] | None = None      # before renew: lineage, document, number of its base
+        self.old: Old | None = None               # the document before renew
 
     @classmethod
     def again(cls, record: str, base: dict, state: bytes, fields, slot: str, now: float, *, key: str,
@@ -259,12 +299,13 @@ class Room:
                 room._field(name, UNKNOWN)
         return room
 
-    def renew(self, since: int | None) -> None:
-        """The same text in a new document of a new lineage. since — the number of the revision the old document was
-        based on: it is kept for the copies still to come (bring). None — a later revision was written from a shared
-        text, so another copy may hold lines of it in letters of its own: none is let in."""
+    def renew(self, since: int | None, client) -> None:
+        """The same text in a new document of a new lineage; the old one is kept for the copies still to come (bring).
+        since — the number of the revision it was based on. None — a later revision was written from a shared text, so
+        another copy may hold lines of it in letters of its own: none is let in but the one of the same editor
+        (client), who comes again when the answer to the first time was lost."""
         text = str(self.text)
-        self.old = None if since is None else (self.origin, self.doc, since)
+        self.old = Old(self.origin, self.doc, since, client)
         self.origin = str(uuid.uuid4())
         self.doc, self.text = _document()
         self.text += text
@@ -357,15 +398,20 @@ class Room:
         self.version += 1
         return part
 
-    def knows(self, origin: str, since) -> bool:
+    def knows(self, origin: str, since, state: bytes) -> bool:
         """A document of that lineage, based on revision `since`, may come in (bring): it holds nothing of the revisions
-        the old document lacked."""
-        return self.old is not None and origin == self.old[0] and isinstance(since, int) and since <= self.old[2]
+        the old document lacked, or adds no letters but those of the editor the room was made from."""
+        old = self.old
+        if old is None or origin != old.origin:
+            return False
+        if old.since is not None and isinstance(since, int) and since <= old.since:
+            return True
+        return self._try(state, doc=old.doc)[1] <= {old.client}
 
     def bring(self, conn: str, state: bytes) -> bytes | None:
         """A document of the lineage this room had before renew: joined with the old one exactly, and what it adds or
         erases there goes into the room line by line. The update for the others; None when nothing in it was new."""
-        doc = self.old[1]
+        doc = self.old.doc
         before = text_of(doc.get_update())
         new, mark, part = self._came(conn, state, doc)
         update, both = None, self.variants

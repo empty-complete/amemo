@@ -247,10 +247,11 @@ export function useTogether(i: TogetherInput): Together {
           from: () => input.current.base?.payload,
           here: () => (shown.current === inst ? (typed.current?.() ?? null) : null),
           onChange: () => follow.current(inst),
-          onMoved: (was) => {
+          others: (origin) => keeper.others(origin),
+          onMoved: (was, all) => {
             if (current.current !== inst) return;
             // another tab may have kept letters of the old text: its copy is laid aside then, not deleted
-            if (!keeper.other()) void keeper.drop(was);
+            if (all) void keeper.drop(was);
             keeper.now(copyOf(inst));
             // the editor of the new document takes the place of the old one at once: no letter falls between the two
             flushSync(() => setTick((n) => n + 1));

@@ -1,6 +1,14 @@
 import recs from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
-import { emptyDraft, fromPayload, issuesToFields, type Template, toProposal, withSummary } from "./proposal";
+import {
+  emptyDraft,
+  fromPayload,
+  issuesToFields,
+  type Template,
+  toProposal,
+  typedSlots,
+  withSummary,
+} from "./proposal";
 
 const T = (code: string) => (templates as Template[]).find((t) => t.code === code);
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
@@ -220,6 +228,20 @@ test("a draft merged on a screen of another language stays in the languages it w
   const out = toProposal(d, T("note"), { recordId: "atm:x", base: merged, lang: "en" }).proposal.payload;
   expect(out.body).toEqual({ ru: "Набрано ещё", en: "In English" });
   expect(out.summary_plain).toEqual({ en: "In short" });
+});
+
+test("a text typed into an empty field stays in its language when the draft is merged (read-17 live-browser-3)", () => {
+  // the record had no text; Russian is typed on an English screen, and a revision brings an English one
+  const slots = { label: "en" } as const;
+  const d = { ...emptyDraft("note"), label: "Mast", body: "Набрано по-русски", slots };
+  expect(typedSlots(d, "en")).toEqual({ label: "en", body: "ru" });
+  const merged = {
+    kind: "note",
+    label: { en: "Mast" },
+    body: { ru: "Набрано по-русски", en: "From a revision" },
+    basis: "author",
+  };
+  expect(fromPayload(merged, T("note"), "atom", "en", typedSlots(d, "en")).body).toBe("Набрано по-русски");
 });
 
 test("an edit keeps the slot shown at opening after an interface switch; the other language and NFD survive", () => {

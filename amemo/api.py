@@ -912,9 +912,11 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
         events.append(event)
     labels = _labels(conn, [event["ref"] for event in events if "ref" in event])
     signatures = credits.revisions(conn, [e["id"] for e in events if e["type"] == "revision"])
-    # a revision of a shared text: «Борис, вместе: Анна» (atom_revision.together, 0065); names as the server set them
+    # a revision of a shared text: «Борис, вместе: Анна» (atom_revision.together, 0065); names as the server set them.
+    # One the writer alone typed names nobody
     together = dict(conn.execute(
-        "SELECT id::text, together FROM atom_revision WHERE together IS NOT NULL AND id = ANY(%s::uuid[])",
+        "SELECT id::text, together FROM atom_revision WHERE (together->'with' <> '[]' OR together->'more' = 'true') "
+        "AND id = ANY(%s::uuid[])",
         ([e["id"] for e in events if e["type"] == "revision"],)).fetchall()) if events else {}
     for event in events:
         if event["type"] == "revision":

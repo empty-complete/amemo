@@ -445,6 +445,30 @@ it("«Продолжить» brings the whole document of the copy into its room
   expect(result.current.shared?.text.toString()).toBe("строка общая"); // each letter once
 });
 
+it("no service: a copy that went on in a new document is not offered again (read-17 live-browser-0)", async () => {
+  submits();
+  const KEY = "amemo.live.kept:r";
+  const payload = { body: { ru: "строка" } };
+  const base = { id: "rev5", n: 5, payload };
+  const text = { payload: { body: { ru: "строка моя" } }, state: docOf("строка моя") };
+  const copy = { ref: "r", room: "R", key: "K", origin: "O", base, slot: "ru", ...text };
+  window.localStorage.setItem(KEY, JSON.stringify(copy));
+  const { result, sent, emit } = mount({ service: false, base, draft: () => payload });
+  await waitFor(() => expect(result.current.unsaved).not.toBeNull());
+  act(() => result.current.goOn());
+  await waitFor(() => expect(sent.map((b) => b.type)).toEqual(["room.resume"]));
+  const next = { room: "R2", origin: "O2", moved: true, base: 6, base_id: "rev6", slot: "ru", fields: {} };
+  emit("room.open", { ...next, version: 0, update: docOf("строка моя\nот Веры"), try: sent[0]?.try });
+  expect(result.current.shared?.text.toString()).toBe("строка моя\nот Веры");
+  const left = () => Object.keys(window.localStorage).filter((k) => k.startsWith("amemo.live.kept:"));
+  expect(left()).toEqual([KEY]); // the copy of the new document; the old one is not laid aside
+  expect(JSON.parse(window.localStorage.getItem(KEY) ?? "null")).toMatchObject({ origin: "O2" });
+  await act(async () => {
+    await expect(result.current.save({ body: { ru: "" } })).resolves.toBe("saved");
+  });
+  expect(left()).toEqual([]);
+});
+
 it("a refused «Продолжить» brings back the ordinary editor and the copy with the reason (read-10 live-asks-keys-2)", async () => {
   // another tab holds the room
   const elsewhere = await goOnWith({}, () => no(409, "open_elsewhere"));

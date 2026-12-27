@@ -8,6 +8,7 @@ import uuid
 import pycrdt
 
 from amemo import live_room
+from amemo.versions import view
 
 pytest_plugins = ["test_team_service"]          # фикстуры kb, start, world, server_, auth
 V1 = "/api/v1"
@@ -101,9 +102,12 @@ def test_one_who_comes_back_learns_of_a_later_shared_revision(server_, world, kb
     room.change(anna.id, Editor(1, room.doc.get_update()).type(0, "Северная. "))
     assert _write(client, world, record, room, room.freeze(anna.id, client.app.state.live.clock()).version,
                   key="shared-later-1").status_code == 200
-    rows = live.base_rows(kb, record, first)
+    rows = live.base_rows(kb, record, first, room.id)
     assert (rows["since"], rows["shared"], rows["current"]["n"]) == (1, True, 2)
     assert rows["ancestor"]["body"]["ru"] == "Мачта стоит."
+    # the last one from the very room of the document: the text they had in common
+    assert rows["last"] == {"payload": rows["current"]["payload"], "together": rows["current"]["together"]}
+    assert live.base_rows(kb, record, first, str(uuid.uuid4()))["last"] is None
     assert live.base_rows(kb, record, rows["current"]["id"])["shared"] is False
     assert live.base_rows(kb, record, str(uuid.uuid4()))["ancestor"] is None
 
@@ -172,7 +176,10 @@ def test_letters_typed_and_erased_name_nobody_and_a_break_makes_them_unknown(ser
     assert snap.with_ == [] and not snap.touched
     written = _write(client, world, record, room, snap.version)
     assert written.status_code == 200, written.text
-    assert _last(kb, record)[0] is None
+    # nobody else is named; the mark is for one who comes back later (read-17 live-server-1), no screen shows it
+    alone = _last(kb, record)[0]
+    assert alone == {"room": room.id, "version": snap.version, "with": [], "more": False}
+    assert view._together(alone) is None and view._together({**alone, "more": True}) == {"with": [], "more": True}
     # a text that came back after a break: its letters are unknown, together says more
     room.merge_in(_payload("Северная Мачта стоит.\nПосле разрыва."), room.base["payload"], live_room.UNKNOWN)
     snap = room.freeze(anna.id, client.app.state.live.clock())

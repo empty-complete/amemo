@@ -7293,6 +7293,7 @@ components:
         key: { type: string, description: "room.join, room.resume: the key of the room" }
         client: { type: integer, description: "room.join, room.resume: the Yjs client id of the editor" }
         origin: { type: string, description: "room.resume: the lineage of the text (room.open gives it). A room.open with moved: true brings the text in a new document of another lineage: the room went on with a revision the document sent lacks" }
+        try: { type: integer, description: "room.resume: the number of this try, in the order the editor made them. The room.open that answers it has the same try: one of an earlier try brings an older text and is passed over" }
         slot: { type: string, description: "answer: the body language of this screen; a new room opens with it" }
         update: { type: string, description: "room.change, room.freeze: a Yjs update, base64" }
         to: { type: string, description: "answer: the stream that asked" }

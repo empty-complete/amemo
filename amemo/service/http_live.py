@@ -107,7 +107,8 @@ async def message(request: Request) -> Response:
             record = str(live.uuid.UUID(str(body.get("record"))))
         except ValueError:
             raise problems.Problem(400, "bad_message", "record: the id of a record is required") from None
-        base = await anyio.to_thread.run_sync(_base, request.app, record, (share or {}).get("base"))
+        base = await anyio.to_thread.run_sync(_base, request.app, record, (share or {}).get("base"),
+                                              (share or {}).get("room"))
     try:
         out = request.app.state.live.message(body.get("conn"), principal, body, base)
     except live.Refused as e:
@@ -117,9 +118,9 @@ async def message(request: Request) -> Response:
     return Response(status_code=out)
 
 
-def _base(app, record: str, share_base):
+def _base(app, record: str, share_base, share_room):
     with app.state.pool.connection() as conn:
-        return live.base_rows(conn, record, share_base)
+        return live.base_rows(conn, record, share_base, share_room)
 
 
 async def editing(request: Request) -> JSONResponse:
@@ -373,7 +374,8 @@ def save(request: Request, body: dict):
     value = None
     if not same:
         room.saving += 1                           # until release(): the caller has the write
-    if snap.touched or snap.unknown:
+        # also when nobody else typed: one who comes back later must learn that this revision holds what they had in
+        # common (Hub._has, Hub._held; read-17 live-server-1)
         names = {p.uid: p.name for p in room.people.values()}
         value = {"room": room.id, "version": snap.version,
                  "with": [{"uid": uid, "name": names.get(uid)} for uid in snap.with_], "more": snap.unknown}
@@ -427,7 +429,7 @@ def _alone(request: Request, body: dict, proposals: list):
     proposal.update(record_id=record, base_revision=room.base.get("n"), payload=payload)
     body["proposals"] = [proposal]
     room.saving += 1                               # until release()
-    return room, snap, None, False, ALONE
+    return room, snap, {"room": room.id, "version": version, "with": [], "more": False, "alone": True}, False, ALONE
 
 
 ALONE = "alone"

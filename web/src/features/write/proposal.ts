@@ -109,6 +109,13 @@ function putText(payload: Record<string, unknown>, key: string, value: string, l
   if (hasText(next)) payload[key] = next;
   else delete payload[key];
 }
+/** Слоты полей черновика, с теми, что набраны в пустом поле: их слот — по буквам текста, как запишет его putText. */
+export function typedSlots(d: Draft, lang: string = i18n.language): Draft["slots"] {
+  const texts = { label: d.label, summary_plain: d.summary, body: d.body };
+  const typed = (Object.keys(texts) as TextKey[]).filter((k) => !d.slots?.[k] && texts[k].trim());
+  return { ...Object.fromEntries(typed.map((k) => [k, textLang(texts[k], lang)])), ...d.slots };
+}
+
 /** Имя новой записи внутри пакета (`@[a-z0-9_]+`). */
 export const NEW_REF = "@n0";
 const WIKI = /\[\[([^\]\n]+)\]\]/g;

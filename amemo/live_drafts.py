@@ -156,7 +156,8 @@ def done(conn, draft: dict) -> bool:
     if isinstance(room, str) and isinstance(version, int) and not draft.get("dirty") and not draft.get("left"):
         hit = conn.execute(
             "SELECT 1 FROM atom_revision WHERE atom_id = %s AND together->>'room' = %s "
-            "AND (together->>'version')::bigint >= %s LIMIT 1", (record, room, version)).fetchone()
+            "AND (together->>'version')::bigint >= %s AND together->'alone' IS NULL LIMIT 1",
+            (record, room, version)).fetchone()
         if hit:
             return True
     row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()

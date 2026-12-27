@@ -132,13 +132,16 @@ describe("findKept", () => {
     expect(localKept("r")).toBeNull();
   });
 
-  it("the service keeps one text of a record: a copy that lies aside waits here", async () => {
+  it("the service keeps one text of a record: a copy that lies aside waits here (read-17 live-browser-2)", async () => {
     here(kept({ origin: "O2" }));
     window.localStorage.setItem("amemo.live.kept:r:O1", JSON.stringify(kept({ origin: "O1" })));
-    const { put } = service({ get: () => HttpResponse.json(kept({ origin: "O2" })) });
+    let there: Kept | null = kept({ origin: "O2" });
+    const { put } = service({ get: () => (there ? HttpResponse.json(there) : problem(404, "not_found")) });
     expect((await findKept("r", true, undefined))?.origin).toBe("O2");
-    expect(put.map((k) => k.origin)).toEqual(["O2"]);
-    expect((await findKept("r", true, undefined))?.origin).toBe("O2"); // now O1 is brought
+    expect((await findKept("r", true, undefined))?.origin).toBe("O2");
+    expect(put.map((k) => k.origin)).toEqual(["O2"]); // O1 would stand in the place of O2 there
+    there = null; // O2 is written or deleted
+    await findKept("r", true, undefined);
     expect(put.map((k) => k.origin)).toEqual(["O2", "O1"]);
   });
 

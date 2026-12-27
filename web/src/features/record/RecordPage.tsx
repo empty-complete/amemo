@@ -39,7 +39,14 @@ import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
-import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
+import {
+  type Draft,
+  type FieldIssues,
+  fromPayload,
+  type Template,
+  toProposal,
+  typedSlots,
+} from "../write/proposal";
 import { RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
 import { usePending } from "../write/submitQueue";
@@ -784,7 +791,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   const current = merged
                     ? // the records picked for [[Name]] stay picked after the merge
                       {
-                        ...fromPayload(merged as never, tpl, view.target, undefined, conflict.slots),
+                        ...fromPayload(merged as never, tpl, view.target, undefined, typedSlots(conflict)),
                         wiki: conflict.wiki,
                         revision: saved.revision,
                       }

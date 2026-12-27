@@ -102,8 +102,11 @@ export interface SharedOptions {
   /** The cursor of the editor that shows this text now; null: none does. */
   here?: () => Landing | null;
   onChange?: () => void;
-  /** This text has a new document (move), of another lineage than `was`: the editor shows it anew. */
-  onMoved?: (was: string | null) => void;
+  /** The copies other tabs of this browser kept of the text of that lineage. */
+  others?: (origin: string | null) => Kept[];
+  /** This text has a new document (move), of another lineage than `was`: the editor shows it anew. all: no copy of
+   * another tab has letters of the old text that were not here. */
+  onMoved?: (was: string | null, all: boolean) => void;
   /** A change refused for a private mark or the length: the text stays on this screen. */
   onRefused?: (code: string) => void;
 }
@@ -154,8 +157,9 @@ export class SharedText {
   private known = new Y.Doc();
   /** The same from a later copy of another tab, until the room opens here again. */
   private heard: { synced: string | null } | null = null;
-  /** The text of the last room.resume. */
+  /** The text of the last room.resume, and its number: the room.open of an earlier one brings an older text. */
   private sent: string | null = null;
+  private turn = 0;
   /** The document is one of the room: it opened here, or came from the kept copy. */
   private whole = false;
   private entering = false;
@@ -252,12 +256,13 @@ export class SharedText {
     this.o.onChange?.();
     const sent = this.whole ? this.pending.slice() : [];
     this.sent = this.whole ? this.text.toString() : null;
+    this.turn += 1;
     const { record, key, room } = this.o;
-    const client = this.doc.clientID;
+    const who = { record, key, client: this.doc.clientID };
     const answer = await this.o.post(
       this.whole
-        ? { type: "room.resume", record, key, origin: this.origin, client, share: this.share() }
-        : { type: "room.join", record, room, key, client },
+        ? { type: "room.resume", ...who, origin: this.origin, share: this.share(), try: this.turn }
+        : { type: "room.join", ...who, room },
     );
     this.entering = false;
     if (this.gone || this.is("closed")) {
@@ -507,10 +512,13 @@ export class SharedText {
       Y.applyUpdate(this.doc, update, REMOTE);
     };
     if (event === "room.open") {
+      // of an earlier try: what was typed since is not in it. The last one brings everything
+      if (typeof data.try === "number" && data.try !== this.turn) return;
       const origin = typeof data.origin === "string" ? data.origin : null;
       const was = this.origin;
       const other = this.whole && !!was && !!origin && origin !== was;
       if (other && data.moved !== true) return; // of another text of this record
+      const all = !other || (this.o.others?.(was) ?? []).every((copy) => this.holds(copy));
       if (other && !this.move(take)) {
         void this.o.post({ type: "room.leave", room: data.room });
         this.end("not_together");
@@ -542,7 +550,9 @@ export class SharedText {
         this.later(null);
         this.schedule(0); // what was typed during the break goes again
       }
-      if (other) this.o.onMoved?.(was);
+      if (other) this.o.onMoved?.(was, all);
+    } else if (typeof data.room === "string" && data.room !== this.o.room) {
+      return; // of a room this text is not in, or not yet
     } else if (event === "room.change" || event === "room.revision") {
       take();
       this.version = Number(data.version ?? this.version);

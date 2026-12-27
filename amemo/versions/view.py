@@ -816,8 +816,9 @@ def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
 
 
 def _together(value) -> dict | None:
-    """The together of a revision as the screen shows it: names as the server set them, «другие» when more."""
-    if not isinstance(value, dict):
+    """The together of a revision as the screen shows it: names as the server set them, «другие» when more. None when
+    the writer alone typed it."""
+    if not isinstance(value, dict) or not (value.get("with") or value.get("more")):
         return None
     names = [w.get("name") for w in value.get("with") or [] if isinstance(w, dict)][:10]
     return {"with": [n for n in names if isinstance(n, str)], "more": bool(value.get("more"))
@@ -1082,7 +1083,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                       "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"]))), "current": current,
                       **_sign(conn, r["id"], r["recorded_at"]),
                       # a revision of a shared text: «Борис, вместе: Анна» (0065); an old client reads it as Boris's
-                      **({"together": _together(r["together"])} if r.get("together") else {}),
+                      **({"together": shown} if (shown := _together(r.get("together"))) else {}),
                       "shared": r["wire"] in bases or (is_own and r["id"] in bases),
                       "merge": len(r["parents"] or []) > 1,
                       "sent": (is_own and r["id"] in sent_own) or (not is_own and r["wire"] in sent_cloud),
