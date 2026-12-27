@@ -4273,7 +4273,7 @@ export interface paths {
         put?: never;
         /**
          * Stop the question in work; only the signed-in vault owner.
-         * @description Ends the run of the model at once. The question stays in its chat (ChatHistory.unanswered, state stopped) and the POST that asked it gets 409 stopped. stopped false — there is nothing to stop, the question has its answer or is not in work.
+         * @description Ends the run of the model, or the search for duplicates, at once. The question stays in its chat (ChatHistory.unanswered, state stopped) and the POST that asked it gets 409 stopped. stopped false — there is nothing to stop, the question has its answer or is not in work.
          */
         post: operations["stopAgent"];
         delete?: never;

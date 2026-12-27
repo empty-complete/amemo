@@ -338,6 +338,24 @@ def test_stop_kills_the_run_and_keeps_the_question(connected, pg, monkeypatch, r
     assert opened(pg, chat_["id"], login=login)["unanswered"] == []
 
 
+def test_stop_cancels_the_own_search_of_the_application(connected, pg, monkeypatch):  # noqa: F811
+    activity, key, done = chat.Activity(), str(uuid.uuid4()), []
+    button = threading.Thread(target=lambda: done.append(chat.stop(activity, "ann", "linker", key)))
+
+    def search(conn, **_kw):
+        button.start()
+        conn.execute("SELECT pg_sleep(15)")
+        done.append("searched to the end")
+    monkeypatch.setattr(chat.duplicates, "find", search)
+    with pytest.raises(chat.ChatError) as stopped:
+        talk(pg, [], "Найди дубликаты", key=key, activity=activity)
+    button.join()
+    assert stopped.value.code == "stopped" and done == [{"stopped": True}]
+    [chat_] = chat.threads(pg, "ann", "linker")["threads"]
+    [kept] = opened(pg, chat_["id"], activity=activity)["unanswered"]
+    assert (kept["id"], kept["state"]) == (key, "stopped")
+
+
 def test_a_stop_after_the_answer_came_is_too_late():
     activity, asking = chat.Activity(), chat.Asking("a", "t", "Вопрос", "ask", PROFILE, "")
     activity.begin("ann", "linker", asking)

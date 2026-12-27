@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 import uuid
 from collections import OrderedDict
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Lock
 
+import psycopg
 from psycopg.types.json import Jsonb
 
 from .. import api, duplicates, ids, lang, private, visibility
@@ -26,7 +28,7 @@ from . import accounts, grouping, memory, providers
 SLOTS = ("linker", "reviewer")
 ANSWER_LIMIT = 16_000
 TIMEOUT = 90
-STOP_WAIT = 2                   # seconds «Стоп» waits for the killed run to end; it takes a part of one
+STOP_WAIT = 2                   # seconds «Стоп» waits for the stopped work to end; it takes a part of one
 # Границы чатов: у человека (login) и места (slot) не больше THREAD_LIMIT чатов — с ответом в новом чате сверх него
 # удаляется самый давний по последнему сообщению; чаты без единого ответа считаются отдельно, их тоже не больше
 # THREAD_LIMIT, и чат с ответами они не вытесняют; в чате не больше TURN_LIMIT обменов (дальше — новый чат); чат без
@@ -199,6 +201,7 @@ class Asking:
     created_at: str
     stage: str = "working"
     cancel: Event = field(default_factory=Event)        # «Стоп»: the client that writes the answer is killed
+    search: psycopg.Connection | None = None            # the application itself searches here: its query is cancelled
     ended: Event = field(default_factory=Event)
     saving: bool = False                                # the answer is there: a stop comes too late
 
@@ -262,6 +265,25 @@ class Activity:
                 return None
             asking.cancel.set()
             return asking
+
+    @contextmanager
+    def searching(self, asking, conn):
+        """A long search of the application itself: no client works that «Стоп» could kill, it cancels the query."""
+        with self.lock:
+            asking.search = conn
+        try:
+            yield
+        finally:
+            with self.lock:                             # no cancel reaches what the connection does next
+                asking.search = None
+
+    def cancel_search(self, asking):
+        with self.lock:
+            if asking.search is not None:
+                try:
+                    asking.search.cancel_safe(timeout=1)
+                except psycopg.Error:
+                    log.warning("a search was not cancelled", exc_info=True)
 
     def end(self, login, slot, asking, reason=None):
         """reason — why the question stays without an answer; None — it has one. One that was stopped is no failure."""
@@ -598,11 +620,14 @@ def _unanswered(conn, login, slot, thread, activity):
 
 
 def stop(activity, login, slot, key):
-    """«Стоп» under a question in work: {"stopped": …} once its run has ended, the client killed. False — there is
-    nothing to stop: it has its answer, or is not in work."""
+    """«Стоп» under a question in work: {"stopped": …} once its work has ended, the client killed or the search
+    cancelled. False — there is nothing to stop: it has its answer, or is not in work."""
     asking = activity.stop(login, slot, str(_uuid(key, "client_key")))
     if asking is not None:
-        asking.ended.wait(STOP_WAIT)
+        late = time.monotonic() + STOP_WAIT
+        # a cancel between two queries of a search meets none: it is repeated
+        while not asking.ended.wait(0.1) and time.monotonic() < late:
+            activity.cancel_search(asking)
     return {"stopped": asking is not None}
 
 
@@ -1019,9 +1044,10 @@ def _remember(conn, text, store, docs, owner, partition, basis):
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, tail, config, *,
-            writes, asks):
-    """(answer, sources, statistics, proposed group); the rest of what the model gave is in the tail. writes — a note of
-    its own may be kept, asks — questions stand under the answer."""
+            searching, writes, asks):
+    """(answer, sources, statistics, proposed group); the rest of what the model gave is in the tail. searching — a
+    long search that «Стоп» may cancel, writes — a note of its own may be kept, asks — questions stand under the
+    answer."""
     from ..catalyst.team import styles
     language, detail = spoken(config), styles.chosen(config)["detail"]
     system = instructions(language, detail) + " " + styles.prompt({**config, "language": language})
@@ -1121,7 +1147,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return reply, [], totals, None
     if task == "duplicates":
         stage("searching")
-        found, cut = _duplicate_pairs(conn, owner)
+        with searching():
+            found, cut = _duplicate_pairs(conn, owner)
         tail.pairs = found
         payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
                                        "rule": p["rule"], "clear": p["clear"]} for p in found]
@@ -1303,7 +1330,8 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     tail = Tail()
     answer, sources, statistics, group = _answer(
         conn, agent, env, payload, asking.task, owner, search_provider, complete,
-        lambda name: activity.stage(asking, name), check_profile, tail, config, writes=writes, asks=asks)
+        lambda name: activity.stage(asking, name), check_profile, tail, config,
+        searching=lambda: activity.searching(asking, conn), writes=writes, asks=asks)
     answer = private.strip(answer).strip()
     if not answer or _broken(answer):
         raise ChatError(503, "client_error", "the agent did not return a visible answer")
