@@ -1,6 +1,6 @@
 // «Черновики» (the library, under «Все записи»): every draft of this vault and login in one list, built like the
 // records list. A row: the first line, when it was last changed, the crystal it goes to, why it is still a draft;
-// actions as icon buttons: continue in the capture field, remember now, delete (asks once).
+// actions as icon buttons: continue in the capture field or on its record, remember now or copy, delete (asks once).
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -12,10 +12,15 @@ import { CrystalLabel } from "../../ui/CrystalLabel";
 import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useCopy } from "../../ui/useCopy";
 import { Window, WindowFoot } from "../../ui/Window";
 import { useCrystal } from "../crystals/choice";
+import { arriveOwn } from "../record/arrival";
+import { recordPath } from "../record/ref";
+import { draftMark, draftText } from "../write/drafts";
 import { useMentionKind } from "../write/mentionKind";
 import { continueDraft, type DraftRow, deleteDraft, rememberDraft, useDrafts } from "./drafts";
+import { goOn } from "./waiting";
 import "../records/records.css";
 import "../write/write.css";
 import "./drafts.css";
@@ -32,8 +37,16 @@ export function DraftsPage() {
   const [asking, setAsking] = useState<DraftRow[] | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const { copy, message } = useCopy(t("record.copy_failed"));
   const chosen = rows.filter((r) => sel.has(r.key));
-  const titleOf = (r: DraftRow) => r.title ?? t("quick.private_draft");
+  const titleOf = (r: DraftRow) => r.title ?? t(r.typed ? "signin.untitled" : "quick.private_draft");
+  /** The crystal a draft goes to: a new thought into the chosen one, a text of a record into the record's. */
+  const homeOf = ({ typed }: DraftRow) => {
+    const id = typed?.crystal;
+    return id === undefined ? target : (crystals.find((c) => c.id === id) ?? null);
+  };
+  const whyOf = ({ typed, reason }: DraftRow) =>
+    typed ? t(typed.says, { why: typed.why }) : reason && t(`drafts.reason.${reason}`);
   const mark = (keys: string[], on: boolean) =>
     setBusy((prev) => {
       const next = new Set(prev);
@@ -54,6 +67,12 @@ export function DraftsPage() {
   function open(r: DraftRow) {
     // a shared text continues on its record («Продолжить» there)
     if (r.shared) return void navigate({ to: "/atom/$ref", params: { ref: r.shared.ref } });
+    if (r.typed) {
+      const to = goOn(r.typed);
+      if ("search" in to) return void navigate({ to: "/new", search: to.search });
+      if (to.own) arriveOwn(to.ref);
+      return void navigate(recordPath(to.ref));
+    }
     if (!scope) return;
     continueDraft(r, scope, i18n.language);
     void navigate({ to: "/", search: {} });
@@ -106,7 +125,7 @@ export function DraftsPage() {
         role={notice?.error ? "alert" : "status"}
         data-error={notice?.error || undefined}
       >
-        {notice?.text ?? ""}
+        {message || (notice?.text ?? "")}
       </p>
       {!ready ? (
         <RegionState state="loading" />
@@ -116,6 +135,9 @@ export function DraftsPage() {
         <ul className="rows" aria-labelledby="drafts-title">
           {rows.map((r) => {
             const title = titleOf(r);
+            const home = crystals.length > 1 ? homeOf(r) : null;
+            const why = whyOf(r);
+            const { typed } = r;
             const working = busy.has(r.key);
             return (
               <li key={r.key} data-selected={sel.has(r.key) || undefined}>
@@ -129,19 +151,16 @@ export function DraftsPage() {
                 <div className="row drafts__row" aria-busy={working || undefined}>
                   <span className="main">
                     <span className="line1">
-                      <span className="ttl" data-private={r.title ? undefined : ""}>
+                      <span className="ttl" data-private={r.title || typed ? undefined : ""}>
                         {title}
                       </span>
                     </span>
-                    {((crystals.length > 1 && target) || r.reason) && (
+                    {(home || why) && (
                       <span className="line2">
-                        {crystals.length > 1 && target && (
-                          <CrystalLabel
-                            name={target.name}
-                            title={t("crystals.target", { name: target.name })}
-                          />
+                        {home && (
+                          <CrystalLabel name={home.name} title={t("crystals.target", { name: home.name })} />
                         )}
-                        {r.reason && <span>{t(`drafts.reason.${r.reason}`)}</span>}
+                        {why && <span>{why}</span>}
                       </span>
                     )}
                   </span>
@@ -154,7 +173,15 @@ export function DraftsPage() {
                         isDisabled={working}
                         onPress={() => open(r)}
                       />
-                      {r.canRemember ? (
+                      {typed ? (
+                        <IconButton
+                          icon="copy"
+                          label={t("session.copy")}
+                          onPress={() =>
+                            void copy(draftText(draftMark(typed.key) ?? "").text, t("record.copied"))
+                          }
+                        />
+                      ) : r.canRemember ? (
                         <IconButton
                           icon="remember"
                           label={t("capture.save")}

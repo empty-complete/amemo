@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { Library } from "../../app/shell/Library";
@@ -6,8 +6,12 @@ import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
+import { draftKey, holdKey, loadDraft, saveDraft } from "../write/drafts";
+import { type Draft, emptyDraft } from "../write/proposal";
 import { newQuickDraft, type QuickDraft, readQuickDrafts, storeQuickDraft } from "../write/quickDrafts";
+import { asideOf, type Session, touch } from "../write/session";
 import { captureScope } from "./drafts";
+import { goOn } from "./waiting";
 
 const scope = captureScope(session);
 const accepted = {
@@ -325,4 +329,68 @@ test("an unsaved shared text is in the list: it opens on its record and is delet
   await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
   await waitFor(() => expect(deleted).toEqual(["atm:r1"]));
   await waitFor(() => expect(screen.queryByText("Мачта вместе")).toBeNull());
+});
+
+/** A text typed over a stored record; without a session it is one of 0.1.0a19. */
+function text(label: string, session?: Partial<Session>, kept?: Draft["kept"]): Draft {
+  const begun = touch(undefined, { by: "", crystal: null, base: null });
+  const own = session && { ...begun, ...session };
+  return { ...emptyDraft("note"), label, body: "Хомуты затянуты.", revision: 1, session: own, kept };
+}
+const over = (id: string) => draftKey("edit", `atm:${id}`);
+
+test("the texts of records that wait are in the list, each with its reason", async () => {
+  saveDraft(over("r1"), text("Отказано", { state: "refused", why: "нет названия" }));
+  saveDraft(over("r2"), text("Для всех", { state: "held" }));
+  saveDraft(over("r3"), text("Из прежней версии"));
+  saveDraft(asideOf(over("r4"), "s1"), text("Отменённое", {}, { as: "undone", at: Date.now() }));
+  // the record has it, another person typed it, and one is typed right now
+  saveDraft(over("r5"), text("Записано", { state: "written" }));
+  saveDraft(over("r6"), text("Чужое", { state: "held", by: "another" }));
+  saveDraft(over("r7"), text("Пишется сейчас", {}));
+  const free = holdKey(over("r7"));
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  const why = async (label: string, words: string) =>
+    expect(within(await draftRow(label)).getByText(words)).toBeVisible();
+  await why("Отказано", "Не сохранилось: нет названия");
+  await why("Для всех", "Видно только вам");
+  await why("Из прежней версии", "Не сохранено");
+  await why("Отменённое", "Отменено");
+  expect(screen.getByText("4 черновика")).toBeVisible();
+  act(free);
+  await why("Пишется сейчас", "Не сохранено");
+});
+
+test("a text put aside lies over its record again with the pencil; it can be copied and deleted", async () => {
+  const user = userEvent.setup();
+  const aside = asideOf(over("r4"), "s1");
+  saveDraft(aside, text("Убранное", {}, { as: "removed", at: Date.now() }));
+  const { router } = await renderWithApp(<DraftsOrHome />, "/drafts");
+  const press = async (name: string) =>
+    user.click(within(await draftRow("Убранное")).getByRole("button", { name }));
+  await press("Скопировать");
+  const words = "# Убранное\n\nХомуты затянуты.";
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(words));
+  await press("Продолжить");
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe("/atom/atm:r4"));
+  expect(loadDraft(aside)).toBeNull();
+  expect(loadDraft(over("r4"))).toMatchObject({ label: "Убранное", session: { state: "typing" } });
+  expect(loadDraft(over("r4"))?.kept).toBeUndefined();
+  await act(() => router.navigate({ to: "/drafts" }));
+  await press("Удалить");
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(loadDraft(over("r4"))).toBeNull());
+  expect(await screen.findByText("Черновиков нет.")).toBeVisible();
+});
+
+test.each<[string, string, Partial<Draft>, object]>([
+  ["a plain one", "none", {}, {}],
+  ["«В запись»", "quote:1a2b", {}, { draft: "1a2b" }],
+  ["an answer", "atm:r9", { links: { answers: ["atm:r9"] } }, { answers: "atm:r9" }],
+  ["about the page", "atm:r9", { values: { about: ["atm:r9"] } }, { about: "atm:r9" }],
+  ["beside a record", "atm:r9", { values: { about: ["atm:r1"] } }, { related: "atm:r9" }],
+])("the pencil of a new thought opens the page it was begun on: %s", (_name, place, more, search) => {
+  const key = draftKey("new", place);
+  saveDraft(key, { ...text("Новая мысль"), ...more });
+  expect(goOn({ key, title: "", at: null, says: "" })).toEqual({ search });
 });
