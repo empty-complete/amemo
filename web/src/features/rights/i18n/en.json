@@ -8,6 +8,8 @@
     "own_info": "Writing: links, tags, edits. Only a person can delete or publish.",
     "cloud_info": "The other members see the changes at once.",
     "crystals_one": "{{count}} crystal",
+    "crystals_few": "{{count}} crystals",
+    "crystals_many": "{{count}} crystals",
     "crystals_other": "{{count}} crystals",
     "apart": "Separately",
     "one_own": "Yours",

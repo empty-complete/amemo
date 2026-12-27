@@ -306,7 +306,8 @@ test("an exact map selection opens a versioned source and Back restores the draf
   await expect(panel.getByRole("region", { name: "Message context" })).toBeVisible();
   const field = panel.getByRole("textbox", { name: "Ask about your records" });
   await field.fill("/open");
-  await field.press("Enter");
+  // on a touch screen Enter alone is a new line
+  await field.press("Control+Enter");
   const source = panel.locator('a[href*="revision="]').first();
   await expect(source).toBeVisible();
   // Pin another selection to leave a new draft in the same thread.
