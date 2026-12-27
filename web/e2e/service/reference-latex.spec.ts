@@ -67,15 +67,14 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
     .toMatch(/^\[1\] А\.Н\. Колмогоров/);
 
   // the other deeds are in ⋯
-  const more = async (deed: string) => {
-    await dialog.getByRole("button", { name: "Ещё", exact: true }).click();
-    await page.getByRole("menuitem", { name: deed }).click();
-  };
+  const more = dialog.getByRole("button", { name: "Ещё", exact: true });
   const saved = page.waitForEvent("download");
-  await more("Сохранить файл");
+  await more.click();
+  await page.getByRole("menuitem", { name: "Сохранить файл" }).click();
   expect((await saved).suggestedFilename()).toBe("references.txt");
 
-  await more("Вставить текст статьи");
+  await more.click();
+  await page.getByRole("menuitem", { name: "Вставить текст статьи" }).click();
   await dialog
     .getByRole("textbox", { name: "Вставить текст статьи" })
     .fill(`As shown [@${key}] and @ann, \\cite{nobody${n}}.`);
@@ -85,7 +84,8 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   await expect(dialog.getByText(/Kolmogorov, Lokalnaya struktura turbulentnosti/)).toBeVisible();
   await expect(dialog.getByText("транслит.")).toBeVisible();
 
-  await more("Для LaTeX");
+  await more.click();
+  await page.getByRole("menuitem", { name: "Для LaTeX" }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain(`\\bibitem{${key}} A.N. Kolmogorov`);

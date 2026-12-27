@@ -2327,7 +2327,7 @@ https, с открытым именем узла, без имени пользо
 | «Отозванные» из меню «Ещё» | строка и кнопка | «Список скачается с GitLab.» / "The list comes from GitLab."; «Проверить» / "Check"; запасной путь «40 DOI уйдут в Crossref.» / "40 DOIs go to Crossref." |
 | «Каталист» | строки и кнопка | «Первые страницы уйдут модели.» / "First pages go to the model."; «Первые страницы 40 файлов уйдут модели.» / "First pages of 40 files go to the model."; «Спросить» / "Ask" |
 | Импорт | заголовок и счёт | «Импорт» / "Import"; «Новых 37» / "37 new"; «Уже есть 5» / "5 already here"; «Записей нет» / "No entries"; «Файлы: 30 из 34» / "Files: 30 of 34" |
-| Импорт | управление | «Кодировка» / "Encoding" со значением «Windows-1251»; «Привязать файлы» / "Link files"; «Добавить 37» / "Add 37"; «Дополнить 5» / "Fill in 5" |
+| Импорт | управление | «Кодировка» / "Encoding" со значением «Windows-1251»; «Привязать файлы» / "Link files"; «Добавить 37» / "Add 37"; «Дополнить 5» / "Complete 5" |
 | Импорт | итоги | «Не прочитано: 2» / "Not read: 2"; «строка 118» / "line 118"; «Добавлено 37» / "Added 37"; «Предложений 5» / "Proposals 5" |
 | Экспорт | выбор | «Экспорт» / "Export"; «LaTeX · .bib» — выбран заранее; «Zotero · .json»; «EndNote, Mendeley · .ris»; «Pandoc, Obsidian · .json» |
 | Экспорт | управление | «Формат» / "Format"; «Указать, где лежат файлы» / "Include file locations"; «Сохранить файл» / "Save file"; «Обновлять файл в папке…» / "Keep a file in a folder up to date…"; «Обновить» / "Refresh" |

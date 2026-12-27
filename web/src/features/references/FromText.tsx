@@ -14,7 +14,7 @@ export function FromText({ value, onChange }: { value: string; onChange: (text: 
   return (
     <textarea
       className="fld refs__text-field"
-      aria-label={t("refs.do.from_text")}
+      aria-label={t("refs.from_text")}
       placeholder={t("refs.paste")}
       value={draft}
       rows={4}

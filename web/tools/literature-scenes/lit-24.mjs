@@ -56,10 +56,10 @@ export default ({ t, open, shot }) => ({
       .click();
     const more = dialog.getByRole("button", { name: t("record.more"), exact: true });
     await more.click();
-    await page.getByRole("menuitem", { name: t("refs.do.from_text") }).waitFor();
+    await page.getByRole("menuitem", { name: t("refs.from_text") }).waitFor();
     await shot(page, "lit24-more", { deeds: await page.getByRole("menuitem").count() });
-    await page.getByRole("menuitem", { name: t("refs.do.from_text") }).click();
-    await dialog.getByRole("textbox", { name: t("refs.do.from_text") }).waitFor();
+    await page.getByRole("menuitem", { name: t("refs.from_text") }).click();
+    await dialog.getByRole("textbox", { name: t("refs.from_text") }).waitFor();
     await page.getByRole("menu").waitFor({ state: "detached" });
     await shot(page, "lit24-latin", { marks: await dialog.locator(".refs__mark").count() });
   },

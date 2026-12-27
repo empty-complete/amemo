@@ -323,13 +323,13 @@
       "ris": "EndNote, Mendeley · .ris",
       "pandoc": "Pandoc, Obsidian · .json",
       "paths": "Include file locations",
+      "keep": "Keep a file in a folder up to date…",
       "changed": "The file was changed elsewhere.",
       "left": "Left out: {{names}}",
       "no_path": "Without a path: {{count}}",
       "do": {
         "export": "Export",
         "save": "Save file",
-        "keep": "Keep a file in a folder up to date…",
         "folder": "To folder",
         "refresh": "Refresh",
         "replace": "Replace",
@@ -341,7 +341,7 @@
       "do": {
         "import": "Import",
         "add": "Add {{count}}",
-        "fill": "Fill in {{count}}",
+        "fill": "Complete {{count}}",
         "undo": "Undo",
         "link": "Link files"
       },

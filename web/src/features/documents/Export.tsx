@@ -255,7 +255,7 @@ export default function Export({
           isDisabled={remember.isPending || oldApp}
           onPress={() => void folder()}
         >
-          {t("docs.export.do.keep")}
+          {t("docs.export.keep")}
         </Button>
       )}
       <p role="status" aria-live="polite" className="docs-add__status">

@@ -135,7 +135,7 @@ export default function ReferenceWindow({
       },
       { id: "save", label: t("refs.do.save"), run: () => save(list) },
     );
-  if (text === null) rest.push({ id: "text", label: t("refs.do.from_text"), run: () => setText("") });
+  if (text === null) rest.push({ id: "text", label: t("refs.from_text"), run: () => setText("") });
   return (
     <Window title={t("refs.title")} onOpenChange={(open) => !open && onClose()}>
       <div className="refs__controls">
