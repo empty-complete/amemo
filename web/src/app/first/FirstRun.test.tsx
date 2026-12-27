@@ -116,6 +116,17 @@ test("a computer that cannot sign: one line, the name is kept, «Дальше» 
   expect(db.person.name).toBe("anna П.");
 });
 
+test("a computer that cannot sign, a name the service does not take: «Дальше» goes on too", async () => {
+  const user = userEvent.setup();
+  Object.assign(db.key, { state: "no_work" });
+  server.use(http.patch("*/api/v1/identity", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
+  await renderWithApp(<Shell />);
+  const step = await card();
+  await user.type(within(step).getByRole("textbox", { name: "Имя" }), " П.");
+  await user.click(press(step, "Дальше"));
+  expect(await screen.findByText(PROGRAMS)).toBeInTheDocument();
+});
+
 test("«Уже есть» takes the link of another computer: its id comes here and no key is made", async () => {
   const user = userEvent.setup();
   const doc = { v: 1, uid: db.person.uid, name: "Anna", crystals: [{ url: "https://lab.example" }] };

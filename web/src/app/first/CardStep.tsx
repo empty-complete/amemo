@@ -84,9 +84,14 @@ export function CardStep({ onDone }: { onDone: () => void }) {
       await profile.setName(name.trim(), !!clouds);
       return true;
     } catch (e) {
+      if (e instanceof ApiError && e.status === 400) {
+        refuse(e);
+        if (e.code !== "hidden_character") setError(t("join.bad_name"));
+        return false;
+      }
+      profile.keep(name.trim());
+      if (cannot) return true; // «Дальше» is the only way here: it holds nobody
       refuse(e);
-      if (!(e instanceof ApiError && e.status === 400)) profile.keep(name.trim());
-      else if (e.code !== "hidden_character") setError(t("join.bad_name"));
       return false;
     }
   };
