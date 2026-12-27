@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-// The whole consent path of a research in the chat: offer → preview → proposal → confirm. Nothing is sent
-// before the person allows it, and one confirmation saves one atom.
-test("a literature review goes from the offer to one confirmed atom", async ({ page, isMobile }) => {
+// The whole path of a research in the chat: the card with the words that will leave → one press → the answer →
+// confirm. Nothing is sent before the press, and one confirmation saves one atom.
+test("a literature review goes from its card to one confirmed atom", async ({ page, isMobile }) => {
   await page.addInitScript(() => {
     const real = window.fetch;
     const calls: string[] = [];
@@ -105,15 +105,13 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
   // research does not need a connected chat model: the composer with a chosen context is enough
   await panel.getByRole("button", { name: "Выбрать контекст" }).click();
   await panel.getByRole("textbox").last().fill("/literature_review Что результат MLP говорит о восприятии?");
-  const card = panel.getByRole("region", { name: "Исследование" });
-  await card.getByRole("button", { name: "Литературный обзор" }).click();
-  await card.getByLabel("Слова для отправки в Europe PMC (необязательно)").fill("MLP perception");
-  await card.getByRole("button", { name: "Предпросмотр" }).click();
-  // the offer: what would be sent, the budget, and the decisions; nothing has started yet
-  await expect(card.getByText("MLP perception")).toBeVisible();
-  await expect(card.getByText(/^Не дороже 0\s\$$/)).toBeVisible();
-  expect(await calls()).toEqual(["/api/v1/catalyst/research/offers"]);
-  await card.getByRole("button", { name: "Разрешить", exact: true }).click();
+  const card = panel.getByRole("region", { name: "Обзор литературы" });
+  // the question is taken from the field below, and the words that will leave stand in sight
+  await expect(card.getByLabel("Вопрос")).toHaveValue("Что результат MLP говорит о восприятии?");
+  await card.getByLabel("Слова, которые уйдут в Europe PMC").fill("MLP perception");
+  expect(await calls()).toEqual([]);
+  // the arrow of the field does what the button of the card does
+  await panel.getByRole("button", { name: "Отправить сообщение" }).click();
   // the result: the source the browser read and one finding to save
   await expect(
     panel.getByRole("paragraph").filter({ hasText: "MLP — аналогия для предсказательного восприятия." }),

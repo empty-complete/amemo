@@ -4,11 +4,10 @@ import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { chooseValue } from "../../test/select";
-import { DialogueComposer } from "../chat/DialogueComposer";
 import { TeamBuilder } from "./TeamBuilder";
 import type { Change, Team } from "./teamTypes";
 
-test("two reviewed style copies stay distinct, cancellation leaves the preset and chat selection intact", async () => {
+test("two reviewed style copies stay distinct, cancellation leaves the preset intact", async () => {
   const user = userEvent.setup();
   const base = {
     id: "scholar",
@@ -63,7 +62,7 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
       return HttpResponse.json(team);
     }),
   );
-  const view = await renderWithApp(<TeamBuilder scope={["owner"]} />);
+  await renderWithApp(<TeamBuilder scope={["owner"]} />);
   for (const confirm of [true, true, false]) {
     await screen.findByRole("button", { name: /Характер$/ });
     await chooseValue(user, "Характер", "scholar");
@@ -82,22 +81,39 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
   expect(team.generation).toBe(2);
   expect(team.styles.map((s) => s.id)).toEqual(["scholar", "copy-1", "copy-2"]);
   expect(team.styles.map((s) => s.initiative)).toEqual(["low", "medium", "medium"]);
-  view.unmount();
-  await renderWithApp(
-    <DialogueComposer
-      owner="owner"
-      thread={null}
-      onThread={() => {}}
-      legacyReady={false}
-      threadsKey={["threads"]}
-    />,
-  );
-  await user.type(await screen.findByRole("textbox"), "/team style copy-1{Enter}");
-  expect(await screen.findByRole("button", { name: /Характер$/ })).toHaveTextContent("copy-1");
+  await chooseValue(user, "Характер", "copy-1");
   await user.click(screen.getByRole("button", { name: "Проверить выбор" }));
   await user.click(await screen.findByRole("button", { name: "Подтвердить изменение" }));
   await waitFor(() => expect(team.style).toBe("copy-1"));
   expect(requests.map((r) => r.action)).toEqual(["style", "style", "style", "select"]);
+});
+
+test("the page opened by itself says in words why a change is refused", async () => {
+  const team: Team = {
+    generation: 3,
+    head: null,
+    style: "scholar",
+    language: "system",
+    roles: [],
+    styles: [
+      { id: "scholar", builtin: true, focus: "sources", tone: "precise", initiative: "low", detail: "brief" },
+    ],
+    choices: [],
+    history: [],
+  };
+  server.use(
+    http.get("/api/v1/catalyst/team", () => HttpResponse.json(team)),
+    http.post("/api/v1/catalyst/team/preview", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "team changed", status: 409, code: "team_changed" },
+        { status: 409, headers: { "Content-Type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<TeamBuilder scope={["refused"]} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Проверить выбор" }));
+  const refusal = await screen.findByRole("alert");
+  expect(refusal).toHaveTextContent("Команда изменилась. Проверьте роли и повторите.");
 });
 
 test("a GitHub mode says in one line what gh needs, and two saved versions can be compared", async () => {
@@ -153,7 +169,8 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
       });
     }),
   );
-  renderWithApp(<TeamBuilder scope={["gh"]} initial="git" />);
+  renderWithApp(<TeamBuilder scope={["gh"]} />);
+  await user.click(await screen.findByRole("tab", { name: "Git" }));
   const repository = "Репозиторий команды";
   await screen.findByRole("button", { name: /Репозиторий команды$/ });
   await chooseValue(user, repository, "private");

@@ -22,7 +22,7 @@ import { Icon } from "../../ui/icons";
 import { langOf } from "../../ui/lang";
 import { useReducedMotion } from "../../ui/motion/effects";
 import { RegionState } from "../../ui/RegionState";
-import { launchContext, ownerKey, previewEntries, titlesOf } from "../chat/context";
+import { launchContext, ownerKey, previewEntries } from "../chat/context";
 import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { placeStore } from "../write/place";
@@ -165,10 +165,7 @@ export function MemoryMap(props: MemoryMapProps) {
         }),
       ),
     onSuccess: (result) => {
-      launchContext(owner, [
-        ...previewEntries(result),
-        { kind: "graph", edges: result.edges, titles: titlesOf(result.nodes) },
-      ]);
+      launchContext(owner, [...previewEntries(result), { kind: "graph", edges: result.edges }]);
       setFull(false);
     },
   });

@@ -1,0 +1,47 @@
+/* The parts of a card of the talk (Card.tsx); its frame is .cat-ui.cat-card of keeper/catalyst-ui.css. */
+/* a card inside a card has no second frame */
+.cat-card .cat-ui.cat-card {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.cat-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+}
+/* a button that names a sum is long: on a phone it takes a second line instead of leaving the card */
+.cat-acts > .button:not(.button--icon-only) {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  padding-block: var(--s-2xs);
+  white-space: normal;
+}
+/* a card opened by one of them stands under the others */
+.cat-acts > .cat-card {
+  flex: 1 1 100%;
+  order: 1;
+}
+/* an icon link among them keeps its own size */
+.cat-acts > .iconbtn {
+  flex: none;
+}
+/* one field under another, its refusal right below it */
+.cat-card .cat-form {
+  display: grid;
+  gap: var(--s-xs);
+}
+/* words that leave the computer are seen whole: the field follows them (useAutoGrow), one row like its neighbours */
+.cat-card .cat-form textarea:not([type]) {
+  min-height: 30px;
+  padding: var(--s-2xs) var(--s-xs);
+  resize: none;
+}
+.cat-more .uifold__in {
+  display: grid;
+  gap: var(--s-2xs);
+  color: var(--muted);
+}

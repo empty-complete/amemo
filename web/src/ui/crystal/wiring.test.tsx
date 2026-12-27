@@ -489,7 +489,7 @@ describe("оценка повторной ревизии в библиотеке
       </>,
     );
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "idle"));
-    await userEvent.click(await screen.findByRole("button", { name: "Review changes" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Check again" }));
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "attention"));
     // the person starts it: while the request is sent the crystal thinks, it no longer asks
     let release = () => {};
@@ -506,7 +506,7 @@ describe("оценка повторной ревизии в библиотеке
         });
       }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Confirm revision" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start, up to $0.02" }));
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
     release();
   });
@@ -560,7 +560,7 @@ describe("пауза и продолжение ревизии", () => {
         <RevisionReport id={id} owner="crystal-wiring" />
       </>,
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Resume revision" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
     // опрос в покое — раз в 10 с; ждём заметно меньше
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"), { timeout: 2_000 });
   });

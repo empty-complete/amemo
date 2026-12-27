@@ -20,12 +20,13 @@ const preview = {
   conflicts: [],
 };
 
-test("an answer that is not a schema is one short line, with nothing to apply", async () => {
-  await renderWithApp(<OntologyProposal answer={{ crystal: CRYSTAL, invalid: true }} />);
-  expect(
-    await screen.findByText("Схема не получилась. Опишите её подробнее и отправьте ещё раз."),
-  ).toBeInTheDocument();
-  expect(screen.queryByRole("button")).toBeNull();
+test("an answer that is not a schema is one short line and a way back to its words", async () => {
+  const edit = vi.fn();
+  await renderWithApp(<OntologyProposal answer={{ crystal: CRYSTAL, invalid: true }} onEdit={edit} />);
+  expect(await screen.findByText("Не получилось")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Применить" })).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Изменить описание" }));
+  expect(edit).toHaveBeenCalledWith(CRYSTAL);
 });
 
 test("the proposal is the wizard's preview; only «Применить» applies it", async () => {

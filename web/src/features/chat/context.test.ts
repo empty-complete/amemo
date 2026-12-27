@@ -1,12 +1,16 @@
+import { HttpResponse, http } from "msw";
 import { expect, it } from "vitest";
+import { server } from "../../mocks/node";
 import { renderMarkdown } from "../record/markdown";
 import {
   bindNewThread,
   draft,
   draftKey,
+  type Entry,
   freezeContext,
   ownerKey,
   renderedRange,
+  renewed,
   type Source,
   selectionRange,
   showContext,
@@ -122,4 +126,36 @@ it("moves an unsent follow-up into the assigned thread and leaves a new draft em
   bindNewThread(owner, "assigned");
   expect(draft(guest).text).toBe("");
   expect(draft(draftKey(owner, "assigned")).text).toBe("My next question");
+});
+
+it("reads whole records again before they are sent and leaves a chosen part as it was", async () => {
+  const [whole, other, crystal] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const place = { crystal, number: 1, language: "en", start: 0, end: 3, quote: "Old" } as const;
+  const chosen: Entry = { kind: "source", source: { ...place, atom: other, field: "body" } };
+  const entries: Entry[] = [
+    { kind: "source", wholeAtom: true, title: "Dew", source: { ...place, atom: whole, field: "body" } },
+    chosen,
+    { kind: "graph", edges: [] },
+  ];
+  const now = { ...place, atom: whole, number: 2, quote: "New" };
+  const edges = [{ src: `atm:${whole}`, dst: `atm:${other}`, rel: "supports" }];
+  const read = http.post("*/api/v1/catalyst/dialogue/context", async ({ request }) => {
+    expect(await request.json()).toEqual({ atoms: [whole, other], language: "en" });
+    const sources = [
+      { ...now, field: "body" },
+      { ...now, field: "description" },
+      { ...now, atom: other, field: "body" },
+    ];
+    return HttpResponse.json({ sources, edges, nodes: [] });
+  });
+  server.use(read);
+  expect(await renewed(entries, "en")).toEqual([
+    { kind: "source", wholeAtom: true, title: "Dew", source: { ...now, field: "body" } },
+    { kind: "source", wholeAtom: true, title: "Dew", source: { ...now, field: "description" } },
+    chosen,
+    { kind: "graph", edges },
+  ]);
+  // the service cannot read them now: everything stays, and it says so when they are sent
+  server.use(http.post("*/api/v1/catalyst/dialogue/context", () => HttpResponse.error()));
+  expect(await renewed(entries, "en")).toEqual(entries);
 });

@@ -113,7 +113,7 @@
       "different": "Noted: these are different records.",
       "retired": "One of the records is gone: nothing to decide."
     },
-    "claim": "A model says these are different: {{reason}}",
+    "chat_different": "Different",
     "chat_pairs": "Duplicate pairs"
   }
 }

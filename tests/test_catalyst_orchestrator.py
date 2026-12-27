@@ -279,6 +279,37 @@ def test_edited_whole_record_is_read_again_and_a_chosen_fragment_pauses(dialogue
     assert ids[0] in stale["stale_atoms"] and stale["message"] and stale["job"]["held"] == "selection_changed"
 
 
+def test_a_finished_question_is_asked_once_more_and_the_answer_of_one_model_goes_to_two(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    context = {**body["context"], "sources": whole, "mentions": [{"kind": "role", "id": "catalyst"}]}
+    asked = client.post(URL, json={**body, "intent": "chat", "context": context}).json()
+    press = {"client_key": "again", "check": False}
+    again = f"{URL}/{asked['id']}/again"
+    # a question that still waits for its answer is not asked twice
+    assert client.post(again, json=press).status_code == 409
+    while tick(state):
+        pass
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                   "body": {"en": "Evening, corrected"}}, record_id=ids[1])], agent="person:ann")
+    repeated = client.post(again, json=press)
+    assert repeated.status_code == 200 and client.post(again, json=press).json() == repeated.json()
+    checked = client.post(again, json={"client_key": "check", "check": True}).json()
+    jobs = {str(job): rest for job, *rest in pg.execute(
+        "SELECT id,intent,context->>'message',context->'mentions',context->'sources'->1->>'quote' FROM catalyst_job "
+        "WHERE id=ANY(%s::uuid[])", ([repeated.json()["id"], checked["id"]],))}
+    message = body["context"]["message"]
+    assert repeated.json()["thread"] == checked["thread"] == asked["thread"]
+    assert jobs[repeated.json()["id"]] == ["chat", message, context["mentions"], "Evening, corrected"]
+    assert jobs[checked["id"]] == ["compare", message, [], "Evening, corrected"]
+    # the talk says which question stands below once more: not by its words, they may be asked about other records
+    listed = client.get(URL + "/threads/" + asked["thread"]).json()["items"]
+    assert [(i["job"]["id"], i.get("again")) for i in listed] == [
+        (asked["id"], None), (repeated.json()["id"], [asked["id"]]), (checked["id"], [asked["id"]])]
+
+
 def test_a_renewed_plan_asks_again_and_resumes_with_the_known_version(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
     recording(state)

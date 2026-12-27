@@ -64,8 +64,29 @@ def resolve_finding(conn, registry, owner, login, origin):
     raise Refused("invalid_finding")
 
 
+def asked(conn, registry, owner, login, job):
+    """What went along with the question of a finished research: (its finding, None) or (None, its context with the
+    records as they are now)."""
+    row = jobs._row(conn, owner, job)
+    if row["intent"] != "research" or row["state"] not in jobs.TERMINAL:
+        raise Refused("invalid_transition", 409)
+    found = conn.execute(
+        "SELECT spec FROM catalyst_research_offer WHERE id=%s AND owner=%s AND login=%s",
+        (row["context"]["offer"], owner, login),
+    ).fetchone()
+    if not found:
+        raise Refused("not_found", 404)
+    origin, context = found[0]["origin"], found[0]["context"]
+    if origin:
+        return {k: v for k, v in origin.items() if k != "fingerprint"}, None
+    if not context["sources"] and context.get("documents"):
+        # the records that show the files are found again (prepare)
+        return None, {**context, "scope": {"atoms": [], "crystals": []}}
+    return None, jobs.renewed(conn, registry, owner, context) or context
+
+
 def prepare(conn, registry, owner, login, body):
-    if set(body) - {"thread", "context", "finding", "topic", "words", "cost", "action", "url", "dynamic"}:
+    if set(body) - {"thread", "context", "finding", "again", "topic", "words", "cost", "action", "url", "dynamic"}:
         raise Refused("invalid_research")
     topic, words, cost = (body.get(k) for k in ("topic", "words", "cost"))
     if (
@@ -85,10 +106,13 @@ def prepare(conn, registry, owner, login, body):
         thread = body.get("thread")
         if thread:
             chat._own_thread(conn, login, "linker", orchestrator.atom_ids([thread])[0])
-        origin = body.get("finding")
+        origin, given, again = body.get("finding"), body.get("context"), body.get("again")
+        if sum(v is not None for v in (origin, given, again)) > 1:
+            raise Refused("invalid_finding")
+        if again is not None:
+            again = orchestrator.atom_ids([again])[0]
+            origin, given = asked(conn, registry, owner, login, again)
         if origin is not None:
-            if "context" in body:
-                raise Refused("invalid_finding")
             selected = resolve_finding(conn, registry, owner, login, origin)
             src = selected["finding"]["evidence"]
             if not src:
@@ -100,7 +124,7 @@ def prepare(conn, registry, owner, login, body):
             }
             origin = {**origin, "fingerprint": selected["fingerprint"]}
         else:
-            context = jobs.normalized(body.get("context"))
+            context = jobs.normalized(given)
             context["message"] = topic
         if (
             not isinstance(context.get("sources"), list)
@@ -158,14 +182,14 @@ def prepare(conn, registry, owner, login, body):
             url=url,
             dynamic=dynamic,
             browser_generation=settings["generation"] if words or url else None,
+            **({"again": again} if again else {}),
         )
         grounds = jobs.digest(origin or [topic, context["scope"], spec["sources"]])
         spec["grounds"] = grounds
         fp = jobs.digest(spec)
         offer, status = conn.execute(
             "INSERT INTO catalyst_research_offer(id,owner,login,fingerprint,spec) VALUES (%s,%s,%s,%s,%s) "
-            "ON CONFLICT(owner,login,fingerprint) DO UPDATE SET expires_at=CASE WHEN catalyst_research_offer.status='offered' "
-            "THEN excluded.expires_at ELSE catalyst_research_offer.expires_at END RETURNING id,status",
+            "ON CONFLICT(owner,login,fingerprint) DO UPDATE SET expires_at=excluded.expires_at RETURNING id,status",
             (uuid7(), owner, login, fp, Jsonb(spec)),
         ).fetchone()
         if conn.execute(
@@ -306,13 +330,18 @@ def decide(conn, registry, owner, login, body):
             return {"status": "revoked"}
         selected(conn, registry, owner, login, spec)
         if status == "started":
-            if key != client:
+            if key == client:
+                jobs.inspect(conn, registry, owner, receipt["id"])
+                return receipt
+            job = conn.execute("SELECT state FROM catalyst_job WHERE id=%s", (receipt["id"],)).fetchone()
+            # a new press asks the same question again once its research is over
+            if action != "once" or (job and job[0] not in jobs.TERMINAL):
                 raise Refused("already_started", 409)
-            jobs.inspect(conn, registry, owner, receipt["id"])
-            return receipt
+        # «once» is a press of the person: an earlier skip holds back only what starts by itself
         if (
             not live
-            or conn.execute(
+            or action != "once"
+            and conn.execute(
                 "SELECT 1 FROM catalyst_research_offer WHERE owner=%s AND login=%s AND "
                 "status='skipped' AND spec->>'grounds'=%s",
                 (owner, login, spec["grounds"]),
@@ -347,7 +376,7 @@ def decide(conn, registry, owner, login, body):
             login,
             {
                 "intent": "research",
-                "client_key": client,
+                "client_key": dialogue.linked(spec["again"], client) if spec.get("again") else client,
                 "thread": spec["thread"],
                 "context": {**spec["context"], "offer": offer},
             },

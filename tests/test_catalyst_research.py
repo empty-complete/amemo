@@ -218,6 +218,43 @@ def test_expiry_skip_and_changed_report_finding(case, pg):
     assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
 
 
+def test_a_press_asks_the_same_question_again_when_its_research_is_over(case, pg):
+    client, request, calls = case
+    press = lambda key: client.post(DECISIONS, json={**decision(client.post(OFFERS, json=request).json(), "once"),
+                                                     "client_key": key})
+    client.post(DECISIONS, json=decision(client.post(OFFERS, json=request).json(), "skip")).raise_for_status()
+    # a skip of last week does not hold back a press of today
+    first = press("first")
+    assert first.status_code == 200, first.text
+    assert press("first").json() == first.json()            # a lost answer: the same job
+    assert press("second").json()["code"] == "already_started"
+    pg.execute("UPDATE catalyst_job SET state='cancelled' WHERE id=%s", (first.json()["id"],))
+    again = press("second")
+    assert again.status_code == 200 and again.json()["id"] != first.json()["id"]
+
+
+def test_a_research_asked_again_takes_its_records_along_and_stays_of_its_kind(case, pg):
+    client, request, _ = case
+    sent = {**request, "words": "MLP perception"}
+    first = client.post(DECISIONS, json=decision(client.post(OFFERS, json=sent).json(), "once")).json()
+    body = {k: v for k, v in sent.items() if k != "context"} | {"thread": first["thread"], "again": first["id"]}
+    assert client.post(OFFERS, json=body).json()["code"] == "invalid_transition"      # its answer may still come
+    pg.execute("UPDATE catalyst_job SET state='cancelled' WHERE id=%s", (first["id"],))
+    assert client.post(OFFERS, json={**body, "context": request["context"]}).json()["code"] == "invalid_finding"
+    (src,) = request["context"]["sources"]
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Perception"}, "basis": "assumed",
+                   "body": {"en": "Perception, corrected."}}, record_id=src["atom"])], agent="person:ann")
+    offer = client.post(OFFERS, json=body)
+    assert offer.status_code == 200, offer.text
+    # the record goes along without being chosen again, as it is now
+    assert [(s["atom"], s["quote"]) for s in offer.json()["sources"]] == [(src["atom"], "Perception, corrected.")]
+    second = client.post(DECISIONS, json={**decision(offer.json(), "once"), "client_key": "second"}).json()
+    items = client.get(BASE + "dialogue/threads/" + first["thread"]).json()["items"]
+    known = {"action": "literature_review", "words": "MLP perception", "url": ""}
+    assert [(i["job"]["id"], i.get("again"), i["research"]) for i in items] == [
+        (first["id"], None, known), (second["id"], [first["id"]], known)]
+
+
 @pytest.mark.parametrize("first", ["literature", "critique"])
 def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatch, first):
     from amemo.catalyst import jobs

@@ -1,3 +1,4 @@
+import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -5,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { ChatSlot, Turn } from "./api";
+import { Acts, Card } from "./Card";
 
 type Props = {
   turn: Turn;
@@ -35,8 +37,7 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
   });
   const error = apply.error;
   return (
-    <section className="chat-group" aria-label={t("chat.group.proposal")}>
-      <h3>{group.name}</h3>
+    <Card title={group.name} label={t("chat.group.proposal")} className="chat-group">
       <p>{group.rationale}</p>
       <ul>
         {group.members.map((member) => {
@@ -62,33 +63,37 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
       ) : confirming ? (
         <>
           <p>{t("chat.group.confirm")}</p>
-          <button type="button" className="pillbtn" disabled={apply.isPending} onClick={() => apply.mutate()}>
-            {t("chat.group.create")}
-          </button>{" "}
-          <button
-            type="button"
-            className="chat-link"
-            disabled={apply.isPending}
-            onClick={() => {
-              setConfirming(false);
-              apply.reset();
-            }}
-          >
-            {t("chat.cancel")}
-          </button>
+          <Acts>
+            <Button size="sm" isDisabled={apply.isPending} onPress={() => apply.mutate()}>
+              {t("chat.group.create")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={apply.isPending}
+              onPress={() => {
+                setConfirming(false);
+                apply.reset();
+              }}
+            >
+              {t("chat.cancel")}
+            </Button>
+          </Acts>
         </>
       ) : (
-        <button type="button" className="chat-link" onClick={() => setConfirming(true)}>
-          {t("chat.group.review")}
-        </button>
+        <Acts>
+          <Button size="sm" variant="outline" onPress={() => setConfirming(true)}>
+            {t("chat.group.review")}
+          </Button>
+        </Acts>
       )}
       {error && (
-        <p role="alert" className="chat-error">
+        <p role="alert">
           {error instanceof ApiError
             ? t(`chat.errors.${error.code}`, { defaultValue: errorText(error, t("chat.offline")) })
             : errorText(error, t("chat.offline"))}
         </p>
       )}
-    </section>
+    </Card>
   );
 }

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { sampleTalk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { RecordPage } from "../record/RecordPage";
+import { CATALYST_TEAM, settingsWindow, useSettingsWindow } from "../settings/store";
 import { StatusBar } from "../statusbar/StatusBar";
 import { AgentChat } from "./AgentChat";
 import { draftKey, updateDraft } from "./context";
@@ -528,7 +529,7 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   expect(submitted[0]?.intent).toBe("compare");
 });
 
-test("deep revision previews a bare command and submits only the confirmed snapshot", async () => {
+test("a check of the base is asked about in a card and starts only the snapshot it named", async () => {
   const { DialogueComposer } = await import("./DialogueComposer");
   const user = userEvent.setup();
   const report = crypto.randomUUID();
@@ -537,13 +538,14 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   const starts: components["schemas"]["DialogueStart"][] = [];
   server.use(
     http.post("/api/v1/catalyst/revision/preview", async ({ request }) => {
-      previews.push(await request.json());
+      const body = (await request.json()) as { mode: "incremental" | "full" };
+      previews.push(body);
       return HttpResponse.json({
         report,
         scope,
-        atoms: 3,
+        atoms: 25,
         crystal_names: ["Library"],
-        mode: "full",
+        mode: body.mode,
         max_calls: 21,
         max_cost: 42,
         days: 6,
@@ -569,24 +571,26 @@ test("deep revision previews a bare command and submits only the confirmed snaps
     />,
   );
   const field = screen.getByRole("textbox");
-  await user.type(field, "/deep_revision");
-  await user.click(screen.getByRole("checkbox", { name: "Full revision" }));
-  await user.click(field);
-  await user.keyboard("{Enter}");
-  const confirm = await screen.findByRole("button", { name: "Confirm revision" });
-  expect(previews).toEqual([{ scope: null, sources: [], language: "en", mode: "full" }]);
+  await user.type(field, "/deep_revision{Enter}");
+  const card = await screen.findByRole("region", { name: "Check the crystal “Library”?" });
+  // the command is in the card now, the field is free
+  expect(field).toHaveValue("");
+  expect(within(card).getByText("25 records, about 6 days")).toBeVisible();
+  await user.click(within(card).getByRole("checkbox", { name: "Read everything again" }));
+  await waitFor(() => expect(previews).toHaveLength(2));
+  expect(previews).toEqual([
+    { scope: null, sources: [], language: "en", mode: "incremental" },
+    { scope: null, sources: [], language: "en", mode: "full" },
+  ]);
   expect(starts).toHaveLength(0);
-  expect(screen.getByText("Library")).toBeVisible();
-  // more runs than a day of the subscription holds: the estimate says the days
-  expect(screen.getByText("About 6 days")).toBeVisible();
-  // and it says that a record is not read whole
-  expect(screen.getByText("Only the start of a record, or the chosen fragment, is read.")).toBeVisible();
-  await user.click(confirm);
+  // a press that can spend money says the sum
+  await user.click(await within(card).findByRole("button", { name: "Start, up to $0.42" }));
   await waitFor(() => expect(starts).toHaveLength(1));
   expect(starts[0]).toMatchObject({
     intent: "deep_revision",
     context: { scope, report, sources: [], confirm: true },
   });
+  await waitFor(() => expect(card).not.toBeInTheDocument());
 });
 
 test("in the browser a job says to open the app; «/team» and a half-typed command do not", async () => {
@@ -605,7 +609,7 @@ test("in the browser a job says to open the app; «/team» and a half-typed comm
   );
   const note = "It will start when you open the amemo app.";
   const field = screen.getByRole("textbox");
-  await user.type(field, "/deep_revision");
+  await user.type(field, "/compare height");
   expect(await screen.findByText(note)).toBeInTheDocument();
   for (const text of ["/deep", "/team style"]) {
     await user.clear(field);
@@ -614,7 +618,7 @@ test("in the browser a job says to open the app; «/team» and a half-typed comm
   }
 });
 
-test("выбор команды из подсказки возвращает фокус в поле, текст можно печатать дальше", async () => {
+test("выбор команды возвращает фокус в поле, «Команда» сразу открывает своё место в настройках", async () => {
   const user = userEvent.setup();
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })));
   await renderWithApp(
@@ -628,8 +632,19 @@ test("выбор команды из подсказки возвращает ф�
   );
   const field = screen.getByRole("textbox");
   await user.type(field, "/");
-  await user.click(await screen.findByRole("button", { name: /\/team/ }));
+  await user.click(await screen.findByRole("button", { name: "Find contradictions /deep_revision" }));
   await waitFor(() => expect(field).toHaveFocus());
-  await user.keyboard("style");
-  expect(field).toHaveValue("/team style");
+  await user.keyboard("now");
+  expect(field).toHaveValue("/deep_revision now");
+  const { result: opened } = renderHook(() => useSettingsWindow());
+  await user.clear(field);
+  await user.type(field, "/te");
+  await user.click(await screen.findByRole("button", { name: "Team /team" }));
+  expect(opened.current).toBe(CATALYST_TEAM);
+  expect(field).toHaveValue("");
+  act(() => settingsWindow.close());
+  // the same by hand, whatever stands after it
+  await user.type(field, "/team style{Enter}");
+  expect(opened.current).toBe(CATALYST_TEAM);
+  act(() => settingsWindow.close());
 });

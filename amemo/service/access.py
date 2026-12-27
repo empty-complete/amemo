@@ -249,6 +249,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/catalyst/dialogue/badge"): CAT,
     ("GET", f"{V}/catalyst/dialogue/threads/{{thread:uuid}}"): CAT,
     ("POST", f"{V}/catalyst/dialogue/threads/{{thread:uuid}}"): CAT,
+    ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/again"): CAT,
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/proposal"): CAT,
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/confirm"): CAT,
     ("GET", f"{V}/catalyst/team"): CAT, ("POST", f"{V}/catalyst/team/preview"): CAT,

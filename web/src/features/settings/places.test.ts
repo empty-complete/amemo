@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
 import { answers, found, HOME, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
-import { CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
+import { CATALYST_TEAM, CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
 
 type Session = components["schemas"]["Session"];
 const person: Session = {
@@ -39,6 +39,7 @@ const OLD: Record<string, string> = {
   keeper: "keeper",
   agents: "keeper",
   linking: "keeper",
+  [CATALYST_TEAM]: "keeper/team",
   team: "team",
   [MENU]: "profile",
   "no-such-place": "profile",
@@ -84,6 +85,13 @@ test.each([
   const words = SETTINGS.find((x) => x.id === id)?.words ?? "";
   expect([answers(ru, words), answers(en, words)]).toEqual([true, true]);
   expect(answers(`${ru} нет`, words)).toBe(false);
+});
+
+test("«Команда» of Catalyst is a page of the owner: nobody else opens or finds it", () => {
+  const other = metNeeds({ ...person, owner: false, local: true }, true);
+  const finds = (met: typeof own) => SETTINGS.some((x) => x.id === "specialists" && found(met, x));
+  expect([own, other].map((met) => opens(met, resolve(CATALYST_TEAM)))).toEqual([true, false]);
+  expect([own, other].map(finds)).toEqual([true, false]);
 });
 
 test("what a team server refuses is not found either", () => {

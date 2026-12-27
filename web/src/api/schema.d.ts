@@ -1392,6 +1392,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/dialogue/{job}/again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the question of a finished job once more */
+        post: operations["repeatDialogue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/dialogue/{job}/proposal": {
         parameters: {
             query?: never;
@@ -7936,6 +7953,11 @@ export interface components {
                 report: string;
                 topic: string;
             };
+            /**
+             * Format: uuid
+             * @description A finished research asked once more: its finding goes along, or its records and files as they are now (instead of context and finding)
+             */
+            again?: string;
             topic: string;
             words: string;
             cost: number;
@@ -8548,6 +8570,15 @@ export interface components {
                 followups?: string[];
                 /** @description This answer has no questions yet and can get them (that call, while the job is the last of its chat) */
                 followups_pending?: boolean;
+                /** @description Finished jobs of this list whose question this one asks once more; absent for a question of its own */
+                again?: string[];
+                /** @description For a research: what it was, and the words and the address that left the computer */
+                research?: {
+                    /** @enum {string} */
+                    action: "develop" | "literature_review";
+                    words: string;
+                    url: string;
+                };
             }[];
         };
         DialogueOffer: {
@@ -16347,6 +16378,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DialogueHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    repeatDialogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    client_key: string;
+                    /** @description true: an answer of one model goes to the two roles whose answer can be saved. 409 for research and a check of the base, which start from their own offer */
+                    check: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        thread: string;
+                        /** Format: uuid */
+                        id: string;
+                        state: string;
+                        version: number;
+                    };
                 };
             };
             default: components["responses"]["Problem"];

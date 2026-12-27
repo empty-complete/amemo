@@ -156,14 +156,19 @@ def _signins(snap):
 
 
 def _renewed(conn, registry, row):
-    """The job's context with its whole-record sources at the records' current revisions and the edges between its
-    records as they are now, or None (a fragment the person chose, or research, whose consent names its exact
-    sources)."""
-    context = row["context"]
-    if row["intent"] == "research" or not isinstance(context.get("sources"), list):
+    """The job's context as its records are now, or None (also for research, whose consent names its exact sources)."""
+    if row["intent"] == "research":
+        return None
+    return renewed(conn, registry, row["owner"], row["context"], row["snapshot"]["epoch"])
+
+
+def renewed(conn, registry, owner, context, epoch=None):
+    """The context with its whole-record sources at the records' current revisions and the edges between its records
+    as they are now, or None: nothing changed, or a source is a fragment the person chose."""
+    if not isinstance(context.get("sources"), list):
         return None
     try:
-        with registry.boundary(conn, row["owner"], context, row["snapshot"]["epoch"]):
+        with registry.boundary(conn, owner, context, epoch):
             sources = orchestrator.renew(conn, context["sources"])
             graph = orchestrator.edges(conn, context["scope"]["atoms"]) if "edges" in context else None
     except Refused:

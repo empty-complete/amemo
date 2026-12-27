@@ -325,8 +325,8 @@ a.chat-ref:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-/* a chip of the message context, one line: its title, the start of its quote, then pin and remove; the quote
-   shrinks first, then a long title; the buttons always stay */
+/* a chip of the message context, one line: its title, the start of the chosen part, then remove; the quote shrinks
+   first, then a long title; the button always stays */
 .chat-chips > li.chat-chip {
   display: inline-flex;
   flex-wrap: nowrap;
@@ -346,14 +346,49 @@ a.chat-ref:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-chips > li.chat-chip > :is(q, ul) {
+.chat-chips > li.chat-chip > q {
   flex-shrink: 1000;
 }
 .chat-chips > li.chat-chip q {
   color: var(--muted);
 }
-.chat-chip__tool.iconbtn[aria-pressed="true"] {
-  color: var(--accent);
+/* the commands after «/»: rows, the name on the left and the word to type on the right */
+.chat-menu {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  text-align: start;
+  cursor: pointer;
+}
+.chat-menu__item:hover {
+  background: var(--surface-secondary);
+}
+.chat-menu__item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.chat-menu__item > code {
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .chat-menu__item {
+    min-height: 44px;
+  }
 }
 .chat-start {
   padding-top: var(--s-xs);
@@ -395,8 +430,7 @@ a.chat-ref:focus-visible {
 .chat-waiting {
   font-size: var(--t-label);
 }
-.chat-textbtn,
-.chat-link {
+.chat-textbtn {
   padding: 0;
   border: 0;
   background: none;
@@ -578,13 +612,6 @@ a.chat-ref:focus-visible {
 }
 .chat-group {
   margin-top: var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 8px;
-  padding: var(--s-sm);
-}
-.chat-group h3 {
-  margin: 0;
-  font-size: var(--t-body);
 }
 .chat-group small {
   color: var(--muted);
@@ -750,10 +777,7 @@ fieldset.chat-thread__confirm {
   gap: var(--s-3xs);
 }
 
-/* the deep revision report: the date beside the title, findings as cards separated by a line */
-.cat-report h4 time {
-  font-weight: 400;
-}
+/* the deep revision report: findings separated by a line */
 .cat-report > .cat-finding {
   padding-top: var(--s-xs);
   border-top: 1px solid var(--separator);
