@@ -25,3 +25,15 @@ test("a button has the corner of a field; a capsule is only a chip", () => {
   const own = round.filter((r) => r.file !== "ui/amorph/demo.css" && !/chip|\.pill|infotip/.test(r.name));
   expect(where(own.filter((r) => /(btn|button|navlink)\b/.test(r.name)))).toEqual([]);
 });
+
+test("every window is the one of ui/Window: its frame and its width are written once", () => {
+  const own = files(".tsx").filter(({ text }) => /<ModalOverlay\b/.test(text));
+  // the cards of people get their windows in their own part of a20
+  expect(own.map((f) => f.file).filter((f) => !f.startsWith("features/people/"))).toEqual(["ui/Window.tsx"]);
+  // the settings are a page of places, not a question
+  const widths = rules.filter((r) => /\.modal\b/.test(r.name) && /(^|[\s;])width:/.test(r.body));
+  expect([...new Set(widths.map((r) => r.file))].sort()).toEqual([
+    "features/settings/settings.css",
+    "ui/window.css",
+  ]);
+});

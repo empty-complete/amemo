@@ -17,14 +17,10 @@
 .settings__key-state[data-state="no_work"] {
   color: var(--warn, inherit);
 }
-.keydlg {
-  width: min(440px, calc(100vw - 32px));
-}
 .keydlg__body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 12px 0;
 }
 /* the fields of a form apart, so a label does not read as the caption of the field above it */
 .keydlg__body form {
@@ -36,11 +32,6 @@
   flex-direction: column;
   gap: 4px;
   font-size: var(--t-label);
-}
-.keydlg__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .keydlg__words {
   display: grid;

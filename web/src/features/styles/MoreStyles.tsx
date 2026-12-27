@@ -3,11 +3,10 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
-import { IconButton } from "../../ui/IconButton";
+import { Window } from "../../ui/Window";
 import { dateOf } from "./StylesTable";
 
 export function MoreStyles({
@@ -48,49 +47,45 @@ export function MoreStyles({
   }
   const items = found.data?.items ?? [];
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal styles-more">
-        <Dialog className="modal__in" aria-label={t("styles.do.more")}>
-          <div className="modal__bar">
-            <Heading slot="title">{t("styles.do.more")}</Heading>
-            <IconButton icon="cross" label={t("window.close")} onPress={onClose} />
-          </div>
-          <input
-            type="search"
-            className="fld"
-            aria-label={t("styles.search")}
-            placeholder={t("styles.search")}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <p className="styles-more__from">{t("styles.from")}</p>
-          {query.length > 1 && found.data && items.length === 0 && <p>{t("styles.nothing")}</p>}
-          <ul className="styles-more__list">
-            {items.map((s) => (
-              <li key={s.id} className="styles-more__row">
-                <span className="styles-more__name" title={s.id}>
-                  {s.title}
-                </span>
-                <span className="styles-more__date">{dateOf(s.updated, i18n.language)}</span>
-                {!s.here && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    isDisabled={busy !== null}
-                    aria-label={`${t("styles.do.download")}: ${s.title}`}
-                    onPress={() => void download(s.id)}
-                  >
-                    {t("styles.do.download")}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="styles-more__line" role="status">
-            {line}
-          </p>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Window
+      title={t("styles.do.more")}
+      onOpenChange={(open) => !open && onClose()}
+      className="modal styles-more"
+    >
+      <input
+        type="search"
+        className="fld"
+        aria-label={t("styles.search")}
+        placeholder={t("styles.search")}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      <p className="styles-more__from">{t("styles.from")}</p>
+      {query.length > 1 && found.data && items.length === 0 && <p>{t("styles.nothing")}</p>}
+      <ul className="styles-more__list">
+        {items.map((s) => (
+          <li key={s.id} className="styles-more__row">
+            <span className="styles-more__name" title={s.id}>
+              {s.title}
+            </span>
+            <span className="styles-more__date">{dateOf(s.updated, i18n.language)}</span>
+            {!s.here && (
+              <Button
+                size="sm"
+                variant="outline"
+                isDisabled={busy !== null}
+                aria-label={`${t("styles.do.download")}: ${s.title}`}
+                onPress={() => void download(s.id)}
+              >
+                {t("styles.do.download")}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="styles-more__line" role="status">
+        {line}
+      </p>
+    </Window>
   );
 }

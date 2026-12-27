@@ -192,7 +192,7 @@ test("мастер: один «Принять» на все программы, 
   await user.click(screen.getByRole("button", { name: "Принять" }));
   expect(await screen.findByText("Готово. Эти программы теперь работают с amemo.")).toBeInTheDocument();
   expect(screen.getByText("Перезапустите программу.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   expect(closed).toHaveBeenCalled();
 });
 
@@ -370,7 +370,7 @@ test("мастер: без помощника и без своего адрес�
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   await skipPrograms(user);
-  expect(await screen.findByRole("button", { name: "Закрыть" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Готово" })).toBeInTheDocument();
   expect(screen.queryByText(/Tailscale/)).toBeNull();
 });
 

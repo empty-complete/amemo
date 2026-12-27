@@ -1,7 +1,6 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -14,6 +13,7 @@ import { kindLabel } from "../records/RecordList";
 import "./kind.css";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 import { useKindVocab } from "../crystals/kindVocab";
 import { landOwnSaves, readRecord } from "../write/afterOwnSaves";
 
@@ -260,45 +260,39 @@ function ChangeKind({
       setBusy(false);
     }
   };
-  const title = t("kind.change_title");
   return (
-    <ModalOverlay isOpen onOpenChange={(o) => !o && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal kind-modal">
-        <Dialog className="modal__in" aria-label={title}>
-          <Heading slot="title">{title}</Heading>
-          <p className="muted">{t("kind.change_keeps")}</p>
-          <div className="kind__field">
-            <span aria-hidden="true">{t("kind.field")}</span>
-            <Select label={t("kind.field")} value={kind} onChange={(v) => setKind(v)}>
-              {kinds.map((c) => (
-                <option key={c} value={c}>
-                  {label(c)}
-                </option>
+    <Window title={t("kind.change_title")} onOpenChange={(o) => !o && onClose()}>
+      <p className="muted">{t("kind.change_keeps")}</p>
+      <div className="kind__field">
+        <span aria-hidden="true">{t("kind.field")}</span>
+        <Select label={t("kind.field")} value={kind} onChange={(v) => setKind(v)}>
+          {kinds.map((c) => (
+            <option key={c} value={c}>
+              {label(c)}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {error && (
+        <div role="alert" className="kind__error">
+          <p>{error}</p>
+          {issues.length > 0 && (
+            <ul>
+              {issues.map((m) => (
+                <li key={m}>{m}</li>
               ))}
-            </Select>
-          </div>
-          {error && (
-            <div role="alert" className="kind__error">
-              <p>{error}</p>
-              {issues.length > 0 && (
-                <ul>
-                  {issues.map((m) => (
-                    <li key={m}>{m}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            </ul>
           )}
-          <div className="editor__foot">
-            <Button className="pillbtn" variant="ghost" onPress={onClose}>
-              {t("kind.cancel")}
-            </Button>
-            <Button className="pillbtn" isDisabled={busy || kind === state.kind} onPress={save}>
-              {t("kind.save")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+        </div>
+      )}
+      <WindowFoot>
+        <Button variant="ghost" onPress={onClose}>
+          {t("kind.cancel")}
+        </Button>
+        <Button className="pillbtn" isDisabled={busy || kind === state.kind} onPress={save}>
+          {t("kind.save")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }

@@ -3,10 +3,9 @@
 // Elsewhere — the service's own tokens file — it only forgets, as before.
 import { Button } from "@heroui/react";
 import { useState } from "react";
-import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { apiFetch, auth } from "../../api/auth";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 
 /** Close the token of this browser on the team server; true when it is closed or already gone. */
 async function closeOwnToken(): Promise<boolean> {
@@ -42,24 +41,26 @@ export function Leave({ onServer }: { onServer: boolean }) {
       <Button variant="outline" onPress={() => (onServer ? setAsking(true) : auth.clear())}>
         {t("signin.leave")}
       </Button>
-      <Window isOpen={asking} onOpenChange={(o) => !o && !busy && setAsking(false)} isDismissable>
-        <Dialog className="modal__in">
-          <Heading slot="title">{t("signin.leave")}</Heading>
-          <p>{t("signin.leave_note")}</p>
-          {failed && (
-            <p className="fielderr" role="alert">
-              {t("join.failed")}
-            </p>
-          )}
-          <div className="crymerge__actions">
-            <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
-              {t("crystals.cancel")}
-            </Button>
-            <Button size="sm" variant="danger" isPending={busy} onPress={() => void leave()}>
-              {t("signin.leave")}
-            </Button>
-          </div>
-        </Dialog>
+      <Window
+        title={t("signin.leave")}
+        isOpen={asking}
+        busy={busy}
+        onOpenChange={(o) => !o && setAsking(false)}
+      >
+        <p>{t("signin.leave_note")}</p>
+        {failed && (
+          <p className="fielderr" role="alert">
+            {t("join.failed")}
+          </p>
+        )}
+        <WindowFoot>
+          <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
+            {t("crystals.cancel")}
+          </Button>
+          <Button size="sm" variant="danger" isPending={busy} onPress={() => void leave()}>
+            {t("signin.leave")}
+          </Button>
+        </WindowFoot>
       </Window>
     </div>
   );

@@ -3,7 +3,7 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
+import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -18,6 +18,7 @@ import {
 } from "../../api/queries/duplicates";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { Window, WindowFoot } from "../../ui/Window";
 import { FirstLine } from "./FirstLine";
 import "../write/write.css";
 import "./merge.css";
@@ -200,149 +201,138 @@ export function MergeDialog({
     }
   };
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal modal--wide merge">
-        <Dialog className="modal__in" aria-describedby="merge-text">
-          <Heading slot="title">{edition ? t("docs.pair.do.edition") : t("merge.title")}</Heading>
-          <p id="merge-text">{t("merge.intro", { label: current.label })}</p>
-          {edition && other ? (
-            preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
-          ) : !other ? (
-            <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
-          ) : (
-            <>
-              <RadioGroup
-                aria-label={t("merge.keep")}
-                className="merge__keep"
-                value={survivor}
-                onChange={(v) => setKeep(v)}
-              >
-                <span className="merge__lbl">{t("merge.keep")}</span>
-                {[current.ref, other.ref].map((ref) => (
-                  <Radio key={ref} value={ref} className="merge__opt">
-                    {({ isSelected }) => (
-                      <>
-                        <span className="merge__name" title={names[ref]}>
-                          {names[ref]}
-                        </span>
-                        <When ref_={ref} />
-                        {isSelected && <Icon name="check" />}
-                        <FirstLine recordRef={ref} className="merge__line" />
-                      </>
-                    )}
-                  </Radio>
-                ))}
-              </RadioGroup>
-              {preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>}
-              <label className="merge__field">
-                <span className="merge__lbl">{t("merge.name")}</span>
-                <input className="fld" value={label} onChange={(e) => setLabel(e.target.value)} />
-              </label>
-              <label className="merge__field">
-                <span className="merge__lbl">{t("merge.aliases")}</span>
-                <textarea
-                  className="fld"
-                  rows={2}
-                  value={aliases}
-                  onChange={(e) => setAliases(e.target.value)}
-                />
-              </label>
-              <label className="merge__field">
-                <span className="merge__lbl">{t("merge.text")}</span>
-                <textarea
-                  className="fld"
-                  rows={4}
-                  value={summary}
-                  onChange={(e) => setSummary(e.target.value)}
-                />
-              </label>
-              {!!preview.data?.changes?.length && (
-                <p className="muted">
-                  {t("merge.changes")}: {preview.data.changes.map(field).join(", ")}
-                </p>
-              )}
-              {!!preview.data?.left?.length && (
-                <p className="muted">
-                  {t("merge.left")}: {preview.data.left.map(field).join(", ")}
-                </p>
-              )}
-              {(body?.body || long) && (
-                <label className="merge__field">
-                  <span className="merge__lbl">
-                    {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
-                  </span>
-                  <textarea className="fld" rows={6} value={long} onChange={(e) => setLong(e.target.value)} />
-                </label>
-              )}
-              {body?.description && (
-                <label className="merge__field">
-                  <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
-                  <textarea
-                    className="fld"
-                    rows={4}
-                    value={decided}
-                    onChange={(e) => setDecided(e.target.value)}
-                  />
-                </label>
-              )}
-            </>
-          )}
-          {other && conflicts.length > 0 && (
-            <fieldset className="merge__conflicts">
-              <legend className="merge__lbl">{t("merge.choose")}</legend>
-              {conflicts.map((c) => (
-                <RadioGroup
-                  key={c.field}
-                  aria-label={field(c.field)}
-                  className="merge__keep"
-                  value={choices[c.field] ?? null}
-                  onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v as "survivor" | "retired" }))}
-                >
-                  <span className="merge__lbl">{field(c.field)}</span>
-                  {(["survivor", "retired"] as const).map((side) => (
-                    <Radio key={side} value={side} className="merge__opt">
-                      {({ isSelected }) => (
-                        <>
-                          <span className="merge__name">{shown(c[side])}</span>
-                          <span className="muted merge__when">
-                            {side === "survivor" ? t("merge.from_kept") : t("merge.from_other")}
-                          </span>
-                          {isSelected && <Icon name="check" />}
-                        </>
-                      )}
-                    </Radio>
-                  ))}
-                </RadioGroup>
-              ))}
-            </fieldset>
-          )}
-          {error && (
-            <p className="fielderr" role="alert">
-              {error}
+    <Window
+      title={edition ? t("docs.pair.do.edition") : t("merge.title")}
+      describedBy="merge-text"
+      onOpenChange={(open) => !open && onClose()}
+    >
+      <p id="merge-text">{t("merge.intro", { label: current.label })}</p>
+      {edition && other ? (
+        preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
+      ) : !other ? (
+        <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
+      ) : (
+        <>
+          <RadioGroup
+            aria-label={t("merge.keep")}
+            className="merge__keep"
+            value={survivor}
+            onChange={(v) => setKeep(v)}
+          >
+            <span className="merge__lbl">{t("merge.keep")}</span>
+            {[current.ref, other.ref].map((ref) => (
+              <Radio key={ref} value={ref} className="merge__opt">
+                {({ isSelected }) => (
+                  <>
+                    <span className="merge__name" title={names[ref]}>
+                      {names[ref]}
+                    </span>
+                    <When ref_={ref} />
+                    {isSelected && <Icon name="check" />}
+                    <FirstLine recordRef={ref} className="merge__line" />
+                  </>
+                )}
+              </Radio>
+            ))}
+          </RadioGroup>
+          {preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>}
+          <label className="merge__field">
+            <span className="merge__lbl">{t("merge.name")}</span>
+            <input className="fld" value={label} onChange={(e) => setLabel(e.target.value)} />
+          </label>
+          <label className="merge__field">
+            <span className="merge__lbl">{t("merge.aliases")}</span>
+            <textarea className="fld" rows={2} value={aliases} onChange={(e) => setAliases(e.target.value)} />
+          </label>
+          <label className="merge__field">
+            <span className="merge__lbl">{t("merge.text")}</span>
+            <textarea className="fld" rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} />
+          </label>
+          {!!preview.data?.changes?.length && (
+            <p className="muted">
+              {t("merge.changes")}: {preview.data.changes.map(field).join(", ")}
             </p>
           )}
-          <div className="crymerge__actions">
-            <Button size="sm" variant="ghost" onPress={onClose}>
-              {t("merge.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              isDisabled={
-                !other ||
-                !body ||
-                (!edition && !label.trim()) ||
-                busy ||
-                conflicts.some((c) => !choices[c.field])
-              }
-              onPress={submit}
+          {!!preview.data?.left?.length && (
+            <p className="muted">
+              {t("merge.left")}: {preview.data.left.map(field).join(", ")}
+            </p>
+          )}
+          {(body?.body || long) && (
+            <label className="merge__field">
+              <span className="merge__lbl">
+                {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
+              </span>
+              <textarea className="fld" rows={6} value={long} onChange={(e) => setLong(e.target.value)} />
+            </label>
+          )}
+          {body?.description && (
+            <label className="merge__field">
+              <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
+              <textarea
+                className="fld"
+                rows={4}
+                value={decided}
+                onChange={(e) => setDecided(e.target.value)}
+              />
+            </label>
+          )}
+        </>
+      )}
+      {other && conflicts.length > 0 && (
+        <fieldset className="merge__conflicts">
+          <legend className="merge__lbl">{t("merge.choose")}</legend>
+          {conflicts.map((c) => (
+            <RadioGroup
+              key={c.field}
+              aria-label={field(c.field)}
+              className="merge__keep"
+              value={choices[c.field] ?? null}
+              onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v as "survivor" | "retired" }))}
             >
-              <Icon name={edition ? "fork" : "merge"} />
-              {edition ? t("docs.pair.do.edition") : t("merge.do")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+              <span className="merge__lbl">{field(c.field)}</span>
+              {(["survivor", "retired"] as const).map((side) => (
+                <Radio key={side} value={side} className="merge__opt">
+                  {({ isSelected }) => (
+                    <>
+                      <span className="merge__name">{shown(c[side])}</span>
+                      <span className="muted merge__when">
+                        {side === "survivor" ? t("merge.from_kept") : t("merge.from_other")}
+                      </span>
+                      {isSelected && <Icon name="check" />}
+                    </>
+                  )}
+                </Radio>
+              ))}
+            </RadioGroup>
+          ))}
+        </fieldset>
+      )}
+      {error && (
+        <p className="fielderr" role="alert">
+          {error}
+        </p>
+      )}
+      <WindowFoot>
+        <Button size="sm" variant="ghost" onPress={onClose}>
+          {t("merge.cancel")}
+        </Button>
+        <Button
+          size="sm"
+          isDisabled={
+            !other ||
+            !body ||
+            (!edition && !label.trim()) ||
+            busy ||
+            conflicts.some((c) => !choices[c.field])
+          }
+          onPress={submit}
+        >
+          <Icon name={edition ? "fork" : "merge"} />
+          {edition ? t("docs.pair.do.edition") : t("merge.do")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 

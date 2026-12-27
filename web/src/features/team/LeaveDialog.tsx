@@ -6,7 +6,6 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
@@ -14,6 +13,7 @@ import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 import type { Crystal } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -103,114 +103,102 @@ export function LeaveDialog({
     : "";
 
   return (
-    <ModalOverlay
-      isOpen
-      onOpenChange={(open) => !open && !busy && onClose()}
-      isDismissable
-      className="modal-overlay"
-    >
-      <Modal className="modal teamdlg">
-        <Dialog className="modal__in" aria-describedby={`${ids}-text`}>
-          <Heading slot="title">{title}</Heading>
-          {plan.isPending ? (
-            <RegionState state="loading" />
-          ) : plan.isError || !p ? (
-            <RegionState
-              state="error"
-              message={errorText(plan.error, t("region.offline"))}
-              retry={() => plan.refetch()}
-            />
-          ) : (
-            <>
-              <p id={`${ids}-text`} className="teamdlg__muted">
-                {step === "disable"
-                  ? blocked
-                    ? t("team.off_blocked")
-                    : t("team.off_text", { count: p.records })
-                  : brief
-                    ? t("team.disconnect_brief")
-                    : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
-                {step === "disable" && (
-                  // «Хранить кратко» (net-9): one line; the rest behind «i», each a short line
-                  <InfoTip label={title}>
-                    <span className="teamdlg__lines">
-                      <span>{t("team.off_stay")}</span>
-                      <span>{t("team.off_seen")}</span>
-                      {!homeward && !!p.home && <span>{t("team.off_home", { count: p.home })}</span>}
-                      <span>{t("team.off_anchors")}</span>
-                    </span>
-                  </InfoTip>
-                )}
-              </p>
-              {homeward && !!p.home && <p>{t("team.off_home", { count: p.home })}</p>}
-              {step === "disconnect" && !!p.home && (
-                <div className="crymerge__target">
-                  <span>{t("team.disconnect_own", { count: p.home })}</span>
-                  <Button size="sm" variant="secondary" isDisabled={busy} onPress={bringHome}>
-                    {t("team.home_do")}
-                  </Button>
-                </div>
-              )}
-              {/* the names of the records stay in sight, never in the bubble: a long bubble lay over «Отмена» */}
-              {unsentLine && (
-                <div className="teamdlg__unsent">
-                  <p className={step === "disable" ? "teamdlg__note" : undefined}>{unsentLine}</p>
-                  <ul aria-label={unsentLine}>
-                    {p.unsent.slice(0, SHOWN).map((u) => (
-                      <li key={u.ref}>{u.label || u.ref}</li>
-                    ))}
-                    {p.unsent_count > SHOWN && (
-                      <li className="teamdlg__note">
-                        {t("team.off_more", { count: p.unsent_count - SHOWN })}
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              )}
-              {p.move_required && (
-                <div className="crymerge__target">
-                  <span>{t("team.move_to")}</span>
-                  <Select look="pill" label={t("team.move_to")} value={into} onChange={setInto}>
-                    {personal.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              )}
-              {blocked && (
-                <p className="crymerge__warn" role="alert">
-                  <Icon name="warn" />
-                  <span>{blocked}</span>
-                  <Button size="sm" variant="ghost" isPending={busy} onPress={() => void now()}>
-                    {t("team.now")}
-                  </Button>
-                </p>
-              )}
-              {failure && (
-                <p className="crymerge__error" role="alert">
-                  {failure}
-                </p>
-              )}
-              <div className="crymerge__actions">
-                <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
-                  {t("team.cancel")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant={homeward ? "primary" : "danger"}
-                  isPending={busy}
-                  isDisabled={!!blocked || (p.move_required && !into)}
-                  onPress={() => void go()}
-                >
-                  {t(homeward ? "team.home_do" : step === "disable" ? "team.off_do" : "team.disconnect_do")}
-                </Button>
-              </div>
-            </>
+    <Window title={title} describedBy={`${ids}-text`} busy={busy} onOpenChange={(open) => !open && onClose()}>
+      {plan.isPending ? (
+        <RegionState state="loading" />
+      ) : plan.isError || !p ? (
+        <RegionState
+          state="error"
+          message={errorText(plan.error, t("region.offline"))}
+          retry={() => plan.refetch()}
+        />
+      ) : (
+        <>
+          <p id={`${ids}-text`} className="teamdlg__muted">
+            {step === "disable"
+              ? blocked
+                ? t("team.off_blocked")
+                : t("team.off_text", { count: p.records })
+              : brief
+                ? t("team.disconnect_brief")
+                : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
+            {step === "disable" && (
+              // «Хранить кратко» (net-9): one line; the rest behind «i», each a short line
+              <InfoTip label={title}>
+                <span className="teamdlg__lines">
+                  <span>{t("team.off_stay")}</span>
+                  <span>{t("team.off_seen")}</span>
+                  {!homeward && !!p.home && <span>{t("team.off_home", { count: p.home })}</span>}
+                  <span>{t("team.off_anchors")}</span>
+                </span>
+              </InfoTip>
+            )}
+          </p>
+          {homeward && !!p.home && <p>{t("team.off_home", { count: p.home })}</p>}
+          {step === "disconnect" && !!p.home && (
+            <div className="crymerge__target">
+              <span>{t("team.disconnect_own", { count: p.home })}</span>
+              <Button size="sm" variant="secondary" isDisabled={busy} onPress={bringHome}>
+                {t("team.home_do")}
+              </Button>
+            </div>
           )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          {/* the names of the records stay in sight, never in the bubble: a long bubble lay over «Отмена» */}
+          {unsentLine && (
+            <div className="teamdlg__unsent">
+              <p className={step === "disable" ? "teamdlg__note" : undefined}>{unsentLine}</p>
+              <ul aria-label={unsentLine}>
+                {p.unsent.slice(0, SHOWN).map((u) => (
+                  <li key={u.ref}>{u.label || u.ref}</li>
+                ))}
+                {p.unsent_count > SHOWN && (
+                  <li className="teamdlg__note">{t("team.off_more", { count: p.unsent_count - SHOWN })}</li>
+                )}
+              </ul>
+            </div>
+          )}
+          {p.move_required && (
+            <div className="crymerge__target">
+              <span>{t("team.move_to")}</span>
+              <Select look="pill" label={t("team.move_to")} value={into} onChange={setInto}>
+                {personal.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          {blocked && (
+            <p className="crymerge__warn" role="alert">
+              <Icon name="warn" />
+              <span>{blocked}</span>
+              <Button size="sm" variant="ghost" isPending={busy} onPress={() => void now()}>
+                {t("team.now")}
+              </Button>
+            </p>
+          )}
+          {failure && (
+            <p className="crymerge__error" role="alert">
+              {failure}
+            </p>
+          )}
+          <WindowFoot>
+            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+              {t("team.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant={homeward ? "primary" : "danger"}
+              isPending={busy}
+              isDisabled={!!blocked || (p.move_required && !into)}
+              onPress={() => void go()}
+            >
+              {t(homeward ? "team.home_do" : step === "disable" ? "team.off_do" : "team.disconnect_do")}
+            </Button>
+          </WindowFoot>
+        </>
+      )}
+    </Window>
   );
 }

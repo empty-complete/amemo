@@ -7,7 +7,6 @@
     "connect_do": "Connect",
     "receiving": "Receiving records: {{count}}",
     "received": "Records received: {{count}}",
-    "close": "Close",
     "cancel": "Cancel",
     "off_title": "Keep “{{name}}” in brief?",
     "off_text_one": "The copy will be removed: {{count}} record.",

@@ -82,8 +82,8 @@ test("перенос ветки мышью и с клавиатуры сохра
     await page.keyboard.press("Enter");
     await expect(destination).toContainText("Ресурсы");
     await expect(destination).toBeFocused();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
+    // the name, «Отмена», «Перенести»
+    for (let i = 0; i < 3; ++i) await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect.poll(readFolder).toBe(`${source}/Листы`);
     await row("Астралит").press("Shift+F10");

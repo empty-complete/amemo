@@ -118,6 +118,11 @@
   gap: var(--am-space-16);
   max-width: 44rem;
 }
+/* in a window its foot stays in sight: a row of a grid would hold it */
+.modal__in .tw-form {
+  display: flex;
+  flex-direction: column;
+}
 .tw-form__field {
   display: grid;
   gap: var(--am-space-4);
@@ -183,9 +188,6 @@
   align-items: center;
   gap: var(--am-space-12);
 }
-.modal__in .tw-form__foot {
-  justify-content: flex-end;
-}
 .tw-form__missing {
   color: var(--muted);
   font-size: var(--t-label);
@@ -227,22 +229,7 @@
   color: var(--muted);
   font-size: var(--t-label);
 }
-.tw-kinds-modal {
-  width: min(560px, calc(100% - 2 * var(--am-space-16)));
-}
-.tw-kinds-modal .modal__in {
-  max-height: min(80dvh, 720px);
-  overflow: auto;
-}
-.tw-kinds__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--am-space-8);
-}
 .modal__in .tw-kinds__crystal {
-  /* the grid of the dialog must not squeeze the name of the crystal away */
-  min-height: 1.5em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

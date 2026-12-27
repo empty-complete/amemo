@@ -9,6 +9,12 @@
   gap: var(--s-md);
   padding-top: var(--s-md);
 }
+/* in a window its foot stays in sight: a row of a grid would hold it */
+.modal__in .bform {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0;
+}
 .bgroup {
   display: grid;
   gap: var(--s-sm);

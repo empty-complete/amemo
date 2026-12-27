@@ -5,7 +5,6 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -21,6 +20,7 @@ import "./i18n/load";
 import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
 import { Radios } from "../../ui/Radios";
+import { Window, WindowFoot } from "../../ui/Window";
 import { type CardChoice, ConnectCard, useShowAfterConnect } from "../people/ConnectCard";
 import { CrystalSummary } from "../versions/lazy";
 
@@ -395,301 +395,282 @@ export function ConnectDialog({
             : null;
 
   return (
-    <ModalOverlay isOpen onOpenChange={(o) => !o && close()} isDismissable className="modal-overlay">
-      <Modal className="modal teamdlg">
-        <Dialog className="modal__in">
-          <Heading slot="title">{t("team.connect_title")}</Heading>
-          {step.kind === "done" ? (
-            <>
-              <p className="teamdlg__progress" role="status">
-                <Icon
-                  name={running ? "refresh" : "check"}
-                  className={running ? "teamdlg__spin" : undefined}
-                />
-                <span>{t(running ? "team.receiving" : "team.received", { count: made?.atoms ?? 0 })}</span>
-              </p>
-              {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
-              {!running && (
-                <Suspense fallback={null}>
-                  <CrystalSummary
-                    crystal={{ id: step.id, name: step.name }}
-                    place="connect"
-                    onLeave={() => {
-                      settingsWindow.close();
-                      onClose();
-                    }}
-                  />
-                </Suspense>
-              )}
-              <div className="crymerge__actions">
-                <Button size="sm" onPress={close}>
-                  {t("team.close")}
-                </Button>
-              </div>
-            </>
-          ) : waiting !== null ? (
-            <>
-              <p className="teamdlg__seen">{t("team.from_browser", { host: hostOf(waiting) ?? "?" })}</p>
-              {failure && (
-                <p className="crymerge__error" role="alert">
-                  {failure.text}
-                </p>
-              )}
-              <div className="crymerge__actions">
-                <Button size="sm" variant="ghost" onPress={close}>
-                  {t("team.cancel")}
-                </Button>
-                <Button
-                  size="sm"
-                  autoFocus
-                  onPress={() => {
-                    // a link from another page: only an explicit https:// — the http exception and a host without a
-                    // scheme are for an address typed here
-                    const https = /^\s*https:\/\//i.test(waiting);
-                    // the server asked is the one named in this window, never another address inside the text
-                    const named = (url: string) => hostOf(url) === hostOf(waiting);
-                    const found = https ? splitLink(waiting) : null;
-                    const link = found && named(found.url) ? found : null;
-                    // a link to a crystal: its page opens here
-                    const about = https && !found ? splitAbout(waiting) : null;
-                    if (about && named(about)) {
-                      setWaiting(null);
-                      setText(about);
-                      void lookAbout(about);
-                      return;
-                    }
-                    if (!link) return setFailure({ text: t("team.error.not_https") });
-                    setWaiting(null);
-                    setText(waiting);
-                    setCode(link.code);
-                    void check(link.url, link.code);
-                  }}
-                >
-                  {t("team.go_on")}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <form
-              className="teamdlg__form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const { url, code: invitation } = target();
-                const about = splitAbout(text);
-                if (pairing) void pair(pairing.link);
-                else if (seen) void connect();
-                else if (about) void lookAbout(about);
-                else if (url && invitation) void check(url, invitation);
-                else explain(text);
+    <Window title={t("team.connect_title")} onOpenChange={(o) => !o && close()}>
+      {step.kind === "done" ? (
+        <>
+          <p className="teamdlg__progress" role="status">
+            <Icon name={running ? "refresh" : "check"} className={running ? "teamdlg__spin" : undefined} />
+            <span>{t(running ? "team.receiving" : "team.received", { count: made?.atoms ?? 0 })}</span>
+          </p>
+          {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
+          {!running && (
+            <Suspense fallback={null}>
+              <CrystalSummary
+                crystal={{ id: step.id, name: step.name }}
+                place="connect"
+                onLeave={() => {
+                  settingsWindow.close();
+                  onClose();
+                }}
+              />
+            </Suspense>
+          )}
+        </>
+      ) : waiting !== null ? (
+        <>
+          <p className="teamdlg__seen">{t("team.from_browser", { host: hostOf(waiting) ?? "?" })}</p>
+          {failure && (
+            <p className="crymerge__error" role="alert">
+              {failure.text}
+            </p>
+          )}
+          <WindowFoot>
+            <Button size="sm" variant="ghost" onPress={close}>
+              {t("team.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              autoFocus
+              onPress={() => {
+                // a link from another page: only an explicit https:// — the http exception and a host without a
+                // scheme are for an address typed here
+                const https = /^\s*https:\/\//i.test(waiting);
+                // the server asked is the one named in this window, never another address inside the text
+                const named = (url: string) => hostOf(url) === hostOf(waiting);
+                const found = https ? splitLink(waiting) : null;
+                const link = found && named(found.url) ? found : null;
+                // a link to a crystal: its page opens here
+                const about = https && !found ? splitAbout(waiting) : null;
+                if (about && named(about)) {
+                  setWaiting(null);
+                  setText(about);
+                  void lookAbout(about);
+                  return;
+                }
+                if (!link) return setFailure({ text: t("team.error.not_https") });
+                setWaiting(null);
+                setText(waiting);
+                setCode(link.code);
+                void check(link.url, link.code);
               }}
             >
-              <label className="teamdlg__field">
-                <span>{t("team.link")}</span>
-                <input
-                  className="fld"
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoFocus
-                  value={text}
-                  onPaste={(e) => {
-                    e.preventDefault();
-                    take(e.clipboardData.getData("text"), true);
-                  }}
-                  onChange={(e) => take(e.target.value, false)}
-                  onBlur={() => !failure && explain(text)}
-                />
-              </label>
-              {bare && (
-                <label className="teamdlg__field">
-                  <span>{t("team.code")}</span>
-                  <input
-                    className="fld"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={code}
-                    onPaste={(e) => {
-                      e.preventDefault();
-                      takeCode(e.clipboardData.getData("text"), true);
-                    }}
-                    onChange={(e) => takeCode(e.target.value, false)}
-                  />
-                </label>
-              )}
-              {(moved || refused) && (bare || !text.trim()) && !code.trim() && (
-                <p className="teamdlg__note">{t("team.ask_invite")}</p>
-              )}
-              {pairing && !paired && (
-                <p className="teamdlg__seen">
-                  {t("team.pair.found", { name: pairing.name, count: pairing.crystals })}
-                </p>
-              )}
-              {paired && (
-                <ul className="teamdlg__seen" aria-label={t("team.connect_title")}>
-                  {paired.crystals.map((c) => (
-                    <li key={c.crystal}>
-                      {t(
-                        c.state === "connected"
-                          ? "team.pair.done"
-                          : c.state === "unreachable"
-                            ? "team.pair.no_link"
-                            : c.state === "waits"
-                              ? "team.pair.waits"
-                              : c.state === "other_id"
-                                ? "team.pair.other_id"
-                                : "team.pair.closed",
-                        { crystal: c.name ?? c.crystal.slice(0, 8) },
-                      )}
-                    </li>
+              {t("team.go_on")}
+            </Button>
+          </WindowFoot>
+        </>
+      ) : (
+        <form
+          className="teamdlg__form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const { url, code: invitation } = target();
+            const about = splitAbout(text);
+            if (pairing) void pair(pairing.link);
+            else if (seen) void connect();
+            else if (about) void lookAbout(about);
+            else if (url && invitation) void check(url, invitation);
+            else explain(text);
+          }}
+        >
+          <label className="teamdlg__field">
+            <span>{t("team.link")}</span>
+            <input
+              className="fld"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              value={text}
+              onPaste={(e) => {
+                e.preventDefault();
+                take(e.clipboardData.getData("text"), true);
+              }}
+              onChange={(e) => take(e.target.value, false)}
+              onBlur={() => !failure && explain(text)}
+            />
+          </label>
+          {bare && (
+            <label className="teamdlg__field">
+              <span>{t("team.code")}</span>
+              <input
+                className="fld"
+                autoComplete="off"
+                spellCheck={false}
+                value={code}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  takeCode(e.clipboardData.getData("text"), true);
+                }}
+                onChange={(e) => takeCode(e.target.value, false)}
+              />
+            </label>
+          )}
+          {(moved || refused) && (bare || !text.trim()) && !code.trim() && (
+            <p className="teamdlg__note">{t("team.ask_invite")}</p>
+          )}
+          {pairing && !paired && (
+            <p className="teamdlg__seen">
+              {t("team.pair.found", { name: pairing.name, count: pairing.crystals })}
+            </p>
+          )}
+          {paired && (
+            <ul className="teamdlg__seen" aria-label={t("team.connect_title")}>
+              {paired.crystals.map((c) => (
+                <li key={c.crystal}>
+                  {t(
+                    c.state === "connected"
+                      ? "team.pair.done"
+                      : c.state === "unreachable"
+                        ? "team.pair.no_link"
+                        : c.state === "waits"
+                          ? "team.pair.waits"
+                          : c.state === "other_id"
+                            ? "team.pair.other_id"
+                            : "team.pair.closed",
+                    { crystal: c.name ?? c.crystal.slice(0, 8) },
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {rows.has("other_id") && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
+          {stuck && <p className="teamdlg__note">{t("team.pair.new_link")}</p>}
+          {page && (
+            <section className="teamdlg__seen about" aria-label={t("about.title")}>
+              <h3>{page.crystal.name}</h3>
+              {page.about && <p className="about__text">{page.about}</p>}
+              {page.topics.length > 0 && (
+                <ul className="about__topics">
+                  {page.topics.map((topic) => (
+                    <li key={topic}>{topic}</li>
                   ))}
                 </ul>
               )}
-              {rows.has("other_id") && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
-              {stuck && <p className="teamdlg__note">{t("team.pair.new_link")}</p>}
-              {page && (
-                <section className="teamdlg__seen about" aria-label={t("about.title")}>
-                  <h3>{page.crystal.name}</h3>
-                  {page.about && <p className="about__text">{page.about}</p>}
-                  {page.topics.length > 0 && (
-                    <ul className="about__topics">
-                      {page.topics.map((topic) => (
-                        <li key={topic}>{topic}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <p>{t("about.records", { count: page.records })}</p>
-                  {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
-                </section>
-              )}
-              {seen && (
-                <dl className="teamdlg__seen">
-                  <dd>{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</dd>
-                  <dd>{t("join.role", { role: roleName(t, seen.role) })}</dd>
-                </dl>
-              )}
-              {line && <p className="teamdlg__note">{line}</p>}
-              {seen?.rebuilt && !seen.connected && (
-                <fieldset className="teamdlg__field">
-                  <legend id={`${ids}-rebuilt`}>
-                    {t("team.rebuilt_question", { name: seen.rebuilt.name })}
-                  </legend>
-                  <Radios
-                    labelledBy={`${ids}-rebuilt`}
-                    value={rebuilt === null ? null : rebuilt ? "yes" : "no"}
-                    onChange={(v) => setRebuilt(v === "yes")}
-                    options={[
-                      { value: "yes", label: t("team.yes") },
-                      { value: "no", label: t("team.no") },
-                    ]}
-                  />
-                </fieldset>
-              )}
-              {seen && !seen.connected && (
-                <label className="teamdlg__field">
-                  <span>{t("team.name")}</span>
-                  <input
-                    className="fld"
-                    maxLength={200}
-                    autoComplete="name"
-                    value={shownName}
-                    aria-describedby={everywhere ? `${ids}-everywhere` : undefined}
-                    onChange={(e) => {
-                      setFailure(null);
-                      setName(e.target.value);
-                    }}
-                  />
-                </label>
-              )}
-              {everywhere && (
-                <small id={`${ids}-everywhere`} className="teamdlg__note">
-                  {t("team.everywhere")}
-                </small>
-              )}
-              {seen && !seen.connected && seen.people && <ConnectCard value={card} onChange={setCard} />}
-              {seen && !seen.connected && (
-                <fieldset className="teamdlg__field">
-                  <legend id={`${ids}-keep`}>{t("team.keep")}</legend>
-                  <Radios
-                    row
-                    labelledBy={`${ids}-keep`}
-                    value={keep}
-                    onChange={setKeep}
-                    options={[
-                      { value: "full", label: t("team.keep_full") },
-                      { value: "brief", label: t("team.keep_brief") },
-                    ]}
-                  />
-                </fieldset>
-              )}
-              {failure && (
-                <p className="crymerge__error" role="alert">
-                  {failure.text}
-                  {failure.info && (
-                    <span className="teamdlg__info" title={t("team.error.taken_info")}>
-                      <Icon name="info" size={14} />
-                      <span className="sr-only">{t("team.error.taken_info")}</span>
-                    </span>
-                  )}
-                </p>
-              )}
-              <div className="crymerge__actions">
-                {(!paired || again) && (
-                  <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-                    {t(paired ? "team.close" : "team.cancel")}
-                  </Button>
-                )}
-                {unfinished ? (
-                  <Button size="sm" isPending={busy} onPress={() => void finish()}>
-                    {t("team.error.finish")}
-                  </Button>
-                ) : again ? (
-                  <Button size="sm" type="submit" isPending={busy}>
-                    {t("team.retry")}
-                  </Button>
-                ) : paired ? (
-                  <Button size="sm" onPress={close}>
-                    {t("team.close")}
-                  </Button>
-                ) : pairing ? (
-                  <Button size="sm" type="submit" isPending={busy}>
-                    {t("team.connect_do")}
-                  </Button>
-                ) : page ? (
-                  here && (
-                    <Button
-                      size="sm"
-                      onPress={() => {
-                        rememberCrystal(here.id);
-                        settingsWindow.close();
-                        onClose();
-                      }}
-                    >
-                      {t("about.open")}
-                    </Button>
-                  )
-                ) : seen?.connected ? (
-                  <Button size="sm" onPress={open}>
-                    {t("team.open")}
-                  </Button>
-                ) : RETRY(failure?.code) && (seen || (target().url && target().code)) ? (
-                  <Button size="sm" type="submit" isPending={busy}>
-                    {t("team.retry")}
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    type="submit"
-                    isPending={busy}
-                    isDisabled={seen ? !canConnect : busy || !(target().url && target().code)}
-                  >
-                    {t("team.connect_do")}
-                  </Button>
-                )}
-              </div>
-            </form>
+              <p>{t("about.records", { count: page.records })}</p>
+              {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
+            </section>
           )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          {seen && (
+            <dl className="teamdlg__seen">
+              <dd>{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</dd>
+              <dd>{t("join.role", { role: roleName(t, seen.role) })}</dd>
+            </dl>
+          )}
+          {line && <p className="teamdlg__note">{line}</p>}
+          {seen?.rebuilt && !seen.connected && (
+            <fieldset className="teamdlg__field">
+              <legend id={`${ids}-rebuilt`}>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
+              <Radios
+                labelledBy={`${ids}-rebuilt`}
+                value={rebuilt === null ? null : rebuilt ? "yes" : "no"}
+                onChange={(v) => setRebuilt(v === "yes")}
+                options={[
+                  { value: "yes", label: t("team.yes") },
+                  { value: "no", label: t("team.no") },
+                ]}
+              />
+            </fieldset>
+          )}
+          {seen && !seen.connected && (
+            <label className="teamdlg__field">
+              <span>{t("team.name")}</span>
+              <input
+                className="fld"
+                maxLength={200}
+                autoComplete="name"
+                value={shownName}
+                aria-describedby={everywhere ? `${ids}-everywhere` : undefined}
+                onChange={(e) => {
+                  setFailure(null);
+                  setName(e.target.value);
+                }}
+              />
+            </label>
+          )}
+          {everywhere && (
+            <small id={`${ids}-everywhere`} className="teamdlg__note">
+              {t("team.everywhere")}
+            </small>
+          )}
+          {seen && !seen.connected && seen.people && <ConnectCard value={card} onChange={setCard} />}
+          {seen && !seen.connected && (
+            <fieldset className="teamdlg__field">
+              <legend id={`${ids}-keep`}>{t("team.keep")}</legend>
+              <Radios
+                row
+                labelledBy={`${ids}-keep`}
+                value={keep}
+                onChange={setKeep}
+                options={[
+                  { value: "full", label: t("team.keep_full") },
+                  { value: "brief", label: t("team.keep_brief") },
+                ]}
+              />
+            </fieldset>
+          )}
+          {failure && (
+            <p className="crymerge__error" role="alert">
+              {failure.text}
+              {failure.info && (
+                <span className="teamdlg__info" title={t("team.error.taken_info")}>
+                  <Icon name="info" size={14} />
+                  <span className="sr-only">{t("team.error.taken_info")}</span>
+                </span>
+              )}
+            </p>
+          )}
+          <WindowFoot>
+            {!paired && (
+              <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                {t("team.cancel")}
+              </Button>
+            )}
+            {unfinished ? (
+              <Button size="sm" isPending={busy} onPress={() => void finish()}>
+                {t("team.error.finish")}
+              </Button>
+            ) : again ? (
+              <Button size="sm" type="submit" isPending={busy}>
+                {t("team.retry")}
+              </Button>
+            ) : paired ? null : pairing ? (
+              <Button size="sm" type="submit" isPending={busy}>
+                {t("team.connect_do")}
+              </Button>
+            ) : page ? (
+              here && (
+                <Button
+                  size="sm"
+                  onPress={() => {
+                    rememberCrystal(here.id);
+                    settingsWindow.close();
+                    onClose();
+                  }}
+                >
+                  {t("about.open")}
+                </Button>
+              )
+            ) : seen?.connected ? (
+              <Button size="sm" onPress={open}>
+                {t("team.open")}
+              </Button>
+            ) : RETRY(failure?.code) && (seen || (target().url && target().code)) ? (
+              <Button size="sm" type="submit" isPending={busy}>
+                {t("team.retry")}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                type="submit"
+                isPending={busy}
+                isDisabled={seen ? !canConnect : busy || !(target().url && target().code)}
+              >
+                {t("team.connect_do")}
+              </Button>
+            )}
+          </WindowFoot>
+        </form>
+      )}
+    </Window>
   );
 }

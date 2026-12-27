@@ -127,10 +127,7 @@
   padding-top: var(--s-2xs);
 }
 
-/* merge confirmation (N-06): 460 wide; on a phone the buttons stack, the confirm one first */
-.modal.crymerge {
-  width: min(460px, calc(100% - 2 * var(--s-lg)));
-}
+/* the lines of a question about crystals and people: what happens, a warning, an error (N-06) */
 .crymerge__text {
   color: var(--muted) !important;
 }
@@ -166,9 +163,6 @@
 }
 
 /* «Перенести в кристалл» (P-02, P-05): a framed list, one choice with a check; buttons stay side by side */
-.modal.crymove {
-  width: min(420px, calc(100% - 2 * var(--s-lg)));
-}
 .crymove__text,
 .crymove__note {
   color: var(--muted) !important;
@@ -213,13 +207,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 40rem) {
-  .crymove__actions {
-    flex-direction: row;
-    align-items: center;
-  }
-}
-
 /* a narrow row: when the name and the mark do not fit beside the count and the buttons, those go to a second line */
 @media (max-width: 40rem) {
   .cryrow:not(.cryrow--edit) {

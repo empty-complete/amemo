@@ -3,7 +3,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDrag } from "react-aria";
-import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
@@ -326,15 +325,11 @@ export function RecordList({
         />
       )}
       <Window
+        title={t("bundles.dialog")}
         isOpen={exporting != null}
         onOpenChange={(o) => !o && setExporting(null)}
-        isDismissable
-        className="modal modal--wide"
       >
-        <Dialog className="modal__in" aria-label={t("bundles.dialog")}>
-          <Heading slot="title">{t("bundles.dialog")}</Heading>
-          {exporting && <ExportForm refs={exporting} />}
-        </Dialog>
+        {exporting && <ExportForm refs={exporting} />}
       </Window>
       {references.window}
     </section>

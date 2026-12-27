@@ -1,7 +1,6 @@
 // A window that its caller simply stops rendering has no time to leave. How to use it, both halves together:
 //
-//   1. In the dialog, <Window className="modal …"> takes the place of <ModalOverlay …><Modal className="modal …">.
-//      Its other props stay: onOpenChange, isDismissable, isKeyboardDismissDisabled; isOpen is true by default.
+//   1. The dialog draws itself in <Window>, whose isOpen is true by default.
 //   2. Where the dialog is called, the condition goes inside <Leaving>:
 //        <Leaving>{asking && <MoveDialog refs={refs} onClose={() => setAsking(false)} />}</Leaving>
 //

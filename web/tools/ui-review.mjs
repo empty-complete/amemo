@@ -3520,7 +3520,7 @@ const scenes = {
       dialog: await box(dialog),
       listed: await dialog.locator(".rbatch__list li").count(),
     });
-    await dialog.locator(".rbatch__actions .pillbtn").click();
+    await dialog.locator(".modal__foot .pillbtn").click();
     const done = page.locator(".rbatch-done");
     await done.waitFor();
     await page.waitForTimeout(800);

@@ -527,13 +527,13 @@ test("«ждёт первого компьютера» — «Повторить�
   await paste(link);
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
   expect(await screen.findByText("Кухня: ждёт первого компьютера")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: ru.team.close })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Закрыть" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.cancel })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: ru.team.retry }));
   expect(await screen.findByText("Кухня: подключён")).toBeInTheDocument();
   expect(sent).toEqual([{ link }, { link }]);
   expect(screen.queryByRole("button", { name: ru.team.retry })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: ru.team.close })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Закрыть" })).toBeInTheDocument();
 });
 
 test.each([

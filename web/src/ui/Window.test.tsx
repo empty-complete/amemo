@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Button, Dialog, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { holdLeaving } from "../test/leaving";
 import { Leaving } from "./Leaving";
-import { Window } from "./Window";
+import { Window, WindowFoot } from "./Window";
 
 /** A window that stays mounted; its text goes together with the state that opened it. */
 function Ask() {
@@ -145,4 +145,57 @@ test("without a window on the screen there is nothing to wait for", () => {
   expect(screen.getByText("Загрузка")).toBeInTheDocument();
   rerender(page(false));
   expect(screen.queryByText("Загрузка")).not.toBeInTheDocument();
+});
+
+/** A whole window: the title and × on top, what is inside, the buttons at its end. */
+function Titled({ busy = false, onClose = () => {} }: { busy?: boolean; onClose?: () => void }) {
+  const [sent, setSent] = useState(false);
+  return (
+    <Window title="Имя кристалла" busy={busy} onOpenChange={(open) => !open && onClose()}>
+      <input type="checkbox" aria-label="Каждый день" />
+      <div hidden>
+        <input aria-label="В свёрнутом" />
+      </div>
+      <input aria-label="Имя" />
+      <WindowFoot>
+        {!sent && (
+          <button type="button" onClick={() => setSent(true)}>
+            Записать
+          </button>
+        )}
+      </WindowFoot>
+    </Window>
+  );
+}
+
+test("a window with a title: the cursor is in its first field, × and Esc close it", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(<Titled onClose={onClose} />);
+  const dialog = screen.getByRole("dialog", { name: "Имя кристалла" });
+  expect(screen.getByRole("textbox", { name: "Имя" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Записать" }).parentElement).toHaveClass("modal__foot");
+  await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await user.keyboard("{Escape}");
+  expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test("while a request runs neither × nor Esc closes the window", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(<Titled busy onClose={onClose} />);
+  expect(screen.getByRole("button", { name: "Закрыть" })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("a button that is gone after its press leaves the focus in the window: Esc still closes it", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(<Titled onClose={onClose} />);
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(screen.getByRole("dialog")).toHaveFocus());
+  await user.keyboard("{Escape}");
+  expect(onClose).toHaveBeenCalledOnce();
 });

@@ -18,7 +18,7 @@ async function open(page: Page) {
 
 /** What is moving now: on the dimmed page and on the window over it. */
 const moves = (page: Page) =>
-  page.locator(".settings-backdrop").evaluate((back) => {
+  page.locator(".modal-overlay:has(.setwin)").evaluate((back) => {
     const names = (el: Element) => el.getAnimations().map((a) => (a as CSSTransition).transitionProperty);
     return [back, ...back.children].map(names);
   });

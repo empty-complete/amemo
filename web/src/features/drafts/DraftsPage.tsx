@@ -5,14 +5,13 @@ import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { useCrystal } from "../crystals/choice";
 import { useMentionKind } from "../write/mentionKind";
 import { continueDraft, type DraftRow, deleteDraft, rememberDraft, useDrafts } from "./drafts";
@@ -184,23 +183,25 @@ export function DraftsPage() {
           })}
         </ul>
       )}
-      <Window isOpen={asking != null} onOpenChange={(o) => !o && setAsking(null)} isDismissable>
-        <Dialog className="modal__in" aria-describedby="drafts-ask-text">
-          <Heading slot="title">
-            {asking?.length === 1
-              ? t("drafts.ask_one", { what: titleOf(asking[0] as DraftRow) })
-              : t("drafts.ask_many", { count: asking?.length ?? 0 })}
-          </Heading>
-          <p id="drafts-ask-text">{t("drafts.ask_text")}</p>
-          <div className="drafts__ask">
-            <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
-              {t("crystals.cancel")}
-            </Button>
-            <Button size="sm" variant="danger" onPress={() => asking && void remove(asking)}>
-              {t("drafts.delete")}
-            </Button>
-          </div>
-        </Dialog>
+      <Window
+        title={
+          asking?.length === 1
+            ? t("drafts.ask_one", { what: titleOf(asking[0] as DraftRow) })
+            : t("drafts.ask_many", { count: asking?.length ?? 0 })
+        }
+        describedBy="drafts-ask-text"
+        isOpen={asking != null}
+        onOpenChange={(o) => !o && setAsking(null)}
+      >
+        <p id="drafts-ask-text">{t("drafts.ask_text")}</p>
+        <WindowFoot>
+          <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
+            {t("crystals.cancel")}
+          </Button>
+          <Button size="sm" variant="danger" onPress={() => asking && void remove(asking)}>
+            {t("drafts.delete")}
+          </Button>
+        </WindowFoot>
       </Window>
     </section>
   );

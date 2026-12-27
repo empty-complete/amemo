@@ -1,11 +1,11 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Dialog, Heading, Radio, RadioGroup } from "react-aria-components";
+import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { useMoveRecord } from "./move";
 import "./write.css";
 
@@ -37,42 +37,39 @@ export function MoveDialog({
   const [to, setTo] = useState<string>(current ?? "-");
   const items = flat(tree.data?.folders ?? []);
   return (
-    <Window isOpen={open} onOpenChange={(o) => !o && onClose()} isDismissable>
-      <Dialog className="modal__in" aria-label={t("folders.move_title")}>
-        <Heading slot="title">{t("folders.move_title")}</Heading>
-        <RadioGroup value={to} onChange={setTo} aria-label={t("folders.move_title")} className="movelist">
-          {items.map((f) => (
-            <Radio
-              key={f.path}
-              value={f.path}
-              className="moveopt"
-              style={{ paddingLeft: `calc(${f.depth} * 1rem + var(--s-xs))` }}
-            >
-              {f.name}
-            </Radio>
-          ))}
-          <Radio value="-" className="moveopt">
-            {t("folders.unfiled")}
-          </Radio>
-        </RadioGroup>
-        <div className="editor__foot">
-          <Button
-            className="pillbtn"
-            isDisabled={!onMove && to === (current ?? "-")}
-            onPress={() => {
-              const name = to === "-" ? t("folders.unfiled") : (items.find((x) => x.path === to)?.name ?? to);
-              if (onMove) onMove(to === "-" ? null : to, name);
-              else if (recordRef) move(recordRef, to === "-" ? null : to, t("folders.moved", { to: name }));
-              onClose();
-            }}
+    <Window title={t("folders.move_title")} isOpen={open} onOpenChange={(o) => !o && onClose()}>
+      <RadioGroup value={to} onChange={setTo} aria-label={t("folders.move_title")} className="movelist">
+        {items.map((f) => (
+          <Radio
+            key={f.path}
+            value={f.path}
+            className="moveopt"
+            style={{ paddingLeft: `calc(${f.depth} * 1rem + var(--s-xs))` }}
           >
-            {t("folders.move_to")}
-          </Button>
-          <Button variant="ghost" onPress={onClose}>
-            {t("edit.cancel")}
-          </Button>
-        </div>
-      </Dialog>
+            {f.name}
+          </Radio>
+        ))}
+        <Radio value="-" className="moveopt">
+          {t("folders.unfiled")}
+        </Radio>
+      </RadioGroup>
+      <WindowFoot>
+        <Button variant="ghost" onPress={onClose}>
+          {t("edit.cancel")}
+        </Button>
+        <Button
+          className="pillbtn"
+          isDisabled={!onMove && to === (current ?? "-")}
+          onPress={() => {
+            const name = to === "-" ? t("folders.unfiled") : (items.find((x) => x.path === to)?.name ?? to);
+            if (onMove) onMove(to === "-" ? null : to, name);
+            else if (recordRef) move(recordRef, to === "-" ? null : to, t("folders.moved", { to: name }));
+            onClose();
+          }}
+        >
+          {t("folders.move_to")}
+        </Button>
+      </WindowFoot>
     </Window>
   );
 }

@@ -2,7 +2,6 @@ import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -15,6 +14,7 @@ import "./derived.css";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 
 type S = components["schemas"];
 type Derived = S["RecordDerived"];
@@ -281,139 +281,124 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
       setBusy(false);
     }
   };
-  const title = t("derived.split_title");
   return (
-    <ModalOverlay isOpen onOpenChange={(o) => !o && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal derived-modal">
-        <Dialog className="modal__in" aria-label={title}>
-          <Heading slot="title">{title}</Heading>
-          {done ? (
-            <>
-              <p>{t("derived.split_done", { count: done.children.length })}</p>
-              <ol className="derived__parts">
-                {done.children.map((c) => (
-                  <li key={c.ref}>
-                    <Link {...recordPath(c.ref)} onClick={onClose}>
-                      {done.labels?.[c.ref]?.label ?? c.ref}
-                    </Link>
-                    <q className="derived__quote">{c.quote}</q>
-                  </li>
-                ))}
-              </ol>
-              <p className="muted">{t("derived.split_keeps")}</p>
-              <div className="editor__foot">
-                <Button className="pillbtn" onPress={onClose}>
-                  {t("derived.close")}
-                </Button>
-              </div>
-            </>
+    <Window title={t("derived.split_title")} onOpenChange={(o) => !o && onClose()}>
+      {done ? (
+        <>
+          <p>{t("derived.split_done", { count: done.children.length })}</p>
+          <ol className="derived__parts">
+            {done.children.map((c) => (
+              <li key={c.ref}>
+                <Link {...recordPath(c.ref)} onClick={onClose}>
+                  {done.labels?.[c.ref]?.label ?? c.ref}
+                </Link>
+                <q className="derived__quote">{c.quote}</q>
+              </li>
+            ))}
+          </ol>
+          <p className="muted">{t("derived.split_keeps")}</p>
+        </>
+      ) : (
+        <>
+          <p className="muted">{t("derived.split_hint", { n: view.revision })}</p>
+          {segs.length < 2 ? (
+            <p>{t("derived.one_thought")}</p>
           ) : (
-            <>
-              <p className="muted">{t("derived.split_hint", { n: view.revision })}</p>
-              {segs.length < 2 ? (
-                <p>{t("derived.one_thought")}</p>
-              ) : (
-                <ol className="derived__segs" aria-label={t("derived.fragments")}>
-                  {segs.map((s, i) => (
-                    <li key={`${s.start}-${s.end}`}>
-                      <span className="derived__seg">{s.quote}</span>
-                      {i < segs.length - 1 && (
-                        <button
-                          type="button"
-                          className="derived__cut"
-                          aria-pressed={cuts.has(i)}
-                          onClick={() => toggleCut(i)}
-                        >
-                          {cuts.has(i) ? t("derived.cut_on") : t("derived.cut_off")}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
-              <h3 className="derived__h3">{t("derived.parts_count", { count: chosen.length })}</h3>
-              <ol className="derived__edit">
-                {all.map((p, i) => (
-                  <li key={`${p.start}-${p.end}`} className={skipped.has(i) ? "is-skipped" : undefined}>
-                    <label className="derived__field">
-                      <span>{t("derived.part_n", { n: i + 1 })}</span>
-                      <textarea
-                        rows={2}
-                        value={texts[i] ?? p.quote}
-                        disabled={skipped.has(i)}
-                        onChange={(e) => {
-                          setTexts({ ...texts, [i]: e.target.value });
-                          reset();
-                        }}
-                      />
-                    </label>
-                    <Check
-                      className="derived__skip"
-                      checked={!skipped.has(i)}
-                      onChange={() => {
-                        const next = new Set(skipped);
-                        if (next.has(i)) next.delete(i);
-                        else next.add(i);
-                        setSkipped(next);
-                        reset();
-                      }}
+            <ol className="derived__segs" aria-label={t("derived.fragments")}>
+              {segs.map((s, i) => (
+                <li key={`${s.start}-${s.end}`}>
+                  <span className="derived__seg">{s.quote}</span>
+                  {i < segs.length - 1 && (
+                    <button
+                      type="button"
+                      className="derived__cut"
+                      aria-pressed={cuts.has(i)}
+                      onClick={() => toggleCut(i)}
                     >
-                      {t("derived.keep_part")}
-                    </Check>
+                      {cuts.has(i) ? t("derived.cut_on") : t("derived.cut_off")}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+          <h3 className="derived__h3">{t("derived.parts_count", { count: chosen.length })}</h3>
+          <ol className="derived__edit">
+            {all.map((p, i) => (
+              <li key={`${p.start}-${p.end}`} className={skipped.has(i) ? "is-skipped" : undefined}>
+                <label className="derived__field">
+                  <span>{t("derived.part_n", { n: i + 1 })}</span>
+                  <textarea
+                    rows={2}
+                    value={texts[i] ?? p.quote}
+                    disabled={skipped.has(i)}
+                    onChange={(e) => {
+                      setTexts({ ...texts, [i]: e.target.value });
+                      reset();
+                    }}
+                  />
+                </label>
+                <Check
+                  className="derived__skip"
+                  checked={!skipped.has(i)}
+                  onChange={() => {
+                    const next = new Set(skipped);
+                    if (next.has(i)) next.delete(i);
+                    else next.add(i);
+                    setSkipped(next);
+                    reset();
+                  }}
+                >
+                  {t("derived.keep_part")}
+                </Check>
+              </li>
+            ))}
+          </ol>
+          <p className="muted">{t("derived.qualifiers")}</p>
+          {preview && (
+            <section className="derived__preview" aria-label={t("derived.preview")}>
+              <h3 className="derived__h3">{t("derived.preview")}</h3>
+              {preview.warnings.map((w) => (
+                <p key={w.code} className="derived__note">
+                  {t(`derived.warn.${w.code}`)}
+                </p>
+              ))}
+              <ol className="derived__parts">
+                {preview.parts.map((p) => (
+                  <li key={`${p.start}-${p.end}`}>
+                    <span className="derived__label">{t("derived.fragment")}</span>
+                    <q className="derived__quote">{p.quote}</q>
+                    {p.text !== p.quote && (
+                      <>
+                        <span className="derived__label">{t("derived.child_text")}</span>
+                        <span>{p.text}</span>
+                      </>
+                    )}
                   </li>
                 ))}
               </ol>
-              <p className="muted">{t("derived.qualifiers")}</p>
-              {preview && (
-                <section className="derived__preview" aria-label={t("derived.preview")}>
-                  <h3 className="derived__h3">{t("derived.preview")}</h3>
-                  {preview.warnings.map((w) => (
-                    <p key={w.code} className="derived__note">
-                      {t(`derived.warn.${w.code}`)}
-                    </p>
-                  ))}
-                  <ol className="derived__parts">
-                    {preview.parts.map((p) => (
-                      <li key={`${p.start}-${p.end}`}>
-                        <span className="derived__label">{t("derived.fragment")}</span>
-                        <q className="derived__quote">{p.quote}</q>
-                        {p.text !== p.quote && (
-                          <>
-                            <span className="derived__label">{t("derived.child_text")}</span>
-                            <span>{p.text}</span>
-                          </>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              )}
-              <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-                {error}
-              </span>
-              <div className="editor__foot">
-                {preview && !preview.warnings.length ? (
-                  <Button className="pillbtn" isDisabled={busy} onPress={() => run(true)}>
-                    {t("derived.apply")}
-                  </Button>
-                ) : (
-                  <Button
-                    className="pillbtn"
-                    isDisabled={busy || chosen.length < 2}
-                    onPress={() => run(false)}
-                  >
-                    {t("derived.check")}
-                  </Button>
-                )}
-                <Button variant="ghost" onPress={onClose}>
-                  {t("edit.cancel")}
-                </Button>
-              </div>
-            </>
+            </section>
           )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
+            {error}
+          </span>
+          <WindowFoot>
+            <Button variant="ghost" onPress={onClose}>
+              {t("edit.cancel")}
+            </Button>
+            {preview && !preview.warnings.length ? (
+              <Button className="pillbtn" isDisabled={busy} onPress={() => run(true)}>
+                {t("derived.apply")}
+              </Button>
+            ) : (
+              <Button className="pillbtn" isDisabled={busy || chosen.length < 2} onPress={() => run(false)}>
+                {t("derived.check")}
+              </Button>
+            )}
+          </WindowFoot>
+        </>
+      )}
+    </Window>
   );
 }
 
@@ -468,58 +453,52 @@ function GroupDialog({
       setBusy(false);
     }
   };
-  const title = t("derived.group_title");
   return (
-    <ModalOverlay isOpen onOpenChange={(o) => !o && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal derived-modal">
-        <Dialog className="modal__in" aria-label={title}>
-          <Heading slot="title">{title}</Heading>
-          <p className="muted">{t("derived.group_hint")}</p>
-          <label className="derived__field">
-            <span>{t("derived.name")}</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label className="derived__field">
-            <span>{t("derived.rationale")}</span>
-            <textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
-          </label>
-          <fieldset className="derived__pick">
-            <legend>{t("derived.pick")}</legend>
-            {candidates.length === 0 && <p className="muted">{t("derived.no_candidates")}</p>}
-            {candidates.map((c) => (
-              <Check
-                key={c.ref}
-                className="derived__skip"
-                checked={picked.has(c.ref)}
-                onChange={() => {
-                  const next = new Set(picked);
-                  if (next.has(c.ref)) next.delete(c.ref);
-                  else next.add(c.ref);
-                  setPicked(next);
-                }}
-              >
-                {c.label}
-              </Check>
-            ))}
-          </fieldset>
-          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-            {error}
-          </span>
-          <div className="editor__foot">
-            <Button
-              className="pillbtn"
-              isDisabled={busy || !name.trim() || !why.trim() || picked.size < 1}
-              onPress={create}
-            >
-              {t("derived.create")}
-            </Button>
-            <Button variant="ghost" onPress={onClose}>
-              {t("edit.cancel")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Window title={t("derived.group_title")} onOpenChange={(o) => !o && onClose()}>
+      <p className="muted">{t("derived.group_hint")}</p>
+      <label className="derived__field">
+        <span>{t("derived.name")}</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="derived__field">
+        <span>{t("derived.rationale")}</span>
+        <textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
+      </label>
+      <fieldset className="derived__pick">
+        <legend>{t("derived.pick")}</legend>
+        {candidates.length === 0 && <p className="muted">{t("derived.no_candidates")}</p>}
+        {candidates.map((c) => (
+          <Check
+            key={c.ref}
+            className="derived__skip"
+            checked={picked.has(c.ref)}
+            onChange={() => {
+              const next = new Set(picked);
+              if (next.has(c.ref)) next.delete(c.ref);
+              else next.add(c.ref);
+              setPicked(next);
+            }}
+          >
+            {c.label}
+          </Check>
+        ))}
+      </fieldset>
+      <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
+        {error}
+      </span>
+      <WindowFoot>
+        <Button variant="ghost" onPress={onClose}>
+          {t("edit.cancel")}
+        </Button>
+        <Button
+          className="pillbtn"
+          isDisabled={busy || !name.trim() || !why.trim() || picked.size < 1}
+          onPress={create}
+        >
+          {t("derived.create")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 
@@ -535,7 +514,6 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
   const [salt] = useState(() => crypto.randomUUID());
   const v = m.data;
   const candidates = useCandidates(recordRef, v?.members.map((x) => x.ref) ?? []);
-  const title = v?.name ?? t("derived.group");
   const name = (r: string) => {
     const rec = v?.members.find((x) => x.ref === r);
     return rec?.hidden ? t("derived.hidden") : (rec?.label ?? r);
@@ -566,113 +544,103 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
     }
   };
   return (
-    <ModalOverlay isOpen onOpenChange={(o) => !o && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal derived-modal">
-        <Dialog className="modal__in" aria-label={title}>
-          <Heading slot="title">{title}</Heading>
-          {!v ? (
-            <p className="muted">{m.isError ? fail(m.error) : t("derived.loading")}</p>
-          ) : (
-            <>
-              <p className="muted">
-                {v.state === "dissolved"
-                  ? t("derived.dissolved")
-                  : t("derived.members", { count: v.members.length })}
-              </p>
-              <h3 className="derived__h3">{t("derived.rationale")}</h3>
-              <p>{v.rationale}</p>
-              <h3 className="derived__h3">{t("derived.member_list")}</h3>
-              <ul className="derived__parts">
-                {v.members.map((x) => (
-                  <li key={x.ref}>
-                    <RecLink rec={x} />
-                    {v.can_edit && v.state === "active" && v.members.length > 2 && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        isDisabled={busy || !why.trim()}
-                        aria-label={t("derived.remove_named", { name: name(x.ref) })}
-                        onPress={() => change("remove", x.ref)}
-                      >
-                        {t("derived.remove")}
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <h3 className="derived__h3">{t("derived.why_connected")}</h3>
-              <ul className="derived__links">
-                {[...v.links, ...v.provenance].map((l) => (
-                  <li key={`${l.src}-${l.rel}-${l.dst}`}>
-                    {name(l.src)}{" "}
-                    <span className="muted">→ {t(`derived.rel.${l.rel}`, { defaultValue: l.rel })} →</span>{" "}
-                    {name(l.dst)}
-                  </li>
-                ))}
-              </ul>
-              <Link className="derived__map" {...mapLink(recordRef, v.id)} onClick={onClose}>
-                {t("derived.on_map")}
-              </Link>
-              {v.can_edit && (
-                <div className="derived__actions">
-                  <label className="derived__field">
-                    <span>{t("derived.reason")}</span>
-                    <input value={why} onChange={(e) => setWhy(e.target.value)} />
-                  </label>
-                  {v.state === "active" && candidates.length > 0 && (
-                    <div className="derived__row">
-                      <Select label={t("derived.add_pick")} value={add} onChange={(v) => setAdd(v)}>
-                        <option value="">{t("derived.add_pick")}</option>
-                        {candidates.map((c) => (
-                          <option key={c.ref} value={c.ref}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </Select>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        isDisabled={busy || !add || !why.trim()}
-                        onPress={() => change("add", add)}
-                      >
-                        {t("derived.add")}
-                      </Button>
-                    </div>
-                  )}
+    <Window title={v?.name ?? t("derived.group")} onOpenChange={(o) => !o && onClose()}>
+      {!v ? (
+        <p className="muted">{m.isError ? fail(m.error) : t("derived.loading")}</p>
+      ) : (
+        <>
+          <p className="muted">
+            {v.state === "dissolved"
+              ? t("derived.dissolved")
+              : t("derived.members", { count: v.members.length })}
+          </p>
+          <h3 className="derived__h3">{t("derived.rationale")}</h3>
+          <p>{v.rationale}</p>
+          <h3 className="derived__h3">{t("derived.member_list")}</h3>
+          <ul className="derived__parts">
+            {v.members.map((x) => (
+              <li key={x.ref}>
+                <RecLink rec={x} />
+                {v.can_edit && v.state === "active" && v.members.length > 2 && (
                   <Button
                     size="sm"
                     variant="ghost"
                     isDisabled={busy || !why.trim()}
-                    onPress={() => change(v.state === "active" ? "dissolve" : "restore")}
+                    aria-label={t("derived.remove_named", { name: name(x.ref) })}
+                    onPress={() => change("remove", x.ref)}
                   >
-                    {v.state === "active" ? t("derived.dissolve") : t("derived.restore")}
+                    {t("derived.remove")}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <h3 className="derived__h3">{t("derived.why_connected")}</h3>
+          <ul className="derived__links">
+            {[...v.links, ...v.provenance].map((l) => (
+              <li key={`${l.src}-${l.rel}-${l.dst}`}>
+                {name(l.src)}{" "}
+                <span className="muted">→ {t(`derived.rel.${l.rel}`, { defaultValue: l.rel })} →</span>{" "}
+                {name(l.dst)}
+              </li>
+            ))}
+          </ul>
+          <Link className="derived__map" {...mapLink(recordRef, v.id)} onClick={onClose}>
+            {t("derived.on_map")}
+          </Link>
+          {v.can_edit && (
+            <div className="derived__actions">
+              <label className="derived__field">
+                <span>{t("derived.reason")}</span>
+                <input value={why} onChange={(e) => setWhy(e.target.value)} />
+              </label>
+              {v.state === "active" && candidates.length > 0 && (
+                <div className="derived__row">
+                  <Select label={t("derived.add_pick")} value={add} onChange={(v) => setAdd(v)}>
+                    <option value="">{t("derived.add_pick")}</option>
+                    {candidates.map((c) => (
+                      <option key={c.ref} value={c.ref}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    isDisabled={busy || !add || !why.trim()}
+                    onPress={() => change("add", add)}
+                  >
+                    {t("derived.add")}
                   </Button>
                 </div>
               )}
-              <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-                {error}
-              </span>
-              <Fold className="derived__history" summary={t("derived.history")}>
-                <ol>
-                  {v.history.map((h) => (
-                    <li key={h.version}>
-                      {t(`derived.action.${h.action}`)} · {formatDate(h.at, i18n.language)}
-                      {typeof (h.detail as { reason?: string }).reason === "string" &&
-                        ` — ${(h.detail as { reason: string }).reason}`}
-                    </li>
-                  ))}
-                </ol>
-              </Fold>
-            </>
+              <Button
+                size="sm"
+                variant="ghost"
+                isDisabled={busy || !why.trim()}
+                onPress={() => change(v.state === "active" ? "dissolve" : "restore")}
+              >
+                {v.state === "active" ? t("derived.dissolve") : t("derived.restore")}
+              </Button>
+            </div>
           )}
-          <div className="editor__foot">
-            <Button className="pillbtn" onPress={onClose}>
-              {t("derived.close")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
+            {error}
+          </span>
+          <Fold className="derived__history" summary={t("derived.history")}>
+            <ol>
+              {v.history.map((h) => (
+                <li key={h.version}>
+                  {t(`derived.action.${h.action}`)} · {formatDate(h.at, i18n.language)}
+                  {typeof (h.detail as { reason?: string }).reason === "string" &&
+                    ` — ${(h.detail as { reason: string }).reason}`}
+                </li>
+              ))}
+            </ol>
+          </Fold>
+        </>
+      )}
+    </Window>
   );
 }
 

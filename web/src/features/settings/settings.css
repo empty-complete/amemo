@@ -214,10 +214,7 @@
 }
 
 /* окно настроек: крупное, места слева, прокрутка справа */
-.modal-overlay.settings-backdrop {
-  background: rgb(0 0 0 / 52%);
-}
-.setwin {
+.modal.setwin {
   overflow: hidden;
   width: min(960px, calc(100% - 2 * var(--s-md)));
   height: min(700px, calc(100dvh - 2 * var(--s-lg)));
@@ -256,8 +253,14 @@
   scrollbar-gutter: stable;
   padding: var(--s-lg);
 }
-/* a phone: the list of places, then the place; «‹ Настройки» stands for the title */
+/* a phone: the whole screen, the list of places, then the place; «‹ Настройки» stands for the title */
 @media (max-width: 40rem) {
+  .modal-overlay > .modal.setwin {
+    width: 100%;
+    height: min(100dvh, var(--visual-viewport-height, 100dvh));
+    max-height: none;
+    border-radius: 0;
+  }
   .setview,
   .setwin .setview {
     grid-template-columns: minmax(0, 1fr);
@@ -387,12 +390,10 @@
 .setitem .fld {
   height: var(--set-h);
 }
-/* in the window the pane scrolls inside its padding: the head sticks to the pane's edge and its colour fills the
-   padding above it, so no row shows through there */
+/* in the window the pane scrolls inside its padding: the head sticks to the pane's edge, over that padding */
 .setwin .tags-set__head {
   --pad: var(--s-lg);
   background: var(--overlay);
-  box-shadow: 0 calc(-1 * var(--pad)) 0 var(--overlay);
 }
 @media (max-width: 40rem) {
   .setwin .tags-set__head {

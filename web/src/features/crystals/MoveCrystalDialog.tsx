@@ -3,9 +3,10 @@
 // and the ones already in the chosen crystal stay where they are.
 import { Button } from "@heroui/react";
 import { useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
+import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { Window, WindowFoot } from "../../ui/Window";
 import { type Crystal, sortCrystals, useCrystal } from "./choice";
 import { useMoveToCrystal } from "./move";
 import "../write/write.css";
@@ -83,40 +84,40 @@ export function MoveCrystalDialog({
     onClose();
   };
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal crymove">
-        <Dialog className="modal__in" aria-describedby={body ? "crymove-text" : undefined}>
-          <Heading slot="title">{title}</Heading>
-          {body && (
-            <p id="crymove-text" className="crymove__text">
-              {body}
-            </p>
-          )}
-          <RadioGroup aria-label={t("crystals.list")} className="crymove__list" value={to} onChange={setTo}>
-            {offered.map((c) => (
-              <Radio key={c.id} value={c.id} className="crymove__opt">
-                {({ isSelected }) => (
-                  <>
-                    <span className="crymove__name" title={c.name}>
-                      {c.name}
-                    </span>
-                    {isSelected && <Icon name="check" />}
-                  </>
-                )}
-              </Radio>
-            ))}
-          </RadioGroup>
-          {!single && !same && <p className="crymove__note">{t("crystals.move_note")}</p>}
-          <div className="crymerge__actions crymove__actions">
-            <Button size="sm" variant="ghost" onPress={onClose}>
-              {t("crystals.cancel")}
-            </Button>
-            <Button size="sm" isDisabled={!target} onPress={confirm}>
-              {single ? t("crystals.move_do_single") : t("crystals.move_do", { count })}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Window
+      title={title}
+      describedBy={body ? "crymove-text" : undefined}
+      onOpenChange={(open) => !open && onClose()}
+      className="modal crymove"
+    >
+      {body && (
+        <p id="crymove-text" className="crymove__text">
+          {body}
+        </p>
+      )}
+      <RadioGroup aria-label={t("crystals.list")} className="crymove__list" value={to} onChange={setTo}>
+        {offered.map((c) => (
+          <Radio key={c.id} value={c.id} className="crymove__opt">
+            {({ isSelected }) => (
+              <>
+                <span className="crymove__name" title={c.name}>
+                  {c.name}
+                </span>
+                {isSelected && <Icon name="check" />}
+              </>
+            )}
+          </Radio>
+        ))}
+      </RadioGroup>
+      {!single && !same && <p className="crymove__note">{t("crystals.move_note")}</p>}
+      <WindowFoot>
+        <Button size="sm" variant="ghost" onPress={onClose}>
+          {t("crystals.cancel")}
+        </Button>
+        <Button size="sm" isDisabled={!target} onPress={confirm}>
+          {single ? t("crystals.move_do_single") : t("crystals.move_do", { count })}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }

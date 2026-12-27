@@ -1,16 +1,7 @@
 import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, type RefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Dialog,
-  Heading,
-  Keyboard,
-  Menu,
-  MenuItem,
-  Popover,
-  Separator,
-  SubmenuTrigger,
-} from "react-aria-components";
+import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
@@ -19,7 +10,7 @@ import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { ownDescription, wholePieces } from "../../ui/textOf";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
@@ -991,28 +982,25 @@ export function RecordEditor(p: RecordEditorProps) {
         </span>
       </div>
 
-      <Window isOpen={asking} onOpenChange={setAsking} isDismissable>
-        <Dialog role="alertdialog" className="modal__in">
-          <Heading slot="title">{t("edit.leave_title")}</Heading>
-          <p>{t("edit.leave_text")}</p>
-          <div className="editor__foot">
-            <Button className="pillbtn" onPress={() => setAsking(false)}>
-              {t("edit.leave_stay")}
-            </Button>
-            <Button
-              variant="ghost"
-              onPress={() => {
-                setAsking(false);
-                dropped.current = true;
-                dropDraft(p.draftKey);
-                if (sharedText) p.together?.dropCopy();
-                p.onCancel();
-              }}
-            >
-              {t("edit.leave_drop")}
-            </Button>
-          </div>
-        </Dialog>
+      <Window title={t("edit.leave_title")} role="alertdialog" isOpen={asking} onOpenChange={setAsking}>
+        <p>{t("edit.leave_text")}</p>
+        <WindowFoot>
+          <Button
+            variant="ghost"
+            onPress={() => {
+              setAsking(false);
+              dropped.current = true;
+              dropDraft(p.draftKey);
+              if (sharedText) p.together?.dropCopy();
+              p.onCancel();
+            }}
+          >
+            {t("edit.leave_drop")}
+          </Button>
+          <Button className="pillbtn" onPress={() => setAsking(false)}>
+            {t("edit.leave_stay")}
+          </Button>
+        </WindowFoot>
       </Window>
     </div>
   );

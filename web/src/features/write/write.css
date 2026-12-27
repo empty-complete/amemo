@@ -420,50 +420,9 @@ body:has(.editor__foot--stick) .undo-stack {
   font-size: var(--t-label);
 }
 
-.modal-overlay {
-  position: fixed;
-  z-index: 600;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  /* a dimming of the page in both themes (a mix with --foreground would lighten a dark page) */
-  background: rgb(0 0 0 / 52%);
-}
-.modal {
-  width: min(420px, calc(100% - 2 * var(--s-md)));
-  border-radius: var(--r-panel);
-  background: var(--overlay);
-  color: var(--overlay-foreground);
-  box-shadow: var(--overlay-shadow);
-}
-.modal__in {
-  display: grid;
-  /* a long line inside is cut or wrapped, it never pushes the fields to the edge of the window */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-sm);
-  padding: var(--s-lg);
-  outline: none;
-}
-.modal__in h2 {
-  margin: 0;
-  font-size: var(--t-section);
-}
-/* the head of a window: its title and the ⊗ that closes it */
-.modal__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-xs);
-  min-width: 0;
-}
 .object-field {
   display: grid;
   gap: var(--s-2xs);
-  font-size: var(--t-label);
-}
-.modal__in p {
-  margin: 0;
-  color: var(--ink-2);
   font-size: var(--t-label);
 }
 
@@ -638,11 +597,6 @@ body:has(.editor__foot--stick) .undo-stack {
 }
 
 /* «+ Источник» */
-.modal--wide {
-  width: min(760px, calc(100% - 2 * var(--s-md)));
-  max-height: calc(100dvh - 2 * var(--s-lg));
-  overflow: auto;
-}
 .pick__find,
 .pick__row {
   display: flex;

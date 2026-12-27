@@ -3,11 +3,11 @@
 // AI, the rest comes as proposals on the card. A set is a job with a count and «Стоп» in the job bar.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
+import { Window, WindowFoot } from "../../ui/Window";
 import "./i18n/load";
 import "./lookup.css";
 
@@ -31,38 +31,32 @@ export function Fill({ cards, onClose }: { cards: string[]; onClose: () => void 
   });
   const files = plan.data?.files ?? 0;
   return (
-    <ModalOverlay
-      isOpen
+    <Window
+      title={t("docs.fill.do.catalyst")}
       isDismissable={!ask.isPending}
       onOpenChange={(open) => !open && onClose()}
-      className="modal-overlay"
     >
-      <Modal className="modal lookup">
-        <Dialog className="modal__in" aria-label={t("docs.fill.do.catalyst")}>
-          <Heading slot="title">{t("docs.fill.do.catalyst")}</Heading>
-          {plan.isSuccess && (
-            <p className="lookup__line">
-              {files === 1 && cards.length === 1 ? t("docs.fill.one") : t("docs.fill.many", { count: files })}
-            </p>
-          )}
-          {(plan.error ?? ask.error) && (
-            <p className="lookup__error" role="alert">
-              {errorText(plan.error ?? ask.error, t("chat.offline"))}
-            </p>
-          )}
-          <div className="lookup__actions">
-            <Button
-              size="sm"
-              isDisabled={!files || plan.isFetching}
-              isPending={ask.isPending}
-              onPress={() => ask.mutate()}
-            >
-              <Icon name="chat" />
-              {t("docs.fill.do.ask")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      {plan.isSuccess && (
+        <p className="lookup__line">
+          {files === 1 && cards.length === 1 ? t("docs.fill.one") : t("docs.fill.many", { count: files })}
+        </p>
+      )}
+      {(plan.error ?? ask.error) && (
+        <p className="lookup__error" role="alert">
+          {errorText(plan.error ?? ask.error, t("chat.offline"))}
+        </p>
+      )}
+      <WindowFoot>
+        <Button
+          size="sm"
+          isDisabled={!files || plan.isFetching}
+          isPending={ask.isPending}
+          onPress={() => ask.mutate()}
+        >
+          <Icon name="chat" />
+          {t("docs.fill.do.ask")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }

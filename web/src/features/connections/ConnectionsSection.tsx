@@ -3,7 +3,6 @@
 // Не найденные программы свёрнуты; облачные чаты — отдельной группой с причиной.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useRef, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Tip } from "../../ui/IconButton";
@@ -12,6 +11,7 @@ import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useCopy } from "../../ui/useCopy";
+import { Window, WindowFoot } from "../../ui/Window";
 import { CloudAsks } from "../cloud/CloudAsks";
 import { CloudSection } from "../cloud/CloudSection";
 import { CLOUD_CHATS, useSettingsWindow } from "../settings/store";
@@ -296,31 +296,26 @@ function ReplaceDialog({
 }) {
   const { t } = useTranslation();
   return (
-    <ModalOverlay
-      isOpen
-      onOpenChange={(open) => !open && !busy && onCancel()}
-      isDismissable
-      className="modal-overlay"
+    <Window
+      title={t("connections.replace.title", { name })}
+      describedBy="connrep-text"
+      busy={busy}
+      onOpenChange={(open) => !open && onCancel()}
     >
-      <Modal className="modal connwiz">
-        <Dialog className="modal__in" aria-describedby="connrep-text">
-          <Heading slot="title">{t("connections.replace.title", { name })}</Heading>
-          <p id="connrep-text">{t("connections.replace.text")}</p>
-          <p className="conn__meta muted">{t("connections.replace.theirs")}</p>
-          <pre className="conn__pre">{conflict.theirs}</pre>
-          <p className="conn__meta muted">{t("connections.replace.ours")}</p>
-          <pre className="conn__pre">{conflict.ours}</pre>
-          <div className="connwiz__actions">
-            <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
-              {t("connections.replace.cancel")}
-            </Button>
-            <Button autoFocus isPending={busy} onPress={onReplace}>
-              {t("connections.replace.do")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      <p id="connrep-text">{t("connections.replace.text")}</p>
+      <p className="conn__meta muted">{t("connections.replace.theirs")}</p>
+      <pre className="conn__pre">{conflict.theirs}</pre>
+      <p className="conn__meta muted">{t("connections.replace.ours")}</p>
+      <pre className="conn__pre">{conflict.ours}</pre>
+      <WindowFoot>
+        <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
+          {t("connections.replace.cancel")}
+        </Button>
+        <Button autoFocus isPending={busy} onPress={onReplace}>
+          {t("connections.replace.do")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 
@@ -338,27 +333,22 @@ function DisconnectDialog({
 }) {
   const { t } = useTranslation();
   return (
-    <ModalOverlay
-      isOpen
-      onOpenChange={(open) => !open && !busy && onCancel()}
-      isDismissable
-      className="modal-overlay"
+    <Window
+      title={t("connections.disconnect.title", { name })}
+      describedBy="conndis-text"
+      busy={busy}
+      onOpenChange={(open) => !open && onCancel()}
     >
-      <Modal className="modal connwiz">
-        <Dialog className="modal__in" aria-describedby="conndis-text">
-          <Heading slot="title">{t("connections.disconnect.title", { name })}</Heading>
-          <p id="conndis-text">{t("connections.disconnect.text")}</p>
-          <div className="connwiz__actions">
-            <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
-              {t("connections.disconnect.cancel")}
-            </Button>
-            <Button autoFocus variant="danger" isPending={busy} onPress={onDisconnect}>
-              {t("connections.disconnect.do")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      <p id="conndis-text">{t("connections.disconnect.text")}</p>
+      <WindowFoot>
+        <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
+          {t("connections.disconnect.cancel")}
+        </Button>
+        <Button autoFocus variant="danger" isPending={busy} onPress={onDisconnect}>
+          {t("connections.disconnect.do")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 

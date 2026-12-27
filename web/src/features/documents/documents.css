@@ -422,12 +422,6 @@ fieldset.docs-filters__set {
 .docs-row[data-chosen] {
   background: var(--surface-secondary);
 }
-.docs-remove__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--s-xs);
-}
-
 /* «Выделения» (lit-36) */
 .highlights__list {
   list-style: none;
@@ -447,9 +441,6 @@ fieldset.docs-filters__set {
 }
 
 /* «Экспорт» (literature 8.1): the programs, the buttons, the remembered files with «Обновить». */
-.docs-export {
-  width: min(560px, calc(100vw - 24px));
-}
 .docs-export__acts {
   display: flex;
   flex-wrap: wrap;

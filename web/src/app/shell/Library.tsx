@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { type DropItem, type TextDropItem, useDrag, useDrop } from "react-aria";
-import { Dialog, Heading, Menu, MenuItem, Popover, Separator } from "react-aria-components";
+import { Menu, MenuItem, Popover, Separator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText as apiProblemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
@@ -331,17 +331,9 @@ function TreeDialogs({
   const moveMany = useMoveRecords();
   return (
     <>
-      <Window
-        isOpen={sharing != null}
-        onOpenChange={(o) => !o && onClose()}
-        isDismissable
-        className="modal modal--wide"
-      >
-        <Dialog className="modal__in" aria-label={t("tree.share_title")}>
-          <Heading slot="title">{t("tree.share_title")}</Heading>
-          <p className="muted">{t("tree.share_hint")}</p>
-          {sharing && <ExportForm refs={sharing} share />}
-        </Dialog>
+      <Window title={t("tree.share_title")} isOpen={sharing != null} onOpenChange={(o) => !o && onClose()}>
+        <p className="muted">{t("tree.share_hint")}</p>
+        {sharing && <ExportForm refs={sharing} share />}
       </Window>
       <MoveDialog
         current={null}

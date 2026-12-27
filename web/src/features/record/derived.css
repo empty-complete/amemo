@@ -126,8 +126,3 @@
   border-left: 3px solid var(--separator);
   padding-left: var(--s-sm);
 }
-.derived-modal {
-  width: min(640px, calc(100% - 2 * var(--s-md)));
-  max-height: calc(100dvh - 2 * var(--s-lg));
-  overflow: auto;
-}

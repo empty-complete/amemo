@@ -47,9 +47,6 @@
 .styles-set__credit a {
   color: var(--muted);
 }
-.styles-more {
-  width: min(640px, calc(100vw - 24px));
-}
 .styles-more__from {
   color: var(--muted);
   font-size: 13px;

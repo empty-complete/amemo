@@ -2,13 +2,13 @@ import { Button } from "@heroui/react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
 import type { components } from "../../api/schema";
 import { savedScope, saveScope } from "../../features/map/prefs";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 import { inFolder, moveFolderPreferences, remapFolderPath } from "./folderTree";
 
 type Folder = components["schemas"]["Folder"];
@@ -107,70 +107,64 @@ export function useFolderMove(folders: Folder[] | undefined) {
     choose: (from: string) => setChoice({ from, parent: parentOf(from), name: leafOf(from) }),
     drop: (from: string, parent: string | null) => submit({ from, parent: parent ?? "", name: leafOf(from) }),
     dialog: choice && (
-      <ModalOverlay
-        isOpen
+      <Window
+        title={t("folders.move_branch", { name: leafOf(choice.from) })}
+        busy={busy}
         onOpenChange={(open) => !open && close()}
-        isDismissable={!busy}
-        className="modal-overlay"
       >
-        <Modal className="modal">
-          <Dialog className="modal__in" aria-label={t("folders.move_branch", { name: leafOf(choice.from) })}>
-            <Heading slot="title">{t("folders.move_branch", { name: leafOf(choice.from) })}</Heading>
-            <form
-              className="folder-move"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submit(choice);
-              }}
+        <form
+          className="folder-move"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(choice);
+          }}
+        >
+          <div className="folder-move__field">
+            <span aria-hidden="true">{t("folders.move_title")}</span>
+            <Select
+              label={t("folders.move_title")}
+              disabled={busy}
+              value={choice.parent}
+              onChange={(parent) => setChoice({ ...choice, parent, error: undefined })}
             >
-              <div className="folder-move__field">
-                <span aria-hidden="true">{t("folders.move_title")}</span>
-                <Select
-                  label={t("folders.move_title")}
-                  disabled={busy}
-                  value={choice.parent}
-                  onChange={(parent) => setChoice({ ...choice, parent, error: undefined })}
-                >
-                  <option value="">{t("folders.root")}</option>
-                  {[...paths]
-                    .filter((path) => !inFolder(path, choice.from))
-                    .map((path) => (
-                      <option key={path} value={path}>
-                        {path}
-                      </option>
-                    ))}
-                </Select>
-              </div>
-              <label>
-                {t("folders.name")}
-                <input
-                  className="fld"
-                  value={choice.name}
-                  disabled={busy}
-                  onChange={(e) => setChoice({ ...choice, name: e.target.value, error: undefined })}
-                />
-              </label>
-              {error && (
-                <p className="fielderr" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="editor__foot">
-                <button
-                  className="pillbtn"
-                  type="submit"
-                  disabled={busy || !!invalid || destination(choice) === choice.from}
-                >
-                  {t("folders.move_confirm")}
-                </button>
-                <Button type="button" variant="ghost" onPress={close} isDisabled={busy}>
-                  {t("folders.cancel")}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+              <option value="">{t("folders.root")}</option>
+              {[...paths]
+                .filter((path) => !inFolder(path, choice.from))
+                .map((path) => (
+                  <option key={path} value={path}>
+                    {path}
+                  </option>
+                ))}
+            </Select>
+          </div>
+          <label>
+            {t("folders.name")}
+            <input
+              className="fld"
+              value={choice.name}
+              disabled={busy}
+              onChange={(e) => setChoice({ ...choice, name: e.target.value, error: undefined })}
+            />
+          </label>
+          {error && (
+            <p className="fielderr" role="alert">
+              {error}
+            </p>
+          )}
+          <WindowFoot>
+            <Button type="button" variant="ghost" onPress={close} isDisabled={busy}>
+              {t("folders.cancel")}
+            </Button>
+            <button
+              className="pillbtn"
+              type="submit"
+              disabled={busy || !!invalid || destination(choice) === choice.from}
+            >
+              {t("folders.move_confirm")}
+            </button>
+          </WindowFoot>
+        </form>
+      </Window>
     ),
   };
 }

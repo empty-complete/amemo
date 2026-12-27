@@ -1,18 +1,7 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
-import {
-  ComboBox,
-  ComboBoxStateContext,
-  Dialog,
-  Heading,
-  Input,
-  ListBox,
-  ListBoxItem,
-  Modal,
-  ModalOverlay,
-  Popover,
-} from "react-aria-components";
+import { ComboBox, ComboBoxStateContext, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -30,6 +19,7 @@ import { knownSpelling } from "./tagPool";
 import "../record/record.css";
 import "./write.css";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 
 const ICON: Record<FormField["type"], IconName> = {
   object: "link",
@@ -244,50 +234,37 @@ function NewObject({
   }
 
   return (
-    <ModalOverlay
-      isOpen
-      isDismissable={!saving}
-      isKeyboardDismissDisabled={saving}
-      onOpenChange={(open) => {
-        if (!open && !busy.current) onClose();
-      }}
-      className="modal-overlay"
-    >
-      <Modal className="modal">
-        <Dialog className="modal__in">
-          <Heading slot="title">{t("edit.create_object")}</Heading>
-          <p>{t("edit.object_help")}</p>
-          <label className="object-field">
-            {t("edit.object_name")}
-            <input className="fld" value={name} onChange={(e) => setName(e.target.value)} disabled={saving} />
-          </label>
-          <fieldset className="object-field" disabled={saving}>
-            <legend>{t("edit.object_class")}</legend>
-            <KindPicker
-              inline
-              value={kind}
-              placeholder={t("edit.object_choose_class")}
-              kinds={kinds.length ? kinds : undefined}
-              family={kinds.length ? undefined : "object"}
-              onChange={(x) => setKind(x.code)}
-            />
-          </fieldset>
-          {error && (
-            <p className="fielderr" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="editor__foot">
-            <Button className="pillbtn" isDisabled={!valid} isPending={saving} onPress={create}>
-              {t("edit.object_attach")}
-            </Button>
-            <Button variant="ghost" isDisabled={saving} onPress={onClose}>
-              {t("folders.cancel")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Window title={t("edit.create_object")} busy={saving} onOpenChange={(open) => !open && onClose()}>
+      <p>{t("edit.object_help")}</p>
+      <label className="object-field">
+        {t("edit.object_name")}
+        <input className="fld" value={name} onChange={(e) => setName(e.target.value)} disabled={saving} />
+      </label>
+      <fieldset className="object-field" disabled={saving}>
+        <legend>{t("edit.object_class")}</legend>
+        <KindPicker
+          inline
+          value={kind}
+          placeholder={t("edit.object_choose_class")}
+          kinds={kinds.length ? kinds : undefined}
+          family={kinds.length ? undefined : "object"}
+          onChange={(x) => setKind(x.code)}
+        />
+      </fieldset>
+      {error && (
+        <p className="fielderr" role="alert">
+          {error}
+        </p>
+      )}
+      <WindowFoot>
+        <Button variant="ghost" isDisabled={saving} onPress={onClose}>
+          {t("folders.cancel")}
+        </Button>
+        <Button className="pillbtn" isDisabled={!valid} isPending={saving} onPress={create}>
+          {t("edit.object_attach")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 
