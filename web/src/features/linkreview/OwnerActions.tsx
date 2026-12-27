@@ -68,7 +68,9 @@ function useNotice(ref: string) {
     () => notices.get(ref) ?? 0,
   );
 }
-const isStale = (err: unknown) => err instanceof ApiError && (err.status === 404 || err.status === 409);
+// a link of the cloud server did not change: its refusal has its own words
+const isStale = (err: unknown) =>
+  err instanceof ApiError && (err.status === 404 || (err.status === 409 && err.code !== "cloud_link"));
 
 /** 404 и 409 — состояние сменилось, пока страница была открыта: объяснить и обновить, а не просто «ошибка». */
 function ErrorBox({ err }: { err: unknown }) {
@@ -81,7 +83,8 @@ function ErrorBox({ err }: { err: unknown }) {
   );
 }
 
-/** «Убрать связь» в раскрытой истории: причина обязательна, подтверждение — второй кнопкой. */
+/** «Убрать связь» в раскрытой истории: причина обязательна, подтверждение — второй кнопкой. У связи, которая есть
+ * на облачном сервере (cloud), кнопки нет. */
 export function WithdrawLink({ recordRef, link }: { recordRef: string; link: LinkView }) {
   const { t } = useTranslation();
   const owner = useIsOwner();
@@ -106,7 +109,7 @@ export function WithdrawLink({ recordRef, link }: { recordRef: string; link: Lin
       }
     },
   });
-  if (!owner || !SEMANTIC_RELS.has(link.rel)) return null;
+  if (!owner || link.cloud || !SEMANTIC_RELS.has(link.rel)) return null;
   if (m.isSuccess) {
     return (
       <p role="status" className="muted">

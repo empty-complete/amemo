@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 
 import psycopg
@@ -715,6 +716,31 @@ def live_merge_of(conn: psycopg.Connection, retired) -> uuid.UUID:
     if row is None:
         raise MergeError(f"atm:{retired} is not merged into another record", code="merge_not_found")
     return row[0]
+
+
+# причина пакета объединения (merge): в своей копии командного кристалла строк record_merge нет, пакет узнаётся по ней
+_BATCH = re.compile(r"merge atm:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) into atm:")
+
+
+def of_batches(conn: psycopg.Connection, changesets) -> dict[uuid.UUID, dict]:
+    """Какие из пакетов changesets объединили две записи: {пакет: {id, retired, undone}}. id — строка record_merge
+    (None — объединил сервер, здесь его копия), retired — вторая запись, undone — это объединение уже отменено."""
+    ids = [str(cs) for cs in changesets]
+    if not ids:
+        return {}
+    out = {r[0]: {"id": r[1], "retired": r[2], "undone": r[3]} for r in conn.execute(
+        "SELECT changeset_id, id, retired, undone_at IS NOT NULL FROM record_merge "
+        "WHERE changeset_id = ANY(%s::uuid[])", (ids,)).fetchall()}
+    for cs, reason in conn.execute("SELECT id, reason FROM changeset WHERE id = ANY(%s::uuid[]) "
+                                   "AND reason LIKE 'merge atm:%%'", (ids,)).fetchall():
+        named = _BATCH.match(reason)
+        if cs in out or named is None:
+            continue
+        row = conn.execute("SELECT src_atom, retired_at IS NOT NULL FROM link WHERE rel = %s AND src_atom = %s "
+                           "AND changeset_id = %s", (REDIRECT, named.group(1), cs)).fetchone()
+        if row is not None:
+            out[cs] = {"id": None, "retired": row[0], "undone": row[1]}
+    return out
 
 
 def of_record(conn: psycopg.Connection, record_id) -> dict:

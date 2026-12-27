@@ -6,7 +6,7 @@ import { useCrystal } from "../crystals/choice";
 import { mapBus } from "../map/bus";
 import type { Family } from "../map/model";
 import type { LinkProposal, Proposal } from "./proposal";
-import { enqueue, type Pending } from "./submitQueue";
+import { enqueue, notFiled, type Pending } from "./submitQueue";
 
 /** What a written record makes stale: read again after a plain save and after a shared one (read-6 live-moved-4). */
 export const WRITTEN = [
@@ -74,7 +74,7 @@ export function useSubmit() {
               .filter((x, i) => x.created && x.ref && !body.proposals[i]?.record_id)
               .map((x) => x.ref as string);
             if (folder && made.length)
-              await api.POST("/records/move", { body: { refs: made, folder } }).catch(() => undefined);
+              await api.POST("/records/move", { body: { refs: made, folder } }).catch(notFiled);
             for (const k of WRITTEN) qc.invalidateQueries({ queryKey: [k] });
             meta.onDone?.(r);
           },

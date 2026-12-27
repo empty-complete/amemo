@@ -10,7 +10,15 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../api/schema";
 import { personPage, usePeopleOn } from "../features/people/store";
-import { agentName, agentTitle, creditName, formatDate, KEEPER_AGENT, writerTitle } from "./format";
+import {
+  agentName,
+  agentTitle,
+  creditName,
+  formatDate,
+  isCatalyst,
+  KEEPER_AGENT,
+  writerTitle,
+} from "./format";
 import { AuthorMark } from "./ProviderMark";
 import "./ui.css";
 
@@ -72,7 +80,7 @@ export function Author({
   className?: string;
 }) {
   const cls = className ? `author ${className}` : "author";
-  if (agent === KEEPER_AGENT)
+  if (isCatalyst(agent))
     return (
       <span className={cls}>
         {mark && <AuthorMark agent={agent} lang={lang} />}

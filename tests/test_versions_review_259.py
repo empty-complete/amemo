@@ -10,6 +10,7 @@ from amemo import db, review
 from amemo.ids import uuid7
 from amemo.versions import store
 from check_support import CHECK_PACK
+from merge_support import link
 from versions_support import cloud_crystal, cloud_edit, head, my_edit, twin, write
 
 V1 = "/api/v1"
@@ -284,6 +285,28 @@ def test_a_cloud_row_that_is_newer_has_no_mark_and_a_retired_cloud_line_says_so(
     kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (cloud,))
     line = next(v for v in graph(app, mine)["versions"] if v["kind"] == "cloud")
     assert line["retired"] is True
+
+
+def test_the_strip_says_why_the_cloud_record_is_out_of_use_and_my_record_can_follow(app, kb):
+    """State 4 of the spec: the reason in the line (rejected, out of date, or replaced and by what), and «Отклонить и
+    мою» through the review: only my record changes, and only after that press."""
+    lab, mine, cloud = pair(kb)
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Облачная правка"}})
+    for status in ("rejected", "deprecated"):
+        kb.execute("UPDATE atom SET status = %s WHERE id = %s", (status, cloud))
+        other = get(app, f"/records/{ref(mine)}")["versions"]["other"]
+        assert other["state"] == "retired" and other["status"] == status and "into" not in other
+    newer = write(kb, note("Новый порядок"), crystal=lab, status="verified")
+    link(kb, "supersedes", newer, cloud)
+    kb.execute("UPDATE atom SET status = 'superseded' WHERE id = %s", (cloud,))
+    seen = get(app, f"/records/{ref(mine)}")["versions"]
+    assert seen["other"]["status"] == "superseded" and seen["can"]["keep"] is True
+    assert seen["other"]["into"] == {"ref": ref(newer), "label": "Новый порядок"}
+
+    item = post(app, "/review/enqueue", {"ref": ref(mine), "reason": "audit"})["item_id"]
+    assert post(app, f"/review/items/{item}/resolve", {"outcome": "refuted"})["status"] == "rejected"
+    statuses = dict(kb.execute("SELECT id, status FROM atom WHERE id = ANY(%s)", ([mine, cloud],)).fetchall())
+    assert statuses == {mine: "rejected", cloud: "superseded"}
 
 
 # --- decision 16: an older accepted revision of a cloud record can be written again ---

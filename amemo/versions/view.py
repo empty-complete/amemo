@@ -485,7 +485,27 @@ def _other(conn, f: PairFacts, *, mine_side: bool, remote: Mapping | None = None
         out["suggested"] = None
     if split:
         out["parts"] = split
+    if not mine_side and side is not None and side.status in store.RETIRED:
+        out["status"] = side.status
+        into = _in_its_place(conn, side.atom) if side.status == "superseded" else None
+        if into is not None:
+            out["into"] = into
     return out
+
+
+def _in_its_place(conn, atom: uuid.UUID) -> dict | None:
+    """The record that took the place of a replaced one ({ref, label}): where its merge leads (merged_into), else the
+    one that supersedes it; None — not known, or a record this call may not read."""
+    from .. import lang, lookup
+    row = conn.execute(
+        "SELECT CASE WHEN rel = 'merged_into' THEN dst_atom ELSE src_atom END FROM link WHERE retired_at IS NULL "
+        f"AND {visibility.edge_sql('link.src_atom', 'link.dst_atom')} AND ((rel = 'merged_into' AND src_atom = %(a)s) "
+        "OR (rel = 'supersedes' AND dst_atom = %(a)s)) ORDER BY rel = 'merged_into' DESC, created_at DESC, id LIMIT 1",
+        {"a": atom}).fetchone()
+    if row is None:
+        return None
+    ref = f"atm:{row[0]}"
+    return {"ref": ref, "label": (lookup.labels(conn, [ref], lang=lang.current()).get(ref) or {}).get("label") or ref}
 
 
 # --- marks in search and lists ---

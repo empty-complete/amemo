@@ -419,6 +419,7 @@ export function DialogueComposer({
                   })}
                 </p>
                 {activeOffer.days ? <p>{t("dialogue.revision_days", { count: activeOffer.days })}</p> : null}
+                <p className="muted">{t("dialogue.revision_reads")}</p>
                 <Button size="sm" isDisabled={send.isPending} onPress={() => send.mutate(true)}>
                   {t("dialogue.revision_start")}
                 </Button>

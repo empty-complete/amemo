@@ -54,6 +54,7 @@
   "revision_days_few": "Около {{count}} дней",
   "revision_days_many": "Около {{count}} дней",
   "revision_days_other": "Около {{count}} дней",
+  "revision_reads": "Читается только начало записи или выбранный фрагмент.",
   "revision_start": "Подтвердить ревизию",
   "revision_show": "Показать отклонённую находку",
   "revision_more": "ещё {{count}}",

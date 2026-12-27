@@ -918,7 +918,11 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
         "SELECT id::text, together FROM atom_revision WHERE (together->'with' <> '[]' OR together->'more' = 'true') "
         "AND id = ANY(%s::uuid[])",
         ([e["id"] for e in events if e["type"] == "revision"],)).fetchall()) if events else {}
+    # the batches that merged two records: the feed names them so, and the revert of one undoes the whole merge
+    joined = {str(cs) for cs in merges.of_batches(conn, {e["changeset"] for e in events if e.get("changeset")})}
     for event in events:
+        if event.get("changeset") in joined:
+            event["merge"] = True
         if event["type"] == "revision":
             event["credit"] = signatures[event["id"]]
             if str(event["id"]) in together:
@@ -928,20 +932,32 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
     return {"ref": result["ref"], "since": result["since"], "until": result["until"], "events": events}
 
 
+def _cloud_links(conn: psycopg.Connection, link_ids) -> set:
+    """Links of connected crystals the server has: link_withdraw refuses them (cloud_link), so the screen offers no
+    withdrawal. A link not sent yet is still the person's own."""
+    if not link_ids or conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+        return set()
+    return {str(r[0]) for r in conn.execute(
+        "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom JOIN remote r ON r.crystal = a.crystal "
+        "JOIN sync_known k ON k.ref = l.id WHERE l.id = ANY(%s::uuid[])", (list(link_ids),)).fetchall()}
+
+
 def links(conn: psycopg.Connection, ref) -> list[dict]:
-    """LinkView[]: действующие связи записи с подписью другого конца."""
+    """LinkView[]: действующие связи записи с подписью другого конца; cloud — связь есть на облачном сервере."""
     _, record_id = records.resolve(conn, _ref(ref))
     own = f"atm:{record_id}"
     rows = lookup.links(conn, record_id)
     labels = _labels(conn, [row["dst"] if row["src"] == own else row["src"] for row in rows])
     classes = {str(k): v for k, v in link_review.review_classes(conn, [row["id"] for row in rows]).items()}
+    cloud = _cloud_links(conn, [row["id"] for row in rows])
     out = []
     for row in rows:
         out_going = row["src"] == own
         out.append({"id": row["id"], "rel": row["rel"], "direction": "out" if out_going else "in",
                     "other": labels[row["dst"] if out_going else row["src"]], "note": row.get("note"),
                     "confidence": row.get("confidence"), "agent": row["agent"], "created_at": row["created_at"],
-                    "review_class": classes.get(row["id"], "unknown")})
+                    "review_class": classes.get(row["id"], "unknown"),
+                    **({"cloud": True} if row["id"] in cloud else {})})
     return out
 
 
@@ -3139,6 +3155,9 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
             cs = uuid.UUID(_str(changeset_id, "id") or "")
         except ValueError:
             raise BadRequest(f"id {changeset_id!r}: the UUID of a changeset is required") from None
+    merge = merges.of_batches(conn, [cs]).get(cs)
+    if merge is not None:
+        return _revert_merge(conn, cs, merge, agent=agent, store=store)
     remote = _changeset_remote(conn, cs)
     if remote is not None:
         from . import sync
@@ -3163,6 +3182,24 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         from .versions import actions as versions_actions
         return versions_actions.revert_changeset(conn, cs, agent=agent, reason=_note(reason))
     return records.revert(conn, cs, agent=agent, reason=_note(reason))
+
+
+def _revert_merge(conn: psycopg.Connection, cs: uuid.UUID, merge: dict, *, agent: str, store=None) -> dict:
+    """Пакет объединил две записи: отменяется всё объединение (merges.undo) — вторая запись снова действует, её связи
+    возвращаются; отмена по ревизиям и связям пакета (records.revert) сделала бы только половину. Ответ —
+    RevertResult."""
+    ref = f"atm:{merge['retired']}"
+    if merge["undone"]:
+        raise merges.MergeError(f"cannot undo: {merges.UNDO_WHY['already_undone']}", code="merge_not_undoable",
+                                why="already_undone")
+    if merge["id"] is not None and _team_copy_remote(conn, ref) is None:
+        undone = merges.undo(conn, merge["id"], agent=agent)
+    else:                                             # запись облачного кристалла: объединение отменяет сервер
+        undone = merge_undo_record(conn, ref, agent=agent, store=store)
+    links = conn.execute("SELECT count(*) FROM link WHERE changeset_id = %s AND retired_by = %s",
+                         (cs, undone["changeset_id"])).fetchone()[0]
+    return {"changeset_id": str(undone["changeset_id"]), "reverted": str(cs), "retired": [],
+            "restored": [undone["retired"], undone["survivor"]], "declined": [], "skipped": [], "links": links}
 
 
 def _changeset_remote(conn: psycopg.Connection, cs: uuid.UUID):
@@ -3627,7 +3664,7 @@ def link_withdraw(conn: psycopg.Connection, link_id, *, agent: str, can_write: b
         remote = sync.by_crystal(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s", (src,)).fetchone()[0])
         if remote is not None and conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (lid,)).fetchone():
             # the cloud server keeps no owner's withdrawals (access: links/{id}/withdraw is off there): a link it has
-            # stays; the screen does not offer this, and a call says why instead of a guard's sentence
+            # stays; the screen does not offer this (links: cloud), and a call says why instead of a guard's sentence
             raise Conflict(f"the link {lid} is on the cloud server: links there are not withdrawn",
                            code="cloud_link")
     if remote is not None:

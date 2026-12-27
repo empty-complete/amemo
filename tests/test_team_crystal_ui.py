@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 import contract
 from amemo import api, remote, settings, sync, team
 from amemo.service import access, app as service_app, create_app
-from sync_support import doc
+from sync_support import doc, publish
 from test_sync_service import _dsn
 from test_team_service import auth
 
@@ -109,6 +109,19 @@ def test_the_plan_of_disable_lists_unsent_records_and_asks_for_a_personal_crysta
     assert gone["copy_kept"] is True and gone["move_required"] is False
     # план ничего не меняет
     assert sync.get(a.conn, "team").sync is True
+
+
+def test_the_plan_of_disconnecting_counts_own_records_and_disable_first_brings_them_home(local, two):
+    a = two["a"]
+    path = f"{V1}/crystals/{a.crystal}/sync/plan"
+    mine = a.write(doc("Моя запись"), crystal=None)["records"][0]["ref"]
+    publish(a, [mine[4:]])
+    a.exchange()
+    before = contract.check(local.get(path, params={"action": "disconnect"}), "/crystals/{id}/sync/plan")
+    assert before["home"] == 1 and before["copy_kept"] is True and before["unsent_count"] == 0
+    api.crystal_sync(a.conn, a.crystal, agent=a.agent, action="disable", confirm=True, store=a.store)
+    assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (mine[4:],)).fetchone()[0] == a.personal
+    assert local.get(path, params={"action": "disconnect"}).json()["home"] == 0
 
 
 def test_record_states_name_unsent_rejected_and_diverged_records(local, two):

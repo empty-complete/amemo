@@ -559,6 +559,8 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   expect(screen.getByText("Library")).toBeVisible();
   // more runs than a day of the subscription holds: the estimate says the days
   expect(screen.getByText("About 6 days")).toBeVisible();
+  // and it says that a record is not read whole
+  expect(screen.getByText("Only the start of a record, or the chosen fragment, is read.")).toBeVisible();
   await user.click(confirm);
   await waitFor(() => expect(starts).toHaveLength(1));
   expect(starts[0]).toMatchObject({

@@ -32,6 +32,7 @@ import {
   storeQuickDraft,
 } from "../write/quickDrafts";
 import { resolveDraft } from "../write/resolve";
+import { notFiled } from "../write/submitQueue";
 import { titleOf } from "../write/title";
 
 /** The vault and login a browser draft belongs to (the home capture's scope). */
@@ -268,7 +269,7 @@ export async function rememberDraft(
     dropQuickDraft(sending.id);
     await forgetDeviceCopy(sending.id, ctx.device);
     if (sending.recover) await dropHeld(sending.recover).catch(() => {});
-    if (folder) await api.POST("/records/move", { body: { refs: [made], folder } }).catch(() => {});
+    if (folder) await api.POST("/records/move", { body: { refs: [made], folder } }).catch(notFiled);
     void qc.invalidateQueries();
     return made;
   } catch (error) {

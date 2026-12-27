@@ -54,6 +54,7 @@
   "revision_days_few": "About {{count}} days",
   "revision_days_many": "About {{count}} days",
   "revision_days_other": "About {{count}} days",
+  "revision_reads": "Only the start of a record, or the chosen fragment, is read.",
   "revision_start": "Confirm revision",
   "revision_show": "Show dismissed finding",
   "revision_more": "{{count}} more",

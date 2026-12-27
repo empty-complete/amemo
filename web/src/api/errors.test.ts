@@ -74,6 +74,12 @@ test("заголовок — по коду на языке интерфейса;
   expect(problemText(russian)).toBe("нет записи с ключом wind_old");
   const bare = await problem({ status: 409, code: "folder_exists" }, 409);
   expect(problemText(bare)).toBe("Папка уже есть");
+  // a wrong export file of Evernote or Notion: the person reads one plain sentence
+  const wrongFile = await problem(
+    { status: 422, code: "migration_invalid", detail: "notes.enex: not an Evernote export" },
+    422,
+  );
+  expect(problemText(wrongFile)).toBe("Это не выгрузка программы или файл повреждён.");
   // у кода свой текст целым предложением: он один, без «.:» и английской подробности
   const sentence = await problem(
     { status: 409, code: "bundle_ontology_mismatch", detail: "target ontology changed during import" },

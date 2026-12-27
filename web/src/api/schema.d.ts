@@ -3458,7 +3458,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Нет пакета — 404; пакет отклонён проверкой — 400 */
+        /** records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Нет пакета — 404; пакет отклонён проверкой — 400 */
         post: operations["revertChangeset"];
         delete?: never;
         options?: never;
@@ -9682,7 +9682,7 @@ export interface components {
              * @enum {string|null}
              */
             blocked: "in_flight" | "unsent_links" | null;
-            /** @description disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to */
+            /** @description Records published from a personal crystal. disable: they go back there with their history (to the crystal it was merged into, else the main one) and need no move_to; disconnect: they stay in the read-only copy unless disable is done first */
             home?: number;
             /** @description disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records */
             twins?: number;
@@ -10309,6 +10309,8 @@ export interface components {
              * @enum {string}
              */
             review_class?: "manual" | "accepted" | "reviewed" | "unknown";
+            /** @description The cloud server has the link: it is not withdrawn here (409 cloud_link) */
+            cloud?: boolean;
         };
         ChangeEvent: {
             /** @description Text credit on revision events. The agent field identifies the operation actor. */
@@ -10368,6 +10370,8 @@ export interface components {
              * @description у revision и link_created — пакет изменений, которым это записано: его можно отменить целиком (POST /changesets/{id}/revert)
              */
             changeset?: string;
+            /** @description у revision и link_created — этот пакет объединил две записи: его отмена отменяет всё объединение */
+            merge?: boolean;
             /** @description у revision — отличия тела от прежней ревизии: путь RFC 6901, before и/или after */
             changes?: {
                 path: string;
@@ -12091,6 +12095,13 @@ export interface components {
                 suggested?: string | null;
                 /** @description My record was split: its parts do not follow the cloud */
                 parts?: number;
+                /**
+                 * @description The cloud record is out of use there: why the strip says so
+                 * @enum {string}
+                 */
+                status?: "rejected" | "deprecated" | "superseded";
+                /** @description superseded: the record that took its place, when it is known here */
+                into?: components["schemas"]["RefLabel"];
             };
             /** @description The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now */
             dot: boolean;

@@ -52,6 +52,8 @@ type PublishRow = { ref: string; label: string; kind: string | null; person: boo
 export const team = {
   records: [] as SyncRecord[],
   plan: null as null | Record<string, unknown>,
+  /** records published from a personal crystal: «Хранить кратко» brings them home */
+  home: 0,
   chain: [] as PublishRow[],
   /** what the record being published refers to directly */
   start: [] as string[],
@@ -359,6 +361,7 @@ export const handlersTeam = [
       unsent: unsent.map((r) => ({ ref: r.ref, label: r.label })),
       unsent_links: 0,
       move_required: action === "disable" && unsent.length > 0,
+      home: team.home,
       copy_kept: action === "disconnect",
       blocked: null,
       ...(team.plan ?? {}),
@@ -383,6 +386,7 @@ export const handlersTeam = [
     if (body.action === "disable") {
       if (!body.confirm) return problem(400, "confirm_required");
       team.records = [];
+      team.home = 0;
       setRemote({ sync: false, state: null, unsent: 0 });
     }
     if (body.action === "resend")

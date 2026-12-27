@@ -106,7 +106,7 @@ OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "inv
 TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claimed": (409, "task_claimed"),
         "forbidden": (403, "forbidden"), "invalid": (400, "bad_request")}
 MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid"),
-             "empty": (422, "migration_empty")}
+             "empty": (422, "migration_empty"), "path": (422, "path_invalid"), "no_folder": (404, "folder_not_found")}
 HTTP = {404: "not_found", 405: "method_not_allowed"}
 
 

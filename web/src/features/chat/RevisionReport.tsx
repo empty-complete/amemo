@@ -293,6 +293,7 @@ export function RevisionReport({
       <p className="muted">
         {t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}
       </p>
+      <p className="muted">{t("dialogue.revision_reads")}</p>
       <dl>
         {COVERAGE.slice(0, 2).map((field) => (
           <div key={field}>

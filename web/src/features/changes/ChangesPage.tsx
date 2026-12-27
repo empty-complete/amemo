@@ -10,7 +10,7 @@ import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 import { formatTime } from "../../ui/format";
 import { RegionState } from "../../ui/RegionState";
 import { recordPath } from "../records/RecordList";
-import { type ChangeEvent, eventAuthor, eventText } from "./event";
+import { type ChangeEvent, eventAuthor, eventText, isMerge } from "./event";
 import { groupByDay } from "./group";
 import "./changes.css";
 
@@ -53,8 +53,9 @@ function Filter<T extends string>({
   );
 }
 
-/** Отменить пакет агента целиком: всё, что он записал, — одним действием и в два шага (вопрос, потом отмена). */
-function RevertBatch({ changeset }: { changeset: string }) {
+/** Отменить пакет агента целиком: всё, что он записал, — одним действием и в два шага (вопрос, потом отмена). Пакет,
+ * который объединил две записи (merge), отменяет всё объединение: вторая запись и её связи возвращаются. */
+function RevertBatch({ changeset, merge = false }: { changeset: string; merge?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [step, setStep] = useState<"idle" | "ask" | "busy" | "done">("idle");
@@ -69,18 +70,23 @@ function RevertBatch({ changeset }: { changeset: string }) {
       const r = res.data;
       if (r) {
         setNote(
-          t("changes.reverted", {
-            retired: r.retired.length,
-            restored: r.restored.length,
-            declined: r.declined.length,
-            skipped: r.skipped.length,
-          }),
+          merge
+            ? t("changes.unmerged")
+            : t("changes.reverted", {
+                retired: r.retired.length,
+                restored: r.restored.length,
+                declined: r.declined.length,
+                skipped: r.skipped.length,
+              }),
         );
       }
       setStep("done");
       await qc.invalidateQueries();
     } catch (e) {
-      setNote(problemText(e as ApiError));
+      // a merge that cannot be undone any more says why, in the words of the record page
+      const why = (e as ApiError).extra?.why;
+      const said = typeof why === "string" ? t(`merge.why.${why}`, { defaultValue: "" }) : "";
+      setNote(said || problemText(e as ApiError));
       setStep("idle");
     }
   };
@@ -94,13 +100,13 @@ function RevertBatch({ changeset }: { changeset: string }) {
   if (step === "idle") {
     return (
       <button type="button" className="ev__revert" onClick={() => setStep("ask")}>
-        {t("changes.revert")}
+        {t(merge ? "merge.undo" : "changes.revert")}
       </button>
     );
   }
   return (
     <span className="ev__revert">
-      {t("changes.revert_ask")}{" "}
+      {t(merge ? "changes.unmerge_ask" : "changes.revert_ask")}{" "}
       <button type="button" disabled={step === "busy"} onClick={run}>
         {t("changes.revert_yes")}
       </button>{" "}
@@ -129,14 +135,20 @@ export function ChangesPage({ who = "all", since = "7" }: { who?: Who; since?: S
         : [],
     [list.data, i18n.language, t],
   );
-  // пакет модели можно отменить целиком — кнопка у самого нового его события в ленте, у остальных её нет
+  // пакет модели можно отменить целиком — кнопка у самого нового его события в ленте, у остальных её нет; у
+  // объединения — у строки «Объединил…», а перенесённые им связи носят имя своего прежнего автора
   const person = me?.startsWith("person:") ?? false;
   const firstOf = useMemo(() => {
     const seen = new Set<string>();
     const first = new Set<string>();
     for (const g of groups)
       for (const e of g.events)
-        if (e.changeset && e.agent?.startsWith("model:") && !seen.has(e.changeset)) {
+        if (
+          e.changeset &&
+          e.agent?.startsWith("model:") &&
+          (!e.merge || isMerge(e)) &&
+          !seen.has(e.changeset)
+        ) {
           seen.add(e.changeset);
           first.add(e.id);
         }
@@ -188,7 +200,9 @@ export function ChangesPage({ who = "all", since = "7" }: { who?: Who; since?: S
                   <time dateTime={e.at}>{formatTime(e.at, i18n.language)}</time>
                   <span className="ev__what" data-model={e.agent?.startsWith("model:") || undefined}>
                     <EventLine e={e} me={me} />
-                    {person && e.changeset && firstOf.has(e.id) && <RevertBatch changeset={e.changeset} />}
+                    {person && e.changeset && firstOf.has(e.id) && (
+                      <RevertBatch changeset={e.changeset} merge={e.merge} />
+                    )}
                   </span>
                   {e.ref ? (
                     <Link className="ev__rec" {...recordPath(e.ref)}>

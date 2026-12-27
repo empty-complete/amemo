@@ -64,6 +64,8 @@ export const versionsMock = {
   /** the cloud record (CLOUD_REF) has no own version yet: «Вести свою версию» */
   ownMissing: false,
   places: 2,
+  /** state "retired": why the cloud record is out of use there and what took its place */
+  retired: { status: "rejected" } as Pick<NonNullable<S["RecordVersions"]["other"]>, "status" | "into">,
   /** who would read a cloud text in the main personal crystal: RecordView.versions of my record, and of a cloud
    * record without an own version («Вести свою»); a cloud record with an own version carries none, as the service */
   exposes: { chats: [] as { id: string; name: string }[], catalyst: false },
@@ -143,6 +145,7 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       mine: ref === CLOUD_REF,
       proposal: m.state.startsWith("suggested") ? ITEM : null,
       suggested: m.state.startsWith("suggested") ? R.proposal : null,
+      ...(m.state === "retired" && ref === VERSIONED ? m.retired : {}),
     },
     dot: m.dot || quiet,
     ...(ref === CLOUD_REF ? {} : { exposes: m.exposes }),

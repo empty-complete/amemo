@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from amemo import api, sync
-from sync_support import doc, publish
+from sync_support import doc, outgoing, publish
 from test_sync_service import PERSON, V1
 
 pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture member_app
@@ -57,6 +57,78 @@ def test_an_unsent_cloud_record_is_filed_at_home(member_app, two):
     moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": FOLDER}, headers=PERSON)
     assert moved.status_code == 200, moved.text
     assert moved.json()["moved"][0]["done"] == "here" and folder_of(a.conn, record) == FOLDER
+
+
+def moves(member) -> list[dict]:
+    return [s for s in member.transport.sent if s["path"] == "/api/v1/records/move"]
+
+
+def filed_before_the_exchange(member_app, a) -> uuid.UUID:
+    """A new record of the cloud crystal, written and filed into FOLDER while there is no connection."""
+    a.transport.cut = True
+    record = rid(a.write(doc("Новая, уже в папке")))
+    moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": FOLDER}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    a.transport.cut = False
+    return record
+
+
+def test_a_new_record_keeps_its_folder_when_it_is_sent(member_app, two):
+    a, b, server = two["a"], two["b"], two["server"]
+    known_record_in_a_folder(two)
+    record = filed_before_the_exchange(member_app, a)
+    a.exchange()
+    assert folder_of(a.conn, record) == FOLDER and folder_of(server, record) == FOLDER
+    b.exchange()
+    assert folder_of(b.conn, record) == FOLDER
+    a.exchange()
+    assert len(moves(a)) == 1                                        # told once
+
+
+def test_the_folder_waits_at_home_until_the_server_answers(member_app, two, monkeypatch):
+    a, server = two["a"], two["server"]
+    known_record_in_a_folder(two)
+    record = filed_before_the_exchange(member_app, a)
+    real = a.transport.request
+
+    def lost(method, path, **kw):
+        if path == "/api/v1/records/move":
+            raise sync.TransportError("the test cut the connection")
+        return real(method, path, **kw)
+
+    monkeypatch.setattr(a.transport, "request", lost)
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    assert folder_of(a.conn, record) == FOLDER and folder_of(server, record) is None
+    monkeypatch.setattr(a.transport, "request", real)
+    a.exchange()
+    assert folder_of(a.conn, record) == FOLDER and folder_of(server, record) == FOLDER
+
+
+def test_a_folder_gone_from_the_server_does_not_stop_the_exchange(member_app, two, monkeypatch):
+    a, server = two["a"], two["server"]
+    known_record_in_a_folder(two)
+    record = filed_before_the_exchange(member_app, a)
+    real = a.transport.request
+
+    def gone(method, path, **kw):
+        if path == "/api/v1/records/move":
+            return sync.Answer(404, b'{"code": "folder_not_found"}', "application/problem+json")
+        return real(method, path, **kw)
+
+    monkeypatch.setattr(a.transport, "request", gone)
+    a.exchange()
+    assert sync.get(a.conn, "team").state == "in_sync"
+    assert folder_of(a.conn, record) is None and folder_of(server, record) is None
+
+
+def test_the_folder_of_the_personal_crystal_does_not_leave_with_a_published_record(two):
+    a = two["a"]
+    record = rid(a.write(doc("Из дневника"), crystal=None))
+    api.record_folder(a.conn, f"atm:{record}", "Мой дневник", agent=a.agent)
+    publish(a, [record])
+    a.exchange()
+    assert moves(a) == [] and "Мой дневник" not in outgoing(a)
 
 
 def test_a_mixed_list_is_split_by_crystal_and_each_record_says_where(member_app, two):
@@ -188,6 +260,18 @@ def test_a_link_the_server_has_is_not_withdrawn_and_says_why(two):
         api.link_withdraw(a.conn, link[0], agent=a.agent, can_write=True, owner=a.agent, reason="не нужна")
     assert e.value.code == "cloud_link"
     assert a.conn.execute("SELECT retired_at FROM link WHERE id = %s", (link[0],)).fetchone()[0] is None
+    # so the screen offers no withdrawal of it: from both ends the link says that the server has it
+    for end in (first, second):
+        assert [x.get("cloud") for x in api.links(a.conn, f"atm:{end}")] == [True]
+
+
+def test_a_link_not_sent_yet_is_still_offered_for_withdrawal(two):
+    a = two["a"]
+    a.transport.cut = True
+    made = a.write(doc("Третья", ref="@p"), doc("Четвёртая", ref="@q"),
+                   links=[{"rel": "see_also", "src": "@p", "dst": "@q"}])
+    [link] = api.links(a.conn, made["records"][0]["ref"])
+    assert "cloud" not in link
 
 
 def test_a_folder_with_cloud_records_is_renamed_on_the_server_only(member_app, two):

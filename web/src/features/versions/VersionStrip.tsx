@@ -48,6 +48,7 @@ export function VersionStrip({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [asking, setAsking] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const [sending, setSending] = useState(false);
   const v = view.versions;
   const o = v?.other;
@@ -55,12 +56,15 @@ export function VersionStrip({
   const crystal = o.crystal.name;
   const who = AUTHOR_SLOT;
   const when = shortDate(o.at, i18n.language);
+  // why the cloud record is out of use there; a replaced one names the record that took its place
+  const into = o.state === "retired" ? o.into : undefined;
+  const line = o.state === "retired" && o.status ? `retired_${into ? "into" : o.status}` : o.state;
   // on the cloud record's page the other side is mine: the sentence names the crystal of this page
   const text = o.mine
     ? t("versions.strip.mine", { crystal: view.crystal?.name ?? crystal })
     : o.state === "apart_same"
       ? t("versions.strip.apart_same", { who, count: o.places })
-      : t(`versions.strip.${o.state}`, { crystal, who, when });
+      : t(`versions.strip.${line}`, { crystal, who, when, into: AUTHOR_SLOT });
   const offline = o.connection === "offline";
 
   const undoBy = (by: { changeset?: string; answer?: string }) => async (): Promise<string> => {
@@ -94,6 +98,21 @@ export function VersionStrip({
       setBusy(false);
     }
   };
+  const reject = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await versionsApi.reject(view.ref);
+      onDone({ text: t("versions.done.reject") });
+      document.getElementById("rec-title")?.focus();
+    } catch (e) {
+      setFailure(versionError(e, t));
+    } finally {
+      setBusy(false);
+      setRejecting(false);
+      refreshVersions(qc, view.ref);
+    }
+  };
   const update = () =>
     act(() => versionsApi.take(view.ref, o.head, view.revision_id ?? ""), t("versions.done.take"));
 
@@ -107,7 +126,10 @@ export function VersionStrip({
         <p className="recsync__line vstrip__text">
           <Icon name={o.mine ? "fork" : (ICON[o.state] ?? "fork")} />
           <span>
-            <WithAuthor text={text} author={<Who who={o.who} />} />
+            <WithAuthor
+              text={text}
+              author={into ? <Link {...recordPath(into.ref)}>«{into.label}»</Link> : <Who who={o.who} />}
+            />
           </span>
         </p>
         {v.can.keep && !o.mine && (
@@ -132,6 +154,16 @@ export function VersionStrip({
             void update();
           }}
         />
+      ) : rejecting ? (
+        <div className="recsync__acts">
+          <span role="alert">{t("versions.strip.reject_ask")}</span>
+          <Button size="sm" variant="secondary" isPending={busy} onPress={() => void reject()}>
+            {t("versions.strip.reject_yes")}
+          </Button>
+          <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setRejecting(false)}>
+            {t("versions.cancel")}
+          </Button>
+        </div>
       ) : (
         <div className="recsync__acts">
           {o.mine && (
@@ -157,6 +189,11 @@ export function VersionStrip({
               onPress={() => onVersions(o.head, "merge")}
             >
               {t("versions.strip.merge")}
+            </Button>
+          )}
+          {o.state === "retired" && v.can.keep && !o.mine && (
+            <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => setRejecting(true)}>
+              {t("versions.strip.reject")}
             </Button>
           )}
           {o.state === "mine_newer" && v.can.send && (

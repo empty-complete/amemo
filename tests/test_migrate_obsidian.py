@@ -135,8 +135,8 @@ def test_limits_of_the_archive_apply_to_a_folder(vault, monkeypatch):
 
 def test_folder_root_and_unpacked_root(vault, tmp_path):
     assert folder_root(str(vault)) == vault.resolve()
-    for bad, code in (("Хранилище", "invalid"), (str(tmp_path / "нет"), "not_found"),
-                      (str(vault / "Справочник.md"), "invalid"), ("", "invalid")):
+    for bad, code in (("Хранилище", "path"), (str(tmp_path / "нет"), "no_folder"),
+                      (str(vault / "Справочник.md"), "no_folder"), ("", "path")):
         with pytest.raises(MigrationError) as e:
             folder_root(bad)
         assert e.value.code == code

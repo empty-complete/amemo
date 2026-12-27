@@ -59,7 +59,7 @@ def test_preview_then_migrate_a_folder_in_the_background(start, kb, vault):
     problem(client.get(f"{V1}/migrations/0193b7c2-5e1a-7d40-9f2e-000000000099"), 404, "not_found",
             "/migrations/{id}")
     assert start().get(f"{V1}/migrations/{run['id']}").status_code == 404           # чужой запуск не виден
-    problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault / "нет")}), 404, "not_found",
+    problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault / "нет")}), 404, "folder_not_found",
             "/migrations/inspect", "post")
     problem(client.post(f"{V1}/migrations/inspect", json={}), 400, "bad_request", "/migrations/inspect", "post")
 

@@ -351,6 +351,41 @@ test("disconnect keeps the copy and says so", async () => {
   expect(within(await teamRow()).getByRole("img", { name: S.detached })).toBeInTheDocument();
 });
 
+test("disconnecting offers to bring the person's own records home first, then asks again", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  team.home = 3;
+  const calls: string[] = [];
+  const seen = ({ request }: { request: Request }) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === "POST" && path.endsWith("/sync")) calls.push("sync");
+    if (request.method === "DELETE" && path.endsWith("/remote")) calls.push("remote");
+  };
+  server.events.on("request:start", seen);
+  await renderWithApp(<CrystalsSection />);
+  const row = await teamRow();
+  await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Отключить" }));
+  const ask = await screen.findByRole("dialog", { name: "Отключить «Метеостанция»?" });
+  expect(await within(ask).findByText("Ваши записи останутся в копии: 3")).toBeInTheDocument();
+  await user.click(within(ask).getByRole("button", { name: "Вернуть домой" }));
+  // the step says how many go home and that the copy goes; nothing has happened yet
+  const home = await screen.findByRole("dialog", { name: "Вернуть мои записи домой?" });
+  expect(await within(home).findByText("Вернутся домой: 3")).toBeInTheDocument();
+  expect(within(home).getByText(/Копия удалится: 12 записей/)).toBeInTheDocument();
+  expect(calls).toEqual([]);
+  await user.click(within(home).getByRole("button", { name: "Вернуть домой" }));
+  // back at the question, with nothing of the person's own left behind
+  const again = await screen.findByRole("dialog", { name: "Отключить «Метеостанция»?" });
+  const off = await within(again).findByRole("button", { name: "Отключить" });
+  expect(within(again).queryByText(/Ваши записи останутся/)).toBeNull();
+  expect(calls).toEqual(["sync"]);
+  await user.click(off);
+  expect(await screen.findByText("Кристалл «Метеостанция» отключён.")).toBeInTheDocument();
+  expect(calls).toEqual(["sync", "remote"]);
+  server.events.removeListener("request:start", seen);
+});
+
 // --- records ---
 
 test("a record not accepted: the server's reason and the three actions", async () => {

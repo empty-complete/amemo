@@ -30,6 +30,9 @@
     "disconnect_empty": "This device loses server access.",
     "disconnect_unsent": "Not on the server ({{count}}). They go when you connect again:",
     "disconnect_do": "Disconnect",
+    "disconnect_own": "Your records stay in the copy: {{count}}",
+    "home_title": "Bring my records home?",
+    "home_do": "Bring home",
     "disconnected": "The crystal “{{name}}” is disconnected.",
     "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {

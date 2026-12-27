@@ -201,6 +201,46 @@ test("устаревшая страница: 404 при снятии объяс�
   await waitFor(() => expect(screen.queryByText("Два слова на закладке")).toBeNull());
 });
 
+test("a link the cloud server has offers no removal", async () => {
+  const user = userEvent.setup();
+  serve();
+  server.use(
+    http.get("/api/v1/records/:ref/links", () =>
+      HttpResponse.json(links.map((l) => ({ ...l, cloud: l.id === LINK }))),
+    ),
+  );
+  await renderWithApp(<LinksWidget recordRef={A} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Почему есть связь с «Старая машинная связь»" }),
+  );
+  expect(await screen.findByRole("button", { name: "Убрать связь" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }));
+  await screen.findByRole("region", { name: "История связи с «Два слова на закладке»" });
+  expect(screen.getAllByRole("button", { name: "Убрать связь" })).toHaveLength(1);
+});
+
+test("a link that reached the cloud server meanwhile: the refusal says so, not «try again»", async () => {
+  const user = userEvent.setup();
+  serve();
+  server.use(
+    http.post("/api/v1/links/:id/withdraw", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Conflict", status: 409, code: "cloud_link", detail: "on the server" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<LinksWidget recordRef={A} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }),
+  );
+  await user.click(await screen.findByRole("button", { name: "Убрать связь" }));
+  await user.type(screen.getByRole("textbox", { name: "Почему убрать?" }), "дубль");
+  await user.click(screen.getByRole("button", { name: "Убрать" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Связь уже на сервере. Здесь её не убрать.");
+  expect(screen.queryByText(/Связь изменилась/)).toBeNull();
+});
+
 test("по-английски", async () => {
   await changeLocale("en");
   const user = userEvent.setup();

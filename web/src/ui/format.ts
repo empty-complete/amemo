@@ -146,6 +146,10 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
 
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";
+/** The agent of the merges the Catalyst makes itself (merges.CATALYST of the service): the same Catalyst on screen. */
+const MERGING_AGENT = "model:amemo-catalyst";
+export const isCatalyst = (agent: string | null | undefined) =>
+  agent === KEEPER_AGENT || agent === MERGING_AGENT;
 
 /** The name of a client agent as people write it: «claude-code» → «Claude Code», «codex» → «Codex». */
 export function agentTitle(name: string): string {
@@ -206,7 +210,7 @@ export function agentName(
 ) {
   if (!agent) return "";
   // единственное место имени Каталиста: внутреннее имя агента model:keeper не меняется
-  if (agent === KEEPER_AGENT) return lang.startsWith("en") ? "Catalyst" : "Каталист";
+  if (isCatalyst(agent)) return lang.startsWith("en") ? "Catalyst" : "Каталист";
   const [kind, name] = agent.split(":", 2);
   const shown = person?.name?.trim();
   if (kind === "model") {

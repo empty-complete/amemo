@@ -699,7 +699,8 @@
         "unfiled": "You took it out of a folder",
         "linked": "You added a link",
         "linked_rel": "You added a link “{{rel}}”",
-        "unlinked": "You removed a link"
+        "unlinked": "You removed a link",
+        "merged": "You merged the records"
       },
       "they": {
         "first": "Recorded by {{who}}",
@@ -712,7 +713,8 @@
         "unfiled": "Taken out of a folder by {{who}}",
         "linked": "Link added by {{who}}",
         "linked_rel": "Link “{{rel}}” added by {{who}}",
-        "unlinked": "Link removed by {{who}}"
+        "unlinked": "Link removed by {{who}}",
+        "merged": "Records merged by {{who}}"
       },
       "auto_verified": "Verified automatically"
     },
@@ -720,7 +722,9 @@
     "revert_ask": "Revert everything this batch wrote?",
     "revert_yes": "Yes, revert",
     "revert_no": "No",
-    "reverted": "Reverted: {{retired}} retired, {{restored}} restored, {{declined}} declined, {{skipped}} unchanged"
+    "reverted": "Reverted: {{retired}} retired, {{restored}} restored, {{declined}} declined, {{skipped}} unchanged",
+    "unmerge_ask": "Bring both records back?",
+    "unmerged": "The merge is undone"
   },
   "palette": {
     "records": "Records",
@@ -797,7 +801,8 @@
     "saved": "Saved: {{what}}",
     "undo": "Undo",
     "close": "Close",
-    "failed": "{{why}}"
+    "failed": "{{why}}",
+    "not_filed": "The record is left without a folder. {{why}}"
   },
   "edit": {
     "remove": "Remove {{what}}",
@@ -1682,7 +1687,7 @@
       "review_bad": "The decision is not accepted",
       "folder_exists": "The folder already exists",
       "folder_not_empty": "The folder is not empty",
-      "folder_not_found": "No such folder",
+      "folder_not_found": "No such folder.",
       "folder_invalid": "The folder name is not valid",
       "template_exists": "The kind code is taken",
       "template_in_use": "The kind has records",
@@ -1885,7 +1890,22 @@
       "not_yours": "Only the person who sent the file or an administrator can take it back.",
       "file_taken": "The author took the file back.",
       "file_closed": "The file is closed.",
-      "not_sent": "The file is not in the cloud crystal."
+      "not_sent": "The file is not in the cloud crystal.",
+      "migration_invalid": "This is not an export of the program, or the file is damaged.",
+      "crystal_not_found": "No such crystal.",
+      "crystal_invalid": "The crystal name does not fit.",
+      "not_team": "This is not an amemo server.",
+      "identifier_invalid": "A DOI, an ISBN, an arXiv id or an address is needed.",
+      "invalid_request": "Bad request.",
+      "no_room": "The shared text is closed. Open the record again.",
+      "merge_not_found": "There is no such merge.",
+      "merge_not_undoable": "The merge cannot be undone any more.",
+      "merge_not_clear": "This pair is merged separately.",
+      "merge_in_team_copy": "This is changed through the server.",
+      "merge_text": "The record needs a name.",
+      "merge_invalid": "Does not pass the check of its kind.",
+      "bad_crystals": "Choose the crystals.",
+      "address_private": "The address leads into a private network."
     }
   },
   "roles": {

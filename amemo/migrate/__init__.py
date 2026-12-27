@@ -31,8 +31,8 @@ SKIP_DIRS = frozenset({".obsidian", ".trash", ".git"})
 
 
 class MigrationError(ValueError):
-    """Источник не читается или вызов неверен. code: invalid (не папка, неверный путь), empty (нет заметок), not_found
-    (нет такой папки), too_large (сверх пределов распаковки)."""
+    """Источник не читается или вызов неверен. code: invalid (не выгрузка или повреждена), path (путь не полный),
+    no_folder (нет такой папки), empty (нет заметок), not_found (нет файла), too_large (сверх пределов распаковки)."""
 
     def __init__(self, message: str, *, code: str = "invalid"):
         super().__init__(message)
@@ -181,14 +181,14 @@ def digest(data: bytes) -> str:
 def folder_root(path) -> Path:
     """Папка источника по пути с этой машины: абсолютный путь к существующей папке; иначе MigrationError."""
     if not isinstance(path, str) or not path.strip() or "\x00" in path:
-        raise MigrationError("path: the absolute path of a folder is required")
+        raise MigrationError("path: the absolute path of a folder is required", code="path")
     root = Path(path.strip()).expanduser()
     if not root.is_absolute():
-        raise MigrationError(f"{path}: an absolute path is required")
+        raise MigrationError(f"{path}: an absolute path is required", code="path")
     if not root.exists():
-        raise MigrationError(f"{path}: no such folder", code="not_found")
+        raise MigrationError(f"{path}: no such folder", code="no_folder")
     if not root.is_dir():
-        raise MigrationError(f"{path}: not a folder")
+        raise MigrationError(f"{path}: not a folder", code="no_folder")
     return root.resolve()
 
 

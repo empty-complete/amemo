@@ -3579,7 +3579,7 @@ paths:
     post:
       tags: [write]
       operationId: revertChangeset
-      summary: "records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Нет пакета — 404; пакет отклонён проверкой — 400"
+      summary: "records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Нет пакета — 404; пакет отклонён проверкой — 400"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
@@ -10030,7 +10030,7 @@ components:
         move_required: { type: boolean, description: "disable: records not sent must go to a personal crystal (move_to)" }
         copy_kept: { type: boolean, description: "disconnect: the copy stays here, readable" }
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
-        home: { type: integer, description: "disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to" }
+        home: { type: integer, description: "Records published from a personal crystal. disable: they go back there with their history (to the crystal it was merged into, else the main one) and need no move_to; disconnect: they stay in the read-only copy unless disable is done first" }
         twins: { type: integer, description: "disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records" }
         only_here: { type: integer, description: "disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here" }
 
@@ -10606,6 +10606,7 @@ components:
           type: string
           enum: [manual, accepted, reviewed, unknown]
           description: "manual — a person's link; accepted — published after a review in a separate run on a different observed model (and every decision before 0028); reviewed — published after a review in a separate run on the same or an unconfirmed model; unknown — any other machine link (legacy or imported, no review record)."
+        cloud: { type: boolean, description: "The cloud server has the link: it is not withdrawn here (409 cloud_link)" }
 
     ChangeEvent:
       type: object
@@ -10637,6 +10638,7 @@ components:
         from: { type: [string, "null"], description: "у folder — прежняя папка; null — запись была без папки" }
         to: { type: [string, "null"], description: "у folder — новая папка; null — запись вынута из папки" }
         changeset: { type: string, format: uuid, description: "у revision и link_created — пакет изменений, которым это записано: его можно отменить целиком (POST /changesets/{id}/revert)" }
+        merge: { type: boolean, description: "у revision и link_created — этот пакет объединил две записи: его отмена отменяет всё объединение" }
         changes:
           type: array
           description: "у revision — отличия тела от прежней ревизии: путь RFC 6901, before и/или after"
@@ -12218,6 +12220,8 @@ components:
                 proposal: { type: [string, "null"], format: uuid, description: "suggested_mine, suggested_other: the review item of the proposal" }
                 suggested: { type: [string, "null"], format: uuid, description: "suggested_mine, suggested_other: the LOCAL dot of the suggestion (a node id of the graph), for «Сравнить»; who and at are then the proposal's author and time, while head stays the main cloud text that take, keep and merge carry" }
                 parts: { type: integer, minimum: 0, description: "My record was split: its parts do not follow the cloud" }
+                status: { type: string, enum: [rejected, deprecated, superseded], description: "The cloud record is out of use there: why the strip says so" }
+                into: { $ref: "#/components/schemas/RefLabel", description: "superseded: the record that took its place, when it is known here" }
         dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now" }
         family: { type: array, items: { $ref: "#/components/schemas/FamilyMember" }, description: "A cloud row: the rows of other cloud crystals that are the same record (net-2)" }
         held: { type: array, items: { type: string, format: uuid }, description: "The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others" }

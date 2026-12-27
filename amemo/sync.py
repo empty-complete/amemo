@@ -1575,6 +1575,43 @@ def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
                      "EXCLUDED.value", (key, Jsonb(features)))
 
 
+FOLDER_BATCH = 500       # records in one POST /records/move (the server takes up to api.MOVE_LIMIT)
+
+
+def _send_folders(conn: psycopg.Connection, remote: Remote, transport: Transport) -> None:
+    """The folder a person gave to a record of the cloud crystal before the server knew it. The unit of push holds no
+    folder, and the next page would put the server's empty one here, so it goes by the road of a known record (POST
+    /records/move) before the first page after the acceptance: such a record is known and has no position of the
+    journal yet. Only a folder given in this crystal leaves: a published record still stands in the folder of its
+    personal crystal, and that name is not sent. Without an answer nothing is read and the folder waits here; a
+    refusal (a folder that is gone from the server) does not stop the exchange."""
+    from .sync_ids import Ids
+    rows = conn.execute(
+        "SELECT a.id, a.folder, f.agent FROM sync_known k JOIN atom a ON a.id = k.ref AND a.crystal = %(c)s "
+        "JOIN LATERAL (SELECT l.agent, l.folder_to, l.changed_at FROM folder_log l WHERE l.record_id = a.id "
+        "ORDER BY l.changed_at DESC, l.id DESC LIMIT 1) f ON f.folder_to = a.folder "
+        "WHERE k.remote = %(r)s AND k.kind = 'atom' AND k.confirmed AND k.seq IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM crystal_log m WHERE m.atom_id = a.id AND m.crystal = a.crystal "
+        "AND m.action = 'move' AND m.at >= f.changed_at) ORDER BY a.id",
+        {"c": remote.crystal, "r": remote.id}).fetchall()
+    if not rows:
+        return
+    ids = Ids(conn, remote.id, remote.crystal)
+    groups: dict[tuple[str, str], list[str]] = {}
+    for atom_id, folder, agent in rows:
+        groups.setdefault((folder, agent), []).append(f"atm:{ids.record_wire(atom_id)}")
+    for (folder, agent), refs in groups.items():
+        headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
+        for i in range(0, len(refs), FOLDER_BATCH):
+            try:
+                _call(transport, "POST", "/api/v1/records/move", headers=headers,
+                      json_body={"refs": refs[i:i + FOLDER_BATCH], "folder": folder})
+            except SyncError as e:
+                if e.state != "conflict":
+                    raise
+                log.warning("%s records keep the folder of the server: %s", len(refs[i:i + FOLDER_BATCH]), e.code)
+
+
 def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500,
          state: dict | None = None) -> dict:
     """Получить изменения до конца журнала. Ответ сервера больше предела — та же отметка с вдвое меньшей порцией
@@ -1586,6 +1623,7 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     try:
         if state is None:
             _state(conn, remote, transport)
+        _send_folders(conn, remote, transport)
         applied = batches = 0
         restarted = False
         if conn.execute("SELECT retry FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
@@ -4124,7 +4162,9 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     atoms, links = _unsent(conn, remote) if remote.crystal else ([], [])
     # as disable counts: records published from a personal crystal go back there (home, the default) and do not
     # need move_to; their unsent links go with them (review life-13)
-    going_home = homes(conn, remote) if action == "disable" and remote.crystal else {}
+    own = homes(conn, remote) if remote.crystal else {}
+    # disconnecting leaves them in the copy: the plan only counts them (home), the screen offers disable first
+    going_home = own if action == "disable" else {}
     atoms = [a for a in atoms if a not in going_home]
     labels = _labels(conn, atoms[:PLAN_LIST])
     unsent = [{"ref": f"atm:{a}", "label": labels.get(a, "")} for a in atoms[:PLAN_LIST]]
@@ -4143,7 +4183,7 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
                 if conn.execute(_TWIN_AT_HOME, {"a": atom_id, "t": target}).fetchone())
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
-            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(going_home),
+            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(own),
             "twins": twins, "only_here": only_here(conn, remote) if action == "disable" and remote.crystal else 0}
 
 

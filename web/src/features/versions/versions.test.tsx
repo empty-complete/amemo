@@ -93,6 +93,43 @@ test("«Оставить мою» only answers; my text is not sent and not chan
   expect(writes().map((c) => c.path)).toEqual(["keep"]);
 });
 
+test("a cloud record out of use: the strip says why and names the one in its place", async () => {
+  versionsMock.state = "retired";
+  versionsMock.retired = { status: "superseded", into: { ref: CLOUD_REF, label: "Новый порядок" } };
+  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
+  const strip = await screen.findByRole("region", { name: V.title });
+  expect(strip).toHaveTextContent("запись заменена: «Новый порядок». Ваша осталась.");
+  expect(within(strip).getByRole("link", { name: "«Новый порядок»" })).toBeInTheDocument();
+});
+
+test("«Отклонить и мою» asks first and rejects my record through the review", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "retired";
+  const asked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/review/enqueue", async ({ request }) => {
+      asked.push(await request.json());
+      return HttpResponse.json({ item_id: ITEM });
+    }),
+    http.post("/api/v1/review/items/:id/resolve", async ({ request, params }) => {
+      asked.push({ id: params.id, ...((await request.json()) as object) });
+      return HttpResponse.json({ verification_id: ITEM, status: "rejected", queued: [] });
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
+  const strip = await screen.findByRole("region", { name: V.title });
+  expect(strip).toHaveTextContent("запись отклонена. Ваша осталась.");
+  await user.click(within(strip).getByRole("button", { name: V.strip.reject }));
+  expect(within(strip).getByText(V.strip.reject_ask)).toBeInTheDocument();
+  expect(asked).toEqual([]);
+  await user.click(within(strip).getByRole("button", { name: V.strip.reject_yes }));
+  expect(await screen.findByText(V.done.reject)).toBeInTheDocument();
+  expect(asked).toEqual([
+    { ref: VERSIONED, reason: "audit" },
+    { id: ITEM, outcome: "refuted" },
+  ]);
+});
+
 test("after «Оставить мою» there is no strip, only a dot on the versions icon", () => {
   const base = {
     total: 2,

@@ -977,6 +977,7 @@ async function fakeTeam(
           { ref: "atm:0193b7c2-0000-7000-8000-0000000000a3", label: "Отчёт за ноябрь" },
         ],
         unsent_links: 0,
+        home: 5,
         move_required: action === "disable",
         copy_kept: action === "disconnect",
         blocked: null,
@@ -1919,7 +1920,7 @@ const stripVersions =
     dot: false,
     exposes: { chats: [], catalyst: false },
     can: {
-      update: ["newer", "apart_clean", "apart_same", "retired"].includes(state),
+      update: ["newer", "apart_clean", "apart_same"].includes(state),
       merge: state.startsWith("apart"),
       keep: ["newer", "apart_clean", "apart_same", "retired"].includes(state),
       send: state === "mine_newer",
@@ -3602,6 +3603,10 @@ const scenes = {
     await page.getByRole("menuitem", { name: t("team.disconnect") }).click();
     await page.getByRole("dialog").locator(".teamdlg__muted").waitFor();
     await shot(page, "42-team-disconnect-confirm");
+    // own records go home first, by the same step
+    await page.getByRole("dialog").getByRole("button", { name: t("team.home_do") }).click();
+    await page.getByRole("dialog").getByText(t("team.off_home", { count: 5 })).waitFor();
+    await shot(page, "42-team-home-first");
   },
   async "43-team-records"(page) {
     const ref = await find("Проверить крепление мачты");
@@ -3832,7 +3837,7 @@ const scenes = {
       ["mine_newer", {}],
       ["suggested_other", {}],
       ["suggested_mine", { who: { name: null, others: false } }],
-      ["retired", {}],
+      ["retired", { status: "superseded", into: { ref, label: "Проверить крепление мачты" } }],
       ["unknown", {}],
       ["mine_newer", { connection: "offline" }],
     ];
