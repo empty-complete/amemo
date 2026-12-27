@@ -300,6 +300,21 @@ def test_many_files_are_looked_for_in_one_walk_of_the_folder(tmp_path, monkeypat
     assert walks == [tmp_path]
 
 
+def test_a_search_of_a_job_pauses_between_the_files_of_a_folder(tmp_path, monkeypatch):
+    """«Стоп» waited for the whole folder: the walk had no place between two steps."""
+    from amemo import held
+
+    monkeypatch.setattr(held, "PAUSE", 2)
+    for k in range(6):
+        (tmp_path / f"{k}.txt").write_bytes(b"x" * k)
+    data = _pdf("a")
+    (tmp_path / "другое имя.pdf").write_bytes(data)
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    got = list(held.search([tmp_path], [(digest, "a.pdf", len(data))], limit=10))
+    assert [one for one in got if one] == [(digest, tmp_path / "другое имя.pdf")]
+    assert got.count(None) == 4                             # the folder itself, then every second file of seven
+
+
 def test_a_folder_past_the_limit_of_folders_is_named_unless_a_taken_one_holds_it(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
