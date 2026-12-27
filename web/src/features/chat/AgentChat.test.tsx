@@ -192,6 +192,7 @@ test("a failure from another window opens its question before offering to send i
   const sample = sampleTalk();
   const failed = sample.unanswered.find((q) => q.state === "failed");
   if (!failed) throw new Error("Missing failed question");
+  failed.reason = "timeout";
   const user = userEvent.setup();
   const requests: unknown[] = [];
   server.use(...chatHandlers({ ...sample, turns: [], jobs: [], unanswered: [failed] }));
@@ -225,9 +226,15 @@ test("a failure from another window opens its question before offering to send i
   await user.click(popup.getByRole("button", { name: "Try again" }));
   const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
   await panel.findByText(failed.question);
+  expect(panel.getByRole("alert")).toHaveTextContent("No reply in time.");
   expect(requests).toEqual([]);
+  const draft = panel.getByRole("textbox");
+  fireEvent.change(draft, { target: { value: failed.question } });
   await user.click(panel.getByRole("button", { name: "Try again" }));
   await panel.findByText("Sample reply / Ответ на примере");
+  await waitFor(() => expect(draft).not.toHaveAttribute("readonly"));
+  expect(draft).toHaveValue(failed.question);
+  await user.clear(draft);
   expect(requests).toEqual([
     expect.objectContaining({ thread: failed.thread, client_key: failed.id, message: failed.question }),
   ]);
