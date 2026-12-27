@@ -222,6 +222,12 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   `409 identity_mismatch` before the code is used unless `--this-is-me` is given; it then prints the new id. The own
   records of that computer move to the id. Or, in Settings there, enter the key file of the first device first
   («Ввести ключ», Enter key: the file carries the member's id), then connect with the same code.
+- One amemo has one person id. A computer already connected to a cloud crystal under its own id keeps it: a link of
+  «Добавить компьютер» (Add a computer) and an invitation made for another id are refused there («другой id», another
+  id) before a code is used, and nothing changes. Make an ordinary invitation and connect with it: that computer joins
+  as one more member, and the others can join the two rows in «Люди» with «Один человек с…». To have one id on both
+  computers, paste the link before the second one is connected anywhere. Do not enter the key file of the first
+  computer on such a computer: its id would become a former id of the second one, while the first still uses it.
 
 ### When an id is refused
 
