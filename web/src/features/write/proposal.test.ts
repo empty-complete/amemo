@@ -68,6 +68,20 @@ test("ревизия: record_id, своё свойство в qualifiers, неи
   expect(links).toEqual([{ src: A3, dst: "atm:14", rel: "see_also" }]);
 });
 
+test("an own property taken away goes, and one with an amount stays as it is stored", () => {
+  const amount = { property: "height", label: { ru: "Высота" }, amount: 12, unit: "m" };
+  const text = { property: "maturity", label: { ru: "Зрелость" }, value_text: "росток" };
+  const base = { kind: "note", label: { ru: "Мачта" }, qualifiers: [amount, text] };
+  const d = fromPayload(base, T("note"), "atom");
+  const save = (x: typeof d) => toProposal(x, T("note"), { recordId: "atm:1", base }).proposal.payload;
+  expect(save(d).qualifiers).toEqual([amount, text]);
+  const removed = { ...d, extra: d.extra.filter((x) => x.property !== "maturity"), removed: ["maturity"] };
+  expect(save(removed).qualifiers).toEqual([amount]);
+  const tree = { property: "maturity", label: "Зрелость", value: "дерево" };
+  const again = { ...removed, extra: [...removed.extra, tree] };
+  expect(save(again).qualifiers).toEqual([amount, { ...text, value_text: "дерево" }]);
+});
+
 test("обычная правка сохраняет закреплённые версии источника и вложения", () => {
   const pin = {
     object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",

@@ -467,13 +467,13 @@ async def saved(request: Request, held, result: dict) -> None:
 
     def number():
         with request.app.state.pool.connection() as conn:
-            return conn.execute("SELECT r.n, r.payload, c.person::text FROM atom_revision r "
-                                "JOIN changeset c ON c.id = r.changeset_id WHERE r.id = %s",
-                                (rec["revision_id"],)).fetchone()
+            return conn.execute("SELECT r.n, r.payload, c.person::text, p.name FROM atom_revision r "
+                                "JOIN changeset c ON c.id = r.changeset_id LEFT JOIN person p ON p.uid = c.person "
+                                "WHERE r.id = %s", (rec["revision_id"],)).fetchone()
     row = await anyio.to_thread.run_sync(number)
     if row and alone:
-        request.app.state.live.revision(room.record, {"id": str(rec["revision_id"]), "n": row[0],
-                                                      "payload": row[1]}, by=row[2], since=snap.payload)
+        request.app.state.live.revision(room.record, {"id": str(rec["revision_id"]), "n": row[0], "payload": row[1],
+                                                      "name": row[3]}, by=row[2], since=snap.payload)
     elif row:
         request.app.state.live.saved(room, {"id": str(rec["revision_id"]), "n": row[0], "payload": snap.payload},
                                      snap)

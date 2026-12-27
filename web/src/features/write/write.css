@@ -883,3 +883,21 @@ body:has(.editor__foot--stick) .undo-stack {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a field another person is in («Вместе»): their dot and name stand under it */
+.heldby {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  color: var(--muted);
+  font-size: var(--t-meta);
+  overflow-wrap: anywhere;
+}
+.heldby__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.prop > .heldby {
+  grid-column: 2;
+}

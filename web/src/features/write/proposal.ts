@@ -54,6 +54,8 @@ export interface Draft {
   body: string;
   values: Record<string, FieldValue>;
   extra: { property: string; label: string; value: string }[];
+  /** Own properties taken away with ×: without this the stored ones would stay. */
+  removed?: string[];
   sources: DraftSource[];
   basis?: "author" | "default" | "assumed";
   derived_from?: string[];
@@ -190,20 +192,22 @@ export function toProposal(
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   for (const f of form) if (f.key in d.values) put(payload, f, d.values[f.key]);
-  if (d.extra.length) {
-    const own = new Set(d.extra.map((x) => x.property));
-    const all = (payload.qualifiers ?? []) as { property: string; label?: LangString }[];
-    const before = new Map(all.map((q) => [q.property, q.label]));
-    payload.qualifiers = [
+  if (d.extra.length || d.removed?.length) {
+    const own = new Set([...d.extra.map((x) => x.property), ...(d.removed ?? [])]);
+    const all = (payload.qualifiers ?? []) as { property: string; label?: LangString; value_text?: string }[];
+    const before = new Map(all.map((q) => [q.property, q]));
+    const next = [
       ...all.filter((q) => !own.has(q.property)),
-      ...d.extra
-        .filter((x) => x.value.trim())
-        .map((x) => ({
-          property: x.property,
-          label: withText(before.get(x.property), x.label, lang),
-          value_text: x.value.trim(),
-        })),
+      ...d.extra.flatMap((x) => {
+        const was = before.get(x.property);
+        // not touched: as it is stored; the form shows only the text of a property, never its amount
+        if (was && x.value.trim() === (was.value_text ?? "").trim()) return [was];
+        if (!x.value.trim()) return [];
+        const label = withText(was?.label, x.label, lang);
+        return [{ property: x.property, label, value_text: x.value.trim() }];
+      }),
     ];
+    if (next.length || payload.qualifiers) payload.qualifiers = next;
   }
   if (d.sources.length) {
     payload.sources = d.sources.map(

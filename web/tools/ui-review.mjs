@@ -776,6 +776,9 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
   const ref = await find("Проверить крепление мачты");
   await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
   const record = ref.replace(/^atm:/, "");
+  // the room gives the fields of the record, all but the live text: the form shows what stands there
+  const stored = await page.request.get(`${base}/api/v1/records/${encodeURIComponent(ref)}`);
+  const { body: _text, ...fields } = (await stored.json()).payload;
   const doc = new Y.Doc();
   doc
     .getText("body")
@@ -828,7 +831,7 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
               you: 1,
               held: {},
               left,
-              fields: {},
+              fields,
             },
           ]);
         else
@@ -3703,7 +3706,8 @@ const scenes = {
     await shot(page, "52-versions-own-menu");
     await item.click();
     await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
-    await page.locator("h1").first().waitFor();
+    // the own record opens with its editor
+    await page.locator(".title--edit").first().waitFor();
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
   },
@@ -3758,15 +3762,18 @@ const scenes = {
     const { strip } = await sharedRoom(page);
     await shot(page, "113-together", { strip: await box(strip) });
   },
-  // 114. «Не вошло: 1» · «Показать»: a field of a revision saved outside the room that could not join it
+  // 114. «Не вошло: 1» · «Показать»: the value in the room and the one of a revision saved outside it, side by side
   async "114-left-out"(page) {
-    const { strip } = await sharedRoom(page, { left: [{ field: "label", revision: 7, by: "Вера" }] });
+    const value = { ru: "Проверить растяжки мачты" };
+    const { strip } = await sharedRoom(page, {
+      left: [{ field: "label", revision: 7, by: "u-vera", name: "Вера", value }],
+    });
     await strip.getByRole("button", { name: t("live.show") }).click();
     await page.waitForTimeout(200);
     await shot(page, "114-left-out", { strip: await box(strip) });
   },
-  // 115. «Доступ закрыт, текст здесь» · «Скопировать» · «Скачать»: the next letter is refused (the token revoked),
-  // the text stays on the screen
+  // 115. «Доступ закрыт, текст здесь» · «Своя версия» · «Скопировать» · «Скачать»: the next letter is refused (the
+  // token revoked), the text stays on the screen
   async "115-access-ended"(page) {
     const { strip } = await sharedRoom(page, { revoked: true });
     await page.locator(".cm-content").first().click();

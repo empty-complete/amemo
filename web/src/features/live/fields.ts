@@ -3,6 +3,29 @@
 
 /** Fields the room never takes by room.set: a change of one is saved as a plain edit. */
 const NOT_SET = new Set(["kind", "scope", "ref", "key", "provenance", "confidence"]);
+/** A field one press can set for the room; the bibliography is three fields of the body, never set as one. */
+export const canSet = (field: string) => !NOT_SET.has(field) && field !== "bib";
+/** A field of the form that lives in the room: the live text has its own way, the rest is never set there. */
+export const inRoom = (field: string) => !NOT_SET.has(field) && field !== "body";
+
+/** A value that did not go into the shared text («Не вошло»). */
+export interface LeftOut {
+  field: string;
+  revision?: number | null;
+  /** The person's uid, and the name to show. */
+  by?: string | null;
+  name?: string | null;
+  /** Absent: a server that does not send it. null: the other one has nothing there. */
+  value?: unknown;
+  /** The value of the person at this screen, which nobody else sees. */
+  mine?: boolean;
+}
+
+/** «Своя версия» from the text on the screen: the whole body of the record, and the revision it goes on from. */
+export interface OwnText {
+  payload: Record<string, unknown>;
+  base: string | null;
+}
 
 /** A value as it means, not as it is spelled: keys in order, empty values (null, "", []) as absent. The editor
  * builds a source with its keys in another order and with selectors: [] (proposal.ts); the room keeps the jsonb. */

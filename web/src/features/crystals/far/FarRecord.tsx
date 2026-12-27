@@ -10,6 +10,7 @@ import { saveFile } from "../../../api/auth";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { RegionState } from "../../../ui/RegionState";
+import { arriveOwn } from "../../record/arrival";
 import { Body } from "../../record/Body";
 import { type Content, RecordContent } from "../../record/Content";
 import { placeText } from "../../source/SourcePanel";
@@ -196,6 +197,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
       const made = await farApi.own(crystal, wire, sure);
       setLeftOut(null);
       qc.setQueryData<Shown>(["far-record", crystal, wire], (old) => old && { ...old, own: made.ref });
+      arriveOwn(made.ref); // its editor opens with it
       void navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
       if (e instanceof ApiError && e.code === "left_out")

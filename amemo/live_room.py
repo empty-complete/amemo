@@ -273,7 +273,7 @@ class Room:
         self.version = 0
         self.people: dict[str, Person] = {}
         self.held: dict[str, str] = {}            # field → conn
-        self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None}
+        self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None, "name", "value"}
         self.variants = 0                         # text places of the last merge where both variants stand
         self.snapshots: dict[int, Snapshot] = {}
         self.empty_since: float | None = now
@@ -565,13 +565,14 @@ class Room:
     # --- a revision written outside the room ---
 
     def merge_in(self, body: dict, ancestor: dict | None, mark: int, *, revision: int | None = None,
-                 by: str | None = None) -> tuple[bytes, list[str]]:
+                 by: str | None = None, name: str | None = None) -> tuple[bytes, list[str]]:
         """merge3(ancestor, room, incoming): text lines of both stay, the incoming first; a single field in dispute
-        keeps the room's value and is listed (left). The update that brings the room's text to the result. revision —
-        the number of the incoming one."""
+        keeps the room's value and is listed (left) with the value the incoming one has there. The update that brings
+        the room's text to the result. revision — the number of the incoming one; by, name — who wrote it."""
         body, ancestor = _lined(body, self.slot), _lined(ancestor, self.slot)
         result = _merged(ancestor, self.payload(), body)
         left = sorted({p.path.split(".")[0].split("~")[0] for p in result.places})
+        theirs = _theirs(ancestor, self.payload(), body, result, self.slot) if left else {}
         self.variants = _variants(result)
         merged = result.body
         body_ = merged.get("body") if isinstance(merged.get("body"), dict) else {}
@@ -589,7 +590,9 @@ class Room:
             if before.get(key) != self.fields.get(key):
                 self._field(key, mark)
         for key in left:
-            self.left[key] = {"revision": revision, "by": by}
+            self.left[key] = {"revision": revision, "by": by, "name": name}
+            if not private.marked_fields(theirs.get(key)):
+                self.left[key]["value"] = theirs.get(key)
         self.version += 1
         return update, left
 
@@ -609,7 +612,11 @@ class Room:
                 "people": [{"uid": p.uid, "name": p.name, "n": p.n, "color": p.color} for p in self.people.values()
                            if p.conns],
                 "held": {k: self._holder(v) for k, v in self.held.items()},
-                "left": [{"field": k, **v} for k, v in sorted(self.left.items())], "you": me}
+                "left": self.places(), "you": me}
+
+    def places(self) -> list[dict]:
+        """«Не вошло»: the fields in dispute, each with the other value, its revision and who wrote it."""
+        return [{"field": k, **v} for k, v in sorted(self.left.items())]
 
     def _holder(self, conn: str) -> int | None:
         for person in self.people.values():
@@ -623,6 +630,13 @@ def _merged(ancestor: dict | None, own: dict, incoming: dict):
     result = merge_.merge3(ancestor, own, incoming)
     both = {p.path: "both" for p in result.places if p.text}
     return merge_.merge3(ancestor, own, incoming, choices=both) if both else result
+
+
+def _theirs(ancestor: dict | None, own: dict, incoming: dict, result, slot: str) -> dict:
+    """The fields with the incoming value at every place in dispute, what is not in dispute merged as in the room: what
+    a press on the other's value sets, so the press takes nothing else back."""
+    picks = {**result.chosen, **{p.path: "cloud" for p in result.places}}
+    return _without_slot(merge_.merge3(ancestor, own, incoming, choices=picks).body, slot)
 
 
 def _variants(result) -> int:

@@ -174,11 +174,25 @@ def test_a_field_in_dispute_keeps_the_room_value_and_is_left():
     room.hold("c1", ["label"])
     room.set("c1", "label", {"ru": "Мачта северная"})
     _, left = room.merge_in({**BASE["payload"], "label": {"ru": "Мачта южная"}, "body": {"ru": "текст"}},
-                            BASE["payload"], live_room.BASE, revision=4, by="boris")
+                            BASE["payload"], live_room.BASE, revision=4, by="boris", name="Борис")
     assert room.payload()["label"] == {"ru": "Мачта северная"} and left == ["label"]
-    assert room.state()["left"] == [{"field": "label", "revision": 4, "by": "boris"}]
+    assert room.state()["left"] == [{"field": "label", "revision": 4, "by": "boris", "name": "Борис",
+                                     "value": {"ru": "Мачта южная"}}]
     room.set("c1", "label", {"ru": "Мачта"})                  # the choice is an ordinary set: gone from left
     assert room.left == {}
+
+
+def test_the_other_value_that_was_left_out_takes_back_nothing_else_of_the_field():
+    """spec-28 live-2: a press on the other's value sets the whole field, so the value has what is not in dispute as
+    the room has it: here the English title the room added."""
+    room = _room("текст")
+    _in(room, "anna", "c1", 1)
+    room.hold("c1", ["label"])
+    room.set("c1", "label", {"ru": "Мачта северная", "en": "North mast"})
+    _, left = room.merge_in({**BASE["payload"], "label": {"ru": "Мачта южная"}, "tags": ["ветер"],
+                             "body": {"ru": "текст"}}, BASE["payload"], live_room.BASE, revision=4, name="Борис")
+    assert left == ["label"] and room.places()[0]["value"] == {"ru": "Мачта южная", "en": "North mast"}
+    assert room.fields["tags"] == ["ветер"]                   # not in dispute: it is in the room, not left out
 
 
 def test_fields_are_held_by_one_person_and_some_are_never_set():
@@ -464,9 +478,12 @@ def test_a_revision_from_outside_is_merged_and_says_what_was_left():
     _events(a)
     outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 4,
                "payload": {**BASE["payload"], "label": {"ru": "Чужое"}, "body": {"ru": "новая\nстрока\n"}}}
-    hub.revision(RECORD, outside, by="boris")
+    hub.revision(RECORD, {**outside, "name": "Борис"}, by="boris")
     event = next(d for e, d in _events(a) if e == "room.revision")
-    assert event["left"] == ["label"] and event["revision"] == 4
+    assert event["left"] == ["label"] and event["revision"] == 4        # the names, as an older app reads them
+    assert event["by"] == {"uid": "boris", "name": "Борис"}
+    assert event["places"] == [{"field": "label", "revision": 4, "by": "boris", "name": "Борис",
+                                "value": {"ru": "Чужое"}}]
     assert event["fields"]["label"] == {"ru": "Своё"}      # the fields as the room holds them now (together-send-2)
     assert str(room.text) == "новая\nстрока\n" and room.base["n"] == 4
     assert room.payload()["label"] == {"ru": "Своё"}

@@ -1,6 +1,6 @@
 // The fields of a shared text: what a save sends into the room, what is a clash, what only a plain edit can carry.
 import { describe, expect, it } from "vitest";
-import { fieldPlan, same, slotText, withoutSlot } from "./fields";
+import { canSet, fieldPlan, inRoom, same, slotText, withoutSlot } from "./fields";
 
 describe("fieldPlan (read-3 together-send-2)", () => {
   const start = { kind: "note", ref: "x", label: { ru: "Старое" }, tags: ["a"] };
@@ -45,4 +45,10 @@ it("the live text is one language of the body; the others are a field", () => {
   expect(withoutSlot({ kind: "note", body: { ru: "строка" } }, "ru")).toEqual({ kind: "note" });
   expect(payload.body.ru).toBe("строка");
   expect(same({ a: 1, b: [] }, { b: null, a: 1 })).toBe(true);
+});
+
+it("which fields a press sets for the room, and which of the form live there (spec-28 live-2)", () => {
+  const fields = ["label", "tags", "sources", "body", "bib", "kind", "confidence"];
+  expect(fields.filter(canSet)).toEqual(["label", "tags", "sources", "body"]);
+  expect(fields.filter(inRoom)).toEqual(["label", "tags", "sources", "bib"]);
 });

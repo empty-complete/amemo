@@ -665,6 +665,202 @@ describe("the fields of a shared text (read-3 together-send-2)", () => {
   });
 });
 
+describe("a field and its one person (spec-28 live-2, live-4)", () => {
+  const people = [
+    { uid: "a", name: "Анна", n: 1, color: 0 },
+    { uid: "b", name: "Борис", n: 2, color: 1 },
+  ];
+  const start = { kind: "note", label: { ru: "Старое" }, about: ["atm:1"] };
+  const own = { ...start, label: { ru: "Аннино" } };
+  const turn = () => new Promise((r) => setTimeout(r, 0));
+  /** A text open in the room R with Борис. answer: otherwise than ok. */
+  const withBoris = (over: Body = {}, answer?: (body: Body) => RoomAnswer | undefined) => {
+    const sent: Body[] = [];
+    const e = shared({
+      post: async (body) => {
+        sent.push(body);
+        return answer?.(body) ?? ok({});
+      },
+    });
+    const open = { room: "R", origin: "O", update: docOf(""), version: 1, base: 5, base_id: "rev5" };
+    const opens = () =>
+      e.receive("room.open", { ...open, fields: structuredClone(start), you: 1, people, ...over });
+    opens();
+    const holds = () => sent.filter((b) => b.type === "room.at").map((b) => b.hold);
+    const sets = () => sent.filter((b) => b.type === "room.set").map((b) => b.value);
+    return { e, opens, holds, sets };
+  };
+  /** Борис sets the title. */
+  const boris = (e: SharedText, value: unknown = { ru: "Борино" }) =>
+    e.receive("room.set", { room: "R", key: "label", value, version: 2, from: 2 });
+
+  it("a field is held while its person is in it, and again after a break", async () => {
+    const { e, opens, holds } = withBoris();
+    e.into("label");
+    e.into("label");
+    await turn();
+    expect(holds()).toEqual([["label"]]);
+    opens(); // the stream was new: the hold of before went with the old one
+    await turn();
+    expect(holds()).toEqual([["label"], ["label"]]);
+    e.into(null);
+    await turn();
+    expect(holds().at(-1)).toEqual([]);
+    e.into(null);
+    await turn();
+    expect(holds()).toHaveLength(3);
+  });
+
+  it("a field another holds is not taken, and the one of before is let go", async () => {
+    const { e, holds } = withBoris({}, (body) =>
+      (body.hold as string[] | undefined)?.includes("about") ? no(409, "held") : undefined,
+    );
+    e.into("label");
+    await turn();
+    e.into("about");
+    await turn();
+    expect(holds()).toEqual([["label"], ["about"], []]);
+    expect(e.state).toBe("open");
+  });
+
+  it("names the other one in a field, never this person nor one who left", () => {
+    const { e } = withBoris({ held: { label: 2, about: 1 } });
+    expect(e.holder("label")?.name).toBe("Борис");
+    expect(e.holder("about")).toBeNull();
+    expect(e.holder("tags")).toBeNull();
+    e.receive("room.people", { room: "R", people: people.slice(0, 1) });
+    expect(e.holder("label")).toBeNull();
+  });
+
+  it("a field another holds waits for its turn; let go, it is there to send", async () => {
+    const { e, holds, sets } = withBoris({ held: { label: 2 } });
+    expect(e.unsent(own)).toEqual([]);
+    expect(await e.putFields(own, { live: true })).toBe("together");
+    expect([holds(), sets()]).toEqual([[], []]);
+    e.receive("room.people", { room: "R", people, held: {} });
+    expect(e.unsent(own)).toEqual(["label"]);
+    expect(await e.putFields(own, { live: true })).toBe("together");
+    expect(sets()).toEqual([{ ru: "Аннино" }]);
+    expect(e.wrote).toBe(true);
+  });
+
+  it("an own value that comes back takes the place of no later one", async () => {
+    const { e } = withBoris();
+    await e.putFields(own);
+    await e.putFields({ ...own, label: { ru: "Аннино новое" } });
+    e.receive("room.set", { room: "R", key: "label", value: { ru: "Аннино" }, version: 2, from: 1 });
+    expect(e.fields.label).toEqual({ ru: "Аннино новое" });
+    e.receive("room.set", { room: "R", key: "label", value: { ru: "Аннино новое" }, version: 3, from: 1 });
+    boris(e);
+    expect(e.fields.label).toEqual({ ru: "Борино" });
+  });
+
+  it("a value both changed: the other's stays, the own one goes in by a press alone", async () => {
+    const { e, sets } = withBoris();
+    boris(e);
+    expect(await e.putFields(own)).toBe("moved");
+    expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+    // the form still holds the own value: no later save writes it over
+    expect(await e.putFields(own)).toBe("together");
+    expect(e.alonePayload(own)).toMatchObject({ label: { ru: "Борино" } });
+    expect(sets()).toEqual([]);
+    expect(await e.choose("label", { ru: "Аннино" })).toBe(true);
+    expect(sets()).toEqual([{ ru: "Аннино" }]);
+    expect(e.fields.label).toEqual({ ru: "Аннино" });
+    expect(e.aside).toEqual({});
+  });
+
+  it("«Сейчас» in place of the own value: nothing has to be sent", async () => {
+    const { e, sets } = withBoris();
+    boris(e);
+    await e.putFields(own);
+    expect(await e.choose("label", { ru: "Борино" })).toBe(true);
+    expect(sets()).toEqual([]);
+    expect(e.aside).toEqual({});
+  });
+
+  it("a choice while another is in the field waits: both values are still there", async () => {
+    const { e, sets } = withBoris({}, (body) =>
+      (body.hold as string[] | undefined)?.length ? no(409, "held") : undefined,
+    );
+    boris(e);
+    await e.putFields(own);
+    expect(await e.choose("label", { ru: "Аннино" })).toBe(false);
+    expect(sets()).toEqual([]);
+    expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+  });
+
+  it("a save alone never lays the own value over the one of another", () => {
+    const { e } = withBoris();
+    boris(e);
+    expect(e.alonePayload(own)).toEqual({ ...start, label: { ru: "Борино" } });
+    expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+  });
+
+  it("«Не вошло» of a revision from outside: its values, whose they are, and a press for everyone", async () => {
+    const { e, sets } = withBoris();
+    const place = { field: "label", revision: 6, by: "v", name: "Вера", value: { ru: "Верино" } };
+    const edit = { room: "R", version: 2, revision: 6, base_id: "rev6", left: ["label"] };
+    const by = { uid: "v", name: "Вера" };
+    e.receive("room.revision", { ...edit, places: [place], by });
+    expect(e.left).toEqual([place]);
+    expect(e.news).toEqual({ name: "Вера" });
+    // «Сейчас» is said to the others too: the field leaves the list of each
+    expect(await e.choose("label", { ru: "Старое" })).toBe(true);
+    expect(sets()).toEqual([{ ru: "Старое" }]);
+    expect(e.left).toEqual([]);
+    e.receive("room.revision", { ...edit, places: [place], by });
+    boris(e);
+    expect(e.left).toEqual([]);
+    e.receive("room.revision", { ...edit, places: [place], by });
+    e.receive("room.saved", { room: "R", revision: 7, base_id: "rev7", version: 3 });
+    expect([e.left, e.news]).toEqual([[], null]);
+  });
+
+  it("an older server names the fields alone: those of before stay in the list", () => {
+    const { e } = withBoris();
+    e.receive("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6", left: ["label"] });
+    e.receive("room.revision", { room: "R", version: 3, revision: 7, base_id: "rev7", left: ["about"] });
+    expect(e.left).toEqual([
+      { field: "label", revision: 6 },
+      { field: "about", revision: 7 },
+    ]);
+  });
+
+  it("the own save that could not go together is no news", () => {
+    const { e } = withBoris();
+    const by = { uid: "a", name: "Анна" };
+    e.receive("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6", places: [], by });
+    expect(e.news).toBeNull();
+  });
+
+  it("«Своя версия» holds everything changed here, also what gave way", async () => {
+    const { e } = withBoris();
+    e.text.insert(0, "текст");
+    boris(e);
+    await e.putFields(own);
+    expect(e.ownPayload({ ...own, confidence: "low", body: { ru: "старый" } })).toEqual({
+      ...own,
+      confidence: "low",
+      body: { ru: "текст" },
+    });
+  });
+
+  it("written: only what was typed after the frozen version is unwritten", async () => {
+    const { e } = withBoris();
+    e.text.insert(0, "а");
+    await e.freeze();
+    e.written("Анна");
+    expect(e.mine).toBe(false);
+    e.text.insert(0, "б");
+    await e.freeze();
+    e.text.insert(0, "в");
+    e.written("Анна");
+    expect(e.mine).toBe(true);
+    expect(e.saved).toMatchObject({ revision: 5, by: "Анна" });
+  });
+});
+
 it("a room made again after another's save starts from that save, with the room's fields and slot (read-8 live-witness-1, read-9 live-screens-1)", async () => {
   const sent: Body[] = [];
   const e = shared({

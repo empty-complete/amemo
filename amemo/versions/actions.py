@@ -626,8 +626,33 @@ def different(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) 
 
 # --- own («Вести свою версию») ---
 
+def _typed_text(body: Mapping) -> tuple[dict | None, uuid.UUID | None]:
+    """The text an own version is made from when it is no stored revision (a shared text that is over for this
+    person), and the revision it goes on from; (None, None) without one."""
+    payload = body.get("payload")
+    if payload is None:
+        return None, None
+    if not isinstance(payload, dict) or not isinstance(payload.get("kind"), str):
+        raise VersionError("payload: the body of the record is required", code="bad_request", status=400)
+    if body.get("from"):
+        raise VersionError("from or payload, not both", code="bad_request", status=400)
+    return canon._clean(payload), _uuid(body["base"], "base") if body.get("base") else None
+
+
+def _same_text(conn, mine: uuid.UUID, body: Mapping, crystal: uuid.UUID) -> bool:
+    """My record already holds this text."""
+    now = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
+    keys = store.Keys(conn, crystal=crystal)
+    keys.prepare([now[0], body])
+    return keys.key(now[0]) == keys.key(body)
+
+
 def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
-    """An own record in a personal crystal with the text of a dot of a cloud record, paired at once."""
+    """An own record in a personal crystal with the text of a dot of a cloud record, paired at once. With payload —
+    with that text, unwritten anywhere (spec 2026-12-24-amemo-live-editing-design, «Своя версия» из незаписанного
+    текста): base is the revision it goes on from and is compared with from now on. An own version that is there
+    already is never changed: the text becomes a separate own record, not paired (answer None), and so does a text
+    whose base this computer does not have."""
     _person(agent)
     from .. import api, crystals
     body = body or {}
@@ -639,8 +664,14 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
     cloud_crystal, cloud_status, head, wire_head, head_body = row
     if not store.is_cloud(conn, cloud_crystal):
         raise VersionError("only a record of a cloud crystal gets an own version", code="not_cloud")
+    text, base = _typed_text(body)
     dot = _dot(conn, _uuid(body["from"], "from")) if body.get("from") else \
         {"id": head, "wire": wire_head, "payload": head_body, "atom": cloud_id, "status": cloud_status}
+    apart = False                            # a record of its own, without a pair
+    if text is not None:
+        known = base is not None and conn.execute("SELECT 1 FROM atom_revision WHERE id = %(r)s OR origin = %(r)s",
+                                                  {"r": base}).fetchone() is not None
+        dot, apart = (_dot(conn, base), False) if known else (dot, True)
     if dot["atom"] != cloud_id:
         raise VersionError("this revision is not of this record", code="not_found", status=404)
     target = uuid.UUID(str(body["crystal"])) if body.get("crystal") else crystals.main_id(conn)
@@ -655,7 +686,7 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
         # a file the exchange still owes, with no text read: the own version waits, as personal_copy does
         # (second reading r2-lost-12-own-version)
         try:
-            api._files_arrived(conn, objects, f"atm:{cloud_id}", dot["payload"])
+            api._files_arrived(conn, objects, f"atm:{cloud_id}", dot["payload"] if text is None else text)
         except api.Conflict as e:
             raise VersionError(str(e), code="copy_file_missing", status=409) from None
     with conn.transaction():
@@ -665,12 +696,18 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
         existing = conn.execute("SELECT p.mine, a.status FROM version_pair p JOIN atom a ON a.id = p.mine "
                                 "WHERE p.cloud = %s AND a.crystal = %s AND a.status = ANY(%s) AND p.different IS NULL "
                                 "ORDER BY p.created_at LIMIT 1", (cloud_id, target, list(store.LIVE))).fetchone()
-        if existing:
-            return {"ref": f"atm:{existing[0]}", "created": False, "revision": None, "revision_id": None,
-                    "changeset_id": None, "answer": None, "status": existing[1], "kind_changed": None}
+        there = {"ref": f"atm:{existing[0]}", "created": False, "revision": None, "revision_id": None,
+                 "changeset_id": None, "answer": None, "status": existing[1], "kind_changed": None} \
+            if existing else None
+        if there and text is None:
+            return there
         # the kind the copy had to take (a deviation becomes a note): said, not dropped (lost/B16)
-        payload, kind_changed = api._copy_body(conn, dot["payload"], target)
+        payload, kind_changed = api._copy_body(conn, dot["payload"] if text is None else text, target)
         payload = _map_refs(payload, _cloud_to_own(conn, payload))
+        if there:
+            if _same_text(conn, existing[0], payload, cloud_crystal):
+                return there                 # pressed twice: the text is kept already
+            apart = True
         try:
             done = api.submit(conn, objects, None, agent=agent,
                               proposals=[{"target": "atom", "payload": payload}], crystal=str(target),
@@ -684,20 +721,24 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
             from .. import review
             review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent,
                            note=f"An own version of atm:{cloud_id}: the cloud text is {dot['status']}, not verified")
-        pair = store.make_pair(conn, mine, cloud_crystal, wire, cloud_id, "own")
         made = conn.execute("SELECT id, n, changeset_id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
-        history = store.dots(conn, cloud_id)
-        seen = store.main_of(history, dot["wire"])
-        shown = seen.payload if seen is not None else dot["payload"]
-        keys = store.Keys(conn, crystal=cloud_crystal)
-        keys.prepare([shown])
-        answer_id = store.answer(conn, pair, "own", agent=agent, seen_key=keys.key(shown),
-                                 seen_revision=seen.wire if seen is not None else dot["wire"], seen_body=shown,
-                                 mine_after=made[0], taken_revision=dot["wire"], taken_body=dot["payload"])
-        _copy_vectors(conn, dot["id"], made[0])
+        answer_id = None
+        if not apart:
+            pair = store.make_pair(conn, mine, cloud_crystal, wire, cloud_id, "own")
+            history = store.dots(conn, cloud_id)
+            seen = store.main_of(history, dot["wire"])
+            shown = seen.payload if seen is not None else dot["payload"]
+            keys = store.Keys(conn, crystal=cloud_crystal)
+            keys.prepare([shown])
+            answer_id = store.answer(conn, pair, "own", agent=agent, seen_key=keys.key(shown),
+                                     seen_revision=seen.wire if seen is not None else dot["wire"], seen_body=shown,
+                                     mine_after=made[0], taken_revision=dot["wire"], taken_body=dot["payload"])
+        if text is None:
+            _copy_vectors(conn, dot["id"], made[0])
         final = conn.execute("SELECT status FROM atom WHERE id = %s", (mine,)).fetchone()[0]
     return {"ref": f"atm:{mine}", "created": True, "revision": made[1], "revision_id": str(made[0]),
-            "changeset_id": str(made[2]), "answer": str(answer_id), "status": final, "kind_changed": kind_changed}
+            "changeset_id": str(made[2]), "answer": str(answer_id) if answer_id else None, "status": final,
+            "kind_changed": kind_changed}
 
 
 def own_far(conn: psycopg.Connection, crystal: uuid.UUID, wire: uuid.UUID, body: dict, page: Mapping, *, agent: str,

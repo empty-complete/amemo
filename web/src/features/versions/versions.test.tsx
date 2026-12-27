@@ -662,12 +662,18 @@ test("«Своя версия» on a cloud line names the chats; nothing is writ
   await waitFor(() => expect(calls("own")).toHaveLength(1));
 });
 
-test("«Своя версия» in the record menu asks in Russian first; nothing is written before «Взять»", async () => {
+/** The page of the record the address names. */
+function ByAddress() {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  return <RecordPage recordRef={decodeURIComponent(path.split("/").pop() ?? "")} view="human" />;
+}
+
+test("«Своя версия» in the record menu asks in Russian first; the own record opens with its editor (spec-28 live-6)", async () => {
   const user = userEvent.setup();
   versionsMock.ownMissing = true;
   versionsMock.exposes = CHAT;
   await serveCloudPage();
-  await renderWithApp(<RecordPage recordRef={CLOUD_REF} view="human" />, `/atom/${CLOUD_REF}`);
+  const { router } = await renderWithApp(<ByAddress />, `/atom/${CLOUD_REF}`);
   await user.click(await screen.findByRole("button", { name: mainRu.record.more }));
   await user.click(await screen.findByRole("menuitem", { name: mainRu.version.menu_own }));
   expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
@@ -679,6 +685,9 @@ test("«Своя версия» in the record menu asks in Russian first; nothin
   await user.click(await screen.findByRole("menuitem", { name: mainRu.version.menu_own }));
   await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
   await waitFor(() => expect(calls("own")).toHaveLength(1));
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${VERSIONED}`));
+  expect(await screen.findByRole("textbox", { name: M.edit.title })).toBeInTheDocument();
+  expect(screen.getByText(new RegExp(`^${M.version.own_made}`))).toBeInTheDocument();
 });
 
 test("a revision the record does not have is said, not replaced by another text", async () => {

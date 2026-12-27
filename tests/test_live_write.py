@@ -209,6 +209,8 @@ def test_a_revision_from_outside_reaches_the_room_with_what_was_left(server_, wo
     client.app.state.live.revision(record, moved[record], by=moved[record].pop("by"))
     assert str(room.text) == "Мачта стоит.\nСнаружи." and room.payload()["label"] == {"ru": "Мачта северная"}
     assert list(room.left) == ["label"] and room.base["n"] == 2
+    [place] = room.places()                                   # «Не вошло»: the other's value and who wrote it
+    assert place["value"] == {"ru": "Мачта южная"} and place["name"] == "Boris"
 
 
 def test_a_plain_write_with_together_or_room_fields_from_an_old_client_is_written_as_before(server_, world, kb):

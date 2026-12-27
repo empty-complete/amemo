@@ -3073,6 +3073,7 @@
     },
     "own_made": "This is your version. Others will not see it.",
     "own_existing": "You already had your version: it is open now.",
+    "own_apart": "This is a separate record. Others will not see it.",
     "own_note": "Saved as a note.",
     "own_review": "It waits for review."
   },

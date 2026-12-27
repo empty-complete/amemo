@@ -24,6 +24,8 @@ function together(over: Partial<Together> = {}): Together {
     answer: vi.fn(),
     save: vi.fn(),
     leave: vi.fn(),
+    ownText: vi.fn(() => null),
+    dropCopy: vi.fn(),
     refused: null,
     unsaved: null,
     goOn: vi.fn(),
@@ -43,6 +45,13 @@ const room = (over: Partial<SharedText>) =>
     ],
     you: 1,
     left: [],
+    aside: {},
+    fields: {},
+    news: null,
+    variants: 0,
+    saved: null,
+    opened: true,
+    choose: vi.fn(async () => true),
     ended: null,
     text: { toString: () => "текст" },
     ...over,
@@ -119,6 +128,57 @@ describe("TogetherBar", () => {
     expect(await screen.findByText("Заголовок")).toBeTruthy();
   });
 
+  it("«Не вошло»: the value now and the one of the author side by side, a press sets it (spec-28 live-2)", async () => {
+    const shared = room({
+      fields: { label: { ru: "Общее" } },
+      left: [{ field: "label", revision: 6, by: "b", name: "Борис", value: { ru: "Борино" } }],
+    });
+    await renderWithApp(<TogetherBar together={together({ shared })} />);
+    const show = await screen.findByRole("button", { name: "Показать" });
+    expect(screen.queryByText("Борино")).toBeNull();
+    fireEvent.click(show);
+    expect(screen.getByText("Заголовок")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Борис Борино" }));
+    expect(shared.choose).toHaveBeenLastCalledWith("label", { ru: "Борино" });
+    fireEvent.click(screen.getByRole("button", { name: "Сейчас Общее" }));
+    expect(shared.choose).toHaveBeenLastCalledWith("label", { ru: "Общее" });
+  });
+
+  it("an own value that gave way is shown at once, as «Ваше» (spec-28 live-2)", async () => {
+    const shared = room({ fields: { label: { ru: "Борино" } }, aside: { label: { ru: "Аннино" } } });
+    await renderWithApp(<TogetherBar together={together({ shared })} />);
+    expect(await screen.findByText("Не вошло: 1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Сейчас Борино" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ваше Аннино" }));
+    expect(shared.choose).toHaveBeenCalledWith("label", { ru: "Аннино" });
+  });
+
+  it("«Не вошло» out of the room: the values are there to read, none can be pressed", async () => {
+    const shared = room({ state: "offline", fields: {}, aside: { label: { ru: "Аннино" } } });
+    await renderWithApp(<TogetherBar together={together({ shared })} />);
+    expect(await screen.findByRole("button", { name: "Сейчас —" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ваше Аннино" })).toBeDisabled();
+  });
+
+  it("a server that names the field alone: the version it stands in, no values", async () => {
+    const shared = room({ left: [{ field: "label", revision: 6 }] });
+    await renderWithApp(<TogetherBar together={together({ shared })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Показать" }));
+    expect(screen.getByText(/^Заголовок · /)).toHaveTextContent("6");
+    expect(screen.queryByRole("button", { name: /^Сейчас/ })).toBeNull();
+  });
+
+  it("says whose edit came from outside, and that the text was put together anew (spec-28 live-2)", async () => {
+    const alone = { people: [{ uid: "a", name: "Анна", n: 1, color: 0 }] };
+    const { unmount } = await renderWithApp(
+      <TogetherBar together={together({ shared: room({ ...alone, news: { name: "Вера" } }) })} />,
+    );
+    expect(await screen.findByText("Новая правка: Вера")).toBeTruthy();
+    unmount();
+    await renderWithApp(<TogetherBar together={together({ shared: room({ ...alone, news: "rebuilt" }) })} />);
+    expect(await screen.findByText("Текст собран заново")).toBeTruthy();
+  });
+
   it("the end of access keeps the text: copy or download", async () => {
     await renderWithApp(
       <TogetherBar together={together({ shared: room({ state: "closed", ended: "read_only" }) })} />,
@@ -126,6 +186,28 @@ describe("TogetherBar", () => {
     expect(await screen.findByText("Теперь только чтение, текст здесь")).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Скопировать" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Скачать" })).toBeTruthy();
+  });
+
+  it("«Своя версия» of an ended text: on the own computer alone (spec-28 live-6)", async () => {
+    const make = vi.fn();
+    const ended = together({ shared: room({ state: "closed", ended: "closed" }) });
+    const { unmount } = await renderWithApp(<TogetherBar together={ended} />);
+    expect(await screen.findByRole("button", { name: "Скопировать" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Своя версия" })).toBeNull();
+    unmount();
+    const own = { make, busy: false, note: <p>В вашем кристалле уже есть своя версия</p> };
+    await renderWithApp(<TogetherBar together={ended} own={own} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Своя версия" }));
+    expect(make).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("В вашем кристалле уже есть своя версия")).toBeTruthy();
+  });
+
+  it("the shared work ended for one who stays: «Дальше вы одни», with «Своя версия» (spec-28 live-6)", async () => {
+    const shared = room({ state: "closed", ended: "not_together" });
+    const own = { make: vi.fn(), busy: false };
+    await renderWithApp(<TogetherBar together={together({ shared })} own={own} />);
+    expect(await screen.findByText(/^Дальше вы одни/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Своя версия" })).toBeTruthy();
   });
 
   it("an unsaved shared text: «Продолжить», and «Удалить» asks first", async () => {

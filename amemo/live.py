@@ -480,7 +480,7 @@ class Hub:
                                     origin=origin)
         if start is not current:                           # another revision was written since: it comes in
             room.merge_in(current["payload"], self._held(room, share, base.get("last")), live_room.BASE,
-                          revision=current.get("n"), by=current.get("by"))
+                          revision=current.get("n"), by=current.get("by"), name=current.get("name"))
             room.base = current
             room.version = 0
             room.renew(None if base.get("shared") else start["n"], client)
@@ -597,7 +597,7 @@ class Hub:
         ancestor = since if since is not None else room.base.get("payload")
         try:
             update, left = room.merge_in(current["payload"], ancestor, live_room.BASE, revision=current.get("n"),
-                                         by=by)
+                                         by=by, name=current.get("name"))
         except Exception as e:                       # noqa: BLE001 — a revision the room cannot take stays outside
             log.warning("live: revision %s stays outside the room: %s: %s", current.get("n"), type(e).__name__, e)
             return
@@ -605,8 +605,10 @@ class Hub:
         # a version frozen before holds a text without this revision: its save answers 409 room_moved, never writes
         # over it (read-6 live-moved-5)
         room.snapshots.clear()
+        # left — the names of the fields, as every app reads them; places — all that is left out now, with the values
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
-                                              "variants": room.variants,
+                                              "places": room.places(), "variants": room.variants,
+                                              "by": {"uid": by, "name": current.get("name")},
                                               "revision": current.get("n"), "base_id": live_room.id_of(current),
                                               "version": room.version,
                                               "fields": room.fields})
@@ -678,10 +680,10 @@ def base_rows(conn, record: str, share_base=None, share_room=None) -> dict:
     in its place (409 base_unknown). shared — a revision after share.base was written from a shared text; last — the
     last one of them written from share.room: its payload and together."""
     # together from the table: the view atom_current was made before the column (0065)
-    row = conn.execute("SELECT r.id::text, r.n, r.payload, a.together, c.person::text FROM atom_current r "
+    row = conn.execute("SELECT r.id::text, r.n, r.payload, a.together, c.person::text, p.name FROM atom_current r "
                        "JOIN atom_revision a ON a.id = r.id JOIN changeset c ON c.id = r.changeset_id "
-                       "WHERE r.atom_id = %s", (record,)).fetchone()
-    current = dict(zip(("id", "n", "payload", "together", "by"), row)) if row else None
+                       "LEFT JOIN person p ON p.uid = c.person WHERE r.atom_id = %s", (record,)).fetchone()
+    current = dict(zip(("id", "n", "payload", "together", "by", "name"), row)) if row else None
     ancestor, since, shared, last = None, None, False, None
     try:
         wanted = str(uuid.UUID(str(share_base)))
@@ -704,13 +706,14 @@ def base_rows(conn, record: str, share_base=None, share_room=None) -> dict:
 
 
 def moved_rows(conn, bases: dict[str, str]) -> dict[str, dict]:
-    """The rooms whose record has another main revision than their base: record → {id, n, payload, by}."""
+    """The rooms whose record has another main revision than their base: record → {id, n, payload, by, name}."""
     if not bases:
         return {}
     out = {}
-    for record, rid, n, payload, by in conn.execute(
-            "SELECT r.atom_id::text, r.id::text, r.n, r.payload, c.person::text FROM atom_current r "
-            "JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = ANY(%s::uuid[])", (list(bases),)).fetchall():
+    for record, rid, n, payload, by, name in conn.execute(
+            "SELECT r.atom_id::text, r.id::text, r.n, r.payload, c.person::text, p.name FROM atom_current r "
+            "JOIN changeset c ON c.id = r.changeset_id LEFT JOIN person p ON p.uid = c.person "
+            "WHERE r.atom_id = ANY(%s::uuid[])", (list(bases),)).fetchall():
         if bases.get(record) != rid:
-            out[record] = {"id": rid, "n": n, "payload": payload, "by": by}
+            out[record] = {"id": rid, "n": n, "payload": payload, "by": by, "name": name}
     return out

@@ -7,7 +7,7 @@
 // person's own typing, and the shared editor takes its place in the same moment (show). From then on the text is kept
 // as one copy (kept.ts), and the ordinary draft holds the body it was opened with: neither ever goes in twice.
 import { Button } from "@heroui/react";
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
@@ -15,7 +15,7 @@ import { ApiError } from "../../api/errors";
 import { draftFile } from "../write/drafts";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
-import { anyText, slotText } from "./fields";
+import { anyText, type OwnText, slotText } from "./fields";
 import { findKept, Keeper, type Kept, keptHere } from "./kept";
 import { Left } from "./Left";
 import { words } from "./LiveStrip";
@@ -112,6 +112,11 @@ export interface Together {
     links?: { src: string; dst: string; rel: string }[],
   ) => Promise<"saved" | "same" | "moved" | "failed">;
   leave: () => void;
+  /** The text on the screen as «Своя версия» takes it, with this person's fields; none: no shared text here. */
+  ownText: (payload: Record<string, unknown>) => OwnText | null;
+  /** That own record is made, or «Выйти без записи»: the copy of the shared text goes, and the ordinary editor is on
+   * the screen again. */
+  dropCopy: () => void;
   refused: string | null;
   /** A shared text left on this computer: «Есть незаписанный текст». */
   unsaved: Kept | null;
@@ -583,6 +588,42 @@ export function useTogether(i: TogetherInput): Together {
     void tell();
   };
 
+  /** The payload of the form with the body as a shared text saves it: the editor wrote the live text into the slot of
+   * its own language, and that goes only as the room's slot. The body otherwise stays as the editor opened it (read-8
+   * live-witness-0), with what was typed in the language of this screen before the shared text opened. */
+  const withBody = (inst: SharedText, payload: Record<string, unknown>) => {
+    const opened = input.current.base?.payload;
+    const own = { ...payload };
+    if (!opened) return own;
+    const body = { ...((opened.body as Record<string, unknown> | undefined) ?? {}) };
+    // its language is the one it was opened in, whatever the screen speaks now
+    const was = onScreen?.text === inst ? onScreen : null;
+    if (was && inst.slot !== was.slot && was.body !== slotText(opened, was.slot)) body[was.slot] = was.body;
+    if (Object.keys(body).length) own.body = body;
+    else delete own.body;
+    return own;
+  };
+
+  /** The text is written: the copy of this computer goes (the service applies the same rule), unless another tab of
+   * this browser kept letters in it that are not here. */
+  const forget = (inst: SharedText) => {
+    const other = keeper.other();
+    if (!other || inst.holds(other)) dropped.current = keeper.drop(inst.origin);
+  };
+
+  const ownText = (payload: Record<string, unknown>): OwnText | null => {
+    const inst = current.current;
+    if (!inst || shown.current !== inst) return null;
+    return { payload: inst.ownPayload(withBody(inst, payload)), base: inst.base?.id ?? null };
+  };
+
+  const dropCopy = () => {
+    const inst = current.current;
+    if (!inst) return;
+    forget(inst);
+    leave();
+  };
+
   // the [[links]] of the text go with it, resolved by name here, as in a plain save: the text holds names only
   const save = async (
     payload: Record<string, unknown>,
@@ -590,19 +631,9 @@ export function useTogether(i: TogetherInput): Together {
   ) => {
     const inst = current.current;
     if (!inst) return "failed" as const;
-    // the editor wrote the live text into the slot of its own language: the text goes only as the room's slot, and
-    // the body otherwise stays as the editor opened it (read-8 live-witness-0), with what was typed in the language
-    // of this screen before the shared text opened
-    const opened = input.current.base?.payload;
-    const own = { ...payload };
-    if (opened) {
-      const body = { ...((opened.body as Record<string, unknown> | undefined) ?? {}) };
-      // its language is the one it was opened in, whatever the screen speaks now
-      const was = onScreen?.text === inst ? onScreen : null;
-      if (was && inst.slot !== was.slot && was.body !== slotText(opened, was.slot)) body[was.slot] = was.body;
-      if (Object.keys(body).length) own.body = body;
-      else delete own.body;
-    }
+    // what the payload is counted from: the form takes the values of others in while the save goes on
+    const start = { ...inst.start };
+    const own = withBody(inst, payload);
     // the client throws on every refusal (ApiError): caught here, so the editor never stays busy
     const submit = (proposal: Record<string, unknown>) =>
       api
@@ -618,13 +649,10 @@ export function useTogether(i: TogetherInput): Together {
     const done = (sent: Sent) => {
       const no = refusal(sent);
       if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
-      // saved: this editor leaves the room first, so no later event keeps the written text again as unsaved
-      // (read-6 live-moved-3); then the copy of this computer goes (the service applies the same rule), unless
-      // another tab of this browser kept letters in it that are not here
-      const other = keeper.other();
-      const all = !other || inst.holds(other);
-      leave();
-      if (all) dropped.current = keeper.drop(inst.origin);
+      // saved, and this person stays in the text: from here on a copy is kept only of what is typed here after the
+      // frozen version, never of what the others type (read-6 live-moved-3)
+      inst.written(youRef.current);
+      if (!inst.mine) forget(inst);
       return (sent as { data?: { same?: string } }).data?.same === "main"
         ? ("same" as const)
         : ("saved" as const);
@@ -645,12 +673,12 @@ export function useTogether(i: TogetherInput): Together {
       if (liveStream.get(crystal ?? "")?.features?.includes("together_alone")) {
         version = await frozen();
         if (version === null) return "failed" as const;
-      }
+      } else inst.mark();
       return done(
         await submit({
           target: "atom",
           record_id: record,
-          payload: inst.alonePayload(own),
+          payload: inst.alonePayload(own, start),
           ...(inst.baseN ? { base_revision: inst.baseN } : {}),
           room: inst.o.room,
           ...(version !== null ? { room_version: version } : {}),
@@ -658,8 +686,8 @@ export function useTogether(i: TogetherInput): Together {
       );
     };
     // the title, tags and properties changed here go into the room first: the frozen version holds them
-    let fields = await inst.putFields(own);
-    if (fields === "lost" && (await inst.opens(COMES_BACK))) fields = await inst.putFields(own);
+    let fields = await inst.putFields(own, { start });
+    if (fields === "lost" && (await inst.opens(COMES_BACK))) fields = await inst.putFields(own, { start });
     if (fields === "lost") return "failed" as const;
     if (fields === "moved") return "moved" as const;
     if (fields === "plain") return alone();
@@ -703,6 +731,8 @@ export function useTogether(i: TogetherInput): Together {
     answer,
     save,
     leave,
+    ownText,
+    dropCopy,
     refused,
     unsaved,
     goOn: crystal && (i.enabled || (reading && i.onOpen)) ? goOn : null,
@@ -782,7 +812,17 @@ export function QuestionBar({ together }: { together: Together }) {
 }
 
 /** The line of «Вместе» above the editor: the waiting, the people, the state of the connection. */
-export function TogetherBar({ together }: { together: Together }) {
+export function TogetherBar({
+  together,
+  names,
+  own,
+}: {
+  together: Together;
+  /** The known names of the records a value of a field refers to. */
+  names?: Record<string, string>;
+  /** «Своя версия» once the text is over here; none on the server page, where no personal crystal is. */
+  own?: OwnAction;
+}) {
   const { t, i18n } = useTranslation();
   const { shared, waiting, apart, ask, refused, unsaved, asked, agreed, failed } = together;
   // «Записано: Борис, 14:32» stands a few seconds
@@ -794,7 +834,7 @@ export function TogetherBar({ together }: { together: Together }) {
     return () => clearTimeout(timer);
   }, [savedAt]);
   if (unsaved && !shared) return <UnsavedBar together={together} />;
-  if (shared?.ended) return <Ended together={together} />;
+  if (shared?.ended) return <Ended together={together} own={own} />;
   if (shared) {
     const others = liveLine(
       shared.people.filter((p) => p.n !== shared.you),
@@ -805,15 +845,15 @@ export function TogetherBar({ together }: { together: Together }) {
     const line =
       shared.state === "offline"
         ? t("live.offline")
-        : shared.state === "closed"
-          ? t("live.alone")
-          : shared.state === "joining" && agreed
-            ? t("live.agreed", { name: agreed })
-            : others
-              ? words(others, t)
-              : "";
+        : shared.state === "joining" && agreed
+          ? t("live.agreed", { name: agreed })
+          : others
+            ? words(others, t)
+            : "";
     const saved = shared.saved && Date.now() - shared.saved.at < SAVED_FOR ? shared.saved : null;
-    if (!line && !refused && !saved && !shared.variants && !shared.left.length) return null;
+    const news = shared.news;
+    const left = shared.left.length + Object.keys(shared.aside).length;
+    if (!line && !refused && !saved && !news && !shared.variants && !left) return null;
     return (
       <div className="recsync together" aria-live="polite">
         {line && <span>{line}</span>}
@@ -831,10 +871,17 @@ export function TogetherBar({ together }: { together: Together }) {
             })}
           </span>
         )}
+        {news && (
+          <span className="muted">
+            {news === "rebuilt"
+              ? t("live.rebuilt")
+              : t("live.new_edit", { name: news.name?.trim() || t("live.someone") })}
+          </span>
+        )}
         {shared.variants > 0 && (
           <span className="muted">{t("live.variants", { count: shared.variants })}</span>
         )}
-        {shared.left.length > 0 && <Left left={shared.left} />}
+        {left > 0 && <Left shared={shared} names={names} />}
       </div>
     );
   }
@@ -879,8 +926,16 @@ export function TogetherBar({ together }: { together: Together }) {
   return null;
 }
 
-/** «Доступ закрыт, текст здесь»: the text stays on the screen and in the draft; copy it or take it as a file. */
-function Ended({ together }: { together: Together }) {
+/** «Своя версия» from the text on the screen; note — a question or a refusal, beside the button. */
+export interface OwnAction {
+  make: () => void;
+  busy: boolean;
+  note?: ReactNode;
+}
+
+/** «Доступ закрыт, текст здесь», «Дальше вы одни»: the text stays on the screen and in the draft; one press makes an
+ * own record of it, or copy it, or take it as a file. */
+function Ended({ together, own }: { together: Together; own?: OwnAction }) {
   const { t } = useTranslation();
   const shared = together.shared;
   if (!shared?.ended) return null;
@@ -895,13 +950,22 @@ function Ended({ together }: { together: Together }) {
   };
   return (
     <div className="recsync together" role="alert">
-      <span>{t(`live.${shared.ended}`)}</span>
+      {/* a text that was shared until now: «Вместе не вышло» would not be true of it */}
+      <span>
+        {t(shared.ended === "not_together" && shared.opened ? "live.alone" : `live.${shared.ended}`)}
+      </span>
+      {own && (
+        <Button size="sm" variant="primary" onPress={own.make} isPending={own.busy} isDisabled={own.busy}>
+          {t("live.own")}
+        </Button>
+      )}
       <Button size="sm" variant="ghost" onPress={() => void navigator.clipboard?.writeText(text)}>
         {t("live.copy")}
       </Button>
       <Button size="sm" variant="ghost" onPress={download}>
         {t("live.download")}
       </Button>
+      {own?.note}
     </div>
   );
 }

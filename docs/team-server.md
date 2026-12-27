@@ -738,9 +738,10 @@ It is made from the current revision of the record; what each person typed befor
 closes 15 minutes after its last person left, and with every restart of the server; the first one who comes back then
 makes it again from the whole document of their editor. A document that comes back adds each letter once, however old
 it is, and an erased letter does not return. A revision written from outside while a room is open is merged into it; a
-single field in dispute keeps the room's value and every editor sees «Не вошло». Limits: 50 rooms per server, 20
-people per room, 512 KiB of text, 30 changes a second per stream. A text with a `<private>` mark is refused before the
-room keeps or sends it (422 `private_mark`).
+single field in dispute keeps the room's value, and every editor sees «Не вошло: 1» · «Показать»: the value now and the
+one of its author side by side. A press on one sets it for everybody; a save waits for nobody's choice and writes the
+value that stands in the room. Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per
+stream. A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
 
 In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
 it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees the
@@ -748,11 +749,15 @@ question next to «Записать»; several people are answered at once. Afte
 pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
 computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
 before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
-typing. The own amemo keeps the shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by
-its owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab,
-a restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in
-the editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now,
-a closed record), the text stays on the screen with «Скопировать» and «Скачать».
+typing. The title, the tags, a property or the sources are changed by one person at a time: such a field has the name of
+the one who is in it and cannot be typed in meanwhile, and what they set appears in every form. A person who leaves the
+field, the record or the connection holds nothing any more. After «Записать» everybody stays in the text; «Выйти» leaves
+it. The own amemo keeps the shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its
+owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab, a
+restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in the
+editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
+closed record), or the shared text cannot go on, the text stays on the screen with «Своя версия» (an own record made of
+it, only in the own amemo), «Скопировать» and «Скачать».
 
 ## Documents in a cloud crystal
 

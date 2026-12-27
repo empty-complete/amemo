@@ -20,6 +20,7 @@ import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
+import { arriveOwn } from "../record/arrival";
 import { DiffFields } from "../review/DiffFields";
 import { type FieldChange, fieldDiff, fromServiceChanges } from "../review/diff";
 import { OutgoingFields } from "../team/Outgoing";
@@ -242,15 +243,16 @@ export function Pane({
       .own(line?.ref ?? recordRef, node.id)
       .then((made) => {
         refreshVersions(qc, made.ref);
-        if (made.kind_changed || made.status === "needs_review")
-          onMoved({
-            text: [
-              made.kind_changed ? t("version.own_note") : "",
-              made.status === "needs_review" ? t("version.own_review") : "",
-            ]
-              .filter(Boolean)
-              .join(" "),
-          });
+        // its page opens with the editor, and says there what the record became
+        arriveOwn(
+          made.ref,
+          [
+            made.kind_changed ? t("version.own_note") : "",
+            made.status === "needs_review" ? t("version.own_review") : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        );
         navigate({ to: "/atom/$ref", params: { ref: made.ref }, search: {} as never });
       })
       .catch((e) => setFailure(versionError(e, t)))

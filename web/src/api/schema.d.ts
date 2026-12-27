@@ -6768,7 +6768,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вести свою версию» (replaces «Сделать личную копию»): an own record in a personal crystal with the text of the chosen dot of a cloud record, paired with it at once (answer «own», the dot is the base); no audit item, the status is the lower of draft-for-a-person and the cloud one. A reader may do it; nothing leaves the computer and the server is not told. A repeat returns the own version already made (created false). 409 cloud_target — the target is a cloud crystal; 409 copy_kind_missing; 409 copy_file_missing. Only a person */
+        /** «Вести свою версию» (replaces «Сделать личную копию»): an own record in a personal crystal with the text of the chosen dot of a cloud record, paired with it at once (answer «own», the dot is the base); no audit item, the status is the lower of draft-for-a-person and the cloud one. A reader may do it; nothing leaves the computer and the server is not told. A repeat returns the own version already made (created false). With payload the record is made from that text, written nowhere yet: a shared text that is over for this person (spec 2026-12-24-amemo-live-editing-design); an own version that is there already is not changed, the text then becomes a separate own record (created true, answer null). 409 cloud_target — the target is a cloud crystal; 409 copy_kind_missing; 409 copy_file_missing. Only a person */
         post: operations["startOwnVersion"];
         delete?: never;
         options?: never;
@@ -12684,7 +12684,7 @@ export interface components {
             changeset_id: string | null;
             /**
              * Format: uuid
-             * @description The stored answer; undo: POST /versions/undo with answer
+             * @description The stored answer; undo: POST /versions/undo with answer. own: null when the text of payload became a separate record
              */
             answer: string | null;
             /** @description My record's status after the action: never higher than before */
@@ -25937,6 +25937,15 @@ export interface operations {
                      * @description The dot to start from; the cloud head by default
                      */
                     from?: string;
+                    /** @description The text the own version is made from, in place of a stored dot: the whole body of the record, as POST /submit takes it. Not with from */
+                    payload?: {
+                        [key: string]: unknown;
+                    };
+                    /**
+                     * Format: uuid
+                     * @description With payload: the revision the text goes on from; the own version is compared with it from then on. Without it, or when this computer does not have that revision, the text becomes a separate own record without a pair
+                     */
+                    base?: string;
                     /**
                      * Format: uuid
                      * @description Personal crystal; the main one by default

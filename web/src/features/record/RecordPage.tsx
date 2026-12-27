@@ -24,6 +24,7 @@ import {
 } from "../chat/context";
 import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
+import type { OwnText } from "../live/fields";
 import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
 import { useEditingMark } from "../live/stream";
 import { SHOWN, UnsavedBar, useTogether } from "../live/Together";
@@ -51,6 +52,7 @@ import { type CaughtUp, RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
 import { landing, landSaves, usePending } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
+import { arriveOwn, takeOwn } from "./arrival";
 import { Body, type WikiTarget } from "./Body";
 import { type Content, RecordContent } from "./Content";
 import { type DerivedDialog, DerivedWidget } from "./Derived";
@@ -284,14 +286,6 @@ function DraftConflict({
   );
 }
 
-// одна строка о своей версии для страницы, на которую уводит «Вести свою версию»: её страница — новая Note (key = ref)
-let copyNote: { ref: string; text: string } | null = null;
-function takeCopyNote(ref: string): string {
-  const text = copyNote?.ref === ref ? copyNote.text : "";
-  copyNote = null;
-  return text;
-}
-
 function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -322,8 +316,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const person = !!session.data?.can_write && session.data.agent.startsWith("person:") && !team.read;
   const blocked = !!team.change;
   const own = person && session.data?.agent === (view.credit ? view.credit.writer : view.agent);
-  const [editing, setEditing] = useState(false);
-  const [note, setNote] = useState(() => takeCopyNote(saved.ref));
+  // «Своя версия» leads here with the editor open, and a line about what the record is
+  const [arrival] = useState(() => takeOwn(saved.ref));
+  const [editing, setEditing] = useState(!!arrival);
+  const [note, setNote] = useState(arrival?.text ?? "");
   const [moving, setMoving] = useState(false);
   // «Перенести в кристалл»: a person, and another crystal to go to
   const [toCrystal, setToCrystal] = useState(false);
@@ -368,11 +364,20 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     !!session.data?.agent.startsWith("person:") &&
     (view.versions ? view.versions.can.own : !!team.remote && live && !!session.data?.can_write);
   // the cloud text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
-  const [askOwn, setAskOwn] = useState<false | "own" | "publish">(false);
-  const ownVersion = async (then?: "publish") => {
+  const [askOwn, setAskOwn] = useState<false | "own" | "publish" | OwnText>(false);
+  // the same from a shared text that is over here (OwnText): its question and its refusal stand beside its button
+  const [owning, setOwning] = useState(false);
+  const [ownFailed, setOwnFailed] = useState("");
+  const ownVersion = async (then?: "publish" | OwnText) => {
+    const text = typeof then === "object" ? then : null;
+    setOwnFailed("");
+    setOwning(true);
     try {
       const made = data(
-        await api.POST("/records/{ref}/versions/own", { params: { path: { ref: view.ref } }, body: {} }),
+        await api.POST("/records/{ref}/versions/own", {
+          params: { path: { ref: view.ref } },
+          body: text ? { payload: text.payload, ...(text.base ? { base: text.base } : {}) } : {},
+        }),
       );
       // новая запись — в списках, папках, счётчиках и на карте сразу, без ожидания перечитывания (M5, M10)
       void qc.invalidateQueries();
@@ -382,20 +387,32 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         setPublishing(true);
         return;
       }
-      copyNote = {
-        ref: made.ref,
-        text: [
-          made.created === false ? t("version.own_existing") : t("version.own_made"),
+      const apart = !!text && made.created !== false && !made.answer;
+      arriveOwn(
+        made.ref,
+        [
+          made.created === false
+            ? t("version.own_existing")
+            : t(apart ? "version.own_apart" : "version.own_made"),
           // a deviation cannot keep its «было» in a personal crystal: say what it became and that it waits
           made.kind_changed ? t("version.own_note") : "",
           made.status === "needs_review" ? t("version.own_review") : "",
         ]
           .filter(Boolean)
           .join(" "),
-      };
+      );
+      if (text) {
+        // everything typed here is in the own record: neither copy of it is offered again
+        together.dropCopy();
+        dropDraft(editKey);
+      }
       navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
-      setNote(errorText(e, t("region.offline")));
+      const why = errorText(e, t("region.offline"));
+      if (text) setOwnFailed(why);
+      else setNote(why);
+    } finally {
+      setOwning(false);
     }
   };
   const openVersions = (at?: string, step?: "merge", base?: "taken") =>
@@ -696,6 +713,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   }, [session.data?.owner, noteSource, picked, contextKey, text, queued, label]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
+  const exposure = askOwn && (
+    <Exposure
+      exposes={view.versions?.exposes}
+      crystal={view.crystal?.name ?? ""}
+      onCancel={() => setAskOwn(false)}
+      onOk={() => {
+        setAskOwn(false);
+        void ownVersion(askOwn === "own" ? undefined : askOwn);
+      }}
+    />
+  );
+
   return (
     <div className="recpage">
       <article
@@ -896,17 +925,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           }
         />
         {/* under the header, where the menu was pressed: the question comes before anything is written */}
-        {askOwn && (
-          <Exposure
-            exposes={view.versions?.exposes}
-            crystal={view.crystal?.name ?? ""}
-            onCancel={() => setAskOwn(false)}
-            onOk={() => {
-              setAskOwn(false);
-              void ownVersion(askOwn === "publish" ? "publish" : undefined);
-            }}
-          />
-        )}
+        {typeof askOwn === "string" && exposure}
 
         {editing && templates.data ? (
           <>
@@ -964,6 +983,24 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 base={(from?.payload ?? view.payload) as never}
                 draftKey={editKey}
                 together={SHOWN && liveCrystal ? together : undefined}
+                // the access may be over: the own service still writes into the personal crystal
+                own={
+                  writer && !serverPage
+                    ? {
+                        make: (text) =>
+                          needsExposure(view.versions?.exposes) ? setAskOwn(text) : void ownVersion(text),
+                        busy: owning,
+                        note:
+                          typeof askOwn === "object"
+                            ? exposure
+                            : ownFailed && (
+                                <span className="fielderr" role="alert">
+                                  {ownFailed}
+                                </span>
+                              ),
+                      }
+                    : undefined
+                }
                 catchUp={catchUp}
                 waits={saveWaits}
                 issues={rejected?.issues}

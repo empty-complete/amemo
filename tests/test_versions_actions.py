@@ -333,6 +333,61 @@ def test_own_version_of_a_cloud_record_is_paired_at_once(kb):
     assert again["created"] is False and again["ref"] == done["ref"]
 
 
+def test_own_version_of_an_unwritten_text_goes_on_from_its_base(kb):
+    """«Своя версия» when a shared text is over for this person: the typed text, compared from now on with the
+    revision it goes on from, not with a later one."""
+    lab = cloud_crystal(kb)
+    cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
+    base, _, body, _ = head(kb, cloud)
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Обход утром и вечером"}})
+    typed = {**body, "label": {"ru": "Обход утром, набрано вместе"}, "tags": []}
+    done = actions.own(kb, ref(cloud), {"payload": typed, "base": str(base)}, agent=PERSON)
+    mine = uuid.UUID(done["ref"].split(":", 1)[1])
+    assert done["created"] is True and done["answer"]
+    assert head(kb, mine)[2]["label"] == {"ru": "Обход утром, набрано вместе"}
+    assert head(kb, mine)[2]["summary_plain"] == {"ru": "Обход утром"}
+    (f,) = store.record_facts(kb, mine)
+    assert f.pair.cloud == cloud and str(f.base_revision) == str(base)
+    assert f.state.kind == Kind.BOTH_CHANGED and f.state.places == 0
+    # pressed twice: one record
+    again = actions.own(kb, ref(cloud), {"payload": typed, "base": str(base)}, agent=PERSON)
+    assert again["created"] is False and again["ref"] == done["ref"]
+
+
+def test_an_unwritten_text_never_changes_the_own_version_that_is_there(kb):
+    lab = cloud_crystal(kb)
+    cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
+    base, _, body, _ = head(kb, cloud)
+    first = uuid.UUID(actions.own(kb, ref(cloud), {}, agent=PERSON)["ref"].split(":", 1)[1])
+    before = snapshot(kb, first)
+    typed = {**body, "summary_plain": {"ru": "Набрано вместе"}}
+    done = actions.own(kb, ref(cloud), {"payload": typed, "base": str(base)}, agent=PERSON)
+    apart = uuid.UUID(done["ref"].split(":", 1)[1])
+    assert done["created"] is True and done["answer"] is None and apart != first
+    assert head(kb, apart)[2]["summary_plain"] == {"ru": "Набрано вместе"}
+    assert snapshot(kb, first) == before
+    assert [r[0] for r in kb.execute("SELECT mine FROM version_pair WHERE cloud = %s", (cloud,))] == [first]
+
+
+def test_an_unwritten_text_with_an_unknown_base_is_kept_apart(kb):
+    lab = cloud_crystal(kb)
+    cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
+    other = write(kb, note("Другая запись"), crystal=lab, agent="model:server", status="verified")
+    body = head(kb, cloud)[2]
+    done = actions.own(kb, ref(cloud), {"payload": body, "base": str(uuid7())}, agent=PERSON)
+    assert done["created"] is True and done["answer"] is None
+    assert kb.execute("SELECT count(*) FROM version_pair").fetchone()[0] == 0
+    records = kb.execute("SELECT count(*) FROM atom").fetchone()[0]
+    for bad, code in (({"payload": "text"}, "bad_request"), ({"payload": {}}, "bad_request"),
+                      ({"payload": body, "base": "5"}, "bad_request"),
+                      ({"payload": body, "from": str(head(kb, cloud)[0])}, "bad_request"),
+                      ({"payload": body, "base": str(head(kb, other)[0])}, "not_found")):
+        with pytest.raises(VersionError) as e:
+            actions.own(kb, ref(cloud), bad, agent=PERSON)
+        assert e.value.code == code
+    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == records
+
+
 # --- tag renames since the base are not a change of every line (scenario 7) ---
 
 def _tagged(kb, text="Обход #alpha"):

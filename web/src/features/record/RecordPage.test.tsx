@@ -861,6 +861,77 @@ test("a shared text left here is said in reading, and «Продолжить» o
   await waitFor(() => expect(posted).toContainEqual(resumed));
 });
 
+test("«Своя версия» of a shared text whose access is over takes the typed text and its revision (spec-28 live-6)", async () => {
+  const user = userEvent.setup();
+  const doc = new Y.Doc();
+  doc.getText("body").insert(0, "Хомуты и отвес");
+  const state = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
+  const base = { id: REV1, n: 1 };
+  const payload = { ...views[N1].payload, body: { ru: "Хомуты и отвес" } };
+  const lineage = { ref: N1.slice(4), room: "R", key: "K", origin: "O" };
+  const posted = cloudNote({ ...lineage, base, payload, state, slot: "ru", dirty: false });
+  const made: unknown[] = [];
+  let dropped = 0;
+  server.use(
+    http.put("/api/v1/live/drafts/:ref", () => HttpResponse.json({ ref: N1.slice(4), saved: "device" })),
+    http.delete("/api/v1/live/drafts/:ref", () => {
+      dropped += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post("/api/v1/records/:ref/versions/own", async ({ request }) => {
+      made.push(await request.json());
+      return HttpResponse.json({
+        ref: A3,
+        created: true,
+        revision: 1,
+        revision_id: REV2,
+        changeset_id: null,
+        answer: null,
+        status: "draft",
+      });
+    }),
+  );
+  const { router } = await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Продолжить" }));
+  await waitFor(() => expect(posted.some((x) => x.type === "room.resume")).toBe(true));
+  const stream = liveStream as unknown as { handle: (event: string, data: string) => void };
+  const say = (event: string, data: Record<string, unknown>) =>
+    act(() => stream.handle(event, JSON.stringify({ crystal: TEAM, ...data })));
+  const you = { uid: "me", name: "Анна" };
+  const { body: _text, ...fields } = payload;
+  say("room.open", {
+    ...lineage,
+    record: N1.slice(4),
+    update: state,
+    version: 1,
+    base: 1,
+    base_id: REV1,
+    slot: "ru",
+    fields,
+    you: 1,
+    people: [{ ...you, n: 1, color: 0 }],
+    try: posted.find((x) => x.type === "room.resume")?.try,
+  });
+  expect(await screen.findByRole("button", { name: "Выйти" })).toBeInTheDocument(); // the shared text is on
+  await user.type(screen.getByRole("textbox", { name: "Заголовок" }), " М-2");
+  // the access ends: the server refuses this person's return
+  server.use(http.post("/api/v1/live", () => problem(403, "нет")));
+  say("hello", { live: true, open: true, you, editing: [], features: ["together"] });
+  expect(await screen.findByText("Доступ закрыт, текст здесь")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Своя версия" }));
+  await waitFor(() => expect(made).toHaveLength(1));
+  expect(made[0]).toMatchObject({
+    base: REV1,
+    payload: {
+      kind: "note",
+      label: { ru: "Проверить крепление мачты после ветра М-2" },
+      body: { ru: "Хомуты и отвес" },
+    },
+  });
+  await waitFor(() => expect(router.state.location.pathname).toContain(A3.slice(4)));
+  await waitFor(() => expect(dropped).toBe(1)); // it is in the own record now, not offered once more
+});
+
 test("«Вместе» at «Борис правит» opens the editor and asks (spec-27 live-9)", async () => {
   const user = userEvent.setup();
   const posted = cloudNote(null);

@@ -20,8 +20,11 @@ import { q } from "../../api/queries";
 import { unitLabel } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { langOf, pickText, typedString, useText } from "../../ui/lang";
+import type { RoomPerson } from "../live/collab";
+import { HeldBy } from "../live/HeldBy";
 import { KindPicker } from "./KindPicker";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
+import { storedKeys } from "./sharedFields";
 import { useDebounced, useSuggest } from "./Suggest";
 import { knownSpelling } from "./tagPool";
 import "../record/record.css";
@@ -288,6 +291,15 @@ function NewObject({
   );
 }
 
+/** A quantity as its field shows it, and what is typed there as a quantity. */
+const quantityText = (v: Quantity) =>
+  v.amount != null ? String(v.amount).replace(".", ",") : (v.value_text ?? "");
+const quantityOf = (raw: string): Quantity => {
+  const n = Number(raw.replace("−", "-").replace(",", ".").trim());
+  if (raw.trim() === "") return { amount: null, value_text: null };
+  return Number.isFinite(n) ? { amount: n, value_text: null } : { amount: null, value_text: raw.trim() };
+};
+
 const UNITS = ["%", "Cel", "K", "hPa", "kPa", "Pa", "s", "min", "h", "V", "A", "W", "m", "mm", "m/s", "1"];
 
 function QuantityField({
@@ -304,9 +316,10 @@ function QuantityField({
   const prop = props.data?.find((p) => p.code === (value.property ?? f.property));
   const unit = value.unit ?? f.unit ?? (prop as { unit?: string } | undefined)?.unit ?? "";
   const id = useId();
-  const [raw, setRaw] = useState(
-    value.amount != null ? String(value.amount).replace(".", ",") : (value.value_text ?? ""),
-  );
+  const [raw, setRaw] = useState(quantityText(value));
+  // another value came from outside (a shared text): what was typed («1,») stays while it says the same
+  const shown = quantityText(value);
+  if (raw !== shown && quantityText(quantityOf(raw)) !== shown) setRaw(shown);
   return (
     <span className="qty">
       {!f.property && (
@@ -333,10 +346,7 @@ function QuantityField({
         onChange={(e) => {
           const v = e.target.value;
           setRaw(v);
-          const n = Number(v.replace("−", "-").replace(",", ".").trim());
-          if (v.trim() === "") onChange({ ...value, amount: null, value_text: null });
-          else if (Number.isFinite(n)) onChange({ ...value, amount: n, value_text: null, unit });
-          else onChange({ ...value, amount: null, value_text: v.trim(), unit });
+          onChange({ ...value, ...quantityOf(v), ...(v.trim() === "" ? {} : { unit }) });
         }}
       />
       <Select
@@ -495,6 +505,8 @@ export function PropertyEditor({
   issues,
   onChange,
   crystal,
+  holder,
+  shut,
 }: {
   template: Template | undefined;
   draft: Draft;
@@ -503,6 +515,9 @@ export function PropertyEditor({
   onChange: (d: Draft, labels?: Record<string, string>) => void;
   /** The crystal of the record: the words of its links. */
   crystal?: string | null;
+  /** A shared text: the other person who is in a field of the record now; shut — no connection, every field waits. */
+  holder?: (key: string) => RoomPerson | null;
+  shut?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
@@ -512,15 +527,17 @@ export function PropertyEditor({
   const links = linkFields(template, draft, rels.data);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
+  const held = (keys: string[]) => keys.map((key) => holder?.(key)).find(Boolean) ?? null;
+  const waits = (keys: string[]) => shut || !!held(keys) || undefined;
   return (
     <fieldset className="props props--edit">
       <legend className="sr-only">{t("record.props")}</legend>
-      <div className="prop prop--gist">
+      <div className="prop prop--gist" data-field="summary_plain">
         <span className="k">
           <Icon name="text" size={14} />
           <span>{t("record.p_summary")}</span>
         </span>
-        <span className="v">
+        <span className="v" inert={waits(["summary_plain"])}>
           <textarea
             className="fld fld--gist"
             aria-label={t("record.p_summary")}
@@ -534,18 +551,20 @@ export function PropertyEditor({
             onChange={(e) => onChange({ ...draft, summary: e.target.value.replace(/\n+/g, " ") })}
           />
         </span>
+        <HeldBy person={held(["summary_plain"])} />
       </div>
       {template?.form.map((f) => {
         const v = draft.values[f.key];
         const err = issues[f.key];
         const empty = v == null || v === "" || (Array.isArray(v) && !v.length);
+        const keys = storedKeys(f);
         return (
-          <div key={f.key} className="prop" data-invalid={err ? true : undefined}>
+          <div key={f.key} className="prop" data-field={keys[0]} data-invalid={err ? true : undefined}>
             <span className="k">
               <Icon name={ICON[f.type]} size={14} />
               <span>{capital(pickText(f.label, lang), lang)}</span>
             </span>
-            <span className="v">
+            <span className="v" inert={waits(keys)}>
               {f.type === "object" || f.type === "record" ? (
                 <RefField
                   f={f}
@@ -600,6 +619,7 @@ export function PropertyEditor({
                 </span>
               )}
             </span>
+            <HeldBy person={held(keys)} />
           </div>
         );
       })}
@@ -626,12 +646,12 @@ export function PropertyEditor({
         );
       })}
       {draft.extra.map((x, i) => (
-        <div key={x.property} className="prop">
+        <div key={x.property} className="prop" data-field="qualifiers">
           <span className="k">
             <Icon name="dash" size={14} />
             <span>{x.label}</span>
           </span>
-          <span className="v">
+          <span className="v" inert={waits(["qualifiers"])}>
             <input
               className="fld"
               aria-label={x.label}
@@ -647,11 +667,18 @@ export function PropertyEditor({
               type="button"
               className="iconbtn"
               aria-label={t("edit.remove", { what: x.label })}
-              onClick={() => onChange({ ...draft, extra: draft.extra.filter((_, j) => j !== i) })}
+              onClick={() =>
+                onChange({
+                  ...draft,
+                  extra: draft.extra.filter((_, j) => j !== i),
+                  removed: [...(draft.removed ?? []), x.property],
+                })
+              }
             >
               <Icon name="cross" size={12} />
             </button>
           </span>
+          <HeldBy person={held(["qualifiers"])} />
         </div>
       ))}
       {adding ? (
@@ -684,7 +711,12 @@ export function PropertyEditor({
           />
         </div>
       ) : (
-        <button type="button" className="addprop" onClick={() => setAdding(true)}>
+        <button
+          type="button"
+          className="addprop"
+          disabled={waits(["qualifiers"])}
+          onClick={() => setAdding(true)}
+        >
           <Icon name="plus" size={14} />
           {t("edit.add_prop")}
         </button>
