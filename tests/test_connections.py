@@ -114,7 +114,7 @@ def test_found_program_goes_from_not_connected_to_never_called_to_connected(env,
     assert row.state == "connected" and row.last_seen
 
 
-def test_codex_duplicate_is_never_replaced_by_one_button_only_by_an_explicit_replace(env, home):
+def test_codex_duplicate_is_never_replaced_by_one_button_only_by_an_explicit_replace(env, home, capsys):
     (home / ".codex").mkdir()
     install.install("codex", env)
     config = home / ".codex" / "config.toml"
@@ -125,6 +125,7 @@ def test_codex_duplicate_is_never_replaced_by_one_button_only_by_an_explicit_rep
     assert 'command = "old"' in row.conflict["theirs"] and "startup_timeout_sec" in row.conflict["ours"]
     results = {r.program: r for r in connections.connect_all(env)}
     assert results["codex"].left == "decide" and not results["codex"].ok
+    assert cli.main(["connect", "all"], env=env) != 0 and "codex: needs your decision" in capsys.readouterr().out
     assert not connections.connect("codex", env).ok                 # no replace: refused
     assert config.read_text() == before
     assert connections.connect("codex", env, replace=True).ok        # the row's «Fix» after the confirmation

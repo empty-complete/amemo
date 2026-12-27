@@ -101,10 +101,10 @@ def _wsl_lines(families: list[dict]) -> list[str]:
 
 
 def _result_line(result: dict, dry_run: bool = False) -> str:
-    if not result["ok"]:
-        return f"{result['program']}: failed — {result['error']}"
     if result["left"] == "decide":
         return f"{result['program']}: needs your decision — {result['error']}"
+    if not result["ok"]:
+        return f"{result['program']}: failed — {result['error']}"
     if result["left"] in ("command", "link"):
         step = "run this in the distribution" if result["left"] == "command" else "open this link"
         return f"{result['program']}: one step left, {step}:\n{result['command']}"
