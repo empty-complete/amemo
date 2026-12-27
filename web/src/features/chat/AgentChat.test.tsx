@@ -151,16 +151,12 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Check with another model" })).not.toBeChecked();
   const bar = screen.getByRole("contentinfo");
-  // right after the reply the line says «Done» with the crystal's flash (1.2 s), then «Idle»
-  await waitFor(
-    () => expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument(),
-    {
-      timeout: 3_000,
-    },
-  );
-  expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
-  expect(within(bar).getByRole("button", { name: /^OpenAI, gpt-5.5-codex/ })).toBeInTheDocument();
-  expect(within(bar).queryByRole("button", { name: /^Claude, / })).toBeNull();
+  const figure = await within(bar).findByRole("button", { name: "Catalyst" });
+  expect(within(bar).queryByText(/GPT-5/)).toBeNull();
+  await user.click(figure);
+  const window = await screen.findByRole("dialog", { name: "Catalyst" });
+  expect(await within(window).findByRole("button", { name: /Model.*GPT-5.5 Codex/ })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
   // the answer offers the predicted next question; choosing it sends it in the same chat

@@ -299,7 +299,7 @@ describe("где стоит большой кристалл", () => {
 });
 
 describe("строка состояния говорит то же, что кристалл", () => {
-  test("хранитель свободен, но задание ждёт решения — «Waiting for your decision»", async () => {
+  test("вопрос ждёт в «Новом», строка его не повторяет", async () => {
     const job: components["schemas"]["CatalystJob"] = {
       id: "0193b000-0000-7000-8000-000000000022",
       version: 3,
@@ -310,20 +310,23 @@ describe("строка состояния говорит то же, что кр�
     server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [job], active: 0 })));
     await renderWithApp(<StatusBar onChat={() => {}} />);
     await waitFor(() =>
-      expect(document.querySelector(".sbar__state")?.textContent).toBe("Waiting for your decision"),
+      expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "idle"),
     );
-    expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "attention");
+    expect(document.querySelector(".sbar__state")).toBeNull();
   });
 });
 
 describe("строка состояния: готово", () => {
-  test("ответ закончен — кристалл и строка говорят «Done»", async () => {
+  test("ответ закончен — только поза кристалла", async () => {
     await renderWithApp(<StatusBar onChat={() => {}} />);
     await waitFor(() =>
       expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "idle"),
     );
     act(() => crystalSignals.done());
-    await waitFor(() => expect(document.querySelector(".sbar__state")?.textContent).toBe("Done"));
+    await waitFor(() =>
+      expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "done"),
+    );
+    expect(document.querySelector(".sbar__state")).toBeNull();
   });
 });
 

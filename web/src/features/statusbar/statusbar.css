@@ -1,140 +1,328 @@
-/* Строка состояния (StatusBar): одна строка постоянной высоты; пункт появился или ушёл — высота и содержимое выше
-   не сдвигаются. Плотность — как у Orca: мелкий текст, цифры одной ширины, значки 14 px. */
+/* Одна строка, даже когда исчезает последнее предупреждение. */
 .sbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s-md);
-  min-height: 1.875rem;
+  gap: var(--s-sm);
+  height: 1.875rem;
   padding-inline: var(--s-sm);
-  border-block-start: 1px solid var(--separator);
-  background: var(--background);
+  background: var(--sidebar);
   color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
   white-space: nowrap;
 }
-.sbar__left,
-.sbar__right,
-.sbar__usage {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  min-width: 0;
-}
-.sbar__left {
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-.sbar__right {
-  flex: 0 0 auto;
-}
-.sbar__usage {
-  margin-inline-start: var(--s-sm);
-}
-.sbar__item {
+.sbar__item,
+.small__row {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  height: 1.375rem;
-  padding: 0 0.4rem;
+  gap: calc(var(--s-xs) - var(--s-3xs));
+  height: 1.5rem;
+  padding: 0 calc(var(--s-xs) - var(--s-3xs));
   border: 0;
-  border-radius: 5px;
-  background: transparent;
+  border-radius: 0.375rem;
+  background: none;
   color: inherit;
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
-  min-width: 0;
+  transition: background-color var(--dur-micro);
 }
-.sbar__item[data-hovered],
-.sbar__item[data-pressed] {
-  background: var(--surface-secondary, var(--default));
-  color: var(--foreground);
+.sbar__item:is(:hover, [data-hovered]),
+.small__row:is(:hover, [data-hovered]) {
+  background: var(--surface-secondary);
 }
-.sbar__item[data-focus-visible] {
-  outline: 2px solid var(--focus);
-  outline-offset: -1px;
+.sbar__item[aria-expanded="true"] {
+  background: var(--select);
 }
-.sbar__item svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
+.sbar__item:focus-visible,
+.small__row:focus-visible {
+  outline-offset: -2px;
 }
-/* the Catalyst mark is a real 16 px in its own box, not a 14 px icon */
-.sbar__item .cr__svg {
-  width: 100%;
-  height: 100%;
+.sbar__item > svg,
+.small__row > svg {
+  flex: none;
 }
-.sbar__item[data-tone="accent"] {
-  color: var(--accent);
+.sbar__usage {
+  gap: var(--s-sm);
+  padding-left: var(--s-sm);
 }
-.sbar__item[data-tone="danger"] {
-  color: var(--danger);
+.sbar__provider,
+.usagefig__line {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--s-xs) - var(--s-3xs));
+  color: var(--ink-2);
 }
-.sbar__catalyst {
-  flex-shrink: 0;
-  padding-inline-start: 0.3rem;
+.sbar__mark.provmark[data-size],
+.sbar__mark.provmark[data-size] .provmark__art,
+.sbar__letter {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
 }
-.sbar__name {
-  color: var(--foreground);
+.sbar__mark.provmark[data-size] {
+  border: none;
+  background: none;
+}
+.sbar__letter {
+  background: var(--select);
+  border-radius: 0.25rem;
+  font-size: var(--t-meta);
   font-weight: 600;
 }
-.sbar__state,
-.sbar__text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sbar__catalyst[data-tone] .sbar__state {
-  color: inherit;
-}
-.sbar__mark.provmark {
-  width: 14px;
-  height: 14px;
-  border: 0;
-  background: transparent;
-}
-.sbar__mark.provmark .provmark__art {
-  width: 14px;
-  height: 14px;
-}
-.sbar__used {
-  margin-inline-end: 0.15rem;
-}
 .sbar__meter {
-  position: relative;
-  display: inline-block;
-  width: 2.5rem;
-  height: 4px;
-  flex-shrink: 0;
+  display: block;
+  flex: none;
+  width: 3rem;
+  height: 0.25rem;
   overflow: hidden;
-  border-radius: 2px;
-  background: color-mix(in oklab, var(--muted) 30%, transparent);
+  border-radius: 0.25rem;
+  background: var(--border);
 }
 .sbar__meter > span {
-  position: absolute;
-  inset: 0 auto 0 0;
+  display: block;
+  height: 100%;
   border-radius: inherit;
   background: var(--muted);
+  transition: width 300ms var(--sp-size);
+}
+.sbar__item:is(:hover, [aria-expanded="true"]) .sbar__meter {
+  background: color-mix(in oklab, var(--muted) 45%, var(--select));
+}
+.sbar__item:is(:hover, [aria-expanded="true"]) .sbar__meter:not([data-high]) > span {
+  background: var(--ink-2);
 }
 .sbar__meter[data-high] > span {
-  background: var(--warning, var(--danger));
+  background: var(--warning);
 }
-.sbar__text[data-stale] {
+.sbar__catalyst {
+  justify-content: center;
+  height: 1.625rem;
+  min-width: 2rem;
+  padding-inline: var(--s-2xs);
+  color: var(--ink-2);
+}
+.sbar__catalyst:first-child {
+  margin-left: var(--s-xs);
+}
+.sbar__figure {
+  position: relative;
+  display: flex;
+  color: var(--ink-2);
+}
+.sbar__figure[data-problem="disconnected"],
+.sbar__figure[data-problem="offline"],
+.sbar__item[data-tone="muted"],
+.sbar__provider[data-stale],
+.small-limit[data-stale] .small-limit__window,
+.small-limit[data-stale] .small-limit__window > span {
+  color: var(--muted);
+}
+.shell:has(.main [data-offline]) .sbar__figure[data-problem="offline"] + .sbar__state {
+  display: none;
+}
+[data-stale] :is(.sbar__mark, .sbar__letter) {
   opacity: 0.6;
 }
-.sbar__count {
+.sbar__figure[data-dot]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--focus);
+}
+.sbar__figure[data-dot="high"]::after {
+  background: var(--warning);
+}
+.sbar__trouble {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 22.5rem;
+  color: var(--ink-2);
+  transition: opacity var(--dur-micro);
+  @starting-style {
+    opacity: 0;
+  }
+}
+.sbar__variants {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sbar__variants > span,
+.sbar__state,
+.small__row span + span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sbar__variants > span {
+  grid-area: 1 / 1;
+}
+.sbar__item[data-tone="ink"] {
   color: var(--foreground);
 }
-.sbar__icon {
-  padding: 0 0.3rem;
+.sbar__item[data-tone="warn"],
+.small-trouble h3[data-tone="warn"] > svg,
+.sbar__provider [data-high],
+.small-limit__window [data-high],
+.usagefig[data-high] .usagefig__pct {
+  color: var(--warning);
 }
-.sbar__spin {
-  display: inline-grid;
+.sbar[data-tiny] {
+  gap: var(--s-2xs);
+  padding-inline: var(--s-xs);
+}
+.sbar[data-tiny] .sbar__usage {
+  gap: var(--s-xs);
+  padding-left: var(--s-2xs);
+}
+.sbar[data-tiny] :is(.sbar__state, .sbar__meter) {
+  display: none;
+}
+
+/* Окно над кнопкой. На телефоне та же разметка внутри ui/Window. */
+.popover.small-pop {
+  width: min(22rem, calc(100vw - 1rem));
+  max-height: 60dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  padding: 0;
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  box-shadow: var(--overlay-shadow);
+}
+.small {
+  padding: var(--s-sm);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.small:focus-visible {
+  outline: none;
+}
+.small h3,
+.small p {
+  margin: 0;
+  font: inherit;
+}
+.small h3 {
+  font-weight: 600;
+}
+.small p,
+.small__row span + span {
+  color: var(--ink-2);
+}
+.small p[role="alert"] {
+  color: var(--danger);
+}
+.small hr {
+  margin: var(--s-sm) 0 var(--s-2xs);
+  border: 0;
+  border-top: 1px solid var(--separator);
+}
+.small__head,
+.small-limit h3,
+.small__cat,
+.small__buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.small__head {
+  justify-content: space-between;
+  min-height: 2rem;
+  margin-bottom: var(--s-2xs);
+}
+.small__row {
+  width: calc(100% + 2 * var(--s-xs));
+  min-height: 2.25rem;
+  margin-inline: calc(-1 * var(--s-xs));
+  padding-inline: var(--s-xs);
+  gap: var(--s-xs);
+}
+.small__row > span:first-child {
+  margin-right: auto;
+}
+.small__row > svg {
+  color: var(--muted);
+}
+.small__cat {
+  align-items: flex-start;
+  gap: var(--s-sm);
+  margin-block: var(--s-2xs);
+}
+.small__cat > div {
+  min-width: 0;
+  flex: 1;
+}
+.small__buttons {
+  margin-top: var(--s-sm);
+}
+.small__buttons > button {
+  width: 8rem;
+  height: 2rem;
+  min-width: 0;
+  padding-inline: var(--s-xs);
+}
+.small__buttons > button:not(:only-child) {
+  flex: 1 1 0;
+}
+.small-limit + .small-limit {
+  margin-top: var(--s-sm);
+}
+.small-limit h3 {
+  margin-bottom: var(--s-2xs);
+}
+.small-limit__window {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  column-gap: var(--s-xs);
+  min-height: 1.5rem;
+  color: var(--ink-2);
+}
+.small-limit__window > span:nth-child(3) {
+  text-align: right;
+}
+.small-limit__window small {
+  grid-column: 2 / -1;
+}
+.small-limit small {
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
+  color: var(--muted);
+}
+.small-trouble {
+  position: relative;
+  padding: var(--s-2xs) 0 0 var(--s-lg);
+}
+.small-trouble + .small-trouble {
+  margin-top: var(--s-md);
+}
+.small-trouble h3 > svg {
+  position: absolute;
+  top: calc(var(--s-2xs) + var(--s-3xs));
+  left: 0;
+  color: var(--ink-2);
+}
+.small .sbar__meter {
+  width: 100%;
+  height: 0.375rem;
+}
+.small-trouble .sbar__meter {
+  margin-top: var(--s-xs);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sbar__spin[data-busy] svg {
+  .sbar__spin[aria-busy="true"] svg {
     animation: sbar-spin 1s linear infinite;
   }
 }
@@ -143,53 +331,73 @@
     transform: rotate(360deg);
   }
 }
-/* на узком экране — только состояние Каталиста и то, что требует внимания */
-@media (max-width: 60rem) {
-  .sbar {
-    padding-inline: var(--s-xs);
-  }
-  /* узко: состояние Каталиста сжимается с многоточием, пункты справа — нет */
-  .sbar__catalyst {
-    flex-shrink: 1;
-  }
-  .sbar__model,
-  .sbar__usage,
-  .sbar__item:not([data-attention]),
-  .sbar__right .sbar__meter,
-  .sbar__version {
-    display: none;
-  }
+#status-keeper:empty {
+  display: none;
 }
-/* цифра расхода в строке учётной записи (UsageFigure) */
+#status-keeper .sbar__catalyst {
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+}
+.shell:has(> .keeper-status.sbar--line) {
+  --status-height: calc(2.75rem + env(safe-area-inset-bottom, 0px));
+}
+.sbar--line {
+  height: 2.75rem;
+  padding-inline: 0;
+  border-top: 1px solid var(--separator);
+}
+.sbar--line .sbar__trouble {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  padding-inline: var(--s-md);
+  font-size: var(--t-label);
+}
+.sbar--line .sbar__trouble > svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.modal-overlay:has(> .small-sheet) {
+  align-items: end;
+}
+.modal.small-sheet {
+  width: 100%;
+  max-height: 80dvh;
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+}
+.small-sheet .small {
+  position: relative;
+  padding: var(--s-sm) var(--s-md) calc(var(--s-md) + env(safe-area-inset-bottom, 0px));
+}
+.small-sheet .small__close {
+  position: absolute;
+  top: var(--s-2xs);
+  right: var(--s-2xs);
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.small-sheet :is(.small__head, .small__cat h3, .small-trouble:first-child h3) {
+  padding-right: var(--s-xl);
+}
+.small-sheet .small__row,
+.small-sheet .small__buttons > button {
+  min-height: 2.75rem;
+}
+.small-sheet .small__buttons > button {
+  width: 100%;
+}
+
+/* Цифра в строке аккаунта в настройках. */
 .usagefig {
   display: inline-grid;
   justify-items: end;
-  gap: 2px;
+  gap: var(--s-3xs);
   color: var(--muted);
   font-size: var(--t-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.usagefig__line {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-xs);
-}
 .usagefig__pct {
   color: var(--foreground);
-}
-/* the one point of the parts (points.ts): a dot and its words */
-.sbar__point {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--accent);
-}
-/* phone: the Catalyst mark names it (the button's label too), so the state («Ошибка», «Сверяет») has the room */
-@media (max-width: 40rem) {
-  .sbar__catalyst .sbar__name {
-    display: none;
-  }
 }

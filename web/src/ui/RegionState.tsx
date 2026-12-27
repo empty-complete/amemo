@@ -36,8 +36,9 @@ export function RegionState(props: Props) {
       </div>
     );
   }
+  const offline = props.message === t("region.offline") || props.message === t("statusbar.offline");
   return (
-    <div className="region-msg" role="alert">
+    <div className="region-msg" role="alert" data-offline={offline || undefined}>
       <p>{props.message}</p>
       {props.retry && (
         <Button variant="outline" size="sm" onPress={props.retry}>

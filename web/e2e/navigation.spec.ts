@@ -41,10 +41,7 @@ test("one column on the capture home, the map and the records list", async ({ pa
     await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: "Меню", exact: true })).toBeHidden();
     await expect(page.getByRole("banner").getByRole("button", { name: "Каталист" })).toHaveCount(0);
-    // the status bar opens the panel with its own words (the state), not a second «Каталист» button
-    await expect(
-      page.getByRole("contentinfo").getByRole("button", { name: "Каталист", exact: true }),
-    ).toHaveCount(0);
+    await expect(page.locator(".sbar__catalyst")).toHaveAttribute("aria-haspopup", "dialog");
     const box = await nav.boundingBox();
     expect(box?.x).toBe(0);
     width ??= box?.width;
