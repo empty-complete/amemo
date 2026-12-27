@@ -52,7 +52,7 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
   // a remembered file in a folder: amemo names it; «Обновить» writes it, a hand edit is kept
   const folder = mkdtempSync(join(tmpdir(), "amemo-export-to-"));
   await dialog.getByLabel("Путь").fill(folder);
-  await dialog.getByRole("button", { name: "Папка" }).click();
+  await dialog.getByRole("button", { name: "В папку" }).click();
   const remembered = join(folder, "references.ris");
   await expect(dialog.getByTitle(remembered)).toBeVisible();
   expect(existsSync(remembered)).toBe(true);

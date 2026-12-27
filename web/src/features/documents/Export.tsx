@@ -180,7 +180,7 @@ export default function Export({ source, onClose }: { source: ExportSource; onCl
                 onPress={() => void folder()}
               >
                 <Icon name="folder" />
-                {t("docs.do.folder")}
+                {t("docs.export.do.folder")}
               </Button>
             )}
           </div>
@@ -204,7 +204,7 @@ export default function Export({ source, onClose }: { source: ExportSource; onCl
                 isDisabled={remember.isPending || !path.trim()}
               >
                 <Icon name="folder" />
-                {t("docs.do.folder")}
+                {t("docs.export.do.folder")}
               </Button>
             </form>
           )}
