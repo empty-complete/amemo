@@ -171,10 +171,10 @@ def test_rules_of_kind_with_own_template(pg, monkeypatch):
     assert rules.required_links == ({"rel": "about", "to_kinds": ["document"], "severity": "warning"},)
 
 
-def test_decision_is_always_high_risk(pg, monkeypatch):
+def test_decision_has_no_risk_of_its_own(pg, monkeypatch):
     rules = templates.rules_for(_prepare(pg, monkeypatch), "atom", "decision")
-    assert rules.templates == (*INTERFACES, "decision@1.1.0")
-    assert rules.high_risk == frozenset({"always"})
+    assert rules.templates == (*INTERFACES, "decision@1.2.0")
+    assert rules.high_risk == frozenset()
 
 
 def test_kind_without_template_gets_only_interfaces(pg, monkeypatch):
@@ -239,6 +239,7 @@ def test_merge_follows_application_order(pg, monkeypatch, chain):
     assert rules.allowed == frozenset({"refines"})                          # последний задавший — note_a
     assert rules.required_links == ({"rel": "about", "to_kinds": ["project"]}, {"rel": "see_also"})
     assert rules.high_risk == frozenset({"always", "numeric"})
+    assert rules.risk_origins == {"numeric": ("note_c",), "always": ("memo",)}       # чьё это «всегда»
     # шаблон действующего правила — для замечаний: body и about заменил note_b, see_also остался от note_c
     assert rules.field_origins["body"] == "note_b@1.0.0" and rules.field_origins["label"] == "has_label@1.0.1"
     assert rules.link_origins == {"about": "note_b@1.0.0", "see_also": "note_c@1.0.0"}
