@@ -4,7 +4,8 @@ amemo — из PATH: колесо этой ветки, поставленное 
 DSN — первый аргумент. Шаги — как в docs/install-agent.md: amemo init, amemo install claude-code (глобально),
 amemo doctor; хуки запускаются так, как их запускает Claude Code (форма exec: command и args, без оболочки);
 токены общей службы (два token create разом — замок файла); amemo serve: /health и поиск с токеном (журнал запросов);
-копии: amemo backup create и create --snapshot, обе — amemo backup verify (pg_dump и pg_restore 18 из AMEMO_PG_BIN).
+копии: amemo backup create, create --snapshot и автобэкап, все — amemo backup verify (pg_dump и pg_restore 18 из
+AMEMO_PG_BIN).
 Клиенты агентов (claude, codex, opencode) через обёртки .cmd, как их ставит npm: те же командные строки, что у Каталиста,
 доходят до программы без изменений (check_client_shims).
 
@@ -162,6 +163,29 @@ def check_backup() -> None:
         amemo("backup", "verify", source)
 
 
+def check_autobackup() -> None:
+    """Две копии автобэкапа (amemo/autobackup.py) в папке с пробелом и кириллицей; verify из этой папки: такой дамп
+    pg_restore читает из stdin."""
+    import psycopg
+
+    from amemo import autobackup, settings
+
+    chosen = TMP / "Бэкапы amemo"
+    chosen.mkdir()
+    with psycopg.connect(DSN) as conn:
+        base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
+    backup = autobackup.Autobackup(settings.load, base_id)
+    backup.save(folder=str(chosen))
+    for _ in range(2):
+        backup.press()
+        backup.look()
+        backup.run.thread.join(300)
+        view = backup.view()
+        assert (view["state"], view["reason"]) == ("idle", None) and view["last"], view
+    assert len(list(chosen.glob("amemo-*/*.json"))) == 2 and not list(chosen.rglob("*.tmp"))
+    amemo("backup", "verify", str(chosen))
+
+
 ECHO_PY = """import json, sys
 stdin = sys.stdin.buffer.read().decode("utf-8")
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "OK", "args": sys.argv[1:],
@@ -244,6 +268,7 @@ def main() -> None:
     check_hooks(handlers)
     check_serve(*check_tokens())
     check_backup()
+    check_autobackup()
     print("amemo на Windows: всё прошло")
 
 
