@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { db } from "../../mocks/db";
@@ -7,8 +7,8 @@ import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
-import { resetQueue } from "../write/submitQueue";
-import { UndoToasts } from "../write/UndoToast";
+import SettingsWindow from "../settings/SettingsWindow";
+import { settingsWindow } from "../settings/store";
 import { RightsList } from "./RightsList";
 
 const { state } = rightsMock;
@@ -19,16 +19,13 @@ function crystal(n: number, name: string, more: Partial<(typeof db.crystals)[num
   db.crystals.push({ id: id(n), name, main: false, created_at: "2026-01-10T09:00:00Z", ...more });
 }
 const list = async (who = "catalyst") => {
-  await renderWithApp(
-    <>
-      <RightsList who={who} />
-      <UndoToasts />
-    </>,
-  );
+  await renderWithApp(<RightsList who={who} />);
   await screen.findByRole("button", { name: /Свои$/ });
 };
 
-afterEach(resetQueue);
+afterEach(() => {
+  act(() => settingsWindow.close());
+});
 
 test("one crystal: one row and nothing apart", async () => {
   await list();
@@ -38,7 +35,7 @@ test("one crystal: one row and nothing apart", async () => {
   expect(screen.queryByText("Отдельно")).toBeNull();
 });
 
-test("a crystal is set apart, keeps its right when its group changes, and goes back with a way to undo", async () => {
+test("a crystal is set apart, keeps its right when its group changes, and goes back with a way to return", async () => {
   const user = userEvent.setup();
   crystal(201, "Дневник");
   crystal(202, "Стройка", CLOUD);
@@ -63,10 +60,28 @@ test("a crystal is set apart, keeps its right when its group changes, and goes b
   expect(selectTrigger("Дневник")).toHaveTextContent("Нет");
 
   await choose(user, "Дневник", "Читать");
-  expect(await screen.findByText("Дневник – как все свои")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Дневник$/ })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Отменить" }));
-  await waitFor(() => expect(selectTrigger("Дневник")).toHaveTextContent("Нет"));
+  expect(await screen.findByRole("button", { name: "Вернуть: Дневник" })).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Как все свои");
+  expect(screen.getByText("Основной, Дневник")).toBeInTheDocument();
+  // the next choice takes the way back away
+  await choose(user, "Свои", "Читать и писать");
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Дневник$/ })).toBeNull());
+});
+
+test("in the settings window the way back has the focus and can be pressed", async () => {
+  const user = userEvent.setup();
+  crystal(201, "Дневник");
+  state.chosen.set(`catalyst ${id(201)}`, "deny");
+  await renderWithApp(<SettingsWindow />);
+  act(() => settingsWindow.open("keeper/crystals"));
+  const settings = await screen.findByRole("dialog", { name: "Настройки" });
+  await within(settings).findByRole("button", { name: /Дневник$/ });
+  await choose(user, "Дневник", "Читать и писать", settings);
+  const back = await within(settings).findByRole("button", { name: "Вернуть: Дневник" });
+  await waitFor(() => expect(back).toHaveFocus());
+  await user.click(back);
+  await waitFor(() => expect(selectTrigger("Дневник", settings)).toHaveTextContent("Нет"));
+  expect(state.puts.map((p) => p.mode)).toEqual(["service", "deny"]);
 });
 
 test("a server that gives less stands apart, and the wider right cannot be chosen", async () => {

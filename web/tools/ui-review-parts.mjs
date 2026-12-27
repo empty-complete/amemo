@@ -66,7 +66,7 @@ const SECONDS = {
   "108-people-not-here": 5,
   "109-team-outside-cards": 7,
   "118-owner-hand-over": 11,
-  "119-rights-crystals": 11,
+  "119-rights-crystals": 13,
   "120-rights-many": 5,
   "121-rights-notice": 4,
   "00-connection-wizard-quiet": 5,

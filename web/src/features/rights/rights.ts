@@ -99,11 +99,6 @@ export function useRights(who: string) {
     save,
     /** The choice that was not saved: at — its sort or crystal. */
     failure: at && save.error && !quiet ? { at, error: save.error } : null,
-    /** Back to an earlier choice, whatever was saved since. */
-    restore: async (choice: Choice) => {
-      const now = await client.fetchQuery({ queryKey: key, queryFn: () => read(who), staleTime: 0 });
-      await accept(await write(who, now.version, choice));
-    },
   };
 }
 

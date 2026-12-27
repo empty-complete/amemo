@@ -1,15 +1,16 @@
 // «Кристаллы» of one agent: a right for all own crystals, one for all cloud ones, and below only the crystals that
 // differ. The same control for Catalyst and for every program; saved at once.
-import { useEffect, useRef, useState } from "react";
+import { Button } from "@heroui/react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Group, Row } from "../settings/Row";
-import { enqueue } from "../write/submitQueue";
 import {
   apart,
   CATALYST,
+  chosen,
   MODES,
   type Mode,
   type Rights,
@@ -43,7 +44,7 @@ export function RightsList({ who }: { who: string }) {
 function Lists({
   who,
   rights,
-  state: { save, failure, restore },
+  state: { save, failure },
 }: {
   who: string;
   rights: Rights;
@@ -51,13 +52,19 @@ function Lists({
 }) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
+  const said = useId();
   const [find, setFind] = useState("");
   // the crystal of «Ещё кристалл»: its row stands with the menu open; closed without a choice it goes again
   const [picked, setPicked] = useState<string | null>(null);
   const decided = useRef(false);
+  // the crystal that has just gone back to its group, with the right it had: the way back stands in its row until the
+  // next choice. Not in a toast: it lies under the window of the settings, where it is neither read nor pressed
+  const [left, setLeft] = useState<{ crystal: string; mode: Mode } | null>(null);
+  const leftRow = useRef<HTMLDivElement>(null);
 
   const shown = rights.crystals.filter((c) => apart(rights, c) || c.id === picked);
   const alone = new Set(shown.map((c) => c.id));
+  const gone = left && !alone.has(left.crystal) ? left : null;
   // a crystal alone in its sort is what the group says; one of several can be set apart
   const others = rights.crystals.filter(
     (c) => !alone.has(c.id) && rights.crystals.some((x) => x.sort === c.sort && x.id !== c.id),
@@ -65,41 +72,33 @@ function Lists({
   const long = shown.length > ROWS;
   const needle = long ? find.trim().toLowerCase() : "";
 
-  const rows = useRef(shown.length);
+  const count = useRef(shown.length);
   useEffect(() => {
-    // the row went away together with its menu: the focus goes to where a crystal is set apart
-    if (shown.length < rows.current && document.activeElement === document.body)
-      root.current?.querySelector<HTMLElement>(".rights__more button")?.focus({ preventScroll: true });
-    rows.current = shown.length;
-  }, [shown.length]);
+    const more = shown.length - count.current;
+    count.current = shown.length;
+    // the control with the focus went away: the one in its place takes it, else the place where a crystal is set apart
+    if (!more || (more > 0 && !left) || document.activeElement !== document.body) return;
+    const at = leftRow.current ?? root.current?.querySelector(".rights__more");
+    at?.querySelector("button")?.focus({ preventScroll: true });
+  }, [shown.length, left]);
 
   const pick = (id: string) => {
     decided.current = false;
+    setLeft(null);
     setPicked(id || null);
   };
   const choose = (c: RightsCrystal, mode: Mode) => {
     decided.current = true;
-    const back = { crystal: c.id, mode: c.mode };
+    const next = chosen(rights, { crystal: c.id, mode });
+    const follows = next.crystals.some((x) => x.id === c.id && !apart(next, x));
+    setLeft(follows && mode !== c.mode ? { crystal: c.id, mode: c.mode } : null);
     save.mutate(
       { crystal: c.id, mode },
       {
         onSuccess: (now) => {
-          const saved = now.crystals.find((x) => x.id === c.id);
-          if (!saved || apart(now, saved)) return;
-          if (c.id === picked) setPicked(null);
-          // the row has gone: say where the crystal is now, with the way back
-          const what = t(`rights.back_${c.sort}`, { name: c.name });
-          enqueue({
-            label: c.id,
-            what,
-            toast: what,
-            kind: "rights",
-            about: [],
-            body: { proposals: [], links: [] },
-            apply: async () => {},
-            revert: () => restore(back),
-          });
+          if (c.id === picked && now.crystals.some((x) => x.id === c.id && !apart(now, x))) setPicked(null);
         },
+        onError: () => setLeft(null),
       },
     );
   };
@@ -148,7 +147,10 @@ function Lists({
               <Select
                 label={label}
                 value={rights[sort].mode}
-                onChange={(mode) => save.mutate({ sort, mode: mode as Mode })}
+                onChange={(mode) => {
+                  setLeft(null);
+                  save.mutate({ sort, mode: mode as Mode });
+                }}
               >
                 {options(sort === "cloud", "service")}
               </Select>
@@ -156,7 +158,7 @@ function Lists({
           );
         })}
       </Group>
-      {(shown.length > 0 || others.length > 0) && (
+      {(shown.length > 0 || others.length > 0 || gone) && (
         <Group title={t("rights.apart")}>
           {long && (
             <div className="setblock">
@@ -170,24 +172,55 @@ function Lists({
               />
             </div>
           )}
-          {shown
+          {rights.crystals
+            .filter((c) => alone.has(c.id) || c.id === gone?.crystal)
             .filter((c) => c.id === picked || c.name.toLowerCase().includes(needle))
-            .map((c) => (
-              <Row key={c.id} label={c.name} hint={refused(c.id) || place(c)}>
-                <Select
+            .map((c) =>
+              c.id === gone?.crystal ? (
+                <Row
+                  key={c.id}
+                  ref={leftRow}
                   label={c.name}
-                  value={c.effective}
-                  disabled={c.server === "deny"}
-                  defaultOpen={c.id === picked}
-                  onOpenChange={(open) => {
-                    if (!open && c.id === picked && !decided.current) setPicked(null);
-                  }}
-                  onChange={(mode) => choose(c, mode as Mode)}
+                  hint={
+                    refused(c.id) || (
+                      <span id={said} role="status">
+                        {t(`rights.back_${c.sort}`)}
+                      </span>
+                    )
+                  }
                 >
-                  {options(c.sort === "cloud", c.server)}
-                </Select>
-              </Row>
-            ))}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`${t("rights.undo")}: ${c.name}`}
+                    aria-describedby={said}
+                    onPress={() => save.mutate(gone, { onSuccess: () => setLeft(null) })}
+                  >
+                    {t("rights.undo")}
+                  </Button>
+                </Row>
+              ) : (
+                <Row
+                  key={c.id}
+                  ref={c.id === left?.crystal ? leftRow : undefined}
+                  label={c.name}
+                  hint={refused(c.id) || place(c)}
+                >
+                  <Select
+                    label={c.name}
+                    value={c.effective}
+                    disabled={c.server === "deny"}
+                    defaultOpen={c.id === picked}
+                    onOpenChange={(open) => {
+                      if (!open && c.id === picked && !decided.current) setPicked(null);
+                    }}
+                    onChange={(mode) => choose(c, mode as Mode)}
+                  >
+                    {options(c.sort === "cloud", c.server)}
+                  </Select>
+                </Row>
+              ),
+            )}
           {others.length > 0 && (
             <Row label={t("rights.another")}>
               <Select className="rights__more" label={t("rights.another")} value="" onChange={pick}>

@@ -6059,8 +6059,9 @@ const scenes = {
     await page.getByText(t("about.handover_ask", { name: former.name })).waitFor();
     await shot(page, "118-owner-signs-elsewhere");
   },
-  // 119–121. Права агентов (a20): «Каталист › Кристаллы» с исключениями, открытое меню выбранного кристалла, строка
-  // памяти, которой некуда писать; сорок кристаллов с поиском; сообщение обновления в «Новом»
+  // 119–121. Права агентов (a20): «Каталист › Кристаллы» с исключениями, открытое меню выбранного кристалла, «Вернуть»
+  // в строке ушедшего к своей группе, строка памяти, которой некуда писать; сорок кристаллов с поиском; сообщение
+  // обновления в «Новом»
   async "119-rights-crystals"(page) {
     await fakeRights(page, [
       ["Метеоплощадка", "own"],
@@ -6079,6 +6080,11 @@ const scenes = {
     await page.getByRole("option", { name: t("rights.deny"), exact: true }).waitFor();
     await shot(page, "119-rights-pick", { list: await box(page.locator(".uisel__menu").last()) });
     await page.keyboard.press("Escape");
+    await body.getByRole("button", { name: /Дневник$/ }).click();
+    await page.getByRole("option", { name: t("rights.service"), exact: true }).click();
+    const back = body.getByRole("button", { name: `${t("rights.undo")}: Дневник` });
+    await back.waitFor();
+    await shot(page, "119-rights-back", { back: await box(back) });
     await openKeeper(page);
     const memory = page.getByText(t("rights.nowhere"));
     await memory.scrollIntoViewIfNeeded();
