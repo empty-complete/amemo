@@ -967,8 +967,8 @@ export function RecordEditor(p: RecordEditorProps) {
         )}
       </div>
 
-      {/* in view while a stored record is open, with the question of another above «Записать» */}
-      <div className={p.recordId ? "editor__foot editor__foot--stick" : "editor__foot"}>
+      {/* always in view, with the question of another above «Записать» */}
+      <div className="editor__foot editor__foot--stick">
         {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
         {/* a shared text that is over here cannot be written: the bar above offers «Своя версия» */}
         <Button
