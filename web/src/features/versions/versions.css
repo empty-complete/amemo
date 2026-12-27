@@ -256,6 +256,7 @@
   min-width: 0;
 }
 .vmerge__count,
+.vmerge__name,
 .vmerge__note {
   margin: 0;
   color: var(--ink-2);
@@ -264,10 +265,6 @@
 .vmerge__place {
   display: grid;
   gap: var(--s-2xs);
-}
-/* the round mark (18px) stands in the middle of the name's line (24px) */
-.vmerge .choice__mark {
-  margin-top: 3px;
 }
 .vmerge__own textarea {
   width: 100%;

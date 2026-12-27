@@ -1,10 +1,10 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
 import { useMoveRecord } from "./move";
 import "./write.css";
@@ -38,21 +38,15 @@ export function MoveDialog({
   const items = flat(tree.data?.folders ?? []);
   return (
     <Window title={t("folders.move_title")} isOpen={open} onOpenChange={(o) => !o && onClose()}>
-      <RadioGroup value={to} onChange={setTo} aria-label={t("folders.move_title")} className="movelist">
-        {items.map((f) => (
-          <Radio
-            key={f.path}
-            value={f.path}
-            className="moveopt"
-            style={{ paddingLeft: `calc(${f.depth} * 1rem + var(--s-xs))` }}
-          >
-            {f.name}
-          </Radio>
-        ))}
-        <Radio value="-" className="moveopt">
-          {t("folders.unfiled")}
-        </Radio>
-      </RadioGroup>
+      <Radios
+        label={t("folders.move_title")}
+        value={to}
+        onChange={setTo}
+        options={[
+          ...items.map((f) => ({ value: f.path, label: f.name, depth: f.depth })),
+          { value: "-", label: t("folders.unfiled") },
+        ]}
+      />
       <WindowFoot>
         <Button variant="ghost" onPress={onClose}>
           {t("edit.cancel")}

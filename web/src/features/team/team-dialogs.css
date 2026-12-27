@@ -402,11 +402,6 @@
   }
 }
 
-/* a choice that does not apply here: dimmed; the sentence under it says why */
-.teamdlg .crymove__opt[data-disabled] {
-  color: var(--muted);
-  cursor: default;
-}
 /* the «i» beside a refusal: the longer reason in its title («Сервер уже знает ваш id.») */
 .teamdlg__info {
   display: inline-flex;

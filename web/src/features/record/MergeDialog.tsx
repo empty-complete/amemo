@@ -2,8 +2,7 @@
 // объединённый текст — предложенный службой, его можно править. Из очереди проверки вторая запись уже известна.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { Radio, RadioGroup } from "react-aria-components";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -18,6 +17,7 @@ import {
 } from "../../api/queries/duplicates";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
 import { FirstLine } from "./FirstLine";
 import "../write/write.css";
@@ -120,6 +120,7 @@ export function MergeDialog({
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
+  const ids = useId();
   const [other, setOther] = useState<Rec | undefined>(given);
   const [keep, setKeep] = useState<string | null>(null);
   const survivor = other ? (keep ?? older(current.ref, other.ref)) : "";
@@ -213,28 +214,25 @@ export function MergeDialog({
         <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
       ) : (
         <>
-          <RadioGroup
-            aria-label={t("merge.keep")}
-            className="merge__keep"
-            value={survivor}
-            onChange={(v) => setKeep(v)}
-          >
-            <span className="merge__lbl">{t("merge.keep")}</span>
-            {[current.ref, other.ref].map((ref) => (
-              <Radio key={ref} value={ref} className="merge__opt">
-                {({ isSelected }) => (
+          <div className="merge__field">
+            <span id={`${ids}-keep`} className="merge__lbl">
+              {t("merge.keep")}
+            </span>
+            <Radios
+              labelledBy={`${ids}-keep`}
+              value={survivor}
+              onChange={setKeep}
+              options={[current.ref, other.ref].map((ref) => ({
+                value: ref,
+                label: (
                   <>
-                    <span className="merge__name" title={names[ref]}>
-                      {names[ref]}
-                    </span>
-                    <When ref_={ref} />
-                    {isSelected && <Icon name="check" />}
-                    <FirstLine recordRef={ref} className="merge__line" />
+                    {names[ref]} <When ref_={ref} />
                   </>
-                )}
-              </Radio>
-            ))}
-          </RadioGroup>
+                ),
+                detail: <FirstLine recordRef={ref} className="merge__line" />,
+              }))}
+            />
+          </div>
           {preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>}
           <label className="merge__field">
             <span className="merge__lbl">{t("merge.name")}</span>
@@ -282,29 +280,22 @@ export function MergeDialog({
       {other && conflicts.length > 0 && (
         <fieldset className="merge__conflicts">
           <legend className="merge__lbl">{t("merge.choose")}</legend>
-          {conflicts.map((c) => (
-            <RadioGroup
-              key={c.field}
-              aria-label={field(c.field)}
-              className="merge__keep"
-              value={choices[c.field] ?? null}
-              onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v as "survivor" | "retired" }))}
-            >
-              <span className="merge__lbl">{field(c.field)}</span>
-              {(["survivor", "retired"] as const).map((side) => (
-                <Radio key={side} value={side} className="merge__opt">
-                  {({ isSelected }) => (
-                    <>
-                      <span className="merge__name">{shown(c[side])}</span>
-                      <span className="muted merge__when">
-                        {side === "survivor" ? t("merge.from_kept") : t("merge.from_other")}
-                      </span>
-                      {isSelected && <Icon name="check" />}
-                    </>
-                  )}
-                </Radio>
-              ))}
-            </RadioGroup>
+          {conflicts.map((c, i) => (
+            <div key={c.field} className="merge__field">
+              <span id={`${ids}-${i}`} className="merge__lbl">
+                {field(c.field)}
+              </span>
+              <Radios
+                labelledBy={`${ids}-${i}`}
+                value={choices[c.field] ?? null}
+                onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v }))}
+                options={(["survivor", "retired"] as const).map((side) => ({
+                  value: side,
+                  label: shown(c[side]),
+                  detail: t(side === "survivor" ? "merge.from_kept" : "merge.from_other"),
+                }))}
+              />
+            </div>
           ))}
         </fieldset>
       )}

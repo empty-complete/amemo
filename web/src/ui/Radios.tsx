@@ -1,8 +1,19 @@
-// The app's radio buttons: React Aria RadioGroup drawn like the shared checkbox (ui/Check.tsx), with a round box.
-// The inputs inside stay real radios, so their names, their state and the arrow keys are those of native ones.
+// «One of several» (web/DESIGN.md): rows of 56 px with a circle, each with a name and, where it helps to choose, a
+// second line under it. The inputs inside stay real radios (React Aria), so their names, their state and the arrow
+// keys are those of native ones.
 import type { ReactNode } from "react";
 import { Radio, RadioGroup } from "react-aria-components";
 import "./ui.css";
+
+export interface RadioOption<T extends string> {
+  value: T;
+  label: ReactNode;
+  /** The second line: what tells this one from the others. */
+  detail?: ReactNode;
+  disabled?: boolean;
+  /** The depth in a tree (folders): the row stands further right. */
+  depth?: number;
+}
 
 export function Radios<T extends string>({
   value,
@@ -12,13 +23,14 @@ export function Radios<T extends string>({
   label,
   row,
 }: {
+  /** null: nothing is chosen yet. */
   value: T | null;
   onChange: (value: T) => void;
-  options: readonly { value: T; label: ReactNode }[];
+  options: readonly RadioOption<T>[];
   /** The id of the visible legend that names the group; without one give label. */
   labelledBy?: string;
   label?: string;
-  /** In one line (short choices), not one under another. */
+  /** In one line (short choices of a form), not one under another. */
   row?: boolean;
 }) {
   return (
@@ -27,12 +39,19 @@ export function Radios<T extends string>({
       onChange={(v) => onChange(v as T)}
       aria-labelledby={labelledBy}
       aria-label={label}
-      className={row ? "uiradios uiradios--row" : "uiradios"}
+      className={row ? "uiradios--row" : "uiradios"}
     >
       {options.map((o) => (
-        <Radio key={o.value} value={o.value} className="uicheck">
+        <Radio
+          key={o.value}
+          value={o.value}
+          isDisabled={o.disabled}
+          className={row ? "uicheck" : "uicheck uiradio"}
+          style={o.depth ? { paddingInlineStart: `calc(${o.depth} * 1rem + var(--s-sm))` } : undefined}
+        >
           <span className="uicheck__box uicheck__box--round" aria-hidden="true" />
-          <span className="uicheck__text">{o.label}</span>
+          <span className={row ? "uicheck__text" : "uiradio__name"}>{o.label}</span>
+          {o.detail != null && <span className="uiradio__detail">{o.detail}</span>}
         </Radio>
       ))}
     </RadioGroup>

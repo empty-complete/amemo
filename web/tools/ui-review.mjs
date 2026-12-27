@@ -3364,10 +3364,10 @@ const scenes = {
     await item.hover();
     await shot(page, "35-move-menu");
     await item.click();
-    await page.locator(".crymove").waitFor();
-    await page.locator(".crymove__opt").filter({ hasText: "Obsidian" }).click();
+    await page.locator(".modal").waitFor();
+    await page.locator(".uiradio").filter({ hasText: "Obsidian" }).click();
     await page.waitForTimeout(300);
-    await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".crymove")) });
+    await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
     await open(page, "/ui/records");
     const boxes = page.locator(".row__chk");
@@ -3380,10 +3380,10 @@ const scenes = {
     await page.locator(".selbar").waitFor();
     await shot(page, "35-move-selbar", { bar: await box(page.locator(".selbar")) });
     await page.getByRole("button", { name: t("crystals.move_menu") }).click();
-    await page.locator(".crymove").waitFor();
-    await page.locator(".crymove__opt").filter({ hasText: "Манипулятор" }).click();
+    await page.locator(".modal").waitFor();
+    await page.locator(".uiradio").filter({ hasText: "Манипулятор" }).click();
     await page.waitForTimeout(300);
-    await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".crymove")) });
+    await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
   // 36. переезд: выбор приложения и просмотр выгрузок Notion и Evernote по образцам tests/fixtures/notion-export и
@@ -3858,7 +3858,7 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("record.more") }).click();
     await page.getByRole("menuitem", { name: t("folders.move_to") }).click();
-    await page.locator(".moveopt").first().click();
+    await page.locator(".uiradio").first().click();
     await page
       .locator(".modal")
       .getByRole("button", { name: t("folders.move_to") })
@@ -4721,9 +4721,9 @@ const scenes = {
     await page.locator(".dpair").waitFor();
     await shot(page, "45-review-duplicate", { pair: await box(page.locator(".dpair")) });
     await page.getByRole("button", { name: t("dup.merge") }).click();
-    await page.locator(".merge input.fld").first().waitFor();
+    await page.locator(".modal input.fld").first().waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
   // 46. «Объединить с…» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
@@ -4740,11 +4740,11 @@ const scenes = {
     await field.waitFor();
     await field.fill("Пальчиковский");
     await page.locator(".merge__hit").first().waitFor();
-    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".modal")) });
     await page.locator(".merge__hit").first().click();
-    await page.locator(".merge__keep").waitFor();
+    await page.locator(".uiradios").waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
   // 47. полоса объединения: у остающейся записи («Объединено» и «Отменить») и у заменённой
@@ -4998,9 +4998,9 @@ const scenes = {
       .getByRole("button", { name: t("dup.merge") })
       .first()
       .click();
-    await page.locator(".merge__keep").waitFor();
+    await page.locator(".uiradios").waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "51-catalyst-duplicates-merge", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "51-catalyst-duplicates-merge", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
 

@@ -3,9 +3,8 @@
 // and the ones already in the chosen crystal stay where they are.
 import { Button } from "@heroui/react";
 import { useState } from "react";
-import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { Icon } from "../../ui/icons";
+import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
 import { type Crystal, sortCrystals, useCrystal } from "./choice";
 import { useMoveToCrystal } from "./move";
@@ -88,27 +87,18 @@ export function MoveCrystalDialog({
       title={title}
       describedBy={body ? "crymove-text" : undefined}
       onOpenChange={(open) => !open && onClose()}
-      className="modal crymove"
     >
       {body && (
         <p id="crymove-text" className="crymove__text">
           {body}
         </p>
       )}
-      <RadioGroup aria-label={t("crystals.list")} className="crymove__list" value={to} onChange={setTo}>
-        {offered.map((c) => (
-          <Radio key={c.id} value={c.id} className="crymove__opt">
-            {({ isSelected }) => (
-              <>
-                <span className="crymove__name" title={c.name}>
-                  {c.name}
-                </span>
-                {isSelected && <Icon name="check" />}
-              </>
-            )}
-          </Radio>
-        ))}
-      </RadioGroup>
+      <Radios
+        label={t("crystals.list")}
+        value={to}
+        onChange={setTo}
+        options={offered.map((c) => ({ value: c.id, label: c.name }))}
+      />
       {!single && !same && <p className="crymove__note">{t("crystals.move_note")}</p>}
       <WindowFoot>
         <Button size="sm" variant="ghost" onPress={onClose}>

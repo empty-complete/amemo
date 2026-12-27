@@ -15,8 +15,8 @@ import {
   versionsApi,
   versionsQ,
 } from "../../api/queries/versions";
-import { Choice } from "../../ui/Choice";
 import { Fold } from "../../ui/Fold";
+import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { DiffFields } from "../review/DiffFields";
 import { fromServiceChanges } from "../review/diff";
@@ -240,7 +240,7 @@ export function MergeStep({
           : t("versions.merge.clean", { done: p.joined })}
       </p>
       {!p.base && <p className="vmerge__note">{t("versions.merge.no_base")}</p>}
-      {p.places.map((x) => {
+      {p.places.map((x, i) => {
         const c = choices[x.id];
         const pick = (take: Take) =>
           setChoices((old) => ({
@@ -249,21 +249,23 @@ export function MergeStep({
           }));
         return (
           <div key={x.id} className="vmerge__place">
-            <Choice
-              label={placeName(x)}
-              heading={placeName(x)}
+            <p id={`${ids}-${i}`} className="vmerge__name">
+              {placeName(x)}
+            </p>
+            <Radios<Take>
+              labelledBy={`${ids}-${i}`}
               value={c?.take ?? null}
-              onChange={(v) => pick(v as Take)}
+              onChange={pick}
               options={[
                 // «Моё» only for my text: in a suggestion my side is the main text of now
                 {
                   value: "mine",
-                  name: aim.kind === "proposal" ? t("versions.merge.now") : t("versions.merge.mine"),
+                  label: aim.kind === "proposal" ? t("versions.merge.now") : t("versions.merge.mine"),
                   detail: show(x.mine),
                 },
-                { value: "other", name: aim.otherName, detail: show(x.other) },
-                ...(x.both_allowed ? [{ value: "both", name: t("versions.merge.both") }] : []),
-                ...(x.own_text ? [{ value: "text", name: t("versions.merge.text") }] : []),
+                { value: "other", label: aim.otherName, detail: show(x.other) },
+                ...(x.both_allowed ? [{ value: "both" as const, label: t("versions.merge.both") }] : []),
+                ...(x.own_text ? [{ value: "text" as const, label: t("versions.merge.text") }] : []),
               ]}
             />
             {c?.take === "text" && (

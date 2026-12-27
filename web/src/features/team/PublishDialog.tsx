@@ -4,12 +4,12 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
-import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
+import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -276,31 +276,19 @@ function Publish({
           <p id={`${ids}-text`} className="teamdlg__muted">
             {t("team.publish.refers", { count: p.missing.length })}
           </p>
-          <RadioGroup
-            aria-label={t("team.publish.title")}
-            className="crymove__list"
-            value={mode ?? ""}
-            onChange={(v) => setMode(v as Mode)}
-          >
-            <Radio value="chain" className="crymove__opt" isDisabled={person}>
-              {({ isSelected }) => (
-                <>
-                  <span className="crymove__name">
-                    {t("team.publish.chain")} ({refs.length + chain.length})
-                  </span>
-                  {isSelected && <Icon name="check" />}
-                </>
-              )}
-            </Radio>
-            <Radio value="hand" className="crymove__opt">
-              {({ isSelected }) => (
-                <>
-                  <span className="crymove__name">{t("team.publish.hand")}</span>
-                  {isSelected && <Icon name="check" />}
-                </>
-              )}
-            </Radio>
-          </RadioGroup>
+          <Radios
+            label={t("team.publish.title")}
+            value={mode}
+            onChange={setMode}
+            options={[
+              {
+                value: "chain",
+                label: `${t("team.publish.chain")} (${refs.length + chain.length})`,
+                disabled: person,
+              },
+              { value: "hand", label: t("team.publish.hand") },
+            ]}
+          />
           <ul className="teampub__chain" aria-label={t("team.publish.chain")}>
             {chain.map((r) => (
               <li key={r.ref}>
