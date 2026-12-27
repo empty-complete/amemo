@@ -314,10 +314,11 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
     """SQL-выражение: дорожка открытого пункта ri (строка review_item) — person, catalyst или quiet.
 
     person — открытый вопрос человеку: чужая правка, расхождение, ждущая загрузка, опровергнутое, противоречие,
-    отклонение от записи человека, «всегда» его собственного шаблона. catalyst — чужую запись можно сравнить: у неё есть
-    цитата, которую нашли в файле (сверка или свидетель), а у source_changed — ещё и текст новейшей версии файла.
-    Остальное — quiet: своё Каталист не проверяет, закрытое владельцем и карточки не трогает, а пока открыт
-    source_changed, подтвердить запись по прежней версии файла нельзя (verify.unverifiable).
+    отклонение от записи человека, «всегда» его собственного шаблона и то, что он отложил себе сам (enqueue; выборка
+    аудита из пакета или от модели — quiet). catalyst — чужую запись можно сравнить: у неё есть цитата, которую нашли
+    в файле (сверка или свидетель), а у source_changed — ещё и текст новейшей версии файла. Остальное — quiet: своё
+    Каталист не проверяет, закрытое владельцем и карточки не трогает, а пока открыт source_changed, подтвердить запись
+    по прежней версии файла нельзя (verify.unverifiable).
 
     О копии облачного кристалла спрашивает его сервер, поэтому здесь она quiet; copies — считать вопросами и их
     (экран очереди, где такой пункт решают). Самая дорогая проверка — автор — последняя."""
@@ -339,9 +340,11 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
     own_text = (f"EXISTS (SELECT 1 FROM changeset lc WHERE lc.id = {ri}.changeset_id AND lc.agent = {keeper}) "
                 f"OR {authorship.origin_sql('atom', 'la.id')} IS NOT DISTINCT FROM {keeper} "
                 f"OR {credits.writer_sql('rv.id', revision=True)} IS NOT DISTINCT FROM {keeper}")
+    by_hand = (f"{ri}.reason IN {MANUAL_REASONS!r} AND {ri}.changeset_id IS NULL "
+               f"AND starts_with({ri}.created_by, 'person:')")
     return (
         f"(SELECT CASE {'' if copies else kept}"
-        f"WHEN {ri}.reason IN ('edit', 'divergence') THEN 'person' "
+        f"WHEN {ri}.reason IN ('edit', 'divergence') OR ({by_hand}) THEN 'person' "
         f"WHEN {ri}.reason = 'imported' AND rv.review_state = 'pending' THEN 'person' "
         f"WHEN {ri}.reason = 'semantic_doubt' THEN "
         f"CASE WHEN {ri}.details->>'outcome' = 'refuted' THEN 'person' ELSE 'quiet' END "

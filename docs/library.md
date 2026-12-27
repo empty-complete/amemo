@@ -212,8 +212,9 @@ review by another model or a human) is reported as `queued`. Numbers recomputed 
 for the comparison with its source.
 
 The review queue lives in `amemo.review`. `lane(conn, item_id)` says whose an open item is: `person` (a
-question), `catalyst` (Catalyst can compare the record with its source) or `quiet` (there is nothing to
-compare yet); it is computed, so an item moves by itself when its file comes. `claim(conn, agent=…)` hands out the oldest items the agent
+question, or a record a person put into the queue by hand), `catalyst` (Catalyst can compare the record with
+its source) or `quiet` (there is nothing to compare yet); it is computed, so an item moves by itself when its
+file comes. `claim(conn, agent=…)` hands out the oldest items the agent
 may decide, with a lease (15 minutes by default) so that parallel reviewers never take the same
 item; `release` gives an item back, `items` lists items for interfaces. `resolve(conn, item_id,
 outcome, agent=…)` records a verdict and applies it, also without a prior claim. A model (`model:…`)

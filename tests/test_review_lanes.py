@@ -32,8 +32,8 @@ LANES = [
     ("semantic_doubt", {"outcome": "uncertain"}, "quiet"),                     # вопрос 0.1.0a19: «не уверен»
     ("warning", {"undo_of": "отменённое решение"}, "quiet"),
     ("duplicate", {}, "quiet"),
-    ("audit", {}, "quiet"),
-    ("calibration", {}, "quiet"),
+    ("audit", {}, "person"),                                                   # человек отложил запись себе
+    ("calibration", {}, "person"),
     ("source_changed", {}, "quiet"),                                           # новой версии у файла нет
 ]
 
@@ -52,14 +52,14 @@ def send(conn, store, docs, body, agent=AUTHOR) -> dict:
     return result.records[0]
 
 
-def ask(conn, rec, reason, details=None):
+def ask(conn, rec, reason, details=None, *, agent=PERSON, changeset=None):
     """Единственный открытый пункт записи: прежние закрыты."""
     with conn.transaction():
-        records._ensure_agent(conn, PERSON)
+        records._ensure_agent(conn, agent)
         conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE record_id = %s "
                      "AND state = 'queued'", (rec["record_id"],))
-        return review.insert_item(conn, "atom", rec["record_id"], rec["revision_id"], reason, changeset_id=None,
-                                  details=details or {}, agent=PERSON, at=datetime.now(timezone.utc))["id"]
+        return review.insert_item(conn, "atom", rec["record_id"], rec["revision_id"], reason, changeset_id=changeset,
+                                  details=details or {}, agent=agent, at=datetime.now(timezone.utc))["id"]
 
 
 def test_the_lane_of_every_reason(kb, store, docs):
@@ -67,6 +67,14 @@ def test_the_lane_of_every_reason(kb, store, docs):
     assert {reason for reason, _, _ in LANES} == set(review.REASONS)
     for reason, details, lane in LANES:
         assert review.lane(kb, ask(kb, rec, reason, details)) == lane, (reason, details)
+
+
+def test_a_sample_of_the_program_asks_nobody(kb, store, docs):
+    rec = send(kb, store, docs, distinct(1))
+    changeset = kb.execute("SELECT changeset_id FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()[0]
+    assert review.lane(kb, ask(kb, rec, "audit", agent=AUTHOR)) == "quiet"
+    # правка человека оставила запись auto_verified: выборка пакета, хотя агент пакета — человек
+    assert review.lane(kb, ask(kb, rec, "audit", changeset=changeset)) == "quiet"
 
 
 def test_a_record_with_nothing_to_compare_waits_quietly(kb, store, docs):

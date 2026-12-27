@@ -993,12 +993,12 @@ def test_base(serve, wind, pg):
     assert body["name"] is None and "core" in [p["name"] for p in body["packs"]]
     # entities слились с атомами (0029): счётчика сущностей больше нет
     assert body["counts"] == {"atoms": 5, "objects": 5, "links": 3}
-    assert (body["review_open"], body["to_compare"]) == (0, 0)          # выборка аудита ждёт молча
+    assert (body["review_open"], body["to_compare"]) == (1, 0)          # человек сам отложил запись себе
     record_id = records.resolve(pg, wind.w0)[1]
     revision = pg.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
     pg.execute("UPDATE source SET verdict = 'ok', checked_at = now() WHERE atom_revision_id = %s", (revision,))
     now = datetime.now(timezone.utc)
-    for reason, numbers in (("semantic", (0, 1)), ("edit", (1, 1))):    # сравнит Каталист; решит человек
+    for reason, numbers in (("semantic", (1, 1)), ("edit", (2, 1))):    # сравнит Каталист; решит человек
         review.insert_item(pg, "atom", record_id, revision, reason, changeset_id=None, details={}, agent=PERSON,
                            at=now)
         body = contract.check(client.get(f"{V1}/base"), "/base")
