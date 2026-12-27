@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { reducedMotion } from "../ui/motion/effects";
 
 /** Куда нажимать в приложении Claude, чтобы загрузить плагин amemo: схема окна Claude (не снимок — дизайн Claude
  * меняется, а путь Customize → Plugins → Add → Upload plugin остаётся) по шагам, подсвечен элемент шага. Подписи
@@ -8,10 +9,6 @@ import { useTranslation } from "react-i18next";
 
 const FRAMES = 5;
 const PERIOD = 2200;
-
-function reducedMotion() {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 export function PluginHowTo({ file }: { file: string }) {
   const { t } = useTranslation();

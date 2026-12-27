@@ -1,20 +1,9 @@
 // Условия, которые Каталист проверяет перед движением: уровень эффектов, «уменьшить движение», видимость окна,
 // неподвижный кадр для снимков.
 import { createContext, useContext, useSyncExternalStore } from "react";
-import { useEffectsLevel } from "../motion/effects";
+import { useEffectsLevel, useReducedMotion } from "../motion/effects";
 
 export type CrystalMotion = "all" | "calm" | "off";
-
-const reduceQuery = () =>
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(prefers-reduced-motion: reduce)")
-    : null;
-
-function subscribeReduce(f: () => void) {
-  const mq = reduceQuery();
-  mq?.addEventListener?.("change", f);
-  return () => mq?.removeEventListener?.("change", f);
-}
 
 /**
  * Уровень движения Каталиста: «Эффекты» (все / спокойные / выключены); системное «уменьшить движение» — без
@@ -23,11 +12,7 @@ function subscribeReduce(f: () => void) {
 export function useCrystalMotion(): CrystalMotion {
   const env = useContext(CrystalEnv);
   const level = useEffectsLevel();
-  const reduce = useSyncExternalStore(
-    subscribeReduce,
-    () => !!reduceQuery()?.matches,
-    () => false,
-  );
+  const reduce = useReducedMotion();
   if (env.motion) return env.motion;
   return reduce ? "off" : level;
 }

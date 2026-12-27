@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { reducedMotion } from "../ui/motion/effects";
 import type { Lang } from "./bridge";
 
 /** Сюжеты README (docs/assets/readme/<язык>/demo-*.gif): новый сюжет там же попадает и в README, и сюда — если его
@@ -41,10 +42,6 @@ function useScenes(lang: Lang) {
     };
   }, [lang]);
   return list;
-}
-
-function reducedMotion() {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /** «Что умеет amemo» на экране установки: анимация и подпись, смена каждые 7 с; пауза — кнопкой, наведением и

@@ -1,10 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 
 // Сборка с моками под CSP службы (vite preview, проект «csp»): ни одного нарушения и ни одной ошибки в консоли.
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: stillProfile(MOCK_APP) });
 
 async function watch(page: Page) {
   const problems: string[] = [];

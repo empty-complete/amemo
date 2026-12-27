@@ -93,7 +93,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* panels over the map stage: they never push the map; they fade in unless the system asks for less motion */
+/* panels over the map stage: they never push the map; with motion switched off they only fade in */
 .home__overlay:not([hidden]) {
   position: absolute;
   z-index: 4;
@@ -110,7 +110,7 @@
   opacity: 1;
   translate: 0 0;
   transition:
-    opacity 160ms ease-out,
+    opacity var(--dur-micro) ease-out,
     translate 160ms ease-out;
 }
 /* both panels open under their button, right edges aligned (anchor.ts sets top, right and the limits) */
@@ -125,11 +125,6 @@
   }
   .home__stats:not([hidden]) {
     translate: 0 -6px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home__overlay:not([hidden]) {
-    transition: none;
   }
 }
 .home__filter-panel:not([hidden]) {

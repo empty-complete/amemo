@@ -1,11 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton } from "./select";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
 test.describe("English memory map", () => {
-  test.use({ storageState: { cookies: [], origins: [] } });
+  test.use({ storageState: stillProfile(MOCK_APP) });
 
   test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({ page }) => {
     await page.goto("./");
@@ -82,7 +83,11 @@ test.describe("English memory map", () => {
     );
   });
 
+  /** This scenario looks at the motion itself: the page moves as it does for a person. */
+  const moving = (page: Page) => page.addInitScript(() => localStorage.removeItem("amemo.motion"));
+
   test("statistics open over the map without moving it", async ({ page }) => {
+    await moving(page);
     await page.goto("./?view=map&project=roles");
     const canvas = page.locator(".memory-map__canvas").first();
     await expect(canvas).toBeVisible();
@@ -94,13 +99,18 @@ test.describe("English memory map", () => {
     expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).not.toBe("0s");
   });
 
-  test("with reduced motion the panels appear without a transition", async ({ page }) => {
+  test("with reduced motion the panels only fade in", async ({ page }) => {
+    await moving(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("./?view=map&project=roles");
     await page.getByRole("button", { name: "Statistics", exact: true }).click();
     const stats = page.getByRole("region", { name: "Statistics", exact: true });
     await expect(stats).toBeVisible();
-    expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
+    const moves = await stats.evaluate((el) => {
+      const { transitionProperty, transitionDuration } = getComputedStyle(el);
+      return { what: transitionProperty, time: transitionDuration.split(", ")[0] };
+    });
+    expect(moves).toEqual({ what: "opacity, color, background-color, border-color", time: "0.12s" });
   });
 
   test("the author dropdown is as tall as the map header buttons", async ({ page, isMobile }) => {

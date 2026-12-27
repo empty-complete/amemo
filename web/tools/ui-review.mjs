@@ -113,6 +113,8 @@ async function newPage(storage = {}) {
       try {
         localStorage.setItem("amemo.locale", "ru");
         localStorage.setItem("amemo.theme", th);
+        // на снимке — готовый вид, не середина движения (styles/move.css)
+        localStorage.setItem("amemo.motion", "still");
         for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, v);
       } catch {
         // без хранилища тема и язык — по умолчанию

@@ -44,19 +44,6 @@ export function useShell(): ShellContext {
   return c;
 }
 
-/** Настройка «уменьшить движение» с подпиской на её смену. */
-export function useReducedMotion(): boolean {
-  const query = "(prefers-reduced-motion: reduce)";
-  const [reduced, setReduced] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setReduced(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return reduced;
-}
-
 export function ShellLayer({
   frame = DESKTOP_FRAME,
   narrowFrame = NARROW_FRAME,

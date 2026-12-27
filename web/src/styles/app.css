@@ -4,6 +4,7 @@
 @import "./heroui.css";
 @import "./theme.css";
 @import "./amorph-theme.css";
+@import "./move.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -94,14 +95,5 @@ mark {
 @supports not selector(::-webkit-scrollbar) {
   * {
     scrollbar-width: thin;
-  }
-}
-/* reduced motion must win over every component transition, hence !important */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0ms !important;
-    animation-duration: 0ms !important;
   }
 }
