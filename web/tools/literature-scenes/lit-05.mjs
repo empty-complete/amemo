@@ -18,6 +18,17 @@ export default ({ t, open, shot, find }) => ({
         return route.fulfill({ response: res, json: body });
       },
     );
+    // the file of the sample is here: the service would say so, and the panel then shows its page
+    await page.route(
+      (url) => /\/api\/v1\/objects\/[^/]+$/.test(url.pathname),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const res = await route.fetch();
+        const body = await res.json();
+        body.versions = body.versions.map((v) => (v.digest ? { ...v, state: "not_found" } : v));
+        return route.fulfill({ response: res, json: body });
+      },
+    );
     await open(page, `/ui/atom/${ref}`, 2500);
     await page.locator("main h1").first().waitFor();
     const panel = page.locator(".srcpanel");

@@ -781,5 +781,5 @@ test("строка облачного чата при открытом дост�
 });
 
 test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
-  expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close it in Connections.");
+  expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close the access in Connections.");
 });
