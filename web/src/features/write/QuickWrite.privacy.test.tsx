@@ -30,7 +30,7 @@ async function reopenDraft(name: string) {
 
 const original = "  <\u0085PRİVATE>paper kite</prıvate>Garden  \n\n  Path<\u001cprivate>blue paint";
 const visible = "  Garden  \n\n  Path";
-const publish = "Записать без скрытого текста";
+const publish = "Запомнить без скрытого текста";
 const saved = "Открытая часть в кристалле, исходник в черновиках.";
 const accepted = {
   changeset_id: "fixture",
@@ -115,7 +115,7 @@ test("a private_removed acknowledgement retains an unexpected original and expla
   const field = await openCapture();
   fireEvent.change(field, { target: { value: text } });
   const [stored] = readQuickDrafts();
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(readQuickDrafts()).toMatchObject([{ id: stored?.id, text, delivery: "published" }]);
   expect(screen.getByText(saved)).toBeVisible();

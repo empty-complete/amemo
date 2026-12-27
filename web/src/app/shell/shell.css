@@ -160,7 +160,7 @@ kbd {
   box-shadow: var(--surface-shadow);
   color: var(--muted);
 }
-/* a key hint inside a button («Готово Ctrl+Enter») means nothing on a touch screen and pushes the button out of a
+/* a key hint inside a button («Запомнить Ctrl+Enter») means nothing on a touch screen and pushes the button out of a
    narrow window */
 @media (pointer: coarse), (max-width: 40rem) {
   button > kbd {

@@ -39,7 +39,7 @@ test("plain capture sends a note verbatim in its original context and configured
   const field = await startCapture();
   fireEvent.change(field, { target: { value: text } });
   expect(crystalSignals.get().doneAt).toBeNull();
-  const done = screen.getByRole("button", { name: "Готово" });
+  const done = within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" });
   expect(within(done).getByText("Ctrl+Enter")).toBeVisible();
   expect(done).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   await userEvent.click(done);
@@ -86,7 +86,7 @@ test("private spans stay in the local original; only an explicit public copy rea
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
   expect(db.submits).toBe(0);
   expect(field).toHaveValue(text);
-  const publish = screen.getByRole("button", { name: "Записать без скрытого текста" });
+  const publish = screen.getByRole("button", { name: "Запомнить без скрытого текста" });
   expect(publish).not.toHaveAttribute("aria-keyshortcuts");
   expect(within(publish).queryByText("Ctrl+Enter")).toBeNull();
   await userEvent.click(publish);
@@ -136,7 +136,7 @@ test("a service failure keeps the draft accessible with an unconfirmed status", 
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: "Оставить черновик" } });
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await screen.findByRole("alert");
   expect(screen.getAllByText(/Ответа нет, черновик сохранён/)).toHaveLength(1);
   expect(readQuickDrafts()[0]?.delivery).toBe("unconfirmed");
@@ -237,7 +237,7 @@ test("the submit carries the composer's phase durations for the service's slow-r
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: "Короткая мысль" } });
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(seen).toHaveLength(1));
   expect(seen[0]).toMatch(/^device=\d+;session=\d+;key=\d+$/);
 });

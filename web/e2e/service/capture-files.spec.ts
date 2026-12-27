@@ -170,7 +170,7 @@ test("Ctrl+N on the map cites a page of the selected PDF", async ({ page }) => {
   await selectFiles(page, "Добавить файлы", [file]);
   // a document is a source from the start (П6.21)
   await expect(selectValue(selectButton(sheet, "Роль файла station-manual.pdf"))).toHaveValue("source");
-  const done = sheet.getByRole("button", { name: "Готово" });
+  const done = sheet.getByRole("button", { name: "Запомнить" });
   await sheet.getByLabel("Цитата").fill("Данные");
   await expect(done).toBeDisabled();
   const quote = "Данные передаются по линии RS-485 раз в минуту.";

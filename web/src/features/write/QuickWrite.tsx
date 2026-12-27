@@ -808,9 +808,7 @@ export function QuickWrite({
                   ? "quick.send_public"
                   : failure || draft.delivery === "unconfirmed"
                     ? "quick.retry"
-                    : home
-                      ? "capture.save"
-                      : "quick.done",
+                    : "capture.save",
             )}
 
             {!home && keyboardSubmit && (
