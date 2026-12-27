@@ -18,7 +18,7 @@ export function DraftsOrHome() {
     <QuickWrite
       about={null}
       focusSearch={() => {}}
-      home={{ scope: captureScope(session.data), onSaved: () => {}, dictation: () => null }}
+      home={{ scope: captureScope(session.data), onSaved: () => {} }}
     />
   );
 }

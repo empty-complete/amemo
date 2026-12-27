@@ -37,7 +37,7 @@ test("a source and an attachment survive a reload and open their own pinned file
   const field = form(page).getByRole("textbox").first();
   const thought = "После переноса датчика стало меньше помех";
   await field.fill(thought);
-  await selectFiles(page, "Добавить файлы", [evidence, readings]);
+  await selectFiles(page, "Добавить файл", [evidence, readings]);
   const source = selectButton(form(page), "Роль файла полевой-журнал.txt");
   await chooseValue(page, source, "source");
   await form(page).getByLabel("Цитата").fill("Датчик подняли на два метра.");
@@ -91,7 +91,7 @@ test("file-only mobile capture safely retries a lost reply and reuses the upload
   page.on("request", (r) => {
     if (r.method() === "POST" && r.url().endsWith("/api/v1/objects")) uploads++;
   });
-  await selectFiles(page, "Add files", [file]);
+  await selectFiles(page, "Add a file", [file]);
   const save = form(page).getByRole("button", { name: "Remember", exact: true });
   await expect(save).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -120,7 +120,7 @@ test("if the device already delivered the text, saving its attachment updates th
 }) => {
   await page.goto("./");
   await form(page).getByRole("textbox").fill("План выездного наблюдения");
-  await selectFiles(page, "Добавить файлы", [
+  await selectFiles(page, "Добавить файл", [
     { name: "trip-list.txt", mimeType: "text/plain", buffer: Buffer.from("anemometer") },
   ]);
   await expect(selectValue(selectButton(form(page), "Роль файла trip-list.txt"))).toHaveValue("attachment");
@@ -164,7 +164,7 @@ test("Ctrl+N on the map cites a page of the selected PDF", async ({ page }) => {
       Buffer.from(`\n% ${randomUUID()}\n`),
     ]),
   };
-  await selectFiles(page, "Добавить файлы", [file]);
+  await selectFiles(page, "Добавить файл", [file]);
   // a document is a source from the start (П6.21)
   await expect(selectValue(selectButton(sheet, "Роль файла station-manual.pdf"))).toHaveValue("source");
   const done = sheet.getByRole("button", { name: "Запомнить" });

@@ -52,13 +52,7 @@ const version = {
 } as Awaited<ReturnType<typeof uploadObject>>;
 
 function home(scope = JSON.stringify([session.base, session.agent])) {
-  return (
-    <QuickWrite
-      about={null}
-      focusSearch={() => {}}
-      home={{ scope, onSaved: vi.fn(), dictation: () => null }}
-    />
-  );
+  return <QuickWrite about={null} focusSearch={() => {}} home={{ scope, onSaved: vi.fn() }} />;
 }
 async function pick(...files: File[]) {
   const input = document.querySelector("input[type=file]") as HTMLInputElement;
@@ -92,7 +86,7 @@ test("files stay local until Save, roles survive reload, and a file alone names 
   expect(selectTrigger("Роль файла One.pdf")).toHaveAccessibleName("Источник Роль файла One.pdf");
   expect(selectTrigger("Роль файла Two.txt")).toHaveAccessibleName("Вложение Роль файла Two.txt");
   fireEvent.change(screen.getByLabelText("Цитата"), { target: { value: "Коротко" } });
-  expect(screen.getByRole("button", { name: "Запомнить" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
   fireEvent.change(screen.getByLabelText("Цитата"), { target: { value: "Достаточно длинная цитата" } });
   fireEvent.change(screen.getByLabelText("Страница"), { target: { value: "3" } });
   fireEvent.click(screen.getByRole("button", { name: "Убрать Three.txt" }));
@@ -171,7 +165,8 @@ test("publishing public text keeps all file bytes with the private original", as
   await renderWithApp(home());
   await pick(new File(["private document"], "Local.txt"));
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Открыто <private>личное</private>" } });
-  fireEvent.click(screen.getByRole("button", { name: /без скрытого текста/i }));
+  expect(screen.getByText("Скрытое и файлы останутся здесь")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(readQuickDrafts()[0]?.delivery).toBe("published"));
   expect(uploadObject).not.toHaveBeenCalled();
   expect(bytes.size).toBe(1);
@@ -255,4 +250,16 @@ test("switching vaults after file selection cannot send its bytes to the new vau
   await screen.findByText(/Черновик из другого кристалла или входа/);
   expect(uploadObject).not.toHaveBeenCalled();
   expect(bytes.size).toBe(1);
+});
+
+test.each([true, false])("a pasted image is staged once, clipboard files present: %s", async (hasFiles) => {
+  await renderWithApp(home());
+  const field = screen.getByRole("textbox");
+  const file = new File(["image"], "image.png", { type: "image/png" });
+  const items = [{ kind: "file", getAsFile: () => file }];
+  expect(fireEvent.paste(field, { clipboardData: { files: hasFiles ? [file] : [], items } })).toBe(false);
+  await screen.findByText("image.png");
+  expect(bytes.size).toBe(1);
+  expect(uploadObject).not.toHaveBeenCalled();
+  expect(fireEvent.paste(field, { clipboardData: { items: [{ kind: "string" }] } })).toBe(true);
 });

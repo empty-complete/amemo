@@ -40,8 +40,8 @@ test("plain capture sends a note verbatim in its original context and configured
   fireEvent.change(field, { target: { value: text } });
   expect(crystalSignals.get().doneAt).toBeNull();
   const done = within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" });
-  expect(within(done).getByText("Ctrl+Enter")).toBeVisible();
-  expect(done).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+  expect(done).toHaveTextContent(/^$/);
+  expect(done).toHaveAttribute("aria-keyshortcuts", "Enter Control+Enter Meta+Enter");
   await userEvent.click(done);
   await waitFor(() => {
     const made = db.records.find(
@@ -83,13 +83,9 @@ test("private spans stay in the local original; only an explicit public copy rea
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: text } });
-  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  expect(screen.getByText("Скрытое останется здесь")).toBeVisible();
   expect(db.submits).toBe(0);
-  expect(field).toHaveValue(text);
-  const publish = screen.getByRole("button", { name: "Запомнить без скрытого текста" });
-  expect(publish).not.toHaveAttribute("aria-keyshortcuts");
-  expect(within(publish).queryByText("Ctrl+Enter")).toBeNull();
-  await userEvent.click(publish);
+  fireEvent.keyDown(field, { key: "Enter" });
   await waitFor(() => expect(db.submits).toBe(1));
   expect(JSON.stringify(db.views)).not.toContain("тайна");
   expect(
@@ -168,7 +164,7 @@ test.each(["session", "rejection"])("%s failure keeps the same unsent capture fo
   expect(screen.queryByText(/Ответа нет, черновик сохранён/)).toBeNull();
   expect(readQuickDrafts()).toEqual([original]);
   expect(db.submits).toBe(0);
-  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(db.submits).toBe(1);
   expect(readQuickDrafts()).toEqual([]);

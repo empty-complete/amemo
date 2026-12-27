@@ -1,4 +1,4 @@
-// Where a new note goes (Figma K-08): the chosen crystal just before the save button of the composer. The name is
+// Where a new note goes (Figma K-08): the chosen crystal beside the file button of the composer. The name is
 // shown whole or not at all: where it does not fit beside the other controls of the row, only the crystal glyph
 // stays, with the full sentence in its tooltip and accessible name.
 import { useLayoutEffect, useRef, useState } from "react";
@@ -23,21 +23,6 @@ export function TargetGlyph({ label }: { label: string }) {
   );
 }
 
-/** Room for the label: the row's width less the other controls and the gaps. */
-function room(row: HTMLElement, self: HTMLElement) {
-  const style = getComputedStyle(row);
-  const gap = Number.parseFloat(style.columnGap) || 0;
-  let used = 0;
-  let others = 0;
-  for (const child of Array.from(row.children)) {
-    if (child === self || getComputedStyle(child).display === "none") continue;
-    used += child.getBoundingClientRect().width;
-    others++;
-  }
-  const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
-  return row.clientWidth - padding - used - gap * others;
-}
-
 export function CrystalTarget({ name }: { name: string }) {
   const { t } = useTranslation();
   const label = t("crystals.target", { name });
@@ -47,27 +32,14 @@ export function CrystalTarget({ name }: { name: string }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: measured again for another name
   useLayoutEffect(() => {
     const el = self.current;
-    const row = el?.parentElement;
-    if (!el || !row || typeof ResizeObserver === "undefined") return;
-    const check = () => {
-      const full = measure.current?.getBoundingClientRect().width ?? 0;
-      setCompact(full > 0 && full > room(row, el) + 0.5);
-    };
+    const label = measure.current;
+    if (!el || !label || typeof ResizeObserver === "undefined") return;
+    const check = () => setCompact(label.getBoundingClientRect().width > el.clientWidth + 0.5);
     const sizes = new ResizeObserver(check);
-    const watch = () => {
-      sizes.disconnect();
-      sizes.observe(row);
-      for (const child of Array.from(row.children)) if (child !== el) sizes.observe(child);
-      check();
-    };
-    // the save button comes and goes with the text: watch the row's children too
-    const children = new MutationObserver(watch);
-    children.observe(row, { childList: true });
-    watch();
-    return () => {
-      sizes.disconnect();
-      children.disconnect();
-    };
+    sizes.observe(el);
+    sizes.observe(label);
+    check();
+    return () => sizes.disconnect();
   }, [name]);
   return (
     <span ref={self} className="crystal-target" data-compact={compact || undefined}>

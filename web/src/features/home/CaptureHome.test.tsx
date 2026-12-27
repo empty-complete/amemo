@@ -7,32 +7,7 @@ import { rememberCrystal } from "../crystals/choice";
 import { QuickWrite } from "../write/QuickWrite";
 
 function composer(scope: string, onSaved = vi.fn(), focusSearch = vi.fn()) {
-  return (
-    <QuickWrite
-      about={null}
-      focusSearch={focusSearch}
-      home={{
-        scope,
-        onSaved,
-        dictation: (insert, disabled, busy) => (
-          <>
-            <button type="button" disabled={disabled} onClick={() => busy(true)}>
-              Record
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                insert("новые слова");
-                busy(false);
-              }}
-            >
-              Finish
-            </button>
-          </>
-        ),
-      }}
-    />
-  );
+  return <QuickWrite about={null} focusSearch={focusSearch} home={{ scope, onSaved }} />;
 }
 
 afterEach(() => {
@@ -40,20 +15,18 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-test("dictation inserts at the selection and only an explicit save creates a note", async () => {
+test("the empty arrow stays in place and the search shortcut leaves the draft alone", async () => {
   const saved = vi.fn();
   const search = vi.fn();
   await renderWithApp(composer("one", saved, search));
-  const field = screen.getByRole("textbox") as HTMLTextAreaElement;
-  fireEvent.change(field, { target: { value: "раз два три" } });
-  field.setSelectionRange(4, 7);
-  fireEvent.click(screen.getByText("Record"));
+  const field = screen.getByRole("textbox");
   const save = screen.getByRole("button", { name: "Запомнить" });
-  expect(save).toBeDisabled();
-  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  expect(save).not.toBeDisabled();
+  fireEvent.click(save);
   expect(saved).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Finish"));
-  expect(field).toHaveValue("раз новые слова три");
+  fireEvent.change(field, { target: { value: "раз два три" } });
+  expect(save).not.toHaveAttribute("aria-disabled");
   fireEvent.keyDown(field, { code: "KeyK", key: "k", ctrlKey: true });
   await waitFor(() => expect(search).toHaveBeenCalled());
   expect(field).toBeInTheDocument();
@@ -84,8 +57,32 @@ describe("the crystal of a new note", () => {
   const WORK = "0193b7c2-0000-7000-8000-00000000c001";
   afterEach(() => rememberCrystal(null));
 
-  test("with one crystal chosen the composer names it and the note goes there", async () => {
-    db.crystals.push({ id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
+  test("the composer names the cloud crystal the note goes to", async () => {
+    db.crystals.push({
+      id: WORK,
+      name: "Работа",
+      remote: {
+        name: "team",
+        url: "https://team.example",
+        role: "member",
+        sync: true,
+        busy: false,
+        state: "in_sync",
+        error: null,
+        unsent: 0,
+        rejected: 0,
+        diverged: 0,
+        parked: 0,
+        parked_reasons: [],
+        incomplete: [],
+        lost: 0,
+        member: null,
+        device: null,
+        synced_at: null,
+      },
+      main: false,
+      created_at: "2026-12-01T10:00:00Z",
+    });
     rememberCrystal(WORK);
     const bodies: { crystal?: string }[] = [];
     server.use(
@@ -102,7 +99,7 @@ describe("the crystal of a new note", () => {
     expect(bodies.at(-1)?.crystal).toBe(WORK);
   });
 
-  test("with every crystal selected the composer names the assigned inbox and delegates placement to the service", async () => {
+  test("the personal inbox stays unnamed and the service places the note", async () => {
     db.crystals.push({
       id: WORK,
       name: "Личный приём",
@@ -119,11 +116,9 @@ describe("the crystal of a new note", () => {
     const saved = vi.fn();
     await renderWithApp(composer("one", saved));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "мысль без кристалла" } });
-    expect(await screen.findByTitle("Запись пойдёт в кристалл Личный приём")).toHaveTextContent(
-      "Личный приём",
-    );
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(bodies.at(-1)).not.toHaveProperty("crystal");
+    expect(screen.queryByTitle("Запись пойдёт в кристалл Личный приём")).toBeNull();
   });
 });

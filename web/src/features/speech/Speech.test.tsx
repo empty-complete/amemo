@@ -1,14 +1,20 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { q } from "../../api/queries";
 import { changeLocale } from "../../app/i18n";
+import { TopBar } from "../../app/shell/TopBar";
 import en from "../../i18n/en.json";
+import { db } from "../../mocks/db";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { DraftsOrHome } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
 import { crystalSignals } from "../../ui/crystal/signals";
 import { resetCanvas2DProbe } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
+import { readQuickDrafts } from "../write/quickDrafts";
 import { type SpeechSettings, transcribe } from "./api";
 import { DictationButton } from "./DictationButton";
 import { SpeechSection } from "./SpeechSection";
@@ -82,18 +88,91 @@ function answers(...list: { code?: string; text?: string }[]) {
   );
 }
 async function dictate() {
-  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Finish dictation" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Finish" }));
 }
 beforeEach(async () => {
   await changeLocale("en");
 });
 afterEach(() => {
   recognised.length = 0;
+  sessionStorage.clear();
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   if (originalMedia) Object.defineProperty(navigator, "mediaDevices", originalMedia);
   else Reflect.deleteProperty(navigator, "mediaDevices");
+});
+
+it("Escape finishes into the selection, Enter sends the next dictation with the typed words", async () => {
+  state();
+  answers({ text: "new words" }, { text: "later" });
+  device(microphone, "speech");
+  await renderWithApp(<DraftsOrHome />);
+  const field = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+  fireEvent.change(field, { target: { value: "one two three" } });
+  field.setSelectionRange(4, 7);
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await screen.findByRole("button", { name: "Finish" });
+  expect(screen.getByRole("button", { name: "Add a file" })).toBeDisabled();
+  fireEvent.keyDown(field, { key: "Escape" });
+  await waitFor(() => expect(field).toHaveValue("one new words three"));
+  expect(readQuickDrafts()[0]?.text).toBe("one new words three");
+  expect(db.submits).toBe(0);
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await screen.findByRole("button", { name: "Finish" });
+  field.setSelectionRange(field.value.length, field.value.length);
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(field).toHaveValue(""));
+  expect(db.submits).toBe(1);
+  expect(JSON.stringify(db.views)).toContain("one new words three later");
+});
+
+it("dictation in the sheet survives closing with Escape and never submits by itself", async () => {
+  state();
+  answers({ text: "spoken" });
+  device(microphone, "speech");
+  const { client } = await renderWithApp(<TopBar />);
+  await act(async () => {
+    await client.fetchQuery(q.session());
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Remember" }));
+  const sheet = within(await screen.findByRole("dialog"));
+  const field = sheet.getByRole("textbox");
+  await userEvent.type(field, "typed");
+  await dictate();
+  await waitFor(() => expect(field).toHaveValue("typed spoken"));
+  fireEvent.keyDown(field, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(readQuickDrafts()[0]?.text).toBe("typed spoken");
+  expect(db.submits).toBe(0);
+});
+
+it.each([{ owner: false }, { role: "member" }, { off: ["speech"] }])(
+  "omits the microphone where speech is unavailable, %o",
+  async (scope) => {
+    server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, ...scope })));
+    await renderWithApp(<DraftsOrHome />);
+    await screen.findByRole("textbox");
+    expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
+  },
+);
+
+it("leaving a field keeps the interrupted sound only for that field", async () => {
+  state();
+  answers({ text: "Still here" });
+  device(microphone, "speech");
+  const insert = vi.fn();
+  const first = await renderWithApp(<DictationButton resumeKey="one" onTranscript={insert} />);
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await screen.findByRole("button", { name: "Finish" });
+  first.unmount();
+  const second = await renderWithApp(<DictationButton resumeKey="two" onTranscript={insert} />);
+  expect(screen.queryByRole("button", { name: "Again" })).toBeNull();
+  second.unmount();
+  await renderWithApp(<DictationButton resumeKey="one" onTranscript={insert} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Again" }));
+  await waitFor(() => expect(insert).toHaveBeenCalledWith("Still here"));
 });
 
 it("opens dictation settings before asking for the mic when no model is installed", async () => {
@@ -102,7 +181,7 @@ it("opens dictation settings before asking for the mic when no model is installe
   const ask = vi.fn();
   device(ask);
   await renderWithApp(<DictationButton onTranscript={vi.fn()} />);
-  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
   await waitFor(() => expect(open).toHaveBeenCalledWith("speech"));
   expect(ask).not.toHaveBeenCalled();
 });
@@ -119,7 +198,7 @@ it("stops the track if microphone permission arrives after cancellation", async 
   );
   const onTranscript = vi.fn();
   await renderWithApp(<DictationButton onTranscript={onTranscript} />);
-  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
   await waitFor(() => expect(grant).toBeTypeOf("function"));
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await act(async () => grant({ getTracks: () => [track] }));
@@ -141,8 +220,8 @@ it("delivers only the returned text and releases the mic before awaiting transcr
     }),
   );
   await renderWithApp(<DictationButton onTranscript={onTranscript} onBusyChange={busy} />);
-  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Finish dictation" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Finish" }));
   await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Оставить исходные слова"));
   expect(busy.mock.calls).toEqual([[true], [false]]);
 });
@@ -164,9 +243,8 @@ it("keeps the sound of a failed recognition and sends the same one again", async
   await dictate();
   const line = await screen.findByText("Not recognised");
   expect(line).toHaveAttribute("title", en.speech.errors.speech_busy);
-  // the mark takes the save button away on a phone (capture.css): only while the dictation is under way
   expect(line.closest(".dictation")).not.toHaveAttribute("data-busy");
-  expect(screen.getByRole("button", { name: "Dictate a thought" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Speak" })).toBeDisabled();
   // the field is free while the sound waits
   expect(busy.mock.calls).toEqual([[true], [false]]);
   await waitFor(() => expect(warmed).toBe(1));
@@ -199,8 +277,8 @@ it("recognises what was said before the recording broke", async () => {
   device(microphone, "voice");
   const onTranscript = vi.fn();
   await renderWithApp(<DictationButton onTranscript={onTranscript} />);
-  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
-  const mic = await screen.findByRole("button", { name: "Finish dictation" });
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  const mic = await screen.findByRole("button", { name: "Finish" });
   expect(mic.closest(".dictation")).toHaveAttribute("data-busy");
   await act(async () => {
     made?.onerror?.();
@@ -311,8 +389,8 @@ it("records and transcribes when the dictation scene fails", async () => {
         <DictationButton onTranscript={onTranscript} />
       </form>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
-    const finish = await screen.findByRole("button", { name: "Finish dictation" });
+    await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+    const finish = await screen.findByRole("button", { name: "Finish" });
     await act(async () => {});
     expect(container.querySelector(".thought-composer")).not.toHaveAttribute("data-scene");
     await userEvent.click(finish);
@@ -330,9 +408,9 @@ it("the Catalyst crystal listens while the microphone records, and stops listeni
   );
   await renderWithApp(<DictationButton onTranscript={() => {}} />);
   expect(crystalSignals.get().dictating).toBe(false);
-  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
-  await screen.findByRole("button", { name: "Finish dictation" });
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await screen.findByRole("button", { name: "Finish" });
   expect(crystalSignals.get().dictating).toBe(true);
-  await userEvent.click(screen.getByRole("button", { name: "Finish dictation" }));
+  await userEvent.click(screen.getByRole("button", { name: "Finish" }));
   await waitFor(() => expect(crystalSignals.get()).toMatchObject({ dictating: false, level: 0 }));
 });

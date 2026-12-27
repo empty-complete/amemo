@@ -6,8 +6,9 @@ import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
-import { continueFromList } from "../../test/drafts";
+import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
+import { DeliverDrafts } from "../drafts/DeliverDrafts";
 import { drainOutbox } from "./outbox";
 import { captureScope, readQuickDrafts } from "./quickDrafts";
 import { resetQueue } from "./submitQueue";
@@ -55,6 +56,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  sessionStorage.clear();
   window.localStorage.clear();
   resetQueue();
 });
@@ -65,21 +68,22 @@ async function startCapture() {
   return within(sheet).getByRole("textbox");
 }
 
-test("the editor says saved on device only after the durable write answers", async () => {
+test("device writes are silent while typing and after confirmation", async () => {
   let release!: () => void;
   deviceHandlers(() => new Promise<Response>((done) => (release = () => done(ok()))));
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: "Мысль без сети" } });
   const sheet = screen.getByRole("dialog");
-  expect(await within(sheet).findByText("Сохраняется…")).toBeVisible();
+  expect(within(sheet).queryByText("Сохраняется…")).toBeNull();
   expect(within(sheet).queryByText("Сохранено")).toBeNull();
   await waitFor(() => expect(puts).toHaveLength(1));
   // a text being typed: the service keeps the copy and does not make it a record
   expect(puts[0]).toMatchObject({ text: "Мысль без сети", slot: "ru", about: null, typing: true });
   expect(puts[0]?.id).toMatch(/^[0-9a-f]{32}$/);
   release();
-  expect(await within(sheet).findByText("Сохранено")).toBeVisible();
+  await waitFor(() => expect(sessionStorage.getItem(`amemo.device-generation:${puts[0]?.id}`)).toBeTruthy());
+  expect(within(sheet).queryByText("Сохранено")).toBeNull();
 });
 
 test("a failed device write keeps the text and offers Retry", async () => {
@@ -110,7 +114,80 @@ test("a failed device write keeps the text and offers Retry", async () => {
       name: "Повторить сохранение на устройстве",
     }),
   );
-  expect(await within(sheet).findByText("Сохранено")).toBeVisible();
+  await waitFor(() => expect(puts).toHaveLength(2));
+  expect(within(sheet).queryByRole("alert")).toBeNull();
+});
+
+test("offline Enter queues only that thought and a refused replay opens in Drafts", async () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  let attempts = 0;
+  server.use(
+    http.post("/api/v1/submit", () => {
+      attempts++;
+      return HttpResponse.json(
+        { type: "about:blank", title: "Rejected", code: "check_rejected", status: 422 },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(
+    <>
+      <DeliverDrafts />
+      <DraftsOrHome />
+    </>,
+  );
+  const field = await screen.findByRole("textbox");
+  expect(screen.getByRole("button", { name: "Сказать" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: "Первая" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await screen.findByText("Ждёт связи: 1");
+  expect(attempts).toBe(0);
+  expect(field).toHaveValue("");
+  fireEvent.change(field, { target: { value: "Вторая" } });
+  online.mockReturnValue(true);
+  fireEvent(window, new Event("online"));
+  await screen.findByText(/Не принято: 1/);
+  expect(attempts).toBe(1);
+  expect(field).toHaveValue("Вторая");
+  await userEvent.click(screen.getByRole("link", { name: "Открыть" }));
+  expect(await draftRow("Первая")).toBeVisible();
+  expect(readQuickDrafts().map((d) => d.text)).toContain("Вторая");
+});
+
+test("a pending send survives a reload without overwriting the next home draft", async () => {
+  deviceHandlers();
+  let release!: () => void;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  let attempts = 0;
+  server.use(
+    http.post("/api/v1/submit", async () => {
+      attempts++;
+      await gate;
+      return HttpResponse.error();
+    }),
+  );
+  const first = await renderWithApp(<DraftsOrHome />);
+  const field = await screen.findByRole("textbox");
+  fireEvent.change(field, { target: { value: "Старая" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(attempts).toBe(1));
+  expect(readQuickDrafts()[0]).toMatchObject({ text: "Старая", delivery: "queued" });
+  expect(field).toHaveAttribute("readonly");
+  await waitFor(() => expect(document.querySelector(".field-row__wheel")).toBeInTheDocument());
+  await drainOutbox(first.client, captureScope(session));
+  expect(attempts).toBe(1);
+  first.unmount();
+  const next = await renderWithApp(<DraftsOrHome />);
+  const fresh = await screen.findByRole("textbox");
+  expect(fresh).toHaveValue("");
+  fireEvent.change(fresh, { target: { value: "Новая" } });
+  release();
+  await screen.findByText("Ждёт связи: 1");
+  next.unmount();
+  await renderWithApp(<DraftsOrHome />);
+  expect(await screen.findByRole("textbox")).toHaveValue("Новая");
 });
 
 test("a retry after a lost response reuses the delivery key and the base keeps one copy", async () => {

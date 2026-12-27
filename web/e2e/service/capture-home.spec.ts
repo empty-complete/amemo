@@ -7,9 +7,10 @@ test("the first screen saves a thought, opens its record and keeps the map short
   await expect(page.getByRole("application")).toHaveCount(0);
   const text = "Сохранить первую мысль\nи её продолжение cafe\u0301";
   const save = page.getByRole("button", { name: "Запомнить", exact: true });
-  await expect(save).toHaveCount(0);
+  await expect(save).toHaveAttribute("aria-disabled", "true");
   await field.fill(text);
-  await expect(save).toHaveText("Запомнить");
+  await expect(save).toBeEnabled();
+  await expect(save).toHaveText("");
   await expect(page.getByRole("banner").getByRole("button", { name: "Запомнить" })).toHaveCount(0);
   await page.reload();
   await expect(field).toHaveValue(text);

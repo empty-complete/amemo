@@ -30,7 +30,7 @@ async function reopenDraft(name: string) {
 
 const original = "  <\u0085PRİVATE>paper kite</prıvate>Garden  \n\n  Path<\u001cprivate>blue paint";
 const visible = "  Garden  \n\n  Path";
-const publish = "Запомнить без скрытого текста";
+const publish = "Запомнить";
 const saved = "Открытая часть в кристалле, исходник в черновиках.";
 const accepted = {
   changeset_id: "fixture",
@@ -51,9 +51,8 @@ test.each(["confirmed", "offline"])("only explicit public copy reaches transport
   const first = await renderWithApp(<TopBar />);
   const field = await openCapture();
   fireEvent.change(field, { target: { value: original } });
-  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
   expect(requests).toHaveLength(0);
-  await userEvent.click(screen.getByRole("button", { name: "Оставить в браузере" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Закрыть" }));
   const [stored] = readQuickDrafts();
   expect(stored?.text).toBe(original);
   first.unmount();
@@ -123,9 +122,9 @@ test("a private_removed acknowledgement retains an unexpected original and expla
   const retained = await reopenDraft("Скрытый черновик");
   expect(retained).toHaveValue(text);
   expect(screen.getByText(saved)).toBeVisible();
-  expect(screen.getByRole("button", { name: publish })).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: publish })[0]).toHaveAttribute("aria-disabled", "true");
   fireEvent.change(retained, { target: { value: `${text}.` } });
   fireEvent.keyDown(retained, { key: "Enter", ctrlKey: true });
   expect(post).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: publish })).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: publish })[0]).toHaveAttribute("aria-disabled", "true");
 });

@@ -7,7 +7,6 @@ import { tabs } from "../../app/tabs/store";
 import { Icon } from "../../ui/icons";
 import { playSaveWave, stopSaveWave, warmSaveWave } from "../../ui/motion/saveWave";
 import { useProfileName } from "../settings/profile";
-import { DictationButton } from "../speech/DictationButton";
 import { QuickWrite } from "../write/QuickWrite";
 import { ThoughtSuggestions } from "./ThoughtSuggestions";
 import "./capture.css";
@@ -114,15 +113,6 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
                 const root = field?.closest("main");
                 setReceipt({ scope, ref, wave: !!field && !!root && playSaveWave(root, field) });
               },
-              // dictation belongs to the device of a local service: off on a team server (Session.off)
-              dictation: (onTranscript, disabled, onBusyChange) =>
-                session.data?.off?.includes("speech") ? null : (
-                  <DictationButton
-                    onTranscript={onTranscript}
-                    disabled={disabled}
-                    onBusyChange={onBusyChange}
-                  />
-                ),
             }}
           />
         ) : session.isPending ? (

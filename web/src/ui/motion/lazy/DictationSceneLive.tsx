@@ -48,6 +48,7 @@ export default function DictationSceneLive(p: SceneProps) {
     p.card.dataset.scene = "";
     return () => {
       delete p.card.dataset.scene;
+      p.card.style.removeProperty("--scene-shift");
     };
   }, [p.card]);
 
@@ -92,10 +93,12 @@ export default function DictationSceneLive(p: SceneProps) {
   // the microphone moves into the scene's bottom corner on its own clear backing, and back when it closes
   useLayoutEffect(() => {
     if (!wrap || !home || !geo) return;
-    wrap.style.transform = p.closing
-      ? ""
-      : `translate(${EDGE - home.x}px, ${geo.height - EDGE - home.h - home.y}px)`;
-  }, [wrap, home, geo, p.closing]);
+    // The panel has room above the field. Its bottom edge stays in place.
+    const bottom = p.card.classList.contains("chat-compose") ? p.card.offsetHeight : geo.height;
+    const shift = p.closing ? 0 : bottom - EDGE - home.h - home.y;
+    p.card.style.setProperty("--scene-shift", `${shift}px`);
+    wrap.style.transform = p.closing ? "" : `translate(${EDGE - home.x}px, ${shift}px)`;
+  }, [wrap, home, geo, p.closing, p.card]);
   useLayoutEffect(
     () => () => {
       if (wrap) wrap.style.transform = "";
