@@ -31,6 +31,7 @@
     "new_owner": "New owner: {{name}} · {{date}}",
     "appoint": "Appoint",
     "unsigned": "Without the password the change is not signed.",
+    "unsigned_id": "With a new id the change is not signed.",
     "handover": "Sign the hand-over",
     "handover_own": "Sign the hand-over in your amemo.",
     "handover_ask": "{{name}} signs the hand-over in their amemo.",

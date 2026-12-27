@@ -715,6 +715,28 @@ def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str, *, since: d
                      (state, state, since, env["signed"], sig, uid, crystal, claim["id"]))
 
 
+def proven(conn, uid: Any, crystal: uuid.UUID) -> tuple[str | None, bool]:
+    """Принятый в этом кристалле id человека и доказан ли он здесь (a20): этот amemo услышал его первым (seen — здешнее
+    время, сервер его не сдвинет) или дошёл до него от первого подписанными заменами. Иначе он — только слово сервера:
+    _take_id верит и захваченному, поэтому для такого id ничего не подписывают (about.owner_to). Строка подборки ждёт
+    решения и не считается; принятая потом сервером доказана, только пока других id у человека нет: собрать подборку
+    может кто угодно."""
+    rows = {id_: rest for id_, *rest in conn.execute(
+        "SELECT id, state, CASE WHEN next_signed IS NOT NULL THEN next_id END, "
+        "heard AND seen = min(seen) FILTER (WHERE heard) OVER () "
+        "AND (by <> 'import' OR count(*) FILTER (WHERE heard) OVER () = 1) "
+        "FROM (SELECT *, (by <> 'import' OR state <> 'waiting') AS heard FROM person_key "
+        "WHERE person::text = %s AND crystal = %s) k", (str(uid), crystal)).fetchall()}
+    ahead, reached = [id_ for id_, (_, _, first) in rows.items() if first], set()
+    while ahead:
+        id_ = ahead.pop()
+        if id_ in rows and id_ not in reached and rows[id_][0] != "barred":
+            reached.add(id_)
+            ahead.append(rows[id_][1])
+    bound = next((id_ for id_, (state, _, _) in rows.items() if state == "bound"), None)
+    return bound, bound in reached
+
+
 # --- подборка: keys.jsonl (net-11, часть 8) ---
 
 def bundle_keys(conn, signers: Mapping[str, set[tuple[str, str]]]) -> list[dict]:

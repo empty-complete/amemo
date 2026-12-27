@@ -1,7 +1,7 @@
 // The change of the owner with its signature (a20, spec «Кристаллы», «Кристалл переехал»): the amemo of a member
-// follows a new owner only when the former one signed the change. «Назначить владельцем» shows the id it signs; a
-// change made without a signature leaves one line on «О кристалле», and the form «Подписать» where the former owner
-// has the key.
+// follows a new owner only when the former one signed the change. «Назначить владельцем» shows the id it signs, and
+// signs nothing for an id only the server vouches for; a change made without a signature leaves one line on
+// «О кристалле», and the form «Подписать» where the former owner has the key.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -50,11 +50,12 @@ export function unsignedLine(
   return here ? t("about.handover_own") : t("about.handover_not_here");
 }
 
-function NewId({ id }: { id: string }) {
+function NewId({ id, fresh }: { id: string; fresh?: boolean }) {
   const { t } = useTranslation();
+  const shown = { id: shownId(id) };
   return (
     <p className="people__id">
-      <CopyId id={id}>{t("people.id", { id: shownId(id) })}</CopyId>
+      <CopyId id={id}>{fresh ? t("people.claim.new_id", shown) : t("people.id", shown)}</CopyId>
     </p>
   );
 }
@@ -64,11 +65,14 @@ function NewId({ id }: { id: string }) {
 export function MakeOwner({
   name,
   to,
+  fresh,
   onClose,
   run,
 }: {
   name: string;
   to: string;
+  /** the server named this id in place of the one known here: the change goes, and nothing is signed */
+  fresh?: boolean;
   onClose: () => void;
   /** sign — with the signature of the key, opened by the password when it is locked */
   run: (sign: boolean, password?: string) => Promise<unknown>;
@@ -77,24 +81,25 @@ export function MakeOwner({
   const id = useId();
   const key = useKeyState();
   const [password, setPassword] = useState("");
-  const locked = key === "locked";
+  const locked = key === "locked" && !fresh;
   return (
     <Confirm
       title={t("about.make_owner")}
       text={name}
+      extra={fresh ? t("about.unsigned_id") : undefined}
       action={t("about.appoint")}
       ready={key !== undefined}
       onClose={onClose}
       run={async () => {
         try {
-          await run(!locked || !!password, locked ? password : undefined);
+          await run(!fresh && (!locked || !!password), locked ? password : undefined);
         } catch (e) {
           const words = keyError(e, t);
           throw words ? new LocalError(words) : e;
         }
       }}
     >
-      <NewId id={to} />
+      <NewId id={to} fresh={fresh} />
       {locked && (
         <div className="teamdlg__field">
           <span>

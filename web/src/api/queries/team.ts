@@ -152,11 +152,10 @@ export const aboutApi = {
     ),
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
-  /** a20: the id the change of the owner is signed for here, or null — it goes without a signature */
+  /** a20: to — the id the change of the owner is signed for here, or null: it goes without a signature; new — the id
+   * the server names in place of the known one, for which nothing is signed */
   ownerTo: async (crystal: string, uid: string) =>
-    data(
-      await api.GET("/crystals/{id}/about/owner", { params: { path: { id: crystal }, query: { uid } } }),
-    ).to,
+    data(await api.GET("/crystals/{id}/about/owner", { params: { path: { id: crystal }, query: { uid } } })),
   /** a20: the change of the owner with its signature; to — the id the person saw */
   signOwner: async (crystal: string, uid: string, to: string, window: string, password?: string) =>
     data(

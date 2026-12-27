@@ -227,6 +227,43 @@ test.each([
   expect(within(members).getByRole("status").textContent).toMatch(one.said);
 });
 
+test("an id only the server vouches for is named as new, and the change goes unsigned", async () => {
+  const user = userEvent.setup();
+  const plain: unknown[] = [];
+  const fresh = SAMPLE_IDS.file;
+  Object.assign(team.members[1] ?? {}, { role: "admin" });
+  server.use(
+    http.get("/api/v1/identity", () =>
+      HttpResponse.json({
+        uid: ME,
+        name: "Анна",
+        agent: "person:anna",
+        id: SAMPLE_IDS.made,
+        key: { state: "locked", saved: null },
+      }),
+    ),
+    http.get(`/api/v1/crystals/${TEAM}/about`, () => HttpResponse.json(page(ME, "Анна"))),
+    http.get(`/api/v1/crystals/${TEAM}/about/owner`, () => HttpResponse.json({ to: null, new: fresh })),
+    http.put(`/api/v1/crystals/${TEAM}/about/owner`, async ({ request }) => {
+      plain.push(await request.json());
+      const handover = { uid: ME, name: "Анна", able: true, mine: true, to: null };
+      return HttpResponse.json({ ...page(BORIS, "Борис"), handover });
+    }),
+  );
+  connectTeam({ role: "admin" });
+  await admin();
+  const members = await screen.findByRole("region", { name: W.members });
+  await user.click(await within(members).findByRole("button", { name: about.about.make_owner }));
+  const dialog = await screen.findByRole("alertdialog", { name: about.about.make_owner });
+  expect(within(dialog).getByText(`Новый id: ${shownId(fresh)}`)).toBeInTheDocument();
+  expect(within(dialog).getByText(about.about.unsigned_id)).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Пароль")).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(plain).toEqual([{ uid: BORIS }]); // a signature would go by POST, which nothing answers here
+  expect(within(members).getByRole("status")).toHaveTextContent(about.about.handover_not_here);
+});
+
 test("no «Назначить владельцем» when the server keeps no page (built from the copy)", async () => {
   Object.assign(team.members[1] ?? {}, { role: "admin" });
   server.use(

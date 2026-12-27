@@ -5479,7 +5479,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** a20: the id «Назначить владельцем» signs the change for: the one this amemo already knows for this person. null — the change goes without a signature (the key of this computer is not the owner's or does not open, no id of the new owner is known, an older server). 409 changed — the server names another id. Only a person */
+        /** a20: the id «Назначить владельцем» signs the change for: the one this amemo already knows for this person. null — the change goes without a signature (the key of this computer is not the owner's or does not open, the page has no code of this computer, no id of the new owner is known, an older server). new — the id the server names in place of the one known here, without a signature of the former: nothing is signed for it. 409 changed — the members' list of the server names another id. Only a person */
         get: operations["getCrystalAboutOwner"];
         /** PUT /about/owner of the server without a signature. Only a person */
         put: operations["putCrystalAboutOwner"];
@@ -23796,6 +23796,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         to: string | null;
+                        new?: string;
                     };
                 };
             };

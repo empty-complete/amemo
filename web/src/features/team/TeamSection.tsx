@@ -213,7 +213,7 @@ function Members({
   const owner = useOwner(place);
   const [newOwner, setNewOwner] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [naming, setNaming] = useState<{ member: TeamMember; to: string } | null>(null);
+  const [naming, setNaming] = useState<{ member: TeamMember; to: string; fresh: boolean } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
   const change = async (m: TeamMember, sign?: { to: string; password?: string }) => {
     const unsigned = (await owner.set.mutateAsync({ uid: m.uid, sign })).handover;
@@ -224,8 +224,9 @@ function Members({
     setFailure("");
     setAsking(true);
     try {
-      const to = place.kind === "server" ? null : await aboutApi.ownerTo(place.crystal, m.uid);
-      if (to) setNaming({ member: m, to });
+      const known = place.kind === "server" ? null : await aboutApi.ownerTo(place.crystal, m.uid);
+      const to = known?.to ?? known?.new;
+      if (to) setNaming({ member: m, to, fresh: !known?.to });
       else await change(m);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -354,6 +355,7 @@ function Members({
         <MakeOwner
           name={naming.member.name ?? naming.member.agent}
           to={naming.to}
+          fresh={naming.fresh}
           onClose={() => setNaming(null)}
           run={(sign, password) => change(naming.member, sign ? { to: naming.to, password } : undefined)}
         />

@@ -2514,21 +2514,23 @@ def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, m
 
 def crystal_owner_to(conn: psycopg.Connection, crystal_id, uid, *, agent: str) -> dict:
     """«Назначить владельцем»: {to} — the id the change is signed for, the one this amemo already knows
-    (about.owner_to); None — the change goes without a signature, as before. The server named another id for this
-    person: 409 changed, nothing is signed. An older server names none and keeps no signed changes: None."""
+    (about.owner_to); None — the change goes without a signature, as before. With new — the id of this person came
+    from the server in place of a known one and is not proven here: nothing is signed for it, and the window says so.
+    The server's list names another id than the one known here: 409 changed. An older server names none and keeps no
+    signed changes: None."""
     from . import about
 
     _person_crystals(agent, "changes the owner of a crystal")
-    known = about.owner_to(conn, crystal_id, uid)
-    if known is None:
+    to, new = about.owner_to(conn, crystal_id, uid)
+    if to is None and new is None:
         return {"to": None}
     listed = remote_team(conn, crystal_id, agent=agent, method="GET", path="members")
     row = next((m for m in listed.get("members") or [] if m.get("uid") == str(uid)), {})
     if "id" not in row:
         return {"to": None}
-    if row["id"] != known:
+    if row["id"] != (to or new):
         raise about.AboutError("the server names another id of this person", code="changed", status=409)
-    return {"to": known}
+    return {"to": to} if to else {"to": None, "new": new}
 
 
 def crystal_owner_sign(conn: psycopg.Connection, crystal_id, uid, *, agent: str, to, secret: bytes) -> dict:

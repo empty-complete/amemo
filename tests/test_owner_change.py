@@ -1,8 +1,8 @@
 """«Назначить владельцем» with the signature of the former owner (a20; the rules without a database — in
 test_owner_chain.py): the change signed in the amemo of the owner leads every member on, and the new owner's address
 counts for them; a change without a signature names who can still sign it, one former owner after another; the server
-keeps no step but the owner's; nothing is signed for an id this amemo does not know; the last address of the former
-owner outlives the hand-over."""
+keeps no step but the owner's; nothing is signed for an id this amemo does not know itself; the last address of the
+former owner outlives the hand-over."""
 import json
 import secrets
 import uuid
@@ -11,10 +11,11 @@ from types import SimpleNamespace
 import pytest
 
 import contract
-from amemo import about, api, keys, owner_chain, sync, team
+from amemo import about, api, keys, owner_chain, person_keys, sync, team
 from test_crystal_moved import _bound, _connected, statement
 from test_keyfile import window
 from test_owner_chain import step
+from test_person_keys import Who, replace
 from test_service_write import V1, problem
 
 pytest_plugins = ["test_team_service", "sync_support"]       # the fixtures kb, start and two
@@ -191,6 +192,36 @@ def test_nothing_is_signed_for_an_id_this_amemo_does_not_know(lab):
     a.transport.rewrite = None
     a.conn.execute("UPDATE person_key SET state = 'replaced' WHERE state = 'own'")    # the key is on another computer
     assert ask() == {"to": None}
+
+
+def test_nothing_is_signed_for_an_id_only_the_server_vouches_for(lab):
+    """The seized server sends its own id for Bella in the exchange as well, so both words of it agree: her first id
+    is known here, and only its signature under the replacement makes another one hers."""
+    a, b, other = lab.a, lab.b, Who(61)
+
+    def came(by: str) -> tuple:
+        a.conn.execute("UPDATE person_key SET by = %s WHERE id = %s", (by, b.key.id))
+        return person_keys.proven(a.conn, b.uid, lab.crystal)
+    a.conn.execute("UPDATE person_key SET seen = seen - interval '1 hour' WHERE person = %s", (b.uid,))
+    assert came("import") == came("server") == (b.key.id, True)      # in a bundle, and the server took it later
+    person_keys.keep_public(lab.server, other.public())
+    lab.server.execute("UPDATE person_key SET id = %s WHERE person = %s", (other.id, b.uid))
+
+    def exchange(*more):
+        statements = [other.person(b.uid), *more]
+        person_keys.take_person_keys(a.conn, uuid.UUID(b.uid), lab.crystal, {
+            "ids": [{"id": b.key.id, "state": "replaced"}, {"id": other.id, "state": "bound"}],
+            "statements": statements, "public": {**other.public(), b.key.id: keys.b64url(b.key.pair.public())}})
+
+    def ask():
+        return api.crystal_owner_to(a.conn, lab.crystal, b.uid, agent=a.agent)
+    exchange()
+    assert came("import") == came("server") == (other.id, False)
+    assert ask() == {"to": None, "new": other.id}                    # the window names it as new
+    assert refusal(lambda: sign(lab, to=other.id)) == refusal(lambda: sign(lab)) == "changed"
+    assert ("PUT", "/api/v1/about/owner") not in a.transport.calls
+    exchange(replace(b.key, other, b.uid))
+    assert ask() == {"to": other.id}
 
 
 def test_the_last_address_of_the_former_owner_outlives_the_hand_over(lab):

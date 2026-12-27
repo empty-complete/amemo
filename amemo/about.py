@@ -549,7 +549,7 @@ def kept(conn: psycopg.Connection, crystal_id) -> dict:
             uid = owner.get("uid") if isinstance(owner, dict) else None
             page_["handover"] = {"uid": waits["uid"], "name": waits.get("name"), "able": able,
                                  "mine": waits["uid"] == str(member),
-                                 "to": owner_to(conn, cid, uid) if able and uid else None}
+                                 "to": owner_to(conn, cid, uid)[0] if able and uid else None}
         return {**page_, "role": role, "url": url, "kept": True, "brief": brief, "owner_id": owner_id}
     records = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status NOT IN "
                            "('rejected', 'retracted', 'superseded')", (cid,)).fetchone()[0]
@@ -813,22 +813,25 @@ def _late(known: Known, own: str) -> bool:
     return isinstance(waits, dict) and waits.get("id") == own
 
 
-def owner_to(conn: psycopg.Connection, crystal_id, uid) -> str | None:
-    """The id a hand-over to this person may name: the one this amemo knows already and shows in «Люди», never the
-    word of a page. None — nothing to sign here: the key of this computer is neither the owner's nor of the former one
-    who signs late, the owner on the page is a third person, or no id of the new owner is known yet."""
-    from . import keyfile
+def owner_to(conn: psycopg.Connection, crystal_id, uid) -> tuple[str | None, str | None]:
+    """(to, new) of a hand-over to this person. to — the id it may name: the one this amemo knows itself and shows in
+    «Люди», never the word of a page or of an exchange (person_keys.proven). new — the id a server says is theirs now,
+    not proven here: nothing is signed for it. Both None — nothing to sign here: the key of this computer is neither
+    the owner's nor of the former one who signs late, the owner on the page is a third person, or no id of the new
+    owner is known yet."""
+    from . import keyfile, person_keys
     cid = _uuid(crystal_id, "crystal")
     known, own = _remembered(conn, cid), keyfile._own(conn)
     owner = (known.about or {}).get("owner") if known else None
     if known is None or own is None or not isinstance(owner, dict):
-        return None
+        return None, None
     given = owner.get("uid") == str(uid)                   # the change is made already, only its signature is missing
     if not (given and _late(known, own[0])) and (known.owner_id != own[0] or not (given or owner.get("id") == own[0])):
-        return None
-    row = conn.execute("SELECT id FROM person_key WHERE person::text = %s AND crystal = %s AND state = 'bound' "
-                       "AND by <> 'import'", (str(uid), cid)).fetchone()
-    return row[0] if row and row[0] != own[0] else None
+        return None, None
+    id_, sure = person_keys.proven(conn, uid, cid)
+    if id_ is None or id_ == own[0]:
+        return None, None
+    return (id_, None) if sure else (None, id_)
 
 
 def owner_step(conn: psycopg.Connection, crystal_id, to: str, secret: bytes) -> dict:
