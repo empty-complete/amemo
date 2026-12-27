@@ -6,13 +6,17 @@ import json
 import re
 import uuid
 
+import psycopg
 import pytest
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.testclient import TestClient
 
 import contract
-from amemo import backup, db, ids, oauth, team
-from amemo.service import access, mcp
-from test_cloud_access import (API, BOILER, CLOUD, CLOUD_MCP, INIT, LOCAL_MCP, MCP_HEADERS, RESOURCE, _main, _mcp,
-                               _open_mcp, _refused, _sign_in, _token, _tool)
+from amemo import backup, db, ids, oauth, settings, team
+from amemo.service import access, http_cloud, mcp, session
+from test_cloud_access import (API, BOILER, CLOUD, CLOUD_MCP, INIT, LOCAL_MCP, MCP_HEADERS, PUBLIC, RESOURCE, _main,
+                               _mcp, _open_mcp, _refused, _sign_in, _token, _tool)
 from test_service_core import tokens_file
 
 pytest_plugins = ["test_service_write", "test_cloud_access"]     # фикстуры kb и svc
@@ -146,6 +150,26 @@ def test_who_shows_a_wrong_key_never_comes_in_as_this_computer(svc, kb):
     for value in (f"Bearer {good}", f"bearer  {good}", good):            # the word Bearer is easily left out
         assert call(("Authorization", value)).status_code == 200, value
     assert call().status_code == 200                                     # an own program shows nothing
+
+
+class _NoBase:
+    """The pool of a service whose database does not answer."""
+
+    def connection(self):
+        raise psycopg.OperationalError('connection to server at "127.0.0.1", port 5446 failed')
+
+
+@pytest.mark.parametrize("url, prefix", [(LOCAL_MCP, oauth.KEY_PREFIX), (CLOUD_MCP, oauth.KEY_PREFIX),
+                                         (CLOUD_MCP, oauth.ACCESS_PREFIX)])
+def test_nobody_is_told_to_make_a_new_key_while_the_base_does_not_answer(tmp_path, url, prefix):
+    """The key may be good: not in, but 503 and never «the key is not valid» or «sign in again»."""
+    own = settings.load({"AMEMO_DSN": "postgresql:///none", "HOME": str(tmp_path), "USER": "ann"})
+    app = Starlette(middleware=[Middleware(session.Guard, settings=own, secret="s")])
+    app.state.pool, app.state.cloud_limits = _NoBase(), http_cloud.limits()
+    app.state.cloud = oauth.Cloud(enabled=True, public_url=PUBLIC, instance="i")
+    refused = _mcp(TestClient(app), INIT, prefix + "a" * 43, url=url)
+    assert refused.status_code == 503 and refused.json()["code"] == "db_unavailable", refused.text
+    assert "5446" not in refused.text
 
 
 def test_a_key_of_this_computer_does_not_work_from_the_internet(svc):

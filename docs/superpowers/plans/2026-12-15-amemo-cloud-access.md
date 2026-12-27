@@ -412,7 +412,8 @@ list of a cloud chat apply without a second set of rules (`amemo/sql/0088_access
 
 - **Both ports, one rule.** At `/mcp` of the main port a request without `Authorization` is still a program of this
   computer with the full right. A request that shows any `Authorization`, or a key in another header or in the query,
-  is an app that means to sign in: a valid key or `401`, never a silent local entry.
+  is an app that means to sign in: a valid key or `401`, never a silent local entry. While the base does not answer,
+  a key or a token gets `503`, so nobody replaces a good one.
 - **Where a key works.** On this computer only by default; `outside: true` lets it in at the public address too. A key
   is not bound to that address: a new address ends the sign-ins and leaves the keys.
 - **Not an OAuth token.** The token and revocation endpoints do not know keys, and a key opens nothing but `/mcp`. The

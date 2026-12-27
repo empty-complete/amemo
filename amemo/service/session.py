@@ -51,8 +51,9 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 личной службы запрос к /mcp без Authorization — свой, с полным правом; но кто показал заголовок, тот просит войти с
 ключом: неверный, удалённый или истёкший ключ, чужой токен, пустой заголовок, ключ не в том заголовке или в адресе —
 401, и никогда молча «свой». С верным ключом право и кристаллы — те, что дал человек (state.cloud, как у входа OAuth).
-С публичного адреса годится только ключ, сделанный для интернета. Ключ ограничивает приложение, которое им
-пользуется, но не запирает amemo от других программ этого компьютера: им ключ не нужен.
+С публичного адреса годится только ключ, сделанный для интернета. База не ответила — 503, а не 401: ключ или токен,
+может быть, верный, и просить у человека новый нельзя. Ключ ограничивает приложение, которое им пользуется, но не
+запирает amemo от других программ этого компьютера: им ключ не нужен.
 
 Известный предел: Sec-Fetch-Site и Origin задаёт любой клиент, поэтому процесс от имени пользователя получает
 cookie человека одним запросом; подтверждение проекта (amemo.binding) от такой программы не защищено.
@@ -383,11 +384,14 @@ class Guard:
         bearer = bearer.strip() if scheme.lower() == "bearer" else ""
         principal = None
         key = access_key(headers.getlist("authorization"))
-        if key is not None:                  # и без слова Bearer: так ключ вставляют в настройки приложения
-            bearer = key
-            principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], key, True)
-        elif bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
-            principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        try:
+            if key is not None:              # и без слова Bearer: так ключ вставляют в настройки приложения
+                bearer = key
+                principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], key, True)
+            elif bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
+                principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
+            return await problems.handle(Request(scope), e)
         if principal is None and bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128 \
                 and await anyio.to_thread.run_sync(_cloud_known, scope["app"], bearer):
             # токен этой службы, но истёк: 401 без счёта отказов — клиент обновит его, порог ему не мешает
@@ -414,7 +418,10 @@ class Guard:
         """Ключ доступа на основном порту: сверяется с базой при каждом запросе — удалённый ключ и смена его права
         действуют со следующего вызова."""
         secret = scope.pop(KEY_SECRET)
-        principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], secret, False)
+        try:
+            principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], secret, False)
+        except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
+            return await problems.handle(Request(scope), e)
         if principal is None:
             return problems.response(401, "auth_required", "the access key is not valid: it was deleted or copied "
                                      "wrong. The person makes a new one in amemo",
@@ -578,19 +585,13 @@ def _key_shown(scope: Scope) -> bool:
 
 
 def _key_principal(app, secret: str, outside: bool):
-    try:
-        with app.state.pool.connection() as conn:
-            return oauth.authenticate_key(conn, secret, outside=outside)
-    except Exception:                       # noqa: BLE001 — база недоступна: нет доказательства — нет входа
-        return None
+    with app.state.pool.connection() as conn:
+        return oauth.authenticate_key(conn, secret, outside=outside)
 
 
 def _cloud_principal(app, secret: str, cloud):
-    try:
-        with app.state.pool.connection() as conn:
-            return oauth.authenticate(conn, secret, cloud)
-    except Exception:                       # база недоступна: нет доказательства — нет входа
-        return None
+    with app.state.pool.connection() as conn:
+        return oauth.authenticate(conn, secret, cloud)
 
 
 def _cloud_known(app, secret: str) -> bool:
