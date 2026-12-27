@@ -5873,7 +5873,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected; 409 key_elsewhere — the key is on another computer, and neither its words nor its file came. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["computersLink"];
         delete?: never;
         options?: never;

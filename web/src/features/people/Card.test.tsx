@@ -197,6 +197,45 @@ test("«Это не я» with a key saved with a password asks for it, then refu
   await waitFor(() => expect(screen.queryByRole("button", { name: w.not_me })).toBeNull());
 });
 
+const refuse = (press: "show" | "deny", code: string) =>
+  server.use(
+    http.post(`*/api/v1/people/me/${press}`, () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "No", status: 409, code },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+
+test.each([
+  ["key_elsewhere", w.elsewhere],
+  ["about_too_long", w.about_too_long],
+])("«Показать» refused with %s says why and asks no password", async (code, words) => {
+  const user = userEvent.setup();
+  refuse("show", code);
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.show }));
+  const dialog = await screen.findByRole("dialog", { name: w.title });
+  await user.click(within(dialog).getByRole("checkbox", { name: "Кухня" }));
+  await user.click(within(dialog).getByRole("button", { name: w.show }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(words);
+  expect(within(dialog).queryByLabelText(w.password)).toBeNull();
+});
+
+test("«Это не я» where the key is not says where it is and asks no password", async () => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, {
+    claims: 1,
+    card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
+  });
+  for (const c of peopleMock.own.crystals.slice(0, 1)) c.want = true;
+  refuse("deny", "key_elsewhere");
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.not_me }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(w.elsewhere);
+  expect(screen.queryByLabelText(w.password)).toBeNull();
+});
+
 test("a key saved with a password: «Убрать» offers it for the others too, and goes without it as well", async () => {
   const user = userEvent.setup();
   Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-24T05:02:11Z" });

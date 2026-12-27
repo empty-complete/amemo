@@ -775,13 +775,17 @@ def check_words(expected: dict[int, str], answers: Any) -> dict:
 
 def opened(state: Path | str, opener: Any, *, quiet: bool = False) -> bytes:
     """Секрет своего ключа на одно действие; состояние не меняется. `open` — opener не нужен; иначе {password} (к
-    своему `locked`), {words} или {file, password}: введённый id обязан быть своим."""
+    своему `locked`), {words} или {file, password}: введённый id обязан быть своим. У `absent` пароль открыть нечего:
+    без слов и файла — key_elsewhere, и окно пароля не спрашивает."""
     doc = read(state)
     person = doc.get("person") if doc else None
     if person is None:
         raise KeyfileError("no_key", "there is no key here")
     if person["state"] == "open":
         return _bytes(person["secret"], PERSON_SECRET)
+    if person["state"] == "absent" and not (isinstance(opener, dict)
+                                            and (opener.get("words") is not None or opener.get("file") is not None)):
+        raise KeyfileError("key_elsewhere", "the key of this person is on another computer: enter it here")
     if isinstance(opener, dict) and opener.get("file") is not None \
             and parse_file(opener["file"])["id"] != person["id"]:
         raise KeyfileError("not_own", "this is not your key here", 400)   # чужой id — отказ до Argon2id

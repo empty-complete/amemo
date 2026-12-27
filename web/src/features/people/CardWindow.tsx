@@ -10,6 +10,7 @@ import { ApiError } from "../../api/errors";
 import { Check } from "../../ui/Check";
 import { InfoTip } from "../../ui/InfoTip";
 import { keepDraft, type OwnCard, PEOPLE, showCard } from "./api";
+import { cardRefusal } from "./refused";
 import "./i18n/load";
 import "./people.css";
 
@@ -44,22 +45,8 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
       await qc.invalidateQueries({ queryKey: PEOPLE });
       onClose();
     } catch (e) {
-      const code = e instanceof ApiError ? e.code : "";
-      if (code === "key_needed") setPassword("");
-      else
-        setError(
-          code === "hidden_character"
-            ? t("people.card.hidden")
-            : code === "name_too_long"
-              ? t("people.card.name_long")
-              : code === "later"
-                ? t("people.card.tomorrow")
-                : code === "key_elsewhere"
-                  ? t("people.card.elsewhere")
-                  : password !== null
-                    ? t("people.card.wrong_password")
-                    : t("people.failed"),
-        );
+      if (e instanceof ApiError && e.code === "key_needed") setPassword("");
+      else setError(cardRefusal(e, t, password !== null));
     } finally {
       setBusy(false);
     }

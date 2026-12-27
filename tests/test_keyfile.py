@@ -1189,7 +1189,13 @@ def test_a_key_somebody_knows_or_the_person_chose_never_gives_way(kb, state, me,
 def test_the_words_open_the_key_of_a_taken_id(kb, state, me):
     """absent — не тупик: слова или файл того же id кладут секрет и сюда."""
     keyfile.take(kb, state, me, other_id())
-    keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes([7]) * 16)}, yes=True)
+    words = {"words": keyfile.to_words(bytes([7]) * 16)}
+    for opener in (None, {}, {"password": PASSWORD}):                # a20: пароля к чужому компьютеру здесь нет
+        with pytest.raises(keyfile.KeyfileError) as refused:
+            keyfile.opened(state, opener)
+        assert (refused.value.code, refused.value.status) == ("key_elsewhere", 409)
+    assert keyfile.opened(state, words) == bytes([7]) * 16           # на одно действие
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)
     shown = keyfile.view(kb, state, me)
     assert shown["id"] == other_id() and shown["key"]["state"] == "open"
 

@@ -332,6 +332,31 @@ def test_signing_asks_for_the_key_once_and_leaves_a_shown_card_alone(kb, me):
     assert people.hidden(kb) == [] and refused(lambda: people.sign(kb, None, me, "Анна", OPEN)) == "shown"
 
 
+@pytest.mark.parametrize("why", ["absent", "missing", "other base"])
+def test_a_card_is_not_signed_where_the_key_is_not(kb, tmp_path, why):
+    """Ключ на другом компьютере, файла нет, файл другой базы: пароль тут ничего не откроет, второй ключ не делается,
+    чужим ключом визитка не подписывается. Ответ один — «Ввести ключ»."""
+    from amemo import identity, keyfile
+    me, state = identity.ensure(kb, "person:ann"), tmp_path / "state"
+    path = keyfile.folder(state) / keyfile.NAME
+    if why == "absent":
+        keyfile.take(kb, state, me, ID)
+    else:
+        keyfile.make(kb, state, me)
+        held = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+        if why == "other base":
+            kb.execute("DELETE FROM person_key")
+            path.write_text(json.dumps({**held, "base": "another"}), encoding="utf-8")
+    before = path.read_bytes() if path.exists() else None
+    for opener in (None, OPEN):
+        with pytest.raises((people.PeopleError, keyfile.KeyfileError)) as refused:
+            people.sign(kb, state, str(me), "Анна", opener)
+        assert (refused.value.code, refused.value.status) == ("key_elsewhere", 409)
+    assert (path.read_bytes() if path.exists() else None) == before
+    assert kb.execute("SELECT count(*) FROM people_card").fetchone()[0] == 0
+
+
 def test_the_card_is_signed_through_the_service_with_a_window_of_its_own(start, kb):
     """Ключа ещё нет: его делает само «Готово». Подпись тратит окно; без окна, без двери и модели — 403."""
     import contract

@@ -1210,8 +1210,8 @@ def key_elsewhere(conn, uid: str) -> bool:
                              "AND by <> 'import'", (uid,)).fetchone() or asked_by(conn))
 
 
-def _no_key_elsewhere(conn, uid: str) -> None:
-    if key_elsewhere(conn, uid):
+def _no_key_elsewhere(conn, uid: str, elsewhere: bool = False) -> None:
+    if elsewhere or key_elsewhere(conn, uid):
         raise PeopleError("the key of this person is on another computer: enter it here", code="key_elsewhere",
                           status=409)
 
@@ -1310,12 +1310,16 @@ def _same_card(conn, kid: str | None, name: str | None, text: dict, was: list[st
 def _new_version(conn, state, uid: str, name: str | None, opener, text: dict, was: list[str], *, today: date,
                  denies: bool = False) -> tuple:
     """Новая версия своей визитки: (пара ключа, оболочка, поля). Ключ человека делается, если его нет; секрет открыт на
-    одно действие. Ещё не хранится: keep_card и _gone_ready — в транзакции того, кто позвал."""
+    одно действие. Свой id без файла ключа и файл другой базы («Ключа здесь нет») — key_elsewhere: второго ключа визитка
+    не делает и чужим не подписывается. Ещё не хранится: keep_card и _gone_ready — в транзакции того, кто позвал."""
     from . import keyfile, keys
 
-    if (keyfile.read(state) or {}).get("person") is None:
-        _no_key_elsewhere(conn, uid)
+    held = keyfile.read(state) or {}
+    if held.get("person") is None:
+        _no_key_elsewhere(conn, uid, _own_id(conn) is not None)
         keyfile.make(conn, state, uuid.UUID(uid))
+    elif "base" in held and held["base"] != keyfile._base(conn):
+        _no_key_elsewhere(conn, uid, True)
     pair = keys.derive(keyfile.opened(state, opener), "identity")
     kid = pair.id()
     prior = conn.execute("SELECT denies FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone()
