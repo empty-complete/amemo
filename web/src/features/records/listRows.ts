@@ -9,7 +9,7 @@ import { listStart } from "./useFilterOptions";
 export type Summary = components["schemas"]["RecordSummary"];
 
 export const away = (r: Summary) => AWAY.includes(r.status);
-export const writer = (r: Summary) => r.credit?.writer ?? r.agent;
+export const writer = (r: Summary) => (r.credit ? (r.credit.writer ?? "unknown") : r.agent);
 export const places = (f: RecordFilter) => (f.crystal ? [f.crystal] : (f.crystals ?? []));
 export const subjects = (f: RecordFilter) => (f.about ? [f.about] : (f.subjects ?? []));
 

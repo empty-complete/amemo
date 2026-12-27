@@ -324,6 +324,7 @@ export function RecordFilters({
       case "about":
         return objects.get(key) ?? (pickText(about[index]?.data?.payload.label, i18n.language) || "…");
       case "writers": {
+        if (key === "unknown") return t("search.authorUnknown");
         const row = others[index]?.data;
         return authors.get(key) ?? (row ? who(row) : agentName(key, i18n.language));
       }

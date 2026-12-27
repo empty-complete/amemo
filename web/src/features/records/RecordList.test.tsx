@@ -288,6 +288,39 @@ test("filters count matches, stay open, keep only visible choices and undo a chi
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
 });
 
+test("an unknown writer and the person who imported the record are separate choices", async () => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  const imported = { ...a, agent: "person:vera", credit: { writer: null } };
+  const signed = { ...b, agent: "person:vera", credit: { writer: "person:vera" } };
+  server.use(
+    http.get("/api/v1/records", ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      const items = q.has("author") ? [signed] : [imported, signed];
+      return HttpResponse.json({ items, total: items.length });
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText("2 записи");
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "Автор" }));
+  const unknown = await screen.findByRole("option", { name: "Автор неизвестен" });
+  expect(screen.getByRole("option", { name: "vera" })).toBeVisible();
+  await user.click(unknown);
+  await user.keyboard("{Escape}");
+  await screen.findByText("1 запись");
+  expect(screen.getByText(a.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.queryByText(b.label, { selector: ".rowgrid__title" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Автор: Автор неизвестен" }));
+  await user.click(await screen.findByRole("option", { name: "vera" }));
+  await user.click(screen.getByRole("option", { name: "Автор неизвестен ✓" }));
+  await user.keyboard("{Escape}");
+  await screen.findByText("1 запись");
+  expect(screen.getByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.queryByText(a.label, { selector: ".rowgrid__title" })).toBeNull();
+});
+
 test("a words chip searches titles and opens a long list of tags without focusing Find", async () => {
   const user = userEvent.setup();
   const first = db.records[0];
