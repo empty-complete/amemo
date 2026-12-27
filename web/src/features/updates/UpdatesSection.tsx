@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ApiError, problemTitle } from "../../api/errors";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { desktop, updateNow } from "../../ui/desktop";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -167,14 +167,9 @@ export function UpdatesSection() {
         </Button>
       </div>
       {err && (
-        <div className="fielderr" role="alert">
-          <p>
-            {err instanceof ApiError && err.status
-              ? problemTitle(err.code, err.status, err.title)
-              : t("region.offline")}
-          </p>
-          {err instanceof ApiError && err.detail && <ServiceDetails message={err.detail} />}
-        </div>
+        <p className="fielderr" role="alert">
+          {errorText(err, t("region.offline"))}
+        </p>
       )}
     </section>
   );

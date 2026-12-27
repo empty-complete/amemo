@@ -1,12 +1,18 @@
 """Every code the service answers with 409 or 403 has a text in both languages of the screen (error.code.* in
 web/src/i18n), so a refusal never reads as «Уже решено: <English>» (audit errors-409-english). The codes are read
 from the source: the status tables of problems.py, Problem(409|403, code), and the exceptions that carry a code with
-those statuses. A new code without a text fails here. The same for 404 and 422 and for the refusals of a merge: their
-text stands in error.code or in the dictionary of the feature that shows them."""
+those statuses. A new code without a text fails here. The same for 400, 404 and 422: their text stands in error.code or
+in the dictionary of the feature that shows them (READ_BY)."""
 import ast
 import json
 import re
 from pathlib import Path
+
+import pytest
+
+from amemo import about, api, exchange, far, names, review_batch
+from amemo.agents import accounts, chat
+from amemo.service import problems
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = {"not_initialised", "invitation_invalid", "identity_taken", "identity_mismatch", "last_admin", "forbidden",
@@ -55,13 +61,34 @@ def _codes() -> dict[str, str]:
 
 
 CODE = re.compile(r"[a-z][a-z0-9_]*")
-# no screen meets these: the pages build the list's parameters themselves, and lessons are written by a background run
-OFF_SCREEN = {"invalid_cursor", "invalid_filter", "invalid_limit", "lesson_rules", "lesson_limit"}
+# exceptions that carry the code of the answer by themselves, with a status of their own
+CARRY = {"Rejected", "BadRequest", "RecordError", "AboutError", "AskError", "PeopleError", "FarError", "IdentityError",
+         "RemoteError", "ListError", "ExchangeError", "PairError", "CardsRefused", "TeamError", "KeysRefused",
+         "MergeError"}
+# texts that the screen of the feature reads by itself, not through error.code: dictionary, path in it, codes
+READ_BY = (
+    # CatalystTexts adds these to error.code with the screens of Catalyst
+    ("features/chat/dialogue-i18n", "codes", {
+        "attachment_unavailable", "finding_unavailable", "invalid_key", "invalid_team_request", "note_limit",
+        "note_rules", "remote_unavailable", "source_step_unavailable", "unsupported_document", "use_save_copy",
+        "write_validation_failed"}),
+    ("features/chat/i18n", "chat.errors", {"no_grouping", "no_thread", "private_message"}),
+    ("features/settings/identity/i18n", "identity", {
+        "not_file", "update", "word_wrong", "words_wrong", "wrong_password"}),
+    ("features/team/i18n", "team.error", {"connect_failed"}),
+    ("features/versions/i18n", "versions.error", {"choice_missing", "template_check"}),
+    ("i18n", "speech.errors", {
+        "speech_audio_invalid", "speech_model_id", "speech_model_incompatible", "speech_settings_invalid"}),
+)
+# no screen meets these: the pages build the parameters of a list, of the graph and of a choice themselves; lessons are
+# written by a background run; live, sync and Zotero answer their own code, not a person
+OFF_SCREEN = {"bad_change", "bad_limit", "bad_message", "format", "invalid_cursor", "invalid_filter", "invalid_limit",
+              "lesson_limit", "lesson_rules", "missing", "not_atom", "unknown_choice"}
 
 
 def _content_codes() -> dict[str, str]:
-    """Codes with 404 and 422: a call or a pair of a status table that holds the status and a word of a code, and the
-    exceptions that carry one of them by themselves (api.Rejected, merges.MergeError)."""
+    """Codes with 400, 404 and 422: a call or a pair of a status table that holds the status and a word of a code, and
+    the exceptions that carry one (CARRY). The pages of cloud access (_page) speak by their own words."""
     found: dict[str, str] = {}
     for path in sorted((ROOT / "amemo").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
@@ -73,46 +100,92 @@ def _content_codes() -> dict[str, str]:
                 name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             else:
                 continue
+            if name in ("_page", "getattr"):
+                continue
+            # «a if … else b» chooses one of two codes
+            parts = [q for p in parts for q in ((p.body, p.orelse) if isinstance(p, ast.IfExp) else (p,))]
             values = [p.value for p in parts if isinstance(p, ast.Constant)]
-            own = name == "Rejected" or (name == "MergeError" and rel in ("amemo/merges.py", "amemo/api.py"))
-            if own or any(type(v) is int and v in (404, 422) for v in values):
+            if name in CARRY or any(type(v) is int and v in (400, 404, 422) for v in values):
                 for value in values:
                     if isinstance(value, str) and CODE.fullmatch(value):
                         found.setdefault(value, rel)
     return found
 
 
-def _texts(tree) -> set[str]:
-    out: set[str] = set()
-    for key, value in tree.items():
-        out |= _texts(value) if isinstance(value, dict) else {key} if value else set()
-    return out
+def _texts(lang: str, where: str = "i18n", path: str = "error.code") -> dict[str, str]:
+    tree = json.loads((ROOT / "web/src" / where / f"{lang}.json").read_text(encoding="utf-8"))
+    for key in path.split("."):
+        tree = tree[key]
+    return {k: v for k, v in tree.items() if isinstance(v, str) and v}
 
 
-def test_every_404_and_422_code_a_screen_can_meet_has_a_text():
+def test_every_400_404_and_422_code_a_screen_can_meet_has_a_text_where_the_screen_reads_it():
     codes = _content_codes()
-    assert {"migration_invalid", "crystal_not_found", "identifier_invalid", "merge_not_undoable"} <= set(codes)
+    assert {"migration_invalid", "crystal_not_found", "identifier_invalid", "merge_not_undoable", "bad_request",
+            "too_long", "too_many_chosen", "hidden_character"} <= set(codes)
     for lang in ("ru", "en"):
-        known: set[str] = set()
-        for file in (ROOT / "web/src").rglob(f"{lang}.json"):
-            known |= _texts(json.loads(file.read_text(encoding="utf-8")))
-        missing = sorted(f"{c} ({where})" for c, where in codes.items() if c not in known | OFF_SCREEN)
+        known = set(_texts(lang)) | OFF_SCREEN
+        for where, path, read in READ_BY:
+            here = _texts(lang, where, path)
+            assert not read - set(here), f"no text in {lang} at {where} {path} for: {sorted(read - set(here))}"
+            known |= read
+        missing = sorted(f"{c} ({where})" for c, where in codes.items() if c not in known)
         assert not missing, f"no text in {lang} for: {missing}"
 
 
-def test_a_wrong_export_file_and_a_crystal_that_is_gone_are_whole_sentences():
-    """problemText of web/src/api/errors.ts adds the English detail to a text without a full stop."""
+def test_a_text_that_stands_alone_is_a_sentence_and_one_before_a_detail_is_not():
+    """problemText of web/src/api/errors.ts puts the detail of the service after the texts of DETAILED only."""
+    source = (ROOT / "web/src/api/errors.ts").read_text(encoding="utf-8")
+    detailed = set(re.findall(r'"([a-z_]+)"', source.split("const DETAILED = new Set([")[1].split("])")[0]))
+    assert "bundle_invalid" in detailed and "bad_request" not in detailed
     for lang in ("ru", "en"):
-        texts = json.loads((ROOT / "web/src/i18n" / f"{lang}.json").read_text(encoding="utf-8"))["error"]["code"]
-        for code in ("migration_invalid", "crystal_not_found", "crystal_invalid", "not_team", "identifier_invalid",
-                     "folder_not_found", "path_invalid"):
-            assert texts[code].endswith("."), f"{lang}: {code}"
+        texts = _texts(lang)
+        assert not detailed - set(texts)
+        wrong = {c: t for c, t in texts.items() if (t[-1] in ".!?…") == (c in detailed)}
+        assert not wrong, f"{lang}: {wrong}"
 
 
 def test_every_refusal_code_has_a_text_in_both_languages():
     codes = _codes()
     assert {"team_remote", "needs_connection", "system_destination", "forbidden"} <= set(codes)
     for lang in ("ru", "en"):
-        texts = json.loads((ROOT / "web/src/i18n" / f"{lang}.json").read_text(encoding="utf-8"))["error"]["code"]
-        missing = sorted(f"{c} ({where})" for c, where in codes.items() if not texts.get(c))
+        texts = _texts(lang)
+        missing = sorted(f"{c} ({where})" for c, where in codes.items() if c not in texts)
         assert not missing, f"no error.code text in {lang}.json for: {missing}"
+
+
+class _Full:
+    """A connection where every count says that the place is taken."""
+
+    def execute(self, *_args):
+        return self
+
+    def fetchone(self):
+        return (exchange.MAX_FILES,)
+
+
+PAIR = {"item": "0193b7c2-0000-7000-8000-00000000f001", "recommendation": "0193b7c2-0000-7000-8000-00000000f002"}
+
+
+@pytest.mark.parametrize("call, code", [
+    (lambda: api._chosen(["atm:x"] * (api.MOVE_LIMIT + 1)), "too_many_chosen"),
+    (lambda: review_batch.apply(None, [PAIR] * 501, agent="person:anna"), "too_many_chosen"),
+    (lambda: exchange.remember(_Full(), Path(), {"all": True}, "bibtex"), "export_full"),
+    (lambda: chat.rename_thread(None, "anna", "main", "x", "x" * 121), "too_long"),
+    (lambda: accounts.add(None, "openai", "x" * (accounts.LABEL_MAX + 1), "sk-0123456789"), "too_long"),
+    (lambda: accounts.add(None, "openai", "work", "sk"), "invalid_key"),
+    (lambda: far.search(None, "x" * 2001, agent="person:anna"), "too_long"),
+    (lambda: about.put(None, "x" * (about.ABOUT_MAX + 1), [], actor=None), "too_long"),
+])
+def test_a_limit_a_person_reaches_has_its_own_code(call, code):
+    """bad_request says only that amemo did not understand: a limit names itself (error.code.*)."""
+    with pytest.raises(Exception) as e:
+        call()
+    assert e.value.code == code
+
+
+def test_a_hidden_character_is_named_without_its_number():
+    with pytest.raises(names.NotPlain) as e:
+        names.plain("Анна\u200b")
+    problem = problems.to_problem(e.value)
+    assert (problem.status, problem.code) == (400, "hidden_character") and "200B" not in problem.detail

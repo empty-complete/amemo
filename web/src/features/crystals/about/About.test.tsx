@@ -35,6 +35,25 @@ test("a reader sees what it is about, topics, the number and the owner; no editi
   expect(screen.queryByRole("button", { name: A.edit })).toBeNull();
 });
 
+test("a line break in the text goes to the service as a space: it takes one line only", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))),
+    http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])),
+    http.put(`/api/v1/crystals/${ID}/about`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(page("admin"));
+    }),
+  );
+  await renderWithApp(<About crystal={ID} />);
+  await userEvent.click(await screen.findByRole("button", { name: A.edit }));
+  const field = screen.getByLabelText(A.what);
+  await userEvent.clear(field);
+  await userEvent.type(field, "Ножи{Enter}Рецепты");
+  await userEvent.click(screen.getByRole("button", { name: A.save }));
+  await waitFor(() => expect(sent).toEqual([expect.objectContaining({ about: "Ножи Рецепты" })]));
+});
+
 test("an administrator creates a link: it is shown once with «Скопировать»", async () => {
   const made: unknown[] = [];
   server.use(

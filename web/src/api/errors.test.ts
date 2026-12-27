@@ -1,3 +1,4 @@
+import { changeLocale } from "../app/i18n";
 import { ApiError, problemFromResponse, problemText } from "./errors";
 import "../features/chat/dialogue-i18n/CatalystTexts";
 
@@ -56,24 +57,29 @@ test("заголовок по коду точнее статуса: 503 timeout,
   expect(e.title).toBe("Служба не дождалась запроса");
 });
 
-test("заголовок — по коду на языке интерфейса; английская подробность идёт следом, русская — одна", async () => {
-  const problem = (body: object, status: number) =>
-    problemFromResponse(
-      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/problem+json" } }),
-    );
+const problem = (body: object, status: number) =>
+  problemFromResponse(
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/problem+json" } }),
+  );
+
+afterEach(async () => {
+  await changeLocale("ru");
+});
+
+test("у кода со своими словами на экране они одни, на любом языке подробности", async () => {
   const english = await problem(
     { title: "Not found", status: 404, code: "not_found", detail: "no record with the key wind_old" },
     404,
   );
-  expect(english.title).toBe("Не найдено");
-  expect(problemText(english)).toBe("Не найдено: no record with the key wind_old");
+  expect(english.title).toBe("Не найдено.");
+  expect(problemText(english)).toBe("Не найдено.");
   const russian = await problem(
     { status: 404, code: "not_found", detail: "нет записи с ключом wind_old" },
     404,
   );
-  expect(problemText(russian)).toBe("нет записи с ключом wind_old");
+  expect(problemText(russian)).toBe("Не найдено.");
   const bare = await problem({ status: 409, code: "folder_exists" }, 409);
-  expect(problemText(bare)).toBe("Папка уже есть");
+  expect(problemText(bare)).toBe("Папка уже есть.");
   // a wrong export file of Evernote or Notion: the person reads one plain sentence
   const wrongFile = await problem(
     { status: 422, code: "migration_invalid", detail: "notes.enex: not an Evernote export" },
@@ -111,4 +117,27 @@ test("заголовок — по коду на языке интерфейса;
   // без code — ответ не от службы amemo: его заголовок точнее общего по статусу
   const foreign = await problem({ title: "Такая папка уже есть", status: 409 }, 409);
   expect(foreign.title).toBe("Такая папка уже есть");
+});
+
+test.each([
+  ["ru", "Слишком длинно.", "Файл настроек не изменить: amemo.toml: line 3"],
+  ["en", "Too long.", "The settings file cannot be changed: amemo.toml: line 3"],
+] as const)("подробность службы (%s) — только у кодов из DETAILED", async (lang, plain, detailed) => {
+  await changeLocale(lang);
+  const long = await problem(
+    { status: 400, code: "too_long", detail: "name: at most 200 characters are allowed" },
+    400,
+  );
+  expect(problemText(long)).toBe(plain);
+  const settings = await problem({ status: 500, code: "settings", detail: "amemo.toml: line 3" }, 500);
+  expect(problemText(settings)).toBe(detailed);
+  // код службы новее этого экрана: подробность не прячется
+  const newer = await problem({ status: 409, code: "brand_new_refusal", detail: "say what" }, 409);
+  expect(problemText(newer)).toMatch(/say what$/);
+});
+
+test("отказ проверки называет первое замечание", async () => {
+  const issues = [{ code: "schema", severity: "violation", message: "label: required", ref: "@n0" }];
+  const err = await problem({ status: 422, code: "check_rejected", detail: "1 issue", issues }, 422);
+  expect(problemText(err)).toBe("Проверка отклонила запись: Не по схеме: required");
 });

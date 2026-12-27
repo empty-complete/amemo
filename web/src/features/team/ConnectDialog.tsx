@@ -118,7 +118,8 @@ export function connectError(e: unknown, t: (k: string, o?: Record<string, unkno
   if (e.code === "bad_address" || e.code === "not_https") return t("team.error.not_https");
   if (RETRY(e.code)) return t("team.error.unreachable");
   if (e.code === "hidden_character") return t("team.error.hidden_character");
-  if (e.code === "bad_request") return t("team.error.bad_name");
+  // the server answers bad_request to a name it does not take, this computer too_long to a long one
+  if (e.code === "bad_request" || e.code === "too_long") return t("team.error.bad_name");
   // the window's own short word; the team section keeps the longer team.error.crystal_taken
   if (e.code === "crystal_taken") return t("team.error.crystal_not_its_own");
   const known = [

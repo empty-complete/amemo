@@ -103,27 +103,21 @@ test.each([
 });
 
 test.each([
-  ["ru", "Обновляться автоматически", "Автообновление выключено настройкой", "Сведения службы"],
-  ["en", "Update automatically", "Automatic updates are switched off in the settings", "Service details"],
-] as const)(
-  "failed setting change in %s keeps the service recovery instruction",
-  async (locale, label, title, details) => {
-    await changeLocale(locale);
-    const user = userEvent.setup();
-    await renderWithApp(<UpdatesSection />);
-    const sw = await screen.findByRole("switch", { name: label });
-    await user.click(sw);
-    await waitFor(() => expect(sw).not.toBeChecked());
-    const detail =
-      "Enable auto_update in amemo.toml or set AMEMO_AUTO_UPDATE to true to allow automatic updates.";
-    server.use(http.put("/api/v1/updates", () => problem409("auto_update_off", detail)));
-    await user.click(sw);
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(title)).toBeVisible();
-    expect(within(alert).getByText(details)).toBeVisible();
-    expect(within(alert).getByText(detail)).toBeVisible();
-  },
-);
+  ["ru", "Обновляться автоматически", "Автообновление выключено в amemo.toml или AMEMO_AUTO_UPDATE."],
+  ["en", "Update automatically", "Automatic updates are off in amemo.toml or AMEMO_AUTO_UPDATE."],
+] as const)("failed setting change in %s says where to turn it on", async (lang, label, text) => {
+  await changeLocale(lang);
+  const user = userEvent.setup();
+  await renderWithApp(<UpdatesSection />);
+  const sw = await screen.findByRole("switch", { name: label });
+  await user.click(sw);
+  await waitFor(() => expect(sw).not.toBeChecked());
+  const detail =
+    "Enable auto_update in amemo.toml or set AMEMO_AUTO_UPDATE to true to allow automatic updates.";
+  server.use(http.put("/api/v1/updates", () => problem409("auto_update_off", detail)));
+  await user.click(sw);
+  expect((await screen.findByRole("alert")).textContent).toBe(text);
+});
 
 test.each([
   ["ru", "Обновление до 0.1.0a17 не встало: pack core 2.0.0: already loaded", "Попробовать снова"],

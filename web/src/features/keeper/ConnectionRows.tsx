@@ -32,6 +32,16 @@ const DEFAULT = "default";
 
 type Save = { profile: string | null; effort: string | null };
 
+/** Отказы программы агента, у которых слова уже есть среди причин фоновой работы (maintenance.reason). Свой 401
+ * auth_required службы — о входе в amemo, не о программе. */
+const PROGRAM = new Set(["auth_required", "executor_missing", "models_unavailable", "model_unresolved"]);
+
+function programError(e: unknown, t: (key: string) => string, offline: string): string {
+  if (e instanceof ApiError && e.status !== 401 && e.code && PROGRAM.has(e.code))
+    return t(`maintenance.reason.${e.code}`);
+  return errorText(e, offline);
+}
+
 /** Выбор провайдера со значками: значок перед именем и в поле, и в списке. */
 function ProviderPicker({
   label,
@@ -172,7 +182,7 @@ function SaveFailure({
   const cause =
     problem?.code?.startsWith("agent_") && problem.status !== 0
       ? problem.title
-      : errorText(error, t("chat.offline"));
+      : programError(error, t, t("chat.offline"));
   return (
     <div className="keeper-set__fail" role="alert">
       <p>
@@ -255,7 +265,7 @@ function AgentRows({
           <span>{labels.model}</span>
           <span className="settings__ctl">
             {models.isError ? (
-              <span role="alert">{errorText(models.error, t("keeper.models_failed"))}</span>
+              <span role="alert">{programError(models.error, t, t("keeper.models_failed"))}</span>
             ) : (
               <ModelPicker
                 label={labels.model}

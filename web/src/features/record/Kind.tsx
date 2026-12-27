@@ -5,6 +5,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
@@ -249,7 +250,7 @@ function ChangeKind({
       onDone();
     } catch (e) {
       setError(fail(e));
-      setIssues(e instanceof ApiError ? e.issues.map((i) => i.message) : []);
+      setIssues(e instanceof ApiError ? e.issues.map(issueText) : []);
     } finally {
       setBusy(false);
     }

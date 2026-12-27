@@ -158,7 +158,9 @@ function Edit({ crystal, page, onDone }: { crystal: string; page: Page; onDone: 
         setBusy(true);
         setFailure("");
         try {
-          onDone(await aboutApi.put(crystal, text.trim() || null, chosen));
+          // one line for the service: a line break in it is a hidden character
+          const about = text.trim().replace(/\s*\n\s*/g, " ");
+          onDone(await aboutApi.put(crystal, about || null, chosen));
           setOpen(false);
         } catch (err) {
           setFailure(errorText(err, t("about.no_link")));

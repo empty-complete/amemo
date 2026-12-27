@@ -1,5 +1,5 @@
 import { i18n } from "../app/i18n";
-import { russian } from "./issues";
+import { rejectedText, russian } from "./issues";
 import type { components } from "./schema";
 
 type Problem = components["schemas"]["Problem"];
@@ -68,9 +68,27 @@ export function offlineError(cause: unknown): ApiError {
   return new ApiError(0, i18n.t("region.offline"), cause instanceof Error ? cause.message : undefined);
 }
 
-/** Текст ошибки службы для экрана. Подробности служба пишет по-английски — их читают агенты и журналы, — поэтому
- * в русском интерфейсе впереди идёт заголовок по коду на русском, за ним подробность службы как есть. Подробность
- * уже по-русски (служба прежней версии) или интерфейс английский — она одна. */
+/** Коды, у которых за своими словами идёт и подробность службы: в ней то, без чего не поправить, — файл и строка,
+ * ключ настройки, версия, команда. У остальных кодов со своими словами на экране только эти слова. */
+const DETAILED = new Set([
+  "bundle_invalid",
+  "bundle_damaged",
+  "bundle_key_collision",
+  "bundle_pack_missing",
+  "bundle_pack_conflict",
+  "bundle_object_conflict",
+  "template_invalid",
+  "ontology_invalid",
+  "env_override",
+  "settings",
+  "backup_required",
+  "download_failed",
+  "update_unsupported",
+]);
+
+/** Текст ошибки службы для экрана. Подробности служба пишет по-английски — их читают агенты и журналы, — поэтому у
+ * кода со своими словами (error.code.*) на экране стоят они одни, на обоих языках; подробность за ними — только у
+ * DETAILED. У кода без своих слов (служба новее) отказ не молчит: заголовок по статусу и подробность как есть. */
 export function problemText(err: ApiError): string {
   // a refused note names the rules it breaks (problem extension rules), in the language of the screen
   const rules = Array.isArray(err.extra.rules)
@@ -79,14 +97,14 @@ export function problemText(err: ApiError): string {
         .filter(Boolean)
     : [];
   if (rules.length) return `${err.title.replace(/[.!?]$/, "")}: ${rules.join("; ")}.`;
-  // подробность Каталиста — тот же код словами («api account required»): заголовка по коду достаточно, но только
-  // когда у кода есть свой текст; иначе заголовок общий по статусу («Уже решено») и без подробности вводит в заблуждение
-  // текст кода — целое предложение («…в «Настройки → Каталист».»): он и есть ответ, английская подробность после
-  // него («.: the owner turned off…») только мешает — и в английском интерфейсе показывается он, а не подробность
-  const words = err.code && err.detail === err.code.replaceAll("_", " ");
-  const own = !!err.code && i18n.exists(`error.code.${err.code}`);
-  if (!err.detail || (own && (words || /[.!?]$/.test(err.title)))) return err.title;
-  if (i18n.language !== "ru" || russian(err.detail)) return err.detail;
+  // отказ проверки называет первое замечание: слова «Отклонено проверкой.» без него ничего не говорят
+  if (err.code === "check_rejected" && err.issues.length) return rejectedText(err.issues);
+  const code = err.code ?? "";
+  const own = !!code && i18n.exists(`error.code.${code}`);
+  // подробность Каталиста — тот же код словами («download failed»): она ничего не добавляет
+  const words = err.detail === code.replaceAll("_", " ");
+  if (!err.detail || (own && (words || !DETAILED.has(code)))) return err.title;
+  if (russian(err.detail) || (!own && i18n.language !== "ru")) return err.detail;
   return `${err.title}: ${err.detail}`;
 }
 
