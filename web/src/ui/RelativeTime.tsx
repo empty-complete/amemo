@@ -22,7 +22,9 @@ export function RelativeTime({ at, now = Date.now() }: { at: string; now?: numbe
     let unit: Intl.RelativeTimeFormatUnit = "minute";
     let size = 60;
     for (const [u, s] of STEPS) if (abs >= s) [unit, size] = [u, s];
-    text = fmt.format(Math.round(diff / size), unit);
+    // «1 нед. назад»: «на прошлой нед.» длиннее столбца времени в списке (rows.css)
+    const words = unit === "week" ? new Intl.RelativeTimeFormat(i18n.language, { style: "short" }) : fmt;
+    text = words.format(Math.round(diff / size), unit);
   }
   return (
     <time dateTime={at} title={d.toLocaleString(i18n.language)}>

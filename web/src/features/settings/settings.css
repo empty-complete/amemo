@@ -550,12 +550,9 @@
   display: flex;
   gap: var(--s-xs);
 }
-.docset__langs {
-  display: flex;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  margin-block: calc(-1 * var(--s-2xs)) var(--s-sm);
+/* phone: the field of chips takes its own line, like a text field */
+@media (max-width: 40rem) {
+  .settings__row > .settings__ctl:has(.chipfield) {
+    flex-basis: 100%;
+  }
 }

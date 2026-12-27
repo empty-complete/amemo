@@ -1,0 +1,37 @@
+{
+  "picker": {
+    "group": {
+      "crystal": "Crystals",
+      "kind": "Kinds",
+      "tag": "Tags",
+      "project": "Projects",
+      "author": "Authors",
+      "status": "Statuses",
+      "period": "Period"
+    },
+    "word": {
+      "crystal": "crystal",
+      "kind": "kind",
+      "tag": "tag",
+      "project": "project",
+      "author": "author",
+      "status": "status",
+      "period": "period"
+    },
+    "mine": "My crystals",
+    "crystal": "Crystal: {{name}}",
+    "cloud": "cloud",
+    "project": "Project: {{name}}",
+    "others": "Others",
+    "others_hint": "Other people and unknown authors",
+    "pack_core": "main set",
+    "pack_mine": "my set",
+    "today": "Today",
+    "week": "Past week",
+    "month": "Past month",
+    "year": "Past year",
+    "pick": "Since a date…",
+    "since": "Since {{date}}",
+    "day": "Since"
+  }
+}

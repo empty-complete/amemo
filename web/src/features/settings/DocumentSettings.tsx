@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { Check } from "../../ui/Check";
+import { ChipField } from "../../ui/ChipField";
 import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
@@ -52,6 +52,7 @@ const MB = (bytes: number | undefined) => Math.round((bytes ?? 0) / 1048576);
 export function DocumentSettings() {
   const { t, i18n } = useTranslation();
   const langName = (code: string) => ocrLanguageName(code, i18n.language);
+  const langOption = (code: string) => ({ id: code, text: langName(code) });
   const qc = useQueryClient();
   const view = useQuery({
     queryKey: KEY,
@@ -100,16 +101,12 @@ export function DocumentSettings() {
     if (next !== shown) save.mutate({ docs: next || null });
   };
   const langs = v.ocr.languages;
-  // галочка — язык задан и есть на устройстве (C15): заданный, но не скачанный язык не выглядит включённым
+  // плашка — язык задан и есть на устройстве (C15): заданный, но не скачанный язык не выглядит включённым
   const ticked = langs.filter((l) => v.ocr.installed.includes(l));
-  const toggle = (lang: string, on: boolean) => {
-    // уже заданные языки, которых нет в списке выбора, не теряются (C12)
-    const rest = ticked.filter((l) => l !== lang);
-    const next = on ? [...rest, lang] : rest;
-    if (next.length) save.mutate({ ocr_languages: next });
-  };
   // что скачивается этим сохранением: показывается, пока оно идёт (C11)
   const pending = save.variables;
+  // выбранный язык — плашка сразу, пока он скачивается; не скачался — плашка уходит (D6)
+  const picked = (save.isPending && pending?.ocr_languages) || ticked;
   const fetching = !save.isPending
     ? []
     : pending?.ocr_languages
@@ -136,9 +133,9 @@ export function DocumentSettings() {
     !search.locked &&
     search.state === "unavailable" &&
     (search.why === "no_model" || search.why === "other_model");
-  // the ticked chips under the row already name the languages: no second line of them
+  // the chips of the next row already name the languages: no second line of them
   const chips = v.ocr.mode !== "none" && v.ocr.choices.length > 0;
-  // switched on and nothing works: no chosen language is on this computer (a chip below downloads it)
+  // switched on and nothing works: no chosen language is on this computer (a choice in the next row downloads it)
   const ocrHint = v.ocr.locked
     ? env
     : !v.ocr.working.length
@@ -258,21 +255,19 @@ export function DocumentSettings() {
           </Select>
         )}
       </Row>
-      {/* the languages of recognition: chips under the row, the whole width */}
       {chips && (
-        <fieldset className="docset__langs" aria-label={t("docset.ocr")}>
-          {v.ocr.choices.map((lang) => (
-            <Check
-              key={lang}
-              look="chip"
-              checked={ticked.includes(lang)}
-              disabled={v.ocr.locked || save.isPending || (ticked.length === 1 && ticked.includes(lang))}
-              onChange={(on) => toggle(lang, on)}
-            >
-              {langName(lang)}
-            </Check>
-          ))}
-        </fieldset>
+        <Row wide label={t("docset.ocr_langs")}>
+          <ChipField
+            label={t("docset.ocr_langs")}
+            // a language that is set but is not among the choices is a chip too: it is never lost (C12)
+            groups={[{ id: "langs", options: [...new Set([...v.ocr.choices, ...picked])].map(langOption) }]}
+            value={picked}
+            onChange={(next) => save.mutate({ ocr_languages: next })}
+            allLabel={t("docset.ocr_pick")}
+            disabled={v.ocr.locked || save.isPending}
+            required
+          />
+        </Row>
       )}
       <PageText />
       <Copies />

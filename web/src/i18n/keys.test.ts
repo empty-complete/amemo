@@ -20,6 +20,8 @@ import builderEn from "../features/keeper/team-i18n/en.json";
 import builderRu from "../features/keeper/team-i18n/ru.json";
 import liveEn from "../features/live/i18n/en.json";
 import liveRu from "../features/live/i18n/ru.json";
+import recordsEn from "../features/records/i18n/en.json";
+import recordsRu from "../features/records/i18n/ru.json";
 import refsEn from "../features/references/i18n/en.json";
 import refsRu from "../features/references/i18n/ru.json";
 import reviewEn from "../features/review/i18n/en.json";
@@ -34,6 +36,8 @@ import updatesEn from "../features/updates/i18n/en.json";
 import updatesRu from "../features/updates/i18n/ru.json";
 import zoteroEn from "../features/zotero/i18n/en.json";
 import zoteroRu from "../features/zotero/i18n/ru.json";
+import uiEn from "../ui/i18n/en.json";
+import uiRu from "../ui/i18n/ru.json";
 import en from "./en.json";
 import ru from "./ru.json";
 
@@ -60,6 +64,8 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(bundlesEn).sort()).toEqual(flat(bundlesRu).sort());
   expect(flat(statusbarEn).sort()).toEqual(flat(statusbarRu).sort());
   expect(flat(updatesEn).sort()).toEqual(flat(updatesRu).sort());
+  expect(flat(uiEn).sort()).toEqual(flat(uiRu).sort());
+  expect(flat(recordsEn).sort()).toEqual(flat(recordsRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -79,6 +85,8 @@ test("ru и en имеют одинаковые ключи", () => {
     bundlesEn,
     statusbarEn,
     updatesEn,
+    uiEn,
+    recordsEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });

@@ -18,6 +18,8 @@
     "model_failed": "Not downloaded. Check the network and disk space.",
     "ocr": "Scan recognition",
     "ocr_info": "Reads PDFs without a text layer.",
+    "ocr_langs": "Scan languages",
+    "ocr_pick": "Choose a language",
     "ocr_auto": "Automatic",
     "ocr_on": "On",
     "ocr_none": "Off",
