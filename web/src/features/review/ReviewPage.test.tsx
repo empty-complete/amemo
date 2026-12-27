@@ -156,7 +156,7 @@ test("принять уверенные: список перед примене�
   const bar = await screen.findByRole("group", { name: "Каталист уверен:" });
   const buttons = within(bar).getAllByRole("button");
   expect(buttons).toHaveLength(1);
-  expect(buttons[0]).toHaveAccessibleName("замечание проверки: принять уверенные советы (1)");
+  expect(buttons[0]).toHaveAccessibleName("замечания проверки: принять уверенные советы (1)");
   await user.click(buttons[0] as HTMLElement);
   const dialog = await screen.findByRole("dialog", { name: "Принять советы Каталиста" });
   await user.click(within(dialog).getByRole("button", { name: "Применить: 1" }));

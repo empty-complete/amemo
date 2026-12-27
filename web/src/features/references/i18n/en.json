@@ -30,6 +30,7 @@
       "styles": "Styles…",
       "continue": "Continue"
     },
+    "paste": "Paste text with citations: [@smith2020], \\cite{smith2020}",
     "incomplete_year": "Incomplete: no year",
     "incomplete": "Incomplete",
     "draft": "Draft",

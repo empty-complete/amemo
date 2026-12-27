@@ -23,6 +23,7 @@
     "ocr_none": "Off",
     "ocr_working": "Recognises: {{langs}}",
     "ocr_off": "Scans are not recognised",
+    "ocr_no_language": "Scans are not recognised: no language is downloaded",
     "saving": "Saving…",
     "fetching": "Downloading recognition language: {{langs}}…",
     "search_loading_left_one": "Turning on: {{count}} record left",

@@ -225,8 +225,8 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   await user.type(field, "научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent("Объединить #yfxer с #Научка?");
-  expect(dialog).toHaveTextContent("#Научка получат записей: 1.");
-  expect(dialog).not.toHaveTextContent("останутся");
+  expect(dialog).toHaveTextContent("1 запись получит #Научка.");
+  expect(dialog).not.toHaveTextContent("останется");
   expect(dialog).toHaveTextContent("Разделить обратно будет нельзя.");
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
   await user.keyboard("{Escape}");
@@ -260,7 +260,7 @@ test("the merge question says how many records change and how many keep the old 
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "Научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
-  expect(dialog).toHaveTextContent("#Научка получат записей: 4. С #yfxer останутся: 3.");
+  expect(dialog).toHaveTextContent("4 записи получат #Научка. У 3 останется #yfxer.");
 });
 
 test("a merge into a tag with a space asks to rename that tag first", async () => {

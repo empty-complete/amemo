@@ -19,6 +19,7 @@ import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
+import { RegionState } from "../../ui/RegionState";
 import {
   apart,
   crystalsOf,
@@ -175,6 +176,19 @@ function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   );
 }
 
+/** The title and the cross: they stand while the answer is on its way and when it did not come, too. */
+function Bar({ title }: { title: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="setwin__bar">
+      <Heading slot="title" className="setwin__title">
+        {title}
+      </Heading>
+      <IconButton icon="cross" label={t("window.close")} onPress={() => personPage.close()} />
+    </div>
+  );
+}
+
 function Body({ who }: { who: string }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -182,17 +196,24 @@ function Body({ who }: { who: string }) {
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
   const act = useMutation({ mutationFn: (run: () => Promise<void>) => run(), onSuccess: refresh });
   const p = page.data;
-  if (!p) return null;
+  if (!p)
+    return (
+      <>
+        <Bar title={t("people.title")} />
+        {page.isError ? (
+          <RegionState state="error" message={t("people.failed")} retry={() => void page.refetch()} />
+        ) : (
+          <RegionState state="loading" />
+        )}
+      </>
+    );
   const where = crystalsOf(p.met);
   return (
     <>
-      <div className="setwin__bar">
-        <Heading slot="title" className="setwin__title">
-          {p.me ? t("people.you") : nameOf(p)}
-        </Heading>
-        <IconButton icon="cross" label={t("window.close")} onPress={() => personPage.close()} />
-      </div>
+      <Bar title={p.me ? t("people.you") : nameOf(p)} />
       <div className="people__page">
+        {p.me && <p>{nameOf(p)}</p>}
+        {p.me && !p.card && <p className="people__muted">{t("people.card_gone")}</p>}
         {p.label && <p className="people__muted">{nameOf({ ...p, label: null })}</p>}
         {/* about oneself «Не встречались» says nothing */}
         {(where || !p.me) && <p>{where ? t("people.met_in", { crystals: where }) : t("people.not_met")}</p>}

@@ -310,8 +310,8 @@ a.chat-ref:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-/* a chip of the message context, one line: its title, the start of its quote, then pin and remove; only the
-   quote shrinks */
+/* a chip of the message context, one line: its title, the start of its quote, then pin and remove; the quote
+   shrinks first, then a long title; the buttons always stay */
 .chat-chips > li.chat-chip {
   display: inline-flex;
   flex-wrap: nowrap;
@@ -322,16 +322,19 @@ a.chat-ref:focus-visible {
   padding-right: var(--s-2xs);
   cursor: default;
 }
-.chat-chips > li.chat-chip > span,
 .chat-chips > li.chat-chip > .chat-chip__tool {
   flex: none;
 }
-.chat-chips > li.chat-chip q {
-  flex: 0 1 auto;
+.chat-chips > li.chat-chip > :is(span, q) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.chat-chips > li.chat-chip > :is(q, ul) {
+  flex-shrink: 1000;
+}
+.chat-chips > li.chat-chip q {
   color: var(--muted);
 }
 .chat-chip__tool.iconbtn[aria-pressed="true"] {
@@ -627,11 +630,18 @@ a.chat-ref:focus-visible {
   overflow: auto;
   overscroll-behavior: contain;
 }
-/* the parts above the field (chips, offers, the revision form) stand apart from each other and from the field */
+/* the parts above the field (chips, offers, the revision form) stand apart from each other and from the
+   field; the column is never wider than the panel */
 .chat-preview:not(:empty) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
-  padding-block: var(--s-xs);
+  margin-bottom: var(--s-2xs);
+  padding-block: var(--s-xs) var(--s-2xs);
+}
+/* a form above the field leaves the log little room: the first questions give way, not cut in half */
+.agent-chat:has(.chat-preview .cat-card) .chat-start > .chat-chips {
+  display: none;
 }
 .chat-preview:empty {
   display: none;

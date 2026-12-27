@@ -92,7 +92,7 @@
     "never": "Проходов нет",
     "run_now": "Запустить",
     "resources": "Лимиты поручений",
-    "resource_tariff_stale": "Цены API сверялись {{checked}}. Обновите amemo.",
+    "resource_tariff_stale": "Обновите amemo: цены API сверялись {{checked}}",
     "resource_enabled": "Каталист берёт новые задачи",
     "resource_enabled_info": "Выключено — новые задачи не начинаются, идущие доработают.",
     "destinations": "Куда идут записи",

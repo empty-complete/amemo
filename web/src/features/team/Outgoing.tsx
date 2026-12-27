@@ -17,13 +17,19 @@ const FIRST = ["label", "summary_plain", "body", "text", "tags"];
 
 type OutFile = Out["files"][number];
 
-/** A file as it leaves: its name, kind, media type, date of retrieval and address, every value under the digest. */
+/** A stored file is named by its type («PDF»); a page and a message by their kind in plain words. */
+function fileWord(f: OutFile): string {
+  if (f.kind !== "file") return "";
+  const ext = /\.([a-z0-9]{2,5})$/i.exec(f.name ?? "")?.[1];
+  return (ext ?? (f.media_type === "application/pdf" ? "pdf" : "")).toUpperCase();
+}
+
+/** A file as it leaves: its name, kind or type, date of retrieval and address, in plain words. */
 export function OutgoingFile({ f, className }: { f: OutFile; className: string }) {
   const { t, i18n } = useTranslation();
   const date = f.retrieved_at ? new Date(f.retrieved_at) : null;
   const parts = [
-    t(`review.file_kind.${f.kind}`, { defaultValue: f.kind }),
-    f.media_type ? `${t("review.part.media_type")}: ${f.media_type}` : "",
+    fileWord(f) || t(`review.file_kind.${f.kind}`, { defaultValue: f.kind }),
     date && !Number.isNaN(date.getTime())
       ? `${t("review.part.retrieved_at")}: ${date.toLocaleDateString(i18n.language)}`
       : "",

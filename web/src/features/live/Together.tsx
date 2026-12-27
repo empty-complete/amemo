@@ -17,6 +17,8 @@ import { userOf } from "./cursors";
 import { anyText, slotText } from "./fields";
 import { findKept, Keeper, type Kept } from "./kept";
 import { Left } from "./Left";
+import { words } from "./LiveStrip";
+import { liveLine } from "./state";
 import { liveStream, useLive } from "./stream";
 import "./i18n/load";
 
@@ -626,7 +628,12 @@ export function TogetherBar({ together }: { together: Together }) {
       </div>
     );
   if (shared) {
-    const others = shared.people.filter((p) => p.n !== shared.you);
+    const others = liveLine(
+      shared.people.filter((p) => p.n !== shared.you),
+      undefined,
+      false,
+      t("live.someone"),
+    );
     const line =
       shared.state === "offline"
         ? t("live.offline")
@@ -634,12 +641,14 @@ export function TogetherBar({ together }: { together: Together }) {
           ? t("live.alone")
           : shared.state === "joining" && agreed
             ? t("live.agreed", { name: agreed })
-            : others.map((p) => p.name || t("live.someone")).join(", ");
+            : others
+              ? words(others, t)
+              : "";
     const saved = shared.saved && Date.now() - shared.saved.at < SAVED_FOR ? shared.saved : null;
     if (!line && !refused && !saved && !shared.variants && !shared.left.length) return null;
     return (
       <div className="recsync together" aria-live="polite">
-        <span>{line}</span>
+        {line && <span>{line}</span>}
         {refused === "private" && <span className="muted">{t("live.private")}</span>}
         {refused === "too_large" && <span className="muted">{t("live.too_long")}</span>}
         {refused === "id" && <span className="muted">{t("live.link_by_name")}</span>}

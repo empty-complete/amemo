@@ -14,6 +14,7 @@ import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import type { Crystal } from "../crystals/choice";
+import { plainMeaning } from "../kinds/shown";
 import { kindLabel } from "../records/RecordList";
 import { Switch } from "../settings/Row";
 import "./parts.css";
@@ -51,7 +52,7 @@ export function KindsDialog({
       .map((v) => ({
         code: v.code,
         label: kindLabel(vocab.data, v.code, lang),
-        meaning: pickText(v.definition, lang),
+        meaning: plainMeaning(pickText(v.definition, lang)),
       }))
       .sort(
         (a, b) => Number(!!top?.has(b.code)) - Number(!!top?.has(a.code)) || by.compare(a.label, b.label),

@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
@@ -33,6 +34,18 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
   expect(await screen.findByText(ru.people.removed)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: ru.people.return }));
   expect(await screen.findByRole("button", { name: ru.people.remove })).toBeInTheDocument();
+});
+
+test("the own page names you and says that the card is not shown; a failed answer says so", async () => {
+  const user = userEvent.setup();
+  server.use(http.get(`*/api/v1/people/${db.person.uid}`, () => HttpResponse.error(), { once: true }));
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(db.person.uid));
+  expect(await screen.findByText(ru.people.failed)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("heading", { name: ru.people.you })).toBeInTheDocument();
+  expect(screen.getByText(db.person.name)).toBeInTheDocument();
+  expect(screen.getByText(ru.people.card_gone)).toBeInTheDocument();
 });
 
 test("«Один человек с…» joins two rows, «Разделить» parts them", async () => {

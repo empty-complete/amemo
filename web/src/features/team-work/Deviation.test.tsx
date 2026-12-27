@@ -143,7 +143,7 @@ test("черновик модели: одна фраза, что исходна�
   ).toBeInTheDocument();
 });
 
-test("заменённая запись: полоса «Заменена отклонением» и цепочка замен одним запросом", async () => {
+test("заменённая запись: полоса «Заменено отклонением» и цепочка замен одним запросом", async () => {
   server.use(
     http.get("/api/v1/records/:ref/links", ({ params }) =>
       HttpResponse.json(
@@ -185,7 +185,7 @@ test("заменённая запись: полоса «Заменена отк�
     "/",
   );
   const bar = await screen.findByRole("note");
-  expect(bar).toHaveTextContent("Заменена отклонением:");
+  expect(bar).toHaveTextContent("Заменено отклонением:");
   const chain = await screen.findByRole("region", { name: "Цепочка замен" });
   const items = within(chain).getAllByRole("listitem");
   expect(items.map((x) => x.textContent)).toEqual([

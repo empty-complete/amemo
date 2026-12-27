@@ -12,7 +12,7 @@ export function Left({ left }: { left: Place[] }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="together-left">
-      <span>{t("live.left_out", { count: left.length })}</span>
+      <span className="muted">{t("live.left_out", { count: left.length })}</span>
       <Button size="sm" variant="ghost" onPress={() => setOpen((o) => !o)} aria-expanded={open}>
         {t("live.show")}
       </Button>

@@ -92,7 +92,7 @@ export function BackgroundRows() {
           />
         </Row>
         {s.verification && (s.verification.open_semantic > 0 || s.verification.open_other > 0) && (
-          <Row label={t("keeper.queue")}>
+          <Row wide label={t("keeper.queue")}>
             <span>
               {t("keeper.queue_state", {
                 semantic: s.verification.open_semantic,

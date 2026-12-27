@@ -21,13 +21,28 @@
   padding: var(--s-md) 0 var(--s-sm);
   border-right: 1px solid var(--separator);
 }
-.review__list > * {
+.review__list > *,
+.review__flow > * {
   margin-inline: var(--s-md);
 }
-.review__list > .queue {
+.review__list > .review__flow {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--s-xs);
   min-height: 0;
   margin-inline: 0;
+  overflow-y: auto;
+}
+.review__flow > * {
+  flex-shrink: 0;
+}
+/* the queue takes what the blocks over it leave, but at least a few rows: then the column scrolls */
+.review__flow > .queue {
+  flex: 1 0 15rem;
+  min-height: 0;
+  margin-inline: 0;
+  border-bottom: 1px solid var(--separator);
 }
 .review__h {
   display: flex;
@@ -575,9 +590,11 @@
 .rfilters form .fld {
   width: 100%;
 }
-/* «Показать ещё»: a normal button, not a bar across the column */
-.review__list > .review__more {
+/* «Показать ещё»: a normal button, not a bar across the column; it stands under the list's edge, not over its
+   last row */
+.review__flow > .review__more {
   align-self: center;
+  margin-block: var(--s-2xs);
 }
 /* the tab names stay on one line; on a narrow column the tabs scroll instead of wrapping. The row keeps its
    height: in the phone's column (a flex column) a scrolling box could shrink to a cut strip of text */
@@ -591,25 +608,23 @@
   white-space: nowrap;
 }
 /* blocks over the queue keep to the column's width */
-.review__list > * {
+.review__list > *,
+.review__flow > * {
   min-width: 0;
   max-width: calc(100% - 2 * var(--s-md));
 }
-.review__list > .queue {
+.review__list > .review__flow,
+.review__flow > .queue {
   max-width: none;
 }
 @media (max-width: 40rem) {
   .rtab {
     padding-inline: var(--s-xs);
   }
-  /* «Показать ещё» stands under the list's edge, not over its last row */
-  .review__list > .queue {
-    border-bottom: 1px solid var(--separator);
-  }
-  .review__list > .review__more {
+  .review__flow > .review__more {
     margin-block: var(--s-xs);
   }
 }
-.review__list > .clearpairs {
+.review__flow > .clearpairs {
   margin-inline: var(--s-md);
 }

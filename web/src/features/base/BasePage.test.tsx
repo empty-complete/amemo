@@ -52,7 +52,19 @@ test("secondary tables distinguish a partial service response and an empty backu
   expect(within(statuses).getByRole("row", { name: /Проверено/ })).toHaveTextContent("2");
   expect(await screen.findByRole("table", { name: "Очередь по причинам" })).toHaveTextContent("правка30");
   expect(await screen.findByRole("table", { name: "Сверка источников" })).toHaveTextContent("Нет данных");
-  expect(await screen.findByText("Резервных копий пока нет")).toBeVisible();
+  expect(await screen.findByText("Бэкапов пока нет")).toBeVisible();
+});
+
+test("the open notice of the backup and the line under it do not say the same number twice", async () => {
+  localStorage.removeItem("amemo.remember.backup-notice");
+  server.use(http.get("/api/v1/backups/outside", () => HttpResponse.json({ outside_files: 3 })));
+  await renderWithApp(<BasePage />, "/base");
+  await openDetails();
+  expect(await screen.findByText("Бэкап без файлов: 3.")).toBeVisible();
+  expect(screen.queryByText("Файлов вне бэкапа: 3")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Понятно" }));
+  expect(await screen.findByText("Файлов вне бэкапа: 3")).toBeVisible();
+  expect(screen.queryByText("Бэкап без файлов: 3.")).not.toBeInTheDocument();
 });
 
 test("a failed base read offers a retry without displaying zero counts", async () => {

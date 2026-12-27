@@ -149,7 +149,7 @@ export function OntologyImpact({ preview }: { preview: Preview }) {
       ))}
       <DefinitionRows definitions={preview.definitions as Definitions} />
       {/* the fingerprints are for checking by hand: out of the way */}
-      <Fold summary={t("ontology.advanced")} level={4}>
+      <Fold summary={t("ontology.fingerprint")} level={4}>
         <p>
           <Fingerprint value={preview.digest} />
         </p>

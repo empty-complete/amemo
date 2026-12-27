@@ -11,7 +11,7 @@ import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { IconButton } from "../../../ui/IconButton";
 import { Icon } from "../../../ui/icons";
-import { DATES, dateText, fieldKey, NAMES, names, parseField, plainText } from "./bib";
+import { DATES, dateText, fieldKey, languageName, NAMES, names, parseField, plainText } from "./bib";
 import { NamesView } from "./Names";
 import "../i18n/load";
 
@@ -21,7 +21,9 @@ type Accept = components["schemas"]["ProposalAccept"]["items"][number];
 export const proposalsKey = (card: string) => ["card-proposals", card] as const;
 
 function Value({ name, value }: { name: string; value: unknown }) {
+  const { i18n } = useTranslation();
   if (NAMES.has(name)) return <NamesView list={names(value)} />;
+  if (name === "language") return <>{languageName(value, i18n.language)}</>;
   return <>{DATES.has(name) ? dateText(value) : plainText(value)}</>;
 }
 

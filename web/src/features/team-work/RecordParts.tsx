@@ -1,6 +1,6 @@
 // Части записей командного набора на странице записи (спецификация 2026-12-14-amemo-team-screens-design, раздел 2):
 // отклонение — «Было», «Не прошло», «Решили», «К чему относится» подписанными частями; решение — «Решение» и «Действует с»; вопрос —
-// «Открыт» или «Закрыт решением»; заменённая запись — полоса «Заменена отклонением» и цепочка замен.
+// «Открыт» или «Закрыт решением»; заменённая запись — полоса «Заменено отклонением» и цепочка замен.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
@@ -163,7 +163,7 @@ export function RecordParts({
   return null;
 }
 
-/** Полоса над заменённой записью: «Заменена отклонением: название». */
+/** Полоса над заменённой записью: «Заменено отклонением: название». */
 export function SupersededBar({ view }: { view: View }) {
   const { t } = useTranslation();
   const links = useQuery({ ...q.links(view.ref), enabled: view.status === "superseded" });

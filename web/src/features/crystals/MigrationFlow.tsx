@@ -1051,7 +1051,9 @@ function RunStep({
     const list = notAccepted.map((r) => `${r.path} — ${r.reason}`).join("\n");
     return (
       <div className="migr__body">
-        <p className="migr__muted">{t("migrate.rejected_intro", { app: APP[app] })}</p>
+        <p className="migr__muted">
+          {t("migrate.rejected_intro", { app: APP[app], count: notAccepted.length })}
+        </p>
         <ul className="migr__rejected">
           {notAccepted.map((r) => (
             <li key={r.path}>

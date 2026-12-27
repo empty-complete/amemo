@@ -79,7 +79,8 @@ export function ReviewPage({
   // по причине — по умолчанию во вкладке «Ждут вас»; по времени и по документам — по выбору
   const grouping: Grouping = group ?? (state === "open" && who !== "model" ? "reason" : "time");
   const names = useMemo(
-    () => ({ none: t("review.no_source"), reason: (r: string) => t(`review.r.${r}`) }),
+    // a group stands with its number: its name is in the plural
+    () => ({ none: t("review.no_source"), reason: (r: string) => t(`review.rg.${r}`) }),
     [t],
   );
   const firstPage = list.data?.pages[0];
@@ -353,80 +354,83 @@ export function ReviewPage({
           </p>
         )}
         {filters}
-        {state === "open" && <VerifyOffer />}
-        {state === "open" && who !== "model" && batches.length > 0 && (
-          <fieldset className="rbatchbar">
-            <legend className="rbatchbar__lead">
-              <Icon name="crystal" size={12} />
-              {t("review.batch_group")}
-            </legend>
-            {batches.map((b) => (
-              <button
-                key={b.key}
-                type="button"
-                className="rbatchbtn"
-                title={t("review.batch_hint")}
-                aria-label={t("review.batch_in", { reason: t(`review.r.${b.key}`), n: b.batch })}
-                onClick={() => setBatchFor(b.key)}
-              >
-                <Icon name={REASON_ICON[b.key]} size={12} />
-                <span className="rbatchbtn__text">{t(`review.r.${b.key}`)}</span>
-                <span className="count">{b.batch}</span>
-              </button>
-            ))}
-          </fieldset>
-        )}
-        {batchDone && <BatchUndo done={batchDone} onClose={() => setBatchDone(null)} />}
-        {batchFor && (
-          <BatchAccept
-            reason={batchFor}
-            crystal={crystal}
-            folder={folder}
-            onClose={() => setBatchFor(null)}
-            onDone={(done) => {
-              setBatchFor(null);
-              setBatchDone(done);
-            }}
-          />
-        )}
-        {state === "open" && who !== "model" && (
-          <Suspense fallback={null}>
-            <ClearPairs />
-          </Suspense>
-        )}
-        {list.isPending ? (
-          <RegionState state="loading" />
-        ) : list.isError ? (
-          <RegionState
-            state="error"
-            message={errorText(list.error, t("region.offline"))}
-            retry={() => list.refetch()}
-          />
-        ) : ordered.length === 0 ? (
-          <RegionState
-            state="empty"
-            text={
-              state === "done"
-                ? t("review.empty_done")
-                : who === "model"
-                  ? t("review.empty_model")
-                  : t("review.empty_you")
-            }
-          />
-        ) : (
-          <QueueList rows={rows} grouping={grouping} selected={itemId ?? null} onSelect={(id) => go(id)} />
-        )}
-        {list.hasNextPage && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="review__more"
-            isPending={list.isFetchingNextPage}
-            onPress={() => void list.fetchNextPage()}
-          >
-            {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
-          </Button>
-        )}
+        {/* the blocks over the queue and the queue scroll together: an opened block never takes the queue away */}
+        <div className="review__flow">
+          {state === "open" && <VerifyOffer />}
+          {state === "open" && who !== "model" && batches.length > 0 && (
+            <fieldset className="rbatchbar">
+              <legend className="rbatchbar__lead">
+                <Icon name="crystal" size={12} />
+                {t("review.batch_group")}
+              </legend>
+              {batches.map((b) => (
+                <button
+                  key={b.key}
+                  type="button"
+                  className="rbatchbtn"
+                  title={t("review.batch_hint")}
+                  aria-label={t("review.batch_in", { reason: t(`review.rg.${b.key}`), n: b.batch })}
+                  onClick={() => setBatchFor(b.key)}
+                >
+                  <Icon name={REASON_ICON[b.key]} size={12} />
+                  <span className="rbatchbtn__text">{t(`review.rg.${b.key}`)}</span>
+                  <span className="count">{b.batch}</span>
+                </button>
+              ))}
+            </fieldset>
+          )}
+          {batchDone && <BatchUndo done={batchDone} onClose={() => setBatchDone(null)} />}
+          {batchFor && (
+            <BatchAccept
+              reason={batchFor}
+              crystal={crystal}
+              folder={folder}
+              onClose={() => setBatchFor(null)}
+              onDone={(done) => {
+                setBatchFor(null);
+                setBatchDone(done);
+              }}
+            />
+          )}
+          {state === "open" && who !== "model" && (
+            <Suspense fallback={null}>
+              <ClearPairs />
+            </Suspense>
+          )}
+          {list.isPending ? (
+            <RegionState state="loading" />
+          ) : list.isError ? (
+            <RegionState
+              state="error"
+              message={errorText(list.error, t("region.offline"))}
+              retry={() => list.refetch()}
+            />
+          ) : ordered.length === 0 ? (
+            <RegionState
+              state="empty"
+              text={
+                state === "done"
+                  ? t("review.empty_done")
+                  : who === "model"
+                    ? t("review.empty_model")
+                    : t("review.empty_you")
+              }
+            />
+          ) : (
+            <QueueList rows={rows} grouping={grouping} selected={itemId ?? null} onSelect={(id) => go(id)} />
+          )}
+          {list.hasNextPage && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="review__more"
+              isPending={list.isFetchingNextPage}
+              onPress={() => void list.fetchNextPage()}
+            >
+              {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
+            </Button>
+          )}
+        </div>
       </section>
       <section className="review__item" aria-label={current?.label ?? t("review.pick")}>
         {/* строка статуса всегда на месте: сетка «статус · пункт · решение» не сдвигается */}

@@ -32,18 +32,55 @@ const RULES: [RegExp, string, (m: RegExpMatchArray) => Record<string, string>][]
     "same_id",
     (m) => ({ path: m[1] ?? "", other: m[2] ?? "" }),
   ],
+  [
+    /^(.+): another note of the notebook has the same created time and title — matched as «.*» by its order in the file$/,
+    "same_note",
+    (m) => ({ path: m[1] ?? "" }),
+  ],
+  [
+    /^(.+): a second notebook named «(.*)» — read as «(.*)»$/,
+    "second_book",
+    (m) => ({ file: m[1] ?? "", name: m[2] ?? "", next: m[3] ?? "" }),
+  ],
+  [
+    /^(.+): a resource of «(.*)» is not read: over the limit of \d+ bytes$/,
+    "resource_big",
+    (m) => ({ file: m[1] ?? "", title: m[2] ?? "" }),
+  ],
+  [
+    /^(.+): a resource of «(.*)» is not read: the base64 data is .+$/,
+    "resource_broken",
+    (m) => ({ file: m[1] ?? "", title: m[2] ?? "" }),
+  ],
+  [
+    /^(.+): «(.*)» is over \d+ characters — not read$/,
+    "note_big",
+    (m) => ({ file: m[1] ?? "", title: m[2] ?? "" }),
+  ],
+  [
+    /^(.+): the folder is not accepted \(.*\) — placed without a folder$/,
+    "no_folder",
+    (m) => ({ path: m[1] ?? "" }),
+  ],
+  [/^\S+ → \S+: the link is not written: .*$/, "no_link", () => ({})],
   [/^revision_stale$/, "stale", () => ({})],
   [/^unknown_code$/, "unknown_code", () => ({})],
   [/^rejected by the check$/, "rejected", () => ({})],
 ];
 
-/** One part of a reason: a known sentence, or the same after what it starts with: the place it names (a path or a
- * note's title stays, «Книга.md: …») or the check's code (dropped, «unknown_code: kind 'x': …»). */
-function part(t: TFn, text: string): string | null {
+function known(t: TFn, text: string): string | null {
   for (const [re, key, args] of RULES) {
     const m = text.match(re);
     if (m) return t(`migrate.svc.${key}`, args(m));
   }
+  return null;
+}
+
+/** One part of a reason: a known sentence, or the same after what it starts with: the place it names (a path or a
+ * note's title stays, «Книга.md: …») or the check's code (dropped, «unknown_code: kind 'x': …»). */
+function part(t: TFn, text: string): string | null {
+  const whole = known(t, text);
+  if (whole !== null) return whole;
   const colon = text.indexOf(": ");
   if (colon <= 0) return null;
   const head = text.slice(0, colon);
@@ -55,7 +92,10 @@ function part(t: TFn, text: string): string | null {
 
 /** A warning or a reason of the service in the reader's language; parts are joined by «; ». */
 export function serviceText(t: TFn, text: string): string {
+  // the whole first: the name of a note may have «; » in it
+  const whole = known(t, text.trim());
+  if (whole !== null) return whole;
   const parts = text.split("; ").map((p) => part(t, p.trim()) ?? (/[А-Яа-яЁё]/.test(p) ? p : null));
-  const known = parts.filter((p): p is string => p !== null);
-  return known.length ? [...new Set(known)].join("; ") : t("migrate.svc.other");
+  const shown = parts.filter((p): p is string => p !== null);
+  return shown.length ? [...new Set(shown)].join("; ") : t("migrate.svc.other");
 }

@@ -245,6 +245,10 @@ export function SourcePanel({
   }
   const s = sources[Math.min(active, sources.length - 1)] as Source;
   const place = placeText(s.selectors, t);
+  const file = s.object_kind !== "web" && s.object_kind !== "message";
+  const here = file && s.verdict !== "no_file";
+  // the quote with the text around it; with no page to look at it takes the place of the page, not a second one
+  const quote = !!s.quote && (!!s.prefix || !!s.suffix || file) && <Quote s={s} />;
   let link: URL | undefined;
   if (s.object_kind === "web" && s.object_name) {
     try {
@@ -306,11 +310,9 @@ export function SourcePanel({
         <CardLine s={s} />
       </header>
       <div className="srcpanel__view">
-        <Viewer key={`${s.object}-${active}`} s={s} />
+        {(!here && quote) || <Viewer key={`${s.object}-${active}`} s={s} />}
       </div>
-      {s.quote && (s.prefix || s.suffix || (s.object_kind !== "web" && s.object_kind !== "message")) && (
-        <Quote s={s} />
-      )}
+      {here && quote}
       {link ? (
         <a href={link.href} target="_blank" rel="noreferrer">
           {s.identifier ?? link.href}
@@ -324,9 +326,7 @@ export function SourcePanel({
           <Icon name="file" />
           {t("source.open_page")}
         </Link>
-        {s.object_kind !== "web" && s.object_kind !== "message" && (
-          <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />
-        )}
+        {here && <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />}
       </footer>
     </aside>
   );

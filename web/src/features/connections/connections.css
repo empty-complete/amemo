@@ -83,6 +83,11 @@
   font-size: var(--t-meta);
   overflow-wrap: anywhere;
 }
+/* «Подробнее» with the service's own words: a quiet line like the others of the row */
+.conn__main .uifold__trigger {
+  min-height: 20px;
+  font-size: var(--t-meta);
+}
 .conn__error {
   margin: 0;
   color: var(--danger);

@@ -13,6 +13,7 @@ import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
 import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
 import { settingsWindow } from "../settings/store";
+import { bundleWarnings } from "./warnings";
 
 type Imported = components["schemas"]["Imported"];
 type Inspect = {
@@ -256,12 +257,12 @@ export function ImportFlow() {
             <>
               <h3>{t("bundles.warnings")}</h3>
               <ul className="issues">
-                {dry.warnings.map((w) => (
-                  <li key={String(w)}>
+                {bundleWarnings(t, dry.warnings).map((w) => (
+                  <li key={w}>
                     <span className="status" data-tone="wait">
                       <Icon name="warn" />
                     </span>
-                    {typeof w === "string" ? w : JSON.stringify(w)}
+                    {w}
                   </li>
                 ))}
               </ul>

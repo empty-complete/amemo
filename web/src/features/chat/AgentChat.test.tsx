@@ -567,6 +567,31 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   });
 });
 
+test("in the browser a job says to open the app; «/team» and a half-typed command do not", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [], active: 0, session: false })),
+  );
+  await renderWithApp(
+    <DialogueComposer
+      owner={crypto.randomUUID()}
+      thread={null}
+      onThread={() => {}}
+      threadsKey={[]}
+      legacyReady={false}
+    />,
+  );
+  const note = "Open the amemo app: this will not start in the browser.";
+  const field = screen.getByRole("textbox");
+  await user.type(field, "/deep_revision");
+  expect(await screen.findByText(note)).toBeInTheDocument();
+  for (const text of ["/deep", "/team style"]) {
+    await user.clear(field);
+    await user.type(field, text);
+    expect(screen.queryByText(note)).toBeNull();
+  }
+});
+
 test("выбор команды из подсказки возвращает фокус в поле, текст можно печатать дальше", async () => {
   const user = userEvent.setup();
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })));

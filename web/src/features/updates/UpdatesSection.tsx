@@ -150,7 +150,8 @@ export function UpdatesSection() {
               onChange={(v) => act.toggle.mutate(v)}
             />
           </Row>
-          {!canInstall(s) && <p className="muted">{t(`updates.manual_${s.install}`)}</p>}
+          {/* how to update by hand: only when there is something to update */}
+          {!canInstall(s) && s.latest && <p className="muted">{t(`updates.manual_${s.install}`)}</p>}
         </>
       )}
       <div>

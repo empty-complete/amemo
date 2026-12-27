@@ -17,6 +17,10 @@
   flex-direction: column;
   min-width: 0;
 }
+/* a long line wraps in its own column: the button stays at the right edge, level with the name */
+.cloud-item__main {
+  flex: 1 1 0;
+}
 .cloud-set__name {
   margin: 0;
   font-size: var(--t-label);

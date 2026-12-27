@@ -171,6 +171,22 @@ export function plainText(value: unknown): string {
   return String(value);
 }
 
+/** The language of a work to read: «ru», «ru-RU» or «rus» by its name in the language of the screen; words the person
+ * typed and a code Intl does not know stay as they are. The form edits the code itself. */
+export function languageName(value: unknown, ui: string): string {
+  const text = plainText(value);
+  const tag = text.trim().replaceAll("_", "-");
+  if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(tag)) return text;
+  try {
+    const name = new Intl.DisplayNames([ui], { type: "language" }).of(tag);
+    if (name && name.toLowerCase() !== tag.toLowerCase())
+      return name.charAt(0).toLocaleUpperCase(ui) + name.slice(1);
+  } catch {
+    // not a code: as it was typed
+  }
+  return text;
+}
+
 /** The year of the card or "" (the mark «Неполная: нет года»). */
 export function yearOf(bib: Bib): string {
   return dateText(bib.issued).slice(0, 4).trim();

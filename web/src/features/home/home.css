@@ -208,7 +208,7 @@
   font-size: var(--t-meta);
 }
 .home__scope .fld--inline:hover {
-  background: var(--surface-tertiary);
+  background-color: var(--surface-tertiary);
 }
 /* the tag field, «Любой вид» and «Любая папка» are one width with one arrow (the field opens the tag list) */
 .home__scope .fld--inline,
@@ -220,11 +220,15 @@
   width: 100%;
 }
 .home__scope .fld--inline {
-  padding-inline-end: calc(var(--s-sm) + 12px);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
+  padding-inline-end: calc(var(--s-sm) + 14px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%236d6a64' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right var(--s-xs) center;
-  background-size: 12px;
+  background-size: 14px;
+}
+/* the colour of the arrow is --muted of each theme: a picture cannot read the variable */
+[data-theme="dark"] .home__scope .fld--inline {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%23aaa8a1' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
 }
 .home__scope .fld--inline:focus-visible,
 .home__scope .pill button:focus-visible {
@@ -246,13 +250,18 @@
   display: none;
 }
 .home__filters {
-  gap: var(--s-3xs);
-  flex-wrap: wrap;
+  /* two even columns: the marks stand under each other and in line with the fields below */
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: start;
+  justify-items: start;
+  gap: var(--s-3xs) var(--s-xs);
   background: color-mix(in oklab, var(--map-bg) 70%, transparent);
   border-radius: var(--radius);
 }
 .home__chip {
   gap: var(--s-2xs);
+  padding-inline: var(--s-xs);
   color: var(--map-ink);
   background: transparent;
 }

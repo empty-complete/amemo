@@ -101,10 +101,12 @@ async function section() {
   return screen.findByRole("region", { name: "Вид" });
 }
 
-test("the card shows the kind, its pin state and the agents' suggestion with withdraw", async () => {
+test("the card shows the kind once, its pin state and the agents' suggestion with withdraw", async () => {
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   const kind = await section();
-  expect(within(kind).getByText("Факт")).toBeInTheDocument();
+  // the kind stands once, in the properties at the top
+  await waitFor(() => expect(document.querySelector(".pill.kind")).toHaveTextContent("Факт"));
+  expect(within(kind).queryByText("Факт")).toBeNull();
   expect(within(kind).queryByText(/закреплён/)).toBeNull();
   const list = await within(kind).findByRole("list", { name: "Предложения AI" });
   expect(within(list).getByText("Вид: Факт → Вопрос")).toBeInTheDocument();
@@ -122,10 +124,10 @@ test("owner changes the kind of the revision shown; the choice is pinned and rec
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(puts).toEqual([{ kind: "question", revision: 1 }]);
-  expect(await within(kind).findByText("Вопрос")).toBeInTheDocument();
-  expect(within(kind).getByText(/закреплён/)).toBeInTheDocument();
+  expect(await within(kind).findByText("Вид закреплён")).toBeInTheDocument();
   await userEvent.click(within(kind).getByRole("button", { name: "История вида" }));
-  expect(within(kind).getByRole("list", { name: "История вида" })).toBeInTheDocument();
+  const history = within(kind).getByRole("list", { name: "История вида" });
+  expect(within(history).getByText(/Факт → Вопрос/)).toBeInTheDocument();
   await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения AI" }));
   expect(await within(kind).findByRole("button", { name: "Закрепить вид" })).toBeInTheDocument();
 });
@@ -143,11 +145,15 @@ test("a kind whose template the record does not meet keeps the current kind and 
   expect(state.kind).toBe("fact");
 });
 
-test("a reader who is not the owner sees the kind but no actions or suggestions", async () => {
-  state = { ...state, can_change: false };
+test("a reader who is not the owner sees that the kind is pinned but no actions or suggestions", async () => {
+  state = {
+    ...state,
+    can_change: false,
+    pin: { kind: "fact", revision: 1, agent: "person:ann", reason: null, pinned_at: AT },
+  };
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   const kind = await section();
-  expect(within(kind).getByText("Факт")).toBeInTheDocument();
+  expect(within(kind).getByText("Вид закреплён")).toBeInTheDocument();
   expect(within(kind).queryByRole("button")).not.toBeInTheDocument();
   expect(within(kind).queryByRole("list", { name: "Предложения AI" })).not.toBeInTheDocument();
 });

@@ -703,12 +703,15 @@ test("the send window prints the text that leaves", async () => {
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(V.send.text)).toBeInTheDocument();
-  // a file leaves with its kind, media type and date of retrieval: each is printed in plain words
+  // a file leaves with its kind and date of retrieval: each is printed in plain words, no codes
   const page = within(dialog)
     .getByText(/ГОСТ 30698/)
     .closest("li") as HTMLElement;
   expect(page).toHaveTextContent(mainRu.review.file_kind.web);
-  expect(page).toHaveTextContent("text/html");
+  expect(page).not.toHaveTextContent("text/html");
+  expect(within(dialog).getByText(/паспорт-стекла\.pdf/).closest("li")).toHaveTextContent(
+    "паспорт-стекла.pdf · PDF",
+  );
   expect(page).toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
 });

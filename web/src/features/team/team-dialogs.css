@@ -331,6 +331,10 @@
 .teamsec__add {
   padding: var(--s-2xs) 0 var(--s-2xs) calc(16px + var(--s-xs));
 }
+/* «Токен для AI» and «Журнал» belong to the section, not to a member: on the edge of its headings */
+.teamsec > .teamsec__add {
+  padding-inline-start: 0;
+}
 .teammade {
   display: grid;
   gap: var(--s-2xs);

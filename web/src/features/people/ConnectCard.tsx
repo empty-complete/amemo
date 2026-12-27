@@ -51,20 +51,24 @@ function Fields({
           checked={value.on}
           onChange={(on) => onChange({ ...value, on })}
         />
+        <span aria-hidden="true">{t("people.card.switch")}</span>
         <InfoTip label={t("people.card.switch")}>
           {t("people.card.line")} {t("people.card.seen")}
         </InfoTip>
       </span>
       {value.on && !hasCard && (
-        <textarea
-          className="fld"
-          rows={3}
-          aria-label={t("people.card.about")}
-          placeholder={t("people.card.about_hint")}
-          value={value.touched ? value.about : draft}
-          maxLength={2000}
-          onChange={(e) => onChange({ ...value, about: e.target.value, touched: true })}
-        />
+        <label className="people__label">
+          <span>{t("people.card.about")}</span>
+          <textarea
+            className="fld"
+            rows={3}
+            aria-label={t("people.card.about")}
+            placeholder={t("people.card.about_hint")}
+            value={value.touched ? value.about : draft}
+            maxLength={2000}
+            onChange={(e) => onChange({ ...value, about: e.target.value, touched: true })}
+          />
+        </label>
       )}
     </div>
   );

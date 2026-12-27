@@ -160,6 +160,13 @@ test("a configured language that is not downloaded is not ticked, and turning re
   release();
 });
 
+test("recognition is on, but no language is downloaded: the row says why", async () => {
+  const ocr = { languages: ["rus"], choices: ["rus", "eng"], installed: [], working: [], locked: false };
+  serve(view({ ocr: { mode: "auto", ...ocr } }));
+  await renderWithApp(<DocumentSettings />);
+  expect(await screen.findByText("Сканы не распознаются: язык не скачан")).toBeInTheDocument();
+});
+
 test("ticking a language keeps the other installed ones", async () => {
   const sent: unknown[] = [];
   server.use(

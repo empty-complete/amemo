@@ -7,6 +7,11 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+/* what was done with the id or the key: between their rows and «Компьютеры» */
+.settings__note[role="status"]:not(:empty) {
+  display: block;
+  padding-bottom: var(--s-sm);
+}
 .settings__key-state[data-state="missing"],
 .settings__key-state[data-state="no_work"] {
   color: var(--warn, inherit);

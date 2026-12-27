@@ -27,7 +27,11 @@ test("no file here is quiet: a dash, «Файла здесь нет», «Не с
   const state = await screen.findByText("Файла здесь нет");
   expect(state.closest(".status")).toHaveAttribute("data-tone", "quiet");
   expect(screen.getByText("Не сверено")).toBeInTheDocument();
-  expect(screen.getAllByText("В-2 завышает влажность при обмерзании").length).toBeGreaterThan(0);
+  // the quote stands once, and nothing offers to open or download a file that is not here
+  expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "Страница источника" })).toBeInTheDocument();
+  expect(screen.queryByText("Открыть файл")).toBeNull();
+  expect(screen.queryByText("Скачать")).toBeNull();
   expect(document.querySelector('.status[data-tone="bad"]')).toBeNull();
 });
 

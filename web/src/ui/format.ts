@@ -293,6 +293,8 @@ export function plainPreview(text: string) {
     // links leave their words: [[record|words]], [words](address)
     .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, words)
     .replace(/!?\[([^[\]\n]*)\]\([^()\s]*\)/g, "$1")
+    // a heading is a line of its own: a full stop keeps it apart from the text under it
+    .replace(/(?<=^|\s)#{1,6}[ \t]+([^\n]*[\p{L}\p{N}»)])[ \t]*\n+(?=\s*\S)/gu, "$1.\n")
     // marks at the start of a line: a heading (also after a cut), a point of a list, a quotation
     .replace(/(^|\s)#{1,6}(?=\s)/g, "$1")
     .replace(/^[ \t]*[*>][ \t]+(?=[\p{L}«"[*_`])/gmu, "")

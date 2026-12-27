@@ -279,6 +279,13 @@ export function DialogueComposer({
   }, [key, resetPick, resetSend]);
   const scoped =
     revision || state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
+  // a job runs only while the desktop app is open: said before a start. «/team» and a half-typed command
+  // start nothing, «/research» says it in its own offer
+  const asleep =
+    scoped &&
+    session === false &&
+    !commandHints(state.text).length &&
+    !/^\/(team|research|literature_review)(?:\s|$)/.test(state.text);
   const preview =
     send.data &&
     send.data.key === key &&
@@ -390,8 +397,7 @@ export function DialogueComposer({
             />
           </Suspense>
         )}
-        {/* a Catalyst job runs only while the desktop app is open: said before the start */}
-        {scoped && session === false && <p className="muted chat-note">{t("dialogue.no_session")}</p>}
+        {asleep && <p className="muted chat-note">{t("dialogue.no_session")}</p>}
         {revision && (
           <fieldset className="cat-ui">
             <legend>{t("dialogue.revision_title")}</legend>

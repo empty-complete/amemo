@@ -69,7 +69,8 @@ export function BackupFiles() {
           {t("docs.backup.do.make")}
         </Button>
       </div>
-      {count > 0 && !(make.isSuccess && withFiles && make.data.outside_files === 0) && (
+      {/* the open notice already says the number */}
+      {noticed && count > 0 && !(make.isSuccess && withFiles && make.data.outside_files === 0) && (
         <p>{t("docs.backup.outside", { count: number(count) })}</p>
       )}
       <p className="muted">{t("docs.backup.text")}</p>

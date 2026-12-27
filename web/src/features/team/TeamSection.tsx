@@ -739,7 +739,7 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
   if (!open)
     return (
       <div className="teamsec__add">
-        <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
+        <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
           <Icon name="clock" />
           {t("team.section.log")}
         </Button>

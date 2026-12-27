@@ -168,8 +168,11 @@ test("длинное дерево прокручивается между шап
       el.scrollTop = el.scrollHeight;
       return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
     });
-    // on a wide screen the items above the tree stay put
-    if (!isMobile) expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+    // on a wide screen the items above the tree stay put, and the column never scrolls sideways
+    if (!isMobile) {
+      expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+      expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
     expect(scroll.height).toBeGreaterThanOrEqual(
       await resources.evaluate((el) => el.getBoundingClientRect().height),
     );

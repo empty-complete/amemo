@@ -21,6 +21,7 @@ import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
 import { useKindVocab } from "../crystals/kindVocab";
 import "../documents/i18n/load";
+import { bundleWarnings } from "./warnings";
 
 type Status = components["schemas"]["Status"];
 const STATUSES: Status[] = ["verified", "auto_verified", "needs_review", "draft", "deprecated", "superseded"];
@@ -185,7 +186,7 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
           <>
             <h3>{t("bundles.warnings")}</h3>
             <ul className="issues">
-              {res.summary.warnings.map((w) => (
+              {bundleWarnings(t, res.summary.warnings).map((w) => (
                 <li key={w}>
                   <span className="status" data-tone="wait">
                     <Icon name="warn" />

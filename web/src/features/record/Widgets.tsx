@@ -106,7 +106,7 @@ export function AttachmentsWidget({
 /** Kinds of links that read the same from both sides. */
 const SYMMETRIC = new Set(["contradicts", "see_also", "same_as", "related"]);
 
-/** The words of a link. An incoming one reads from this record's side: «заменён», «ответ»; a kind without such a word
+/** The words of a link. An incoming one reads from this record's side: «заменено на», «ответ»; a kind without such a word
  * keeps its own one with an arrow back, or it would say the opposite. */
 function relWords(t: TFunction, rel: string, incoming: boolean) {
   const own = t(`record.rel.${rel}`, { defaultValue: rel });

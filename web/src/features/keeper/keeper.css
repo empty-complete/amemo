@@ -3,6 +3,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-md);
+  /* the first heading stands apart from the title of the section */
+  padding-top: var(--s-md);
 }
 .kcard {
   display: grid;
@@ -24,6 +26,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-xs);
+}
+/* the numbers of the queue: at the right edge as the switches around them, also when they wrap on a phone */
+.keeper-set .settings__row--wide > .settings__ctl {
+  text-align: end;
 }
 .kcard > .settings__row + .settings__row,
 .kacc,

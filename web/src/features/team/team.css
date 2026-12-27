@@ -102,6 +102,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: var(--s-2xs) var(--s-sm);
+  font-size: var(--t-label);
+}
+/* «Не вошло: 2» · «Показать» stand in that row; the opened list takes the next one */
+.together-left {
+  display: contents;
+}
+.together-left > ul {
+  flex: 1 0 100%;
+  margin: 0;
 }
 .recsync__line {
   display: flex;
@@ -185,6 +195,13 @@
 /* the raw reason of the server, behind «Подробнее» */
 .teamraw {
   color: var(--muted);
+  font-size: var(--t-meta);
+}
+/* closed, the panel keeps its box (hidden="until-found"): without its padding «Подробнее» stands level with the text */
+.teamraw .uifold__panel[hidden] {
+  padding-top: 0;
+}
+.teamrow__do .uifold__trigger {
   font-size: var(--t-meta);
 }
 .teamraw .uifold__panel span {

@@ -17,6 +17,7 @@ import { MemoryMap } from "../map/MemoryMap";
 import { Body } from "../record/Body";
 import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
+import { sameText } from "../record/summary";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
 import { ProposalPane } from "../versions/lazy";
@@ -207,6 +208,10 @@ export function ReviewItemPane({
     basis?: string;
   };
   const kind = p.kind ?? "";
+  // quick capture stores one sentence as the title, the summary and the text: the title says it once, a distinct
+  // summary is «Суть» among the properties
+  const body = pickText(p.body, i18n.language);
+  const shown = [p.label, p.summary_plain].map((x) => pickText(x, i18n.language));
   return (
     <article className="ritem" aria-labelledby="ritem-title">
       {onBack && (
@@ -368,10 +373,9 @@ export function ReviewItemPane({
       {item.reason === "source_changed" && <Versions v={v.data} />}
 
       <Properties view={record} kindLabel={kindLabel(vocab.data, kind, i18n.language)} />
-      {p.summary_plain && <p className="lede">{pickText(p.summary_plain, i18n.language)}</p>}
       <RecordContent content={(record.payload as { content?: Content }).content} />
-      {p.body && (
-        <Body text={pickText(p.body, i18n.language)} target={(l) => ({ to: "/search", search: { q: l } })} />
+      {body && !shown.some((x) => sameText(x, body)) && (
+        <Body text={body} target={(l) => ({ to: "/search", search: { q: l } })} />
       )}
       {(record.sources.length > 0 || p.basis) && (
         <div className="ritem__src">

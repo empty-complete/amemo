@@ -282,7 +282,7 @@
 /* значок 20 px в строке перед именем (автор записи, выбор агента) */
 .provmark--inline {
   margin-inline-end: var(--s-2xs);
-  vertical-align: -5px;
+  vertical-align: middle;
 }
 /* Каталист: свой кристалл вместо знака провайдера */
 .provmark--catalyst {
@@ -371,7 +371,8 @@
   color: var(--foreground);
 }
 
-/* a menu panel (SelectMenu): the crystal switcher's list and the provider «Ещё»; 228 wide, scrolls after seven entries */
+/* a menu panel (SelectMenu): the crystal switcher's list and the provider «Ещё»; 228 wide, scrolls after seven
+   entries (half of the eighth shows that there is more) */
 .crymenu {
   width: 228px;
   max-width: calc(100vw - 16px);
@@ -383,7 +384,7 @@
   outline: none;
 }
 .crymenu__list {
-  max-height: 266px;
+  max-height: 270px;
   overflow-y: auto;
   outline: none;
 }

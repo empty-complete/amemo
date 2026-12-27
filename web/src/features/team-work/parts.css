@@ -79,10 +79,12 @@
 .tw-state[data-state="closed"] > svg {
   color: var(--success, var(--accent));
 }
-.note--superseded .title,
-.note--superseded .body,
+/* a replaced record is quieter by its colours alone: they keep 4.5:1 in both themes, a faded block does not */
+.note--superseded .title {
+  color: var(--muted);
+}
 .note--superseded .tw-parts {
-  opacity: 0.6;
+  color: var(--ink-2);
 }
 .tw-chain {
   display: grid;

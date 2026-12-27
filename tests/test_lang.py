@@ -91,8 +91,17 @@ def test_search_text_english_parts():
 def test_shown_text_picks_nested_lang_strings():
     payload = {"kind": "fact", "label": ONLY_EN,
                "content": {"values": [{"property": "x", "label": {"ru": "погрешность", "en": "accuracy"}}]}}
-    assert search.shown_text(payload, "atom", "en") == f"{ONLY_EN['en']} accuracy x"
+    assert search.shown_text(payload, "atom", "en") == f"{ONLY_EN['en']} accuracy"     # ключ «x» — не слово
     assert "погрешность" in search.search_text(payload, "atom").document       # индекс — все слоты
+
+
+def test_shown_text_has_no_keys_and_no_copies_of_codes():
+    """Фрагмент находки: ни ключа величины с единицей без числа, ни марки, которая в тексте уже написана по-своему."""
+    payload = {"kind": "parameter", "label": {"ru": "Диапазон влажности В-2"},
+               "summary_plain": {"ru": "Весь диапазон."}, "codes": ["в-2", "вл-100"],
+               "content": {"values": [{"property": "humidity_range", "lower_bound": 0, "unit": "%"}]}}
+    assert search.shown_text(payload, "atom", "ru") == "Диапазон влажности В-2 Весь диапазон. вл-100"
+    assert "humidity_range % в-2" in search.search_text(payload, "atom").document          # индекс — всё
 
 
 def test_lang_setting(tmp_path):

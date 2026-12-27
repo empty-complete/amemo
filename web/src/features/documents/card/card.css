@@ -64,6 +64,10 @@
   grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
   gap: var(--s-sm, var(--s-xs));
 }
+/* the pencil beside a value is taller than the text: the value stays on the line of its name */
+.card-proposal__field {
+  align-items: baseline;
+}
 .card-form dt,
 .card-proposal__field dt {
   color: var(--muted);

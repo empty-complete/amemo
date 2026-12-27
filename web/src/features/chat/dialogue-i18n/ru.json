@@ -242,7 +242,7 @@
     "source_step_unavailable": "Исходный шаг недоступен.",
     "source_unavailable": "Источник недоступен.",
     "stale_consent": "Согласие устарело. Подтвердите заново.",
-    "stale_revision": "Запись изменилась. Посмотрите текущую ревизию.",
+    "stale_revision": "Запись изменилась. Посмотрите текущую версию.",
     "state_conflict": "Состояние изменилось. Обновите страницу.",
     "style_identity_conflict": "Другой стиль уже носит это имя.",
     "tariff_expired": "Цены устарели. Обновите amemo.",
@@ -347,7 +347,7 @@
     "blocked": "Нет подключения для задачи. Проверьте «Настройки → Каталист».",
     "switch_provider_limit": "Лимит подписки исчерпан. Продолжить на ключе API или подождать?",
     "switch_provider_timeout": "Подписка не ответила вовремя. Продолжить на ключе API или подождать?",
-    "switch_provider_refused": "Войдите в Claude Code или Codex — или продолжить на ключе API?",
+    "switch_provider_refused": "Нет входа в Claude Code или Codex. Продолжить на ключе API или подождать?",
     "switch_provider_failed": "Claude Code или Codex не отвечает. Продолжить на ключе API или подождать?",
     "switch_runs_limit": "Запусков Каталиста за сутки больше нет. Продолжить на ключе API или подождать?",
     "switch_key_changed": "Подключения изменились. Продолжить на ключе API?",
@@ -387,7 +387,7 @@
     "provider_timeout": "Claude Code или Codex не ответил вовремя."
   },
   "job_kind": {
-    "chat": "Вопрос",
+    "chat": "Вопрос Каталисту",
     "compare": "Сравнение",
     "open": "Открытый вопрос",
     "specialist": "Вопрос специалисту",
@@ -426,6 +426,6 @@
   "revision_delete_confirm": "Удалить этот отчёт",
   "revision_document": "Документ",
   "revision_document_page": "Документ, с. {{page}}",
-  "no_session": "Начнётся, когда откроется приложение amemo.",
+  "no_session": "Откройте приложение amemo: в браузере не начнётся.",
   "revision_full_check": "Полная ревизия"
 }

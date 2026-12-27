@@ -57,6 +57,8 @@ test("строка на программу: состояние одной фра
   expect(within(app).getByText(/Загрузите плагин в Claude сами/)).toBeInTheDocument();
   expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
   expect(within(codex).getByRole("button", { name: "Исправить" })).toBeInTheDocument();
+  // the English reason of the service stands behind «Подробнее»
+  expect(within(codex).getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Не найдены (2)" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByText("Пока не подключается.")).toBeInTheDocument();
   expect(screen.getByText("Нужен доступ из облака.")).toBeInTheDocument();

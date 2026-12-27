@@ -130,6 +130,8 @@ test("read without «Править»: the values, the type by its word, the cit
   expect(screen.getByText("Стандарт")).toBeInTheDocument();
   expect(screen.getByText("СП 20.13330.2016")).toBeInTheDocument();
   expect(screen.getByText("2016")).toBeInTheDocument();
+  // the language by its name, not by its code
+  expect(screen.getByText("Русский")).toBeInTheDocument();
   expect(screen.getByText("sp20-2016")).toBeInTheDocument();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Ещё поля" })).not.toBeInTheDocument();

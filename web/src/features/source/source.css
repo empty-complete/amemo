@@ -412,6 +412,8 @@ blockquote.quote {
   gap: 4px;
   margin-inline-start: var(--s-sm);
   color: var(--muted);
+  /* in a line of text its words stand on that line, not on the lower edge of the icon */
+  vertical-align: top;
 }
 .file-state-in_place {
   color: var(--foreground);

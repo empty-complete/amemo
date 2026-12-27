@@ -4,8 +4,10 @@
   height: 100%;
   padding: 0;
 }
+/* the right panel reaches the edge of the window: the note keeps the place of the scroll bar, not the page */
 .main:has(.recpage) {
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
 .recpage {
   display: grid;
@@ -15,6 +17,7 @@
 }
 .note {
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--s-lg) var(--s-xl) var(--s-xl);
 }
 .note > * {
@@ -206,13 +209,6 @@ a.pill:hover {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
-.lede {
-  text-wrap: pretty;
-  margin-block: 0 var(--s-md);
-  font-size: var(--t-body);
-  line-height: 1.6;
-}
-
 .prose {
   font-size: var(--t-body);
   line-height: 1.6;
@@ -295,6 +291,17 @@ a.pill:hover {
 }
 .fold__trigger:hover {
   color: var(--foreground);
+}
+/* a card of «Упоминания»: with a title of two lines the kind, the status and the time stand on its first line */
+.widget .row,
+.widget .row .line1 {
+  align-items: start;
+}
+.widget .row .kind {
+  margin-top: 1px;
+}
+.widget .row__side {
+  min-height: 24px;
 }
 /* «Версии и история · 5»: one row that opens the screen «Версии» (it replaces the history fold) */
 .widget__row {
@@ -575,6 +582,7 @@ a.pill:hover {
   }
   .main:has(.recpage) {
     overflow: auto;
+    scrollbar-gutter: stable;
   }
   .main__in:has(> .recpage) {
     height: auto;

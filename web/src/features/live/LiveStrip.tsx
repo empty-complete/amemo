@@ -24,7 +24,8 @@ function useLine(crystal: string | undefined, record: string, editing: boolean) 
   return liveLine(live.editing[id(record)], live.you?.uid, editing, t("live.someone"));
 }
 
-function words(line: LiveLine, t: TFunction): string {
+/** The sentence of a line; the bar of the shared text says it the same way (Together.tsx). */
+export function words(line: LiveLine, t: TFunction): string {
   switch (line.key) {
     case "you_there":
       return t("live.you_there", { name: line.name });

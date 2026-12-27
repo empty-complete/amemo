@@ -29,6 +29,7 @@ export function FromText({
     <textarea
       className="fld refs__text-field"
       aria-label={t("refs.do.from_text")}
+      placeholder={t("refs.paste")}
       value={draft}
       rows={4}
       // biome-ignore lint/a11y/noAutofocus: the field opens on a press of «Из текста»

@@ -133,6 +133,11 @@
 }
 
 /* the backup from the screen (lit-10b): the box «С файлами», «Сделать бэкап» and the notice once */
+.backup-files {
+  display: grid;
+  gap: var(--s-sm);
+  margin-bottom: var(--s-lg);
+}
 .backup-files__do,
 .backup-files__notice {
   display: flex;

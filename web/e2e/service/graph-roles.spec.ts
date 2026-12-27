@@ -159,8 +159,8 @@ for (const scheme of ["light", "dark"] as const) {
     const value = (term: string) =>
       stats.locator("div", { has: page.getByText(term, { exact: true }) }).locator("dd");
     await expect(value("Мысли")).toHaveText(String(mine.totals.atoms));
-    await expect(value("Связи")).toHaveText(String(mine.totals.pairs));
-    await expect(value("Без связей")).toHaveText(String(mine.totals.isolated));
+    await expect(value("Подтверждённые связи")).toHaveText(String(mine.totals.pairs));
+    await expect(value("Без подтверждённых связей")).toHaveText(String(mine.totals.isolated));
     await info.attach(`home-${scheme}`, {
       body: await page.screenshot({ path: info.outputPath(`home-${scheme}.png`) }),
       contentType: "image/png",

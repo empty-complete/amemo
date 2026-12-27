@@ -130,10 +130,9 @@ test("a Git branch is sent as a ref and the preview names the pinned commit", as
   await user.clear(screen.getByLabelText("Ветка, тег или коммит"));
   await user.type(screen.getByLabelText("Ветка, тег или коммит"), "v1.2");
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
-  // the commit, under «Дополнительно» of the preview, is shortened to 8 characters; the copy icon takes the whole value
+  // the commit, under «Отпечаток» of the preview, is shortened to 8 characters; the copy icon takes the whole value
   await screen.findByText(/Проверено записей/);
-  const more = screen.getAllByRole("button", { name: "Дополнительно" });
-  await user.click(more[more.length - 1] as HTMLElement);
+  await user.click(screen.getByRole("button", { name: "Отпечаток" }));
   expect(await screen.findByText("c".repeat(8))).toBeVisible();
   expect(screen.queryByText("c".repeat(40))).toBeNull();
   expect(sent).toEqual({

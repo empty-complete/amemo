@@ -53,7 +53,7 @@ test("подписка упёрлась в лимит: один вопрос н�
 });
 
 test.each([
-  ["provider_refused", /Войдите в Claude Code или Codex/],
+  ["provider_refused", /Нет входа в Claude Code или Codex\. Продолжить/],
   ["provider_failed", /Claude Code или Codex не отвечает\. Продолжить/],
   ["runs_limit", /Запусков Каталиста за сутки больше нет/],
 ] as const)("причина %s — свой короткий текст", async (reason, text) => {
@@ -319,9 +319,9 @@ test("задача в очереди без открытого приложен�
   const view = await renderWithApp(
     <ResourceDecision job={job(null, "queued", { session: false })} refresh={() => {}} />,
   );
-  expect(await screen.findByText("Начнётся, когда откроется приложение amemo.")).toBeInTheDocument();
+  expect(await screen.findByText("Откройте приложение amemo: в браузере не начнётся.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
   view.unmount();
   await renderWithApp(<ResourceDecision job={job(null, "queued", { session: true })} refresh={() => {}} />);
-  expect(screen.queryByText("Начнётся, когда откроется приложение amemo.")).toBeNull();
+  expect(screen.queryByText("Откройте приложение amemo: в браузере не начнётся.")).toBeNull();
 });

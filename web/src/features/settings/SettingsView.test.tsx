@@ -31,7 +31,7 @@ test("Files: a short label and placeholder, no explanation under it", async () =
   const { container } = await renderWithApp(<SettingsView initial="files" />);
   expect(screen.getByRole("combobox", { name: "Папка для новых записей" })).toHaveAttribute(
     "placeholder",
-    "Корень",
+    "Верхний уровень",
   );
   expect(container.querySelector(".settings__row small")).toBeNull();
   expect(screen.queryByText(/Obsidian/)).toBeNull();

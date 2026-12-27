@@ -29,6 +29,7 @@ UNICODE_CASE_PROJECTION = 3          # с этой версии FTS привод
 RECORD_NAME_PROJECTION = 5           # с этой версии проекция пишет и названия записей (record_name, дубликаты)
 PROJECTION = RECORD_NAME_PROJECTION
 PROJECTION_LOCK = 0x616D656D00000005  # pg_advisory_xact_lock перестройки при старте: «amemo» + 5 (1–4 заняты)
+SHOWN_SKIP = ("property", "quantity_kind", "unit")     # ключи величины: в фрагмент находки не идут
 Target = Literal["atom"]          # запись одна — атом; "entity" принимается как устаревшее имя (до 0.3.0)
 _UUID = re.compile(r"(?:atm:|ent:|obj:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
@@ -66,7 +67,8 @@ def _slot(value, slot: str) -> list[str]:
 
 def _content_strings(value, shown: bool = False, lang: str | None = None) -> list[str]:
     """Строки содержимого в стабильном порядке; порядок списков значим, порядок JSON-ключей — нет.
-    shown — текст на одном языке: у вложенного LangString (только ключи ru, en) — один слот по lang.pick."""
+    shown — текст на одном языке: у вложенного LangString (только ключи ru, en) — один слот по lang.pick; коды
+    словаря и единица без своего числа (SHOWN_SKIP) — не слова для чтения."""
     if isinstance(value, str):
         return [] if _UUID.fullmatch(value) else [value]
     if isinstance(value, dict):
@@ -75,7 +77,8 @@ def _content_strings(value, shown: bool = False, lang: str | None = None) -> lis
             return [text] if text else []
         out = []
         for key in sorted(value):
-            out.extend(_content_strings(value[key], shown, lang))
+            if not (shown and key in SHOWN_SKIP):
+                out.extend(_content_strings(value[key], shown, lang))
         return out
     if isinstance(value, list):
         out = []
@@ -126,8 +129,9 @@ def search_text(payload: dict, target: Target) -> SearchText:
 
 
 def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
-    """Текст записи на одном языке — каждое LangString-поле одним слотом по lang.pick(…, lang); порядок и состав —
-    как у документа search_text. Из него строится фрагмент находки."""
+    """Текст записи на одном языке — каждое LangString-поле одним слотом по lang.pick(…, lang); порядок — как у
+    документа search_text, без кодов словаря (SHOWN_SKIP) и без марок и синонимов, которые в тексте уже есть (без учёта
+    регистра). Из него строится фрагмент находки."""
     if target not in ("atom", "entity"):
         raise ValueError(f"unknown record target {target!r}")
 
@@ -137,7 +141,9 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
 
     a, b, c, d = _parts(payload, target, text)
     c = c + _content_strings(payload.get("content", {}), shown=True, lang=lang)
-    d = list(payload.get("aliases") or []) + list(payload.get("codes") or []) + d
+    said = " ".join([*a, *b, *c]).casefold()
+    d = [name for name in [*(payload.get("aliases") or []), *(payload.get("codes") or [])] if isinstance(name, str)
+         and not re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", said)] + d
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 

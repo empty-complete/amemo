@@ -50,7 +50,7 @@ test("the document count of the source opens the same twelve visible atoms in th
   await source.getByRole("button", { name: "12 записей" }).click();
   await expect(source.getByRole("link", { name: /^Visible / })).toHaveCount(12);
   await expect(
-    source.getByRole("link", { name: "Сохранить копию" }).and(page.locator('a[href$="/versions/2/content"]')),
+    source.getByRole("link", { name: "Скачать" }).and(page.locator('a[href$="/versions/2/content"]')),
   ).toHaveAttribute("href", new RegExp(docId + "/versions/2/content"));
   await source.getByRole("button", { name: "Граф" }).click();
   await expect(source.locator("circle[data-atom]")).toHaveCount(12);

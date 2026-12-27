@@ -9,12 +9,22 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s-md);
-  max-width: 40rem;
+  max-width: 41rem;
   margin-inline: auto;
   padding: var(--s-xs) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: var(--radius);
   background: var(--background);
+}
+/* a wide window: in the middle of the page, not of the window — right of the side panel, left of the open chat
+   and of the place of the scroll bar (8px) */
+@media (min-width: 60.001rem) {
+  .docs-notice {
+    inset-inline: calc(var(--sidebar-w, 248px) + var(--s-md)) calc(var(--s-md) + 8px);
+  }
+  .body[data-chat="side"] .docs-notice {
+    inset-inline-end: calc(min(var(--keeper-w, 400px), 50vw) + var(--s-md) + 8px);
+  }
 }
 .docs-notice p {
   margin: 0;
@@ -31,7 +41,7 @@
 .docs-page__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--s-md);
 }
@@ -46,6 +56,12 @@
   gap: var(--s-xs);
   min-width: 0;
 }
+/* phone: the field and its buttons take a row of their own under the title */
+@media (max-width: 40rem) {
+  .docs-page__head .docs-add {
+    flex-basis: 100%;
+  }
+}
 /* «Ещё» stays where it is: its opened actions take a row of their own under the head */
 .docs-page__head .docs-menu {
   display: contents;
@@ -59,6 +75,13 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--s-xs);
+}
+/* the head of the page: the field has no label above, so it stands on the line of the title */
+.docs-page__head .docs-add__path {
+  align-items: center;
+}
+.docs-add__path > input {
+  flex: 1 1 18rem;
 }
 .docs-add__path label {
   display: grid;

@@ -138,10 +138,11 @@ export function DocumentSettings() {
     (search.why === "no_model" || search.why === "other_model");
   // the ticked chips under the row already name the languages: no second line of them
   const chips = v.ocr.mode !== "none" && v.ocr.choices.length > 0;
+  // switched on and nothing works: no chosen language is on this computer (a chip below downloads it)
   const ocrHint = v.ocr.locked
     ? env
     : !v.ocr.working.length
-      ? t("docset.ocr_off")
+      ? t(v.ocr.mode === "none" ? "docset.ocr_off" : "docset.ocr_no_language")
       : chips
         ? undefined
         : t("docset.ocr_working", { langs: v.ocr.working.map(langName).join(", ") });

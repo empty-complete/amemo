@@ -138,9 +138,9 @@ test("graph statistics open over the map in plain words", async () => {
   expect(stats.closest(".home__head")).toBeNull();
   const value = (term: string) => within(stats).getByText(term).nextElementSibling?.textContent;
   expect(value("Thoughts")).toBe("32");
-  expect(value("Links")).toBe("9");
-  expect(value("No links")).toBe("24");
-  expect(value("In review")).toBe("0");
+  expect(value("Confirmed links")).toBe("9");
+  expect(value("No confirmed links")).toBe("24");
+  expect(value("Links in review")).toBe("0");
   expect(stats.querySelectorAll("dt")).toHaveLength(4);
   await user.click(button);
   expect(screen.queryByRole("region", { name: "Statistics" })).toBeNull();

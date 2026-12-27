@@ -1,5 +1,6 @@
 // Расход лимитов провайдеров (GET /chat/usage): что прочитала служба у клиентов, как часто спрашивать и как
-// сказать это коротко («13% 3ч 30м») и словами (подсказка). Чтение выключается в настройках на этом устройстве.
+// сказать это коротко («13% 3 ч 30 м») и словами (подсказка). Чтение выключается в настройках на этом
+// устройстве.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useSyncExternalStore } from "react";
@@ -69,7 +70,7 @@ export function useUsage() {
   return { query, shown, refresh, enabled };
 }
 
-/** Время до сброса коротко: «4д 13ч», «3ч 30м», «12м»; прошло или неизвестно — пусто. */
+/** Время до сброса коротко: «4 д 13 ч», «3 ч 30 м», «12 м»; прошло или неизвестно — пусто. */
 export function untilReset(t: TFunction, at: string | null | undefined, now = Date.now()): string {
   if (!at) return "";
   const minutes = Math.ceil((Date.parse(at) - now) / 60_000);
@@ -84,14 +85,14 @@ export function untilReset(t: TFunction, at: string | null | undefined, now = Da
   return t("statusbar.m", { n: m });
 }
 
-/** Окно коротко: «13% 3ч 30м»; окно модели — «36% Fable». */
+/** Окно коротко: «13% 3 ч 30 м»; окно модели — «36% Fable». */
 export function windowShort(t: TFunction, w: UsageWindow, now = Date.now()): string {
   if (w.kind === "model") return `${w.percent}%${w.scope ? ` ${w.scope}` : ""}`;
   const left = untilReset(t, w.resets_at, now);
   return left ? `${w.percent}% ${left}` : `${w.percent}%`;
 }
 
-/** Окно словами: «Неделя: 34% израсходовано, сброс через 6д». */
+/** Окно словами: «Неделя: 34% израсходовано, сброс через 6 д». */
 export function windowWords(t: TFunction, w: UsageWindow, now = Date.now()): string {
   const name = t(`statusbar.window_${w.kind}`, { model: w.scope ?? "" });
   const left = untilReset(t, w.resets_at, now);

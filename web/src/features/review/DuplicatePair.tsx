@@ -33,9 +33,13 @@ function Side({ view, keep, pages }: { view: View; keep: boolean; pages?: number
       </h2>
       {!!p.aliases?.length && <p className="muted">{p.aliases.join(" · ")}</p>}
       <p className="muted dpair__meta">
-        <StatusText status={view.status} /> <CreditAuthor credit={view.credit} /> ·{" "}
-        {formatDate(view.recorded_at, i18n.language)}
-        {pages != null && <> · {t("docs.pair.pages", { n: pages })}</>}
+        <StatusText status={view.status} />
+        {/* each part is whole: a line never begins with a dot of its own */}
+        <span>
+          <CreditAuthor credit={view.credit} />
+        </span>
+        <span>{formatDate(view.recorded_at, i18n.language)}</span>
+        {pages != null && <span>{t("docs.pair.pages", { n: pages })}</span>}
       </p>
       {text ? <p className="dpair__text">{text}</p> : <p className="muted">{t("record.no_body")}</p>}
     </section>

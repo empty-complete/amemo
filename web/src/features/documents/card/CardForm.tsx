@@ -14,6 +14,7 @@ import {
   dateText,
   fieldKey,
   fieldsOf,
+  languageName,
   NAMES,
   type Name,
   names,
@@ -83,12 +84,13 @@ export function CardForm({
   const row = (field: string) => {
     const value = bib[field];
     if (!editing) {
-      const shown = NAMES.has(field) ? names(value).length > 0 : textOf(field, value) !== "";
+      const text = field === "language" ? languageName(value, i18n.language) : textOf(field, value);
+      const shown = NAMES.has(field) ? names(value).length > 0 : text !== "";
       if (!shown) return null;
       return (
         <div className="card-form__row" key={field} data-field={field}>
           <dt>{name(field)}</dt>
-          <dd>{NAMES.has(field) ? <NamesView list={names(value)} /> : textOf(field, value)}</dd>
+          <dd>{NAMES.has(field) ? <NamesView list={names(value)} /> : text}</dd>
         </div>
       );
     }

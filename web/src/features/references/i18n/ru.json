@@ -30,6 +30,7 @@
       "styles": "Стили…",
       "continue": "Продолжить"
     },
+    "paste": "Вставьте текст со ссылками: [@smith2020], \\cite{smith2020}",
     "incomplete_year": "Неполная: нет года",
     "incomplete": "Неполная",
     "draft": "Черновик",

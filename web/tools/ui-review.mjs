@@ -1236,6 +1236,19 @@ async function fakeTeam(
       revoked_at: null,
     },
   ];
+  // the unused invitations; one made in the scene joins them, as on a real server
+  const invited = [
+    {
+      id: "0193b7c2-0000-7000-8000-00000000e001",
+      role: "reader",
+      member: null,
+      created_by: ME_UID,
+      created_at: new Date(Date.now() - 86_400_000).toISOString(),
+      expires_at: new Date(Date.now() + 6 * 86_400_000).toISOString(),
+      used_at: null,
+      used_by: null,
+    },
+  ];
   await page.route(
     (u) => /\/api\/v1\/(crystals\/[^/]+\/)?team\//.test(u.pathname),
     (route) => {
@@ -1254,35 +1267,17 @@ async function fakeTeam(
         });
       if (what === "invitations" && method === "POST") {
         const code = "3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6c8d0e2f4a6b8c0d";
-        return json(
-          route,
-          {
-            id: "0193b7c2-0000-7000-8000-00000000e009",
-            code,
-            role: "member",
-            member: null,
-            created_at: "2026-12-14T10:00:00Z",
-            expires_at: "2026-12-21T10:00:00Z",
-            link: `${TEAM_URL}/join#${code}`,
-          },
-          201,
-        );
+        const made = {
+          id: "0193b7c2-0000-7000-8000-00000000e009",
+          role: "member",
+          member: null,
+          created_at: new Date().toISOString(),
+          expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        };
+        invited.unshift({ ...made, created_by: ME_UID, used_at: null, used_by: null });
+        return json(route, { ...made, code, link: `${TEAM_URL}/join#${code}` }, 201);
       }
-      if (what === "invitations")
-        return json(route, {
-          invitations: [
-            {
-              id: "0193b7c2-0000-7000-8000-00000000e001",
-              role: "reader",
-              member: null,
-              created_by: ME_UID,
-              created_at: "2026-12-13T10:00:00Z",
-              expires_at: "2026-12-20T10:00:00Z",
-              used_at: null,
-              used_by: null,
-            },
-          ],
-        });
+      if (what === "invitations") return json(route, { invitations: invited });
       if (what === "log")
         return json(route, {
           entries: [
@@ -1878,7 +1873,7 @@ async function fakeVersions(page, ref, st) {
           {
             object: "obj:0193b7c2-0000-7000-8000-0000000f0a02",
             name: "Монтаж мачт",
-            kind: "page",
+            kind: "web",
             media_type: "text/html",
             url: "https://example.org/mast-guide",
             retrieved_at: V_AT(30),
@@ -4698,7 +4693,7 @@ const scenes = {
     await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".merge")) });
     await page.keyboard.press("Escape");
   },
-  // 47. полоса объединения: у остающейся записи («Объединено с этой» и «Отменить») и у заменённой
+  // 47. полоса объединения: у остающейся записи («Объединено» и «Отменить») и у заменённой
   async "47-merged-bar"(page) {
     const ref = await find("Ветров А.С.");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
@@ -4776,7 +4771,7 @@ const scenes = {
     await field.fill("два слова");
     await region.getByRole("alert").waitFor();
     await shot(page, "50-tags-invalid", { field: await box(field) });
-    await field.fill("научка");
+    await field.fill("Научка");
     await field.press("Enter");
     const dialog = page.getByRole("alertdialog");
     await dialog.waitFor();
@@ -5240,7 +5235,13 @@ const scenes = {
       links: 6,
       move: 0,
       source: {},
-      definitions: {},
+      definitions: {
+        concepts: [
+          { scheme: "kind", code: "sample", label: { ru: "Образец", en: "Sample" } },
+          { scheme: "rel", code: "made_of", label: { ru: "сделан из", en: "made of" } },
+        ],
+        templates: [],
+      },
       diff: { added: ["concept.kind.sample", "concept.rel.made_of"], removed: [], changed: [] },
       conflicts: [],
     };
@@ -6935,11 +6936,11 @@ async function crystalStates(page) {
     reason: null,
   };
   const waiting = {
+    ...questionItem("provider_limit").job,
     id: "01938a4c-0000-7000-8000-0000000000e1",
-    version: 2,
-    state: "waiting_user",
-    proposal: null,
-    steps: [],
+    intent: "compare",
+    created: ahead(-5),
+    message: "Сравни две позиции о высоте мачты.",
   };
   // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
   const s = { activity: "idle", connected: true, jobs: [], running: [], model: null };

@@ -613,6 +613,7 @@ export function Library() {
   const allLink = useRef<HTMLAnchorElement>(null);
   const [authorChoice, setAuthorChoice] = useLibraryAuthor();
   const author = apiAuthor(authorChoice);
+  const everything = listSearch({ crystal: null, author });
   const { crystals, id: chosen, main } = useCrystal();
   const several = crystals.length > 1;
   const shown = useQuery(q.folders({ author }));
@@ -680,9 +681,9 @@ export function Library() {
     }
     if (k === "rename" && f) setEdit({ path: f.path, mode: "rename" });
     if (k === "move_folder" && f && dropFolder) folderMove.choose(f.path);
-    if (k === "list") navigate({ to: "/records", search: { folder: f?.path } as never });
+    if (k === "list") navigate({ to: "/records", search: { ...everything, folder: f?.path } as never });
     if (k === "references" && f) references.open({ folder: f.path });
-    if (k === "all") navigate({ to: "/records" });
+    if (k === "all") navigate({ to: "/records", search: everything as never });
     if (k === "import") navigate({ to: "/bundles", search: { tab: "import" } as never });
     if (k === "collapse") collapseAll();
     if (k === "delete" && f) {
@@ -724,7 +725,13 @@ export function Library() {
           </button>
         )}
       </div>
-      <Link ref={allLink} className="library__all" to="/records" activeOptions={{ exact: true }}>
+      <Link
+        ref={allLink}
+        className="library__all"
+        to="/records"
+        search={everything as never}
+        activeOptions={{ exact: true }}
+      >
         <Icon name="stack" />
         <span>{t("folders.all")}</span>
       </Link>

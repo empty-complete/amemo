@@ -89,17 +89,15 @@ export function AddDocument() {
         </div>
       ) : (
         <form className="docs-add__path" onSubmit={submit}>
-          <label>
-            <span>{t("docs.path")}</span>
-            <input
-              type="text"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="C:\Docs\…"
-            />
-          </label>
+          <input
+            type="text"
+            aria-label={t("docs.path")}
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="C:\Docs\…"
+          />
           <Button size="sm" type="submit" isDisabled={add.isPending || !path.trim()}>
             <Icon name="plus" />
             {t("docs.do.add")}

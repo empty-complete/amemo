@@ -157,6 +157,13 @@ test("Docker: кнопки установки нет, объяснение — �
   expect(screen.queryByRole("button", { name: "Обновить сейчас" })).toBeNull();
 });
 
+test("обновлять нечего — совета, как обновить, нет", async () => {
+  resetUpdates({ install: "source", latest: null, state: "idle", message: "No updates available." });
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByText("Обновлений нет")).toBeInTheDocument();
+  expect(screen.queryByText("Обновите тем же способом, каким ставили")).toBeNull();
+});
+
 test("служба без /updates — раздела нет, ошибок нет", async () => {
   server.use(
     http.get("/api/v1/updates", () =>

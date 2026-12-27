@@ -152,6 +152,9 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
     expect(agents).toBeLessThan(all);
   });
   expect(within(nav()).queryByRole("link", { name: /^Каталист/ })).toBeNull();
+  // the filter acts on the lists too: «Все записи» opens the records of the same authors
+  const everything = within(nav()).getByRole("link", { name: "Все записи" });
+  expect(everything).toHaveAttribute("href", expect.stringContaining("author=agents"));
   // the library heading shows the choice as a small removable mark; removing it brings «Все» back
   const mark = within(nav()).getByRole("button", { name: "Убрать фильтр «AI»" });
   expect(mark).toHaveTextContent("AI");

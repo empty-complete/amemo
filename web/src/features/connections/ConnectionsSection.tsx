@@ -14,6 +14,8 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { useCopy } from "../../ui/useCopy";
 import { CloudSection } from "../cloud/CloudSection";
 import { CLOUD_CHATS, useSettingsWindow } from "../settings/store";
+import { RawDetails } from "../team/RawDetails";
+import { readable } from "../team/words";
 import {
   type ConnectionCheck,
   type ConnectionResult,
@@ -106,7 +108,13 @@ function ProgramRow({
             <span>{t(`connections.problem.${p}`)}</span>
           </p>
         ))}
-        {row.state === "broken" && row.detail && <p className="conn__detail muted">{row.detail}</p>}
+        {row.state === "broken" &&
+          row.detail &&
+          (readable(row.detail) ? (
+            <p className="conn__detail muted">{row.detail}</p>
+          ) : (
+            <RawDetails text={row.detail} />
+          ))}
         {row.state === "manual_entry" && row.paste && <PasteEntry text={row.paste} />}
         {action === "plugin_zip" && <p className="conn__meta muted">{t("connections.upload_self")}</p>}
         {row.actions.includes("switch_plugin") && (
@@ -342,7 +350,7 @@ export function ConnectionsSection() {
             {t("connections.connect_all")}
           </Button>
         )}
-        <Button variant="ghost" onPress={openWizard}>
+        <Button variant="outline" onPress={openWizard}>
           {t("connections.wizard_open")}
         </Button>
       </div>

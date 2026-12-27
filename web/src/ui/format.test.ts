@@ -94,6 +94,9 @@ test("signs that only look like Markdown stay, its marks go", () => {
   expect(plainPreview("Метка #научка и [[atm:1|Насос]], [[Клапан]], [сайт](https://a.b/c)")).toBe(
     "Метка #научка и Насос, Клапан, сайт",
   );
-  expect(plainPreview("# Глава\n* пункт *важный*\n> цитата")).toBe("Глава пункт важный цитата");
+  expect(plainPreview("# Глава\n* пункт *важный*\n> цитата")).toBe("Глава. пункт важный цитата");
+  expect(plainPreview("до 90 %. ## Суть источника\nПогрешность нормируется")).toBe(
+    "до 90 %. Суть источника. Погрешность нормируется",
+  );
   expect(plainPreview("| Марка | Цена |\n|---|---|\n| А1 | 5 |")).toBe("Марка Цена А1 5");
 });

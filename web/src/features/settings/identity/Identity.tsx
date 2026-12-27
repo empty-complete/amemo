@@ -119,7 +119,7 @@ export function Identity() {
           {t("identity.before", { id: was.map((w) => w.shown.slice(0, 4)).join(", ") })}
         </span>
       )}
-      <div className="settings__row settings__row--flush">
+      <div className="settings__row settings__row--flush settings__row--id">
         <span>
           <span className="settings__label">
             {t("identity.key")}
@@ -188,6 +188,9 @@ export function Identity() {
           )}
         </span>
       </div>
+      <span role="status" className="muted settings__note">
+        {copy.message || note || (make.error ? keyError(make.error, t) : "")}
+      </span>
       <Computers
         me={me.data}
         onChange={() => void qc.invalidateQueries({ queryKey: IDENTITY })}
@@ -198,9 +201,6 @@ export function Identity() {
       />
       <AddComputer />
       <DoorCode />
-      <span role="status" className="muted settings__note">
-        {copy.message || note || (make.error ? keyError(make.error, t) : "")}
-      </span>
       {open === "save" && (
         <SaveKey shown={shown} locked={state === "locked"} onClose={() => setOpen(null)} onSaved={settle} />
       )}

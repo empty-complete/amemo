@@ -242,7 +242,7 @@
     "source_step_unavailable": "The source step is not available.",
     "source_unavailable": "The source is not available.",
     "stale_consent": "Your consent is out of date. Confirm again.",
-    "stale_revision": "The record changed. Look at the current revision.",
+    "stale_revision": "The record changed. Look at the current version.",
     "state_conflict": "The state changed. Reload the page.",
     "style_identity_conflict": "Another style has this name.",
     "tariff_expired": "Prices are out of date. Update amemo.",
@@ -347,7 +347,7 @@
     "blocked": "No connection for the job. Check Settings → Catalyst.",
     "switch_provider_limit": "The subscription limit is reached. Continue on the API key or wait?",
     "switch_provider_timeout": "The subscription did not answer in time. Continue on the API key or wait?",
-    "switch_provider_refused": "Sign in to Claude Code or Codex, or continue on the API key?",
+    "switch_provider_refused": "Not signed in to Claude Code or Codex. Continue on the API key or wait?",
     "switch_provider_failed": "Claude Code or Codex is not answering. Continue on the API key or wait?",
     "switch_runs_limit": "Catalyst has no runs left for today. Continue on the API key or wait?",
     "switch_key_changed": "Connections changed. Continue on the API key?",
@@ -387,7 +387,7 @@
     "provider_timeout": "Claude Code or Codex did not answer in time."
   },
   "job_kind": {
-    "chat": "Question",
+    "chat": "Question to Catalyst",
     "compare": "Comparison",
     "open": "Open question",
     "specialist": "Question to a specialist",
@@ -426,6 +426,6 @@
   "revision_delete_confirm": "Delete this report",
   "revision_document": "Document",
   "revision_document_page": "Document, p. {{page}}",
-  "no_session": "Starts when the amemo app opens.",
+  "no_session": "Open the amemo app: this will not start in the browser.",
   "revision_full_check": "Full revision"
 }

@@ -44,7 +44,8 @@
   overflow-wrap: anywhere;
   font-size: var(--t-meta);
 }
-/* the id is long: its control takes the room the label does not need, on a phone it wraps */
+/* the id is long, and so is the state of the key with its buttons: the control takes the room the label does not
+   need, on a phone it wraps */
 .settings__row.settings__row--id {
   grid-template-columns: auto minmax(0, 1fr);
 }

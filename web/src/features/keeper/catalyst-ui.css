@@ -42,6 +42,15 @@
   padding: 0;
   border: 0;
 }
+/* a row of the settings keeps its own layout here: the label at the left, its switch at the right edge */
+.cat-ui .settings__row {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: var(--s-md);
+}
+.cat-ui .settings__row > span {
+  flex: 0 1 auto;
+}
 .cat-ui.cat-card {
   padding: var(--s-sm) var(--s-md);
   border: 1px solid var(--separator);

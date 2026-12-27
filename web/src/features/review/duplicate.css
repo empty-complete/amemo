@@ -37,7 +37,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-2xs);
+  gap: var(--s-2xs) var(--s-sm);
   font-size: var(--t-label);
 }
 .dpair__text {
@@ -156,6 +156,9 @@
 .chatdup__name:hover {
   text-decoration-color: currentColor;
 }
+.chatdup__date {
+  white-space: nowrap;
+}
 .chatdup__acts {
   flex-wrap: wrap;
   min-width: 0;
@@ -163,6 +166,8 @@
   padding: 0;
   border: 0;
 }
+/* on a row of its own «Сравнить» starts at the edge of «Объединить» */
 .chatdup__acts .navlink {
+  padding-inline: 0;
   white-space: normal;
 }

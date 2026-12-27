@@ -92,7 +92,7 @@
     "never": "No passes",
     "run_now": "Run now",
     "resources": "Job limits",
-    "resource_tariff_stale": "API prices last checked {{checked}}. Update amemo.",
+    "resource_tariff_stale": "Update amemo: API prices were last checked {{checked}}",
     "resource_enabled": "Catalyst takes new jobs",
     "resource_enabled_info": "Off: no new jobs start; running ones finish.",
     "destinations": "Where notes go",

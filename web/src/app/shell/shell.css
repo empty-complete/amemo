@@ -479,6 +479,9 @@ kbd {
   gap: var(--s-md);
   min-height: 0;
   overflow-y: auto;
+  /* .ftree reaches 8px into the panel's padding: the same room here, or the column would scroll sideways */
+  margin-right: -8px;
+  padding-right: 8px;
 }
 /* В низком узком окне промежутки меньше, чтобы под шапкой осталось место для прокрутки. */
 @media (max-width: 60rem) and (max-height: 22rem) {

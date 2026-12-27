@@ -38,6 +38,6 @@ test("a card joined into another leads to the card that stays, with no error", a
   );
   await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
   expect(await screen.findByRole("link", { name: "Ветровые нагрузки на здания" })).toBeInTheDocument();
-  expect(screen.getByText(/Объединена с:/)).toBeInTheDocument();
+  expect(screen.getByText(/Объединено в запись:/)).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

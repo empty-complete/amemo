@@ -57,7 +57,13 @@ function PairCard({ pair }: { pair: Pair }) {
         <Link to="/atom/$ref" params={{ ref: s.ref }} className="chatdup__name">
           {s.label}
         </Link>
-        {at && <span className="muted"> · {formatDate(at, i18n.language, true)}</span>}
+        {/* the date goes to the next line whole */}
+        {at && (
+          <>
+            {" "}
+            <span className="muted chatdup__date">· {formatDate(at, i18n.language, true)}</span>
+          </>
+        )}
       </span>
     );
   };
