@@ -11,6 +11,7 @@ from amemo.ids import uuid7
 from amemo.maintenance import progress, runs, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_pdf
+from maintenance_support import cloud
 
 AUTHOR = "model:writer"
 KEEPER = authorship.KEEPER_AGENT
@@ -428,6 +429,14 @@ def test_team_copy_records_are_left_to_the_team(kb, store, docs):
                "state) SELECT %s, %s, id, atom_revision_id, 'recommendation', 'accept', true, 'Fine as it is.', "
                "'published' FROM review_item WHERE id = %s", (uuid7(), run, warn))
     assert review_batch.preview(kb)["items"] == []
+
+
+def test_an_item_of_a_connected_crystal_does_not_block_the_queue_of_a_program(kb, store, docs):
+    """Taking an item changes its row, and there only the exchange does. The person still sees it."""
+    theirs, mine = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    cloud(kb, f"atm:{theirs.records[0]['record_id']}")
+    assert [str(i["id"]) for i in review.claim(kb, agent="model:other", limit=5)] == [semantic(mine)]
+    assert semantic(theirs) in [str(i["id"]) for i in review.items(kb)]
 
 
 def test_verifier_selection_precedes_limits_counts_and_replay(kb, store, docs):
