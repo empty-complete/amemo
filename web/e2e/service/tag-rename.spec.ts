@@ -1,6 +1,8 @@
-// Settings → Tags against the real service (spec 2026-12-21-amemo-tag-management-design): a tag written in a note is
-// renamed everywhere — in the tags, in the text and in the map filter remembered here — and a name that exists merges.
+// Settings → Atoms → Tags against the real service (spec 2026-12-21-amemo-tag-management-design): a tag written in a
+// note is renamed everywhere — in the tags, in the text and in the map filter remembered here — and a name that
+// exists merges.
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 
 /** A note from the first screen; its ref. */
 async function write(page: Page, text: string) {
@@ -16,12 +18,7 @@ async function write(page: Page, text: string) {
 }
 
 async function renameTag(page: Page, from: string, to: string) {
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Теги", exact: true })
-    .click();
-  const tags = page.getByRole("region", { name: "Теги", exact: true });
+  const tags = await openPlace(page, "atoms/tags");
   await tags.getByRole("searchbox", { name: "Найти тег" }).fill(from);
   await tags.getByRole("button", { name: `Переименовать #${from}` }).click();
   const field = tags.getByRole("textbox", { name: `Новое имя тега #${from}` });

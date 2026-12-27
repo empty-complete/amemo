@@ -86,10 +86,12 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   expect(block).not.toContain("[1]");
   expect(block).not.toContain("транслит.");
 
-  // «Стили…» opens Settings → «Стили»
+  // «Стили…» opens the settings on the page of the styles
   await dialog.getByRole("button", { name: /Стиль$/ }).click();
   await page.getByRole("option", { name: "Стили…" }).click();
-  await expect(page.getByRole("region", { name: "Стили", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Библиография" }).getByRole("group", { name: "Стили" }),
+  ).toBeVisible();
 });
 
 test("a long list shows its count and «Стоп» stops it", async ({ page }) => {

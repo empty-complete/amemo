@@ -1,22 +1,18 @@
-// Settings → «Стили» against the real service (literature 8.7, lit-25): remove and undo, restore defaults, a file
-// (the same file, another with the same name), and «Ещё стили». The download is answered here, in the browser:
-// CI makes no request to GitHub.
+// Settings → «Библиография» → «Стили» against the real service (literature 8.7, lit-25): remove and undo, restore
+// defaults, a file (the same file, another with the same name), and «Ещё стили». The download is answered here, in
+// the browser: CI makes no request to GitHub.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openPlace } from "../settings";
 
 const NATURE = resolve("../tests/fixtures/csl/nature.csl");
 
 test("the table of styles: remove, undo, restore, from a file, replace and more styles", async ({
   page,
 }, info) => {
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Стили", exact: true })
-    .click();
-  const set = page.getByRole("region", { name: "Стили", exact: true });
+  const set = (await openPlace(page, "documents/library")).getByRole("group", { name: "Стили", exact: true });
   const row = (name: string) => set.getByRole("row", { name: new RegExp(name) });
   await expect(row("IEEE")).toBeVisible();
 
@@ -69,7 +65,7 @@ test("the table of styles: remove, undo, restore, from a file, replace and more 
   const fetched = page.waitForRequest((r) => r.url().endsWith("/references/styles/fetch"));
   await more.getByRole("button", { name: "Скачать" }).first().click();
   expect((await fetched).postDataJSON()).toEqual({ id: expect.stringMatching(/^nature-biotechnology/) });
-  const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  const audit = await new AxeBuilder({ page }).include(".styles-more").analyze();
   expect(audit.violations.map((v) => v.id)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(set.getByRole("link", { name: "Стили проекта CSL, CC BY-SA 3.0" })).toHaveAttribute(

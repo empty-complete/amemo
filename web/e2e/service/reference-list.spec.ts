@@ -1,7 +1,8 @@
 // The window «Список» against the real service (literature 8.4, lit-23b; П8.30): one card, reached from the record
-// selection bar, from the menu of its folder and from the row of its tag in Settings → Tags.
+// selection bar, from the menu of its folder and from the row of its tag in Settings → Atoms → Tags.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { openCrystalBranch } from "./sample-crystal";
 
 const BIB = {
@@ -73,12 +74,7 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   await seesTheLine(page);
   await page.keyboard.press("Escape");
 
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Теги", exact: true })
-    .click();
-  const tags = page.getByRole("region", { name: "Теги", exact: true });
+  const tags = await openPlace(page, "atoms/tags");
   await tags.getByRole("searchbox", { name: "Найти тег" }).fill(tag);
   await tags.getByRole("button", { name: `Список: #${tag}` }).click();
   await seesTheLine(page);

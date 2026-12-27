@@ -1,17 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { chooseValue, selectButton, selectValue } from "./select";
+import { openPlace } from "./settings";
 
 test.use({ locale: "ru-RU", storageState: { cookies: [], origins: [] } });
 
 test("a fresh profile opens in English and remembers Russian after reopening", async ({ page, context }) => {
-  await page.goto("./settings");
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-  await expect(selectValue(selectButton(page, "Language"))).toHaveValue("en");
+  const general = await openPlace(page, "general");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect(selectValue(selectButton(general, "Language"))).toHaveValue("en");
   expect(await page.evaluate(() => localStorage.getItem("amemo.locale"))).toBeNull();
-  await chooseValue(page, selectButton(page, "Language"), "ru");
+  await chooseValue(page, selectButton(general, "Language"), "ru");
+  await expect(page.getByRole("dialog", { name: "Настройки" })).toBeVisible();
   await page.close();
   const reopened = await context.newPage();
-  await reopened.goto("./settings");
-  await expect(reopened.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible();
-  await expect(selectValue(selectButton(reopened, "Язык"))).toHaveValue("ru");
+  const again = await openPlace(reopened, "general");
+  await expect(reopened.getByRole("dialog", { name: "Настройки" })).toBeVisible();
+  await expect(selectValue(selectButton(again, "Язык"))).toHaveValue("ru");
 });

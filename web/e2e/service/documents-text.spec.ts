@@ -4,6 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { addByPath, filesFolder, openDocument } from "./documents";
 
 const pdf = (text: string) =>
@@ -29,12 +30,7 @@ test("«Забыть текст» on a document and «Очистить» in the 
   await block.getByRole("button", { name: "Забыть", exact: true }).click();
   expect((await (await forgotten).json()).forgotten).toBeGreaterThanOrEqual(0);
 
-  await page
-    .getByRole("navigation", { name: "Разделы" })
-    .getByRole("button", { name: /Профиль$/ })
-    .click();
-  const settings = page.getByRole("dialog", { name: "Настройки" });
-  await settings.getByRole("button", { name: "Документы и поиск", exact: true }).press("Enter");
+  const settings = await openPlace(page, "documents");
   await expect(settings.getByText(/^Текст документов: /)).toBeVisible();
   const unused = page.waitForResponse((r) => r.url().endsWith("/documents/text/forget-unused") && r.ok());
   await settings.getByRole("button", { name: "Очистить", exact: true }).click();

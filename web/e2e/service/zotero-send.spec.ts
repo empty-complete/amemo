@@ -25,12 +25,7 @@ async function addDocument(page: Page, name: string) {
 
 /** The Zotero section switched on, the whole library read; then the window «Отправить в Zotero». */
 async function sendWindow(page: Page) {
-  await page.goto("./settings");
-  await page
-    .getByRole("navigation", { name: "Разделы настроек" })
-    .getByRole("button", { name: "Zotero", exact: true })
-    .click();
-  const zotero = page.locator(".zotero");
+  const zotero = (await openPlace(page, "documents/library")).locator(".zotero");
   const toggle = zotero.getByRole("switch", { name: "Zotero" });
   if (!(await toggle.isChecked())) await toggle.click();
   const whole = zotero.getByText("Вся библиотека", { exact: true });

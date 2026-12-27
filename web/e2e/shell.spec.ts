@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { chooseValue, selectButton } from "./select";
+import { openPlace } from "./settings";
 
 test("the map keeps the column, opens a folder inline and the list in place", async ({ page, isMobile }) => {
   await page.goto("./?view=map");
@@ -274,10 +275,9 @@ test("страница не прокручивается, прокручивае
 });
 
 test("язык меняется в настройках и переживает перезагрузку", async ({ page }) => {
+  await chooseValue(page, selectButton(await openPlace(page, "general"), "Язык"), "en");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await page.goto("./settings");
-  await chooseValue(page, selectButton(page, "Язык"), "en");
-  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-  await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 });
 
@@ -300,10 +300,10 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   );
   await win.getByRole("searchbox", { name: "Поиск по настройкам" }).fill("папк");
   // поле пути с подсказками папок (datalist) — для доступности это combobox
-  await expect(win.getByRole("combobox", { name: "Папка для новых записей" })).toBeVisible();
+  await expect(win.getByRole("combobox", { name: "Папка для новых" })).toBeVisible();
   await win.getByRole("searchbox", { name: "Поиск по настройкам" }).fill("");
-  await win.getByRole("button", { name: "Дополнения" }).click();
-  await win.getByRole("switch", { name: "Карта памяти", exact: true }).uncheck();
+  await win.getByRole("button", { name: "Общие", exact: true }).click();
+  await win.getByRole("switch", { name: "Карта на главной", exact: true }).uncheck();
   await win.getByRole("button", { name: "Закрыть" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();

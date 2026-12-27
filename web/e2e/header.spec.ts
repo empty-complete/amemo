@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { closeSettings, openPlace } from "./settings";
 
 const labels = {
   en: {
@@ -148,10 +149,12 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
     };
     Object.assign(window, { __TAURI__: { core: { invoke }, window: { getCurrentWindow: () => ({}) } } });
   });
-  await page.goto("./settings");
-  await page.getByRole("button", { name: "Обновить сейчас" }).click();
+  const place = await openPlace(page, "updates");
+  await place.getByRole("button", { name: "Обновить", exact: true }).click();
+  await expect(place.getByText("amemo ставит новую версию и перезапустится")).toBeVisible();
+  await closeSettings(page);
   const bar = page.getByRole("banner");
-  const update = bar.getByRole("link", { name: "Обновление установлено" });
+  const update = bar.getByRole("button", { name: "Обновление установлено" });
   await expect(update).toBeVisible();
   await bar.scrollIntoViewIfNeeded();
   await expect(bar).toHaveAttribute("data-tauri-drag-region", "");
