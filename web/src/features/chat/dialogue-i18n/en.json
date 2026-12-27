@@ -204,6 +204,7 @@
     "not_found": "Not found.",
     "one_custom_role_required": "Mention exactly one of your own roles.",
     "one_review_required": "Choose one review.",
+    "format_newer": "The server is newer. Update amemo.",
     "ontology_changed": "The schema changed. Refresh and check again.",
     "output_limit": "The model answer is larger than the limit.",
     "package_digest_mismatch": "The package does not match its checksum.",
