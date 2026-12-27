@@ -112,6 +112,22 @@ test("two values of one parameter: a new title keeps both, a new value replaces 
   expect(values(null)).toBeUndefined(); // a merged text has none
 });
 
+test("a value named as another quantity takes the place of the shown one, never of one the form did not show", () => {
+  const value = (property: string, amount: number) => ({ property, amount, unit: "kN" });
+  const save = (values: object[], typed: FieldValue, was = "parameter") => {
+    const base = { kind: was, label: { ru: "Нагрузка" }, content: { values } };
+    const d = fromPayload(base, T("parameter"), "atom");
+    const next = { ...d, kind: "parameter", values: { ...d.values, value: typed } };
+    return toProposal(next, T("parameter"), { recordId: "atm:1", base }).proposal.payload.content;
+  };
+  const [load, mass] = [value("load", 5), value("mass", 3)];
+  expect(save([load], value("mass", 5))).toEqual({ values: [value("mass", 5)] });
+  expect(save([load, mass], value("mass", 5))).toEqual({ values: [value("mass", 5), mass] });
+  expect(save([load, mass], { property: "mass" })).toEqual({ values: [mass] });
+  // the kind changed here: the form was empty and showed nothing of the stored values
+  expect(save([mass], load, "sensor_reading")).toEqual({ values: [mass, load] });
+});
+
 test("the same for a text field of an own kind, an amount in its place, and a draft of 0.1.0a18", () => {
   const form = [{ key: "status", path: "qualifiers[property=status]", type: "text" }];
   const t = { ...T("note"), form } as unknown as Template;

@@ -134,6 +134,24 @@ export const wikiKey = (label: string) => label.trim().toLowerCase();
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
 const propOf = (f: FormField) => propIn(f.path) ?? f.key;
 
+const hasAmount = (q: Quantity) =>
+  q.amount != null || q.lower_bound != null || q.upper_bound != null || !!q.value_text || !!q.value_state;
+const noValue = (v: FieldValue) => v == null || v === "" || (Array.isArray(v) && v.length === 0);
+/** Whether a field of the form stands empty: a quantity that has its name alone is empty too. */
+export const isEmpty = (f: FormField, v: FieldValue) =>
+  f.path.startsWith("content.values") ? !hasAmount((v ?? {}) as Quantity) : noValue(v);
+
+/** The stored values a field of the form shows the first one of: those of its property, or all when it names none. */
+export function storedValues(f: FormField, payload: Record<string, unknown>): unknown[] {
+  if (f.path.startsWith("content.values")) {
+    const all = (payload.content as { values?: Quantity[] } | null | undefined)?.values ?? [];
+    const named = f.property ?? propIn(f.path);
+    return named ? all.filter((x) => x.property === named) : all;
+  }
+  if (!f.path.startsWith("qualifiers")) return [];
+  return ((payload.qualifiers ?? []) as Qualifier[]).filter((q) => q.property === propOf(f));
+}
+
 /** The form shows one value of a property, the first one: that one is replaced (null: taken away), and the others the
  * record has stay as they are. */
 function replaced<T>(all: T[], at: number, next: T | null): T[] {
@@ -143,20 +161,37 @@ function replaced<T>(all: T[], at: number, next: T | null): T[] {
   return [...others(all.slice(0, at)), ...own, ...others(all.slice(at + 1))];
 }
 
-/** Значение формы — в тело записи по пути FormField.path. null — a text merged without the field: every value goes. */
-function put(payload: Record<string, unknown>, f: FormField, v: FieldValue) {
-  const empty = v == null || v === "" || (Array.isArray(v) && v.length === 0);
+/** The shown value is out of the record already (toProposal, gone): a new one stands before the others, where the form
+ * shows it. */
+function inFront<T>(all: T[], at: number, next: T | null): T[] {
+  if (!next) return all;
+  const others = (part: T[]) => part.filter((x) => !same(x, next));
+  return at < 0 ? [...all, next] : [...others(all.slice(0, at)), next, ...others(all.slice(at))];
+}
+
+/** Значение формы — в тело записи по пути FormField.path. null — a text merged without the field: every value goes.
+ * was: the stored value the field was filled from; gone: that one is out of the record already. */
+function put(
+  payload: Record<string, unknown>,
+  f: FormField,
+  v: FieldValue,
+  { was, gone = false }: { was?: FieldValue; gone?: boolean } = {},
+) {
+  const empty = noValue(v);
+  const lay = gone ? inFront : replaced;
   if (f.path.startsWith("content.values")) {
     const q = (v ?? {}) as Quantity;
-    const has =
-      q.amount != null || q.lower_bound != null || q.upper_bound != null || q.value_text || q.value_state;
     const content = (payload.content ?? {}) as { values?: Quantity[] };
-    const property = q.property ?? f.property ?? propIn(f.path) ?? "value";
-    const all = content.values ?? [];
-    const next = has ? ({ property, ...strip(q), unit: q.unit ?? f.unit ?? undefined } as Quantity) : null;
-    const own = all.findIndex((x) => x.property === property);
     const named = f.property ?? propIn(f.path);
-    if (v !== null) content.values = replaced(all, own, next);
+    const property = q.property ?? named ?? "value";
+    const all = content.values ?? [];
+    const next = hasAmount(q)
+      ? ({ property, ...strip(q), unit: q.unit ?? f.unit ?? undefined } as Quantity)
+      : null;
+    // a field that names no property shows the first value of all: under another name it is still that one
+    const first = !named && all.length > 0 && (gone || was != null);
+    const own = first ? 0 : all.findIndex((x) => x.property === property);
+    if (v !== null) content.values = lay(all, own, next);
     else content.values = named ? all.filter((x) => x.property !== named) : [];
     if (content.values.length) payload.content = content;
     else delete payload.content;
@@ -168,7 +203,7 @@ function put(payload: Record<string, unknown>, f: FormField, v: FieldValue) {
     const own = all.findIndex((q) => q.property === property);
     const label = all[own]?.label;
     const next = empty ? null : { property, ...(label ? { label } : {}), value_text: String(v) };
-    if (v !== null) payload.qualifiers = replaced(all, own, next);
+    if (v !== null) payload.qualifiers = lay(all, own, next);
     else payload.qualifiers = all.filter((q) => q.property !== property);
     return;
   }
@@ -190,7 +225,8 @@ const strip = (q: Quantity) =>
   ) as Quantity;
 
 /** Документ → Proposal. base — текущее тело при правке: неизвестные форме поля и другие языковые слоты
- * сохраняются; lang — язык правки (по умолчанию — интерфейса). */
+ * сохраняются; lang — язык правки (по умолчанию — интерфейса). gone: fields emptied in the form whose value is out of
+ * base already (a shared text): the next value of the property was never shown, and stays. */
 export function toProposal(
   d: Draft,
   t: Template | undefined,
@@ -199,6 +235,7 @@ export function toProposal(
     base?: Record<string, unknown>;
     resolve?: (label: string) => string | undefined;
     lang?: string;
+    gone?: ReadonlySet<string>;
   } = {},
 ): { proposal: Proposal; links: LinkProposal[] } {
   const lang = opts.lang ?? i18n.language;
@@ -212,10 +249,16 @@ export function toProposal(
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   // a field that stands as the stored record fills it is not touched: the record may have more than the form shows
-  const shown: Draft["values"] = opts.base ? fromPayload(opts.base, t, d.target, lang, d.slots).values : {};
+  const stored = opts.base ? fromPayload(opts.base, t, d.target, lang, d.slots) : null;
+  const shown: Draft["values"] = stored?.values ?? {};
   const asStored = (f: FormField) =>
     f.key in shown && d.values[f.key] !== null && same(d.values[f.key], shown[f.key]);
-  for (const f of form) if (f.key in d.values && !asStored(f)) put(payload, f, d.values[f.key]);
+  for (const f of form) {
+    if (!(f.key in d.values) || asStored(f)) continue;
+    // after a change of the kind the form was empty there: what the new form would show was not on the screen
+    const was = stored?.kind === d.kind ? shown[f.key] : undefined;
+    put(payload, f, d.values[f.key], { was, gone: opts.gone?.has(f.key) });
+  }
   // a field of the form that names the same property and is filled has written its value above: a row of that name
   // (left from the kind of before) or its × takes nothing away from it
   const filled = new Set(form.filter((f) => f.path.startsWith("qualifiers") && d.values[f.key]).map(propOf));
