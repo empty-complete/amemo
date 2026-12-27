@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from amemo import canon, crystals, remote, sync
+from amemo import canon, crystals, folders, remote, sync
 from amemo.ids import uuid7
 from amemo.sync_ids import Ids
 from sync_support import doc, personal_rows, publish, upload
@@ -148,6 +148,7 @@ def test_crystals_move_refuses_a_second_version(twins):
 def test_disconnect_sends_published_records_home_and_a_reunion_pairs_them(two):
     a, b = two["a"], two["b"]
     p = own(b, "Моя ветка")
+    folders.move(b.conn, f"atm:{p}", "Мой дневник", agent=b.agent)
     publish(b, [p])
     b.exchange()
     a.exchange()
@@ -159,6 +160,7 @@ def test_disconnect_sends_published_records_home_and_a_reunion_pairs_them(two):
     assert done["home"] == 1
     assert b.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (p,)).fetchone()[0] == b.personal
     assert labels(b.conn, p) == ["Моя ветка", "Анна продолжила"]             # whole history, same id
+    assert b.conn.execute("SELECT folder FROM atom WHERE id = %s", (p,)).fetchone()[0] == "Мой дневник"
     a.write(records=[(p, 2, doc("Анна, месяц спустя"))])
     a.exchange()
     before = personal_rows(b.conn)

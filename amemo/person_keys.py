@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from psycopg.types.json import Jsonb
 
@@ -953,7 +953,8 @@ def send(conn, remote, transport, server_state: dict) -> dict | None:
         return None
 
 
-def _call(transport, method: str, path: str, body=None, params=None) -> dict | None:
+def _call(transport, method: str, path: str, body=None, params=None, *, silent: bool = True) -> dict | None:
+    """Ответ сервера; None — он отказал или его нет на связи (silent=False — тогда TransportError)."""
     from .sync import TransportError
 
     try:
@@ -961,6 +962,8 @@ def _call(transport, method: str, path: str, body=None, params=None) -> dict | N
             else transport.request(method, path, params=params) if params \
             else transport.request(method, path)
     except TransportError:
+        if not silent:
+            raise
         return None
     if answer.status != 200:
         return None
@@ -1215,23 +1218,38 @@ def _hostname() -> str:
     return socket.gethostname()[:60] or "amemo"
 
 
-def _remotes(conn, crystals: Any) -> list:
+def _remotes(conn) -> list:
     from . import sync
 
-    rows = conn.execute("SELECT name, crystal FROM remote WHERE crystal IS NOT NULL ORDER BY name").fetchall()
-    wanted = None if crystals is None else {str(c) for c in crystals if isinstance(c, str)}
-    return [sync.get(conn, name) for name, crystal in rows if wanted is None or str(crystal) in wanted]
+    rows = conn.execute("SELECT name FROM remote WHERE crystal IS NOT NULL ORDER BY name").fetchall()
+    return [sync.get(conn, name) for (name,) in rows]
+
+
+def _way(conn, remote):
+    """Транспорт нажатия человека: сервер, который молчит, ждут KEYS_WAIT, а не срок обмена. Недошедшее уйдёт со
+    следующим обменом или по «Повторить»."""
+    from . import sync
+
+    return sync.within(sync.transport_for(conn, remote.name), limits.KEYS_WAIT)
+
+
+def _at_once(ask: Callable[[Any], Any], remotes: list) -> list[tuple[Any, Any]]:
+    """(кристалл, ask(кристалл)) в порядке remotes. Серверы спрошены разом: человек у кнопки ждёт самый медленный из
+    них, а не их сумму. Соединение с базой у потоков общее, запросы к нему psycopg ставит в очередь; транзакцию ask не
+    открывает: в неё попали бы и запросы соседа."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=max(1, min(limits.KEYS_AT_ONCE, len(remotes)))) as pool:
+        return list(zip(remotes, pool.map(ask, remotes)))
 
 
 def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     """Токены ключа key на сервере кристалла и все, что от них пошли (via), — POST /team/tokens/revoke. True —
-    закрыто (или закрывать нечего); False — сервера нет на связи; "unknown" — у меня там остались токены без ключа
+    закрыто (или закрывать нечего); False — сервер отказал; "unknown" — у меня там остались токены без ключа
     (сервер 0.1.0a18 ключей не отдаёт, токен после нового подключения ещё не получил ключ): чей он, не узнать —
-    «закройте там»."""
-    from . import sync
-
-    transport = transport or sync.transport_for(conn, remote.name)
-    got = _call(transport, "GET", "/api/v1/team/tokens")
+    «закройте там». Нет связи — TransportError. transport не дан — нажатие человека (_way)."""
+    transport = transport or _way(conn, remote)
+    got = _call(transport, "GET", "/api/v1/team/tokens", silent=False)
     if got is None:
         return False
     tokens = [t for t in got.get("tokens") or [] if not t.get("revoked_at") and not t.get("current")]
@@ -1244,18 +1262,29 @@ def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     me = _owner(conn, remote)
     unknown = any(t["id"] not in picked and t.get("key") is None and not t.get("agent")
                   and (me is None or t.get("person") == str(me)) for t in tokens)
-    if picked and _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)}) is None:
+    if picked and _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)},
+                        silent=False) is None:
         return False
     return "unknown" if unknown else True
 
 
-def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secret: bytes | None = None,
+def _closed_there(conn, key: str, crystal) -> None:
+    """Закрытие ключа key дошло до сервера кристалла: он больше не ждёт. Уходит один кристалл, а не пишется список,
+    прочитанный до ответа сервера: за это время «Отозвать» могло его дополнить. Строку того же ключа под другим id
+    никто не отзывал: она остаётся без отметки (read-22 service-0)."""
+    conn.execute("UPDATE computer_key SET closing = array_remove(closing, %s::uuid) WHERE key = %s "
+                 "AND closing IS NOT NULL", (crystal, key))
+
+
+def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None,
            transports: dict | None = None) -> dict:
-    """«Отозвать»: сразу и без секрета — токены этого ключа на каждом сервере (без связи кристалл остаётся в
-    computer_key.closing, закрытие повторяет каждый обмен); с секретом — подписан cancel, он уходит на все серверы.
+    """«Отозвать»: сразу и без секрета — токены этого ключа на каждом подключённом сервере (без связи кристалл
+    остаётся в computer_key.closing, закрытие повторяет каждый обмен); с секретом — подписан cancel, он уходит на все
+    серверы. Решение человека записано до первого запроса: amemo, закрытый посреди, доведёт его следующим обменом.
     «Повторить» — тот же вызов без секрета: у кристалла «кратко» обмена нет; подписанный раньше cancel уходит снова.
     Итог по кристаллам и что сказать после: ключ сохраняли файлом — «Пароль простой?», нет — «Ключ был открыт»."""
     from . import keyfile
+    from .sync import TransportError
 
     if not keys.valid_id(key) or key == this_key(state):
         raise KeysRefused("key: the id of another computer is required")
@@ -1269,68 +1298,82 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
                        (key, uid, own_id)).fetchone()
     if row is None:
         raise KeysRefused("no such computer", code="not_found", status=404)
-    result, waiting = [], []
-    for remote in _remotes(conn, crystals):
-        transport = (transports or {}).get(remote.name)
-        try:                                   # отключён здесь: своего токена нет, повтор не поможет — «закройте там»
-            done = "unknown" if remote.state == "detached" else _close_there(conn, remote, key, transport)
-        except Exception:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
-            done = False
-        result.append({"crystal": str(remote.crystal), "name": remote.name,
-                       "state": "unknown" if done == "unknown" else "closed" if done else "waiting"})
-        if not done:
-            waiting.append(remote.crystal)
+    pair = keys.derive(secret, "identity") if secret is not None else None
+    if pair is not None and pair.id() != own_id:
+        raise KeysRefused("this is not your key here", code="not_own")
+    remotes = _remotes(conn)
     with conn.transaction():
-        # closing: [] — закрыто везде (без подписи это «Доступ закрыт»), кристаллы — там закрытие ещё ждёт связи
-        conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s", (waiting, key))
-        signed = False
-        if secret is not None:
-            pair = keys.derive(secret, "identity")
-            if pair.id() != own_id:
-                raise KeysRefused("this is not your key here", code="not_own")
+        # closing: кристаллы, где закрытие ещё ждёт связи; [] — закрыто везде (без подписи это «Доступ закрыт»).
+        # Отключённый здесь не ждёт: своего токена там нет, повтор не поможет — «закройте там»
+        conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s",
+                     ([r.crystal for r in remotes if r.state != "detached"], key))
+        if pair is not None:
             env = keys.sign_claim(pair, {"what": "cancel", "at": _iso(_now()), "id": own_id, "key": key})
             conn.execute("INSERT INTO computer_key (id, key, person, cancel_signed, cancel_sig, cancelled) "
                          "VALUES (%s, %s, %s, %s, %s, now()) ON CONFLICT (id, key) DO UPDATE SET "
                          "cancel_signed = EXCLUDED.cancel_signed, cancel_sig = EXCLUDED.cancel_sig, "
                          "cancelled = coalesce(computer_key.cancelled, now())",
                          (own_id, key, uid, env["signed"], keys.unb64url(env["sig"])))
-            signed = True
         sent = conn.execute("SELECT 1 FROM computer_key WHERE key = %s AND cancel_signed IS NOT NULL",
                             (key,)).fetchone() is not None
+
+    def close(remote) -> tuple[bool | str, bool]:
+        """Что вышло в кристалле (_close_there) и молчал ли его сервер."""
+        if remote.state == "detached":
+            return "unknown", False
+        try:
+            return _close_there(conn, remote, key, (transports or {}).get(remote.name)), False
+        except Exception as e:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
+            return False, isinstance(e, TransportError)
+
+    result, lost = [], set()
+    for remote, (done, silent) in _at_once(close, remotes):
+        if silent:
+            lost.add(remote.name)
+        if done and remote.state != "detached":
+            _closed_there(conn, key, remote.crystal)
+        result.append({"crystal": str(remote.crystal), "name": remote.name,
+                       "state": "unknown" if done == "unknown" else "closed" if done else "waiting"})
     if sent:                                   # cancel уходит сразу: расклад изменился или в прошлый раз не дошёл
-        _push_all(conn, transports)
+        _push_all(conn, transports, lost)
     doc = keyfile.read(state)
     person = doc.get("person") if doc else None
     saved = bool(person and (person.get("saved") or person.get("state") == "locked"))
-    return {"crystals": result, "signed": signed, "after": "simple_password" if saved else "key_was_open"}
+    return {"crystals": result, "signed": pair is not None, "after": "simple_password" if saved else "key_was_open"}
 
 
-def _push_all(conn, transports: dict | None = None) -> None:
-    """Свои утверждения — каждому серверу с отметкой keys сейчас, не дожидаясь обмена."""
+def _push_all(conn, transports: dict | None = None, lost: Iterable[str] = ()) -> None:
+    """Свои утверждения — каждому серверу с отметкой keys сейчас, не дожидаясь обмена. lost — серверы, которые только
+    что не ответили: второй раз их не ждут."""
     from . import sync
 
-    for remote in _remotes(conn, None):
+    def state(remote) -> tuple[Any, dict | None]:
         try:
-            transport = (transports or {}).get(remote.name) or sync.transport_for(conn, remote.name)
-            st = _call(transport, "GET", "/api/v1/sync/state", params={"features": ",".join(sync.CLIENT_FEATURES)})
-            if st is not None:
-                send(conn, remote, transport, st)
+            transport = (transports or {}).get(remote.name) or _way(conn, remote)
+            return transport, _call(transport, "GET", "/api/v1/sync/state",
+                                    params={"features": ",".join(sync.CLIENT_FEATURES)})
+        except Exception:  # noqa: BLE001 — уйдёт со следующим обменом
+            return None, None
+
+    for remote, (transport, st) in _at_once(state, [r for r in _remotes(conn) if r.name not in lost]):
+        if st is None:
+            continue
+        try:
+            send(conn, remote, transport, st)
         except Exception:  # noqa: BLE001 — уйдёт со следующим обменом
             continue
 
 
 def retry_closing(conn, remote, transport) -> None:
     """Перед обменом: ключи, чьё закрытие на этом сервере не дошло, — закрыть ещё раз."""
-    for key, closing in conn.execute("SELECT key, closing FROM computer_key WHERE %s = ANY(closing)",
-                                     (remote.crystal,)).fetchall():
+    for (key,) in conn.execute("SELECT DISTINCT key FROM computer_key WHERE %s = ANY(closing)",
+                               (remote.crystal,)).fetchall():
         try:
             done = _close_there(conn, remote, key, transport)
         except Exception:  # noqa: BLE001
             done = False
         if done:
-            rest = [c for c in closing if c != remote.crystal]
-            # a row of the same key under another id was never revoked: it stays without the mark (read-22 service-0)
-            conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s AND closing IS NOT NULL", (rest, key))
+            _closed_there(conn, key, remote.crystal)
 
 
 def vouch(conn, state, uid: uuid.UUID, key: Any, secret: bytes, transports: dict | None = None) -> dict:

@@ -279,7 +279,7 @@ def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
     closed = []
     monkeypatch.setattr(keyfile, "_own", lambda conn: None)
     monkeypatch.setattr(keyfile, "read", lambda state: None)
-    monkeypatch.setattr(person_keys, "_remotes", lambda conn, crystals: [remote])
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [remote])
     monkeypatch.setattr(person_keys, "_close_there", lambda conn, r, key, t=None: closed.append(key) or True)
     got = person_keys.revoke(_Conn(), None, uuid.uuid4(), lost)
     assert closed == [lost]
@@ -305,12 +305,82 @@ def test_retry_sends_the_signed_cancel_again_and_a_disconnected_crystal_does_not
         raise OSError("no connection")
     monkeypatch.setattr(keyfile, "_own", lambda conn: None)
     monkeypatch.setattr(keyfile, "read", lambda state: None)
-    monkeypatch.setattr(person_keys, "_remotes", lambda conn, crystals: [brief, gone])
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [brief, gone])
     monkeypatch.setattr(person_keys, "_close_there", silent)
-    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None: pushed.append(True))
+    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None, lost=(): pushed.append(True))
     got = person_keys.revoke(_Conn(), None, uuid.uuid4(), lost)
     assert [c["state"] for c in got["crystals"]] == ["waiting", "unknown"]
     assert asked == ["kitchen"] and pushed == [True] and got["signed"] is False
+
+
+def test_revoke_writes_what_waits_before_it_asks_a_server(monkeypatch):
+    """a20: список полон до первого запроса — amemo, закрытый посреди, закроет остальное следующим обменом. Уходит из
+    него только дошедшее; отключённый здесь кристалл не ждёт никогда."""
+    from types import SimpleNamespace
+
+    from amemo import keyfile, sync
+
+    class Row(_Conn):
+        closing: list = []
+
+        def execute(self, sql, params=()):
+            if "SET closing = %s" in sql:
+                self.closing = list(params[0])
+            elif "SET closing = array_remove" in sql:
+                self.closing.remove(params[0])
+            return super().execute(sql, params)
+
+    kitchen, lab, gone = (SimpleNamespace(name=n, crystal=uuid.uuid4(), state=s)
+                          for n, s in (("kitchen", "offline"), ("lab", None), ("old", "detached")))
+    conn, seen = Row(), []
+
+    def close(conn, r, key, t=None):
+        seen.append((r.name, list(conn.closing)))
+        if r is kitchen:
+            raise sync.TransportError("no answer")
+        return True
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: [kitchen, lab, gone])
+    monkeypatch.setattr(person_keys, "_close_there", close)
+    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None, lost=(): None)
+    got = person_keys.revoke(conn, None, uuid.uuid4(), keys.derive(b"\x05" * 32, "computer").id())
+    both = [kitchen.crystal, lab.crystal]
+    assert sorted(seen) == [("kitchen", both), ("lab", both)] and conn.closing == [kitchen.crystal]
+    assert [c["state"] for c in got["crystals"]] == ["waiting", "closed", "unknown"]
+
+
+def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):
+    """a20: «Отозвать» ждёт молчащий сервер KEYS_WAIT, а не минуту обмена, спрашивает остальные в то же время и второй
+    раз, с cancel, к молчащему не идёт. «Да» и «Повторить» шлют тем же коротким путём."""
+    import threading
+    from types import SimpleNamespace
+
+    from amemo import keyfile, limits, sync
+
+    class Silent:
+        def __init__(self):
+            self.timeout, self.asked = 60.0, []
+
+        def request(self, method, path, **kw):
+            both.wait(5)                                           # по очереди второй сервер сюда не придёт
+            self.asked.append((path, self.timeout))
+            raise sync.TransportError("no answer", sent=True)
+
+    both = threading.Barrier(2)
+    ways = {"kitchen": Silent(), "lab": Silent()}
+    remotes = [SimpleNamespace(name=n, crystal=uuid.uuid4(), state=None) for n in ways]
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn: remotes)
+    got = person_keys.revoke(_Conn(), None, uuid.uuid4(), keys.derive(b"\x05" * 32, "computer").id())
+    assert [c["state"] for c in got["crystals"]] == ["waiting", "waiting"]
+    assert [w.asked for w in ways.values()] == [[("/api/v1/team/tokens", limits.KEYS_WAIT)]] * 2
+    person_keys._push_all(_Conn())
+    assert [w.asked[1:] for w in ways.values()] == [[("/api/v1/sync/state", limits.KEYS_WAIT)]] * 2
+    bare = object()                                                # у транспорта теста срока может не быть
+    assert sync.within(bare, 1.0) is bare
 
 
 def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():

@@ -20,6 +20,7 @@ folder = p OR starts_with(folder, p || '/'), без LIKE: «_» и «%» в им
    проходом конвейера (records._lock_many), а перенос записей и журнал — пакетными запросами;
 4. время — после блокировок и не раньше последнего изменения записи: журнал папки идёт по порядку, даже если
    часы ушли назад.
+Возвращение записи из облачного кристалла (come_home) — в транзакции вызывающего: блокировки 1–3 берёт он.
 Соединение — только в режиме autocommit (db.connect). Ответы — словари, совместимые с JSON.
 """
 from __future__ import annotations
@@ -198,6 +199,30 @@ def move_many(conn: psycopg.Connection, refs: list[str], folder: str | None, *, 
                 _log(conn, target, record_id, before[record_id], path, agent, at)
     return [{"ref": f"{records.PREFIX[target]}:{record_id}", "from": before[record_id], "to": path,
              "moved": before[record_id] != path} for target, record_id in dict.fromkeys(resolved)]
+
+
+def come_home(conn: psycopg.Connection, atoms: Iterable[uuid.UUID], cloud: uuid.UUID, *, agent: str,
+              at: datetime | None = None) -> None:
+    """Записи, которые вернулись из облачного кристалла cloud в личный, — снова в своих папках; в транзакции
+    вызывающего, после переноса, записи им заблокированы. at — время переноса (None — своё у каждой записи).
+
+    Своя папка — та, где запись лежала при публикации: её хранит строка переноса в cloud (crystal_log.detail,
+    crystals.move), а у опубликованных версией 0.1.0a19 — последняя строка folder_log до неё. Своей не было —
+    остаётся папка, полученная в облачном кристалле. В бывшей копии, уже без подключения, папку мог дать и человек:
+    если она есть, она остаётся. Папка, которой больше нет, появляется снова — от имени того, кто публиковал."""
+    found = conn.execute(
+        "SELECT h.id, h.folder, h.publisher, h.own FROM (SELECT a.id, a.folder, m.agent AS publisher, "
+        "CASE WHEN m.detail ? 'folder' THEN m.detail->>'folder' ELSE (SELECT l.folder_to FROM folder_log l "
+        "WHERE l.record_id = a.id AND l.changed_at <= m.at ORDER BY l.changed_at DESC, l.id DESC LIMIT 1) END AS own "
+        "FROM atom a CROSS JOIN LATERAL (SELECT c.agent, c.at, c.detail FROM crystal_log c WHERE c.atom_id = a.id "
+        "AND c.action = 'move' AND c.crystal = %(cloud)s ORDER BY c.at DESC, c.id DESC LIMIT 1) m "
+        "WHERE a.id = ANY(%(atoms)s::uuid[])) h WHERE h.own IS NOT NULL AND h.own IS DISTINCT FROM h.folder "
+        "AND (h.folder IS NULL OR EXISTS (SELECT 1 FROM remote r WHERE r.crystal = %(cloud)s)) ORDER BY h.id",
+        {"atoms": list(atoms), "cloud": cloud}).fetchall()
+    for publisher in sorted({row[2] for row in found}):
+        _register(conn, {own for _, _, who, own in found if who == publisher}, publisher, at or _now())
+    for record_id, before, _, own in found:
+        _log(conn, "atom", record_id, before, own, agent, at or max(_now(), records._lock(conn, "atom", record_id)))
 
 
 def create(conn: psycopg.Connection, path: str, *, agent: str) -> dict:

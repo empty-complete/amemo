@@ -1862,17 +1862,23 @@ def _cloud_records(conn: psycopg.Connection, record_ids) -> dict:
 
 def _cloud_folder_allowed(conn: psycopg.Connection, remote, folder, create: bool = True) -> None:
     """A cloud crystal's folders are the server's: a member files into a folder the crystal has (its records lie
-    there, or the exchange brought the folder); only an administrator makes new ones (access.may_create_folders).
-    create=False — nobody does: the folder is not named by the person now, it is the setting «Папка для новых
-    записей», and its name must not appear on the server by itself (read-18 people-records-2)."""
+    there, or lay there and the folder is empty now); only an administrator makes new ones
+    (access.may_create_folders). create=False — nobody does: the folder is not named by the person now, it is the
+    setting «Папка для новых записей», and its name must not appear on the server by itself (read-18
+    people-records-2). So only records of this very crystal that a page of the server has brought count
+    (sync_known.seq): one that has not come back yet may still stand in the folder of a personal crystal, as
+    0.1.0a19 left it, and of the journal of folders only what is later than the publishing."""
     if folder is None or (create and remote.role == "admin"):
         return
-    from . import sync
     path = folders.check(folder)
     has = conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM atom WHERE crystal = %(c)s AND (folder = %(p)s OR starts_with(folder, %(p)s || '/'))) "
-        "OR EXISTS (SELECT 1 FROM folder WHERE path = %(p)s AND created_by = %(a)s)",
-        {"c": remote.crystal, "p": path, "a": sync.SYNC_AGENT}).fetchone()[0]
+        "SELECT EXISTS (SELECT 1 FROM atom a JOIN sync_known k ON k.ref = a.id AND k.seq IS NOT NULL "
+        "WHERE a.crystal = %(c)s AND (a.folder = %(p)s OR starts_with(a.folder, %(p)s || '/'))) "
+        "OR EXISTS (SELECT 1 FROM folder_log l JOIN atom a ON a.id = l.record_id AND a.crystal = %(c)s "
+        "JOIN sync_known k ON k.ref = a.id AND k.seq IS NOT NULL "
+        "WHERE (l.folder_to = %(p)s OR starts_with(l.folder_to, %(p)s || '/')) AND NOT EXISTS (SELECT 1 FROM "
+        "crystal_log m WHERE m.atom_id = a.id AND m.action = 'move' AND m.crystal = %(c)s AND m.at >= l.changed_at))",
+        {"c": remote.crystal, "p": path}).fetchone()[0]
     if not has:
         raise folders.FolderError(f"no folder {path!r} in the cloud crystal {remote.name!r}: a new folder there is "
                                   "made by its administrator", code="not_found")
