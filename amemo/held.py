@@ -99,9 +99,20 @@ def _remember(folder: Path) -> None:
         pass
 
 
+def _inside(folder: Path, known: dict[str, Path]) -> bool:
+    """Папка лежит в одной из known, и обход той читает и её: скрытую папку по дороге _files пропускает."""
+    for name, outer in zip(reversed(folder.parts), folder.parents):
+        if name.startswith("."):
+            return False
+        if os.path.normcase(str(outer)) in known:
+            return True
+    return False
+
+
 def _folders(conn, docs: Path | None, *, cut: list | None = None) -> list[Path]:
     """Где искать: папка документов, запомненные папки, папки известных мест (сначала последние) — без повторов и не
-    больше FOLDERS_MAX. Осталась папка вне взятых — отметка в cut (True)."""
+    больше FOLDERS_MAX. Папок больше — сначала те, что не лежат внутри другой. Осталась папка, которую обход взятых
+    не прочтёт, — отметка в cut (True)."""
     out = ([Path(docs)] if docs is not None else []) + [Path(p) for p in _remembered()]
     if conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is not None:
         for host, value in conn.execute(
@@ -113,10 +124,13 @@ def _folders(conn, docs: Path | None, *, cut: list | None = None) -> list[Path]:
     unique: dict[str, Path] = {}
     for folder in out:
         unique.setdefault(os.path.normcase(str(folder)), folder)
+    order = list(unique)
+    if len(order) > FOLDERS_MAX:
+        # the walk of an outer folder reads the folders inside it: these get only the slots that are left
+        order.sort(key=lambda key: _inside(unique[key], unique))
     # gone folders count too: on a share that does not answer each is_dir waits, so their number is limited
-    taken = dict(list(unique.items())[:FOLDERS_MAX])
-    rest = [folder for key, folder in unique.items() if key not in taken]
-    if cut is not None and any(all(os.path.normcase(str(p)) not in taken for p in folder.parents) for folder in rest):
+    taken = {key: unique[key] for key in order[:FOLDERS_MAX]}
+    if cut is not None and not all(_inside(unique[key], taken) for key in order[FOLDERS_MAX:]):
         cut.append(True)
     return [folder for folder in taken.values() if folder.is_dir()]
 

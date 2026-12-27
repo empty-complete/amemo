@@ -307,8 +307,8 @@ def test_a_folder_past_the_limit_of_folders_is_named_unless_a_taken_one_holds_it
 
     monkeypatch.setattr(held, "FOLDERS_MAX", 2)
     monkeypatch.setattr(held, "_remembered", list)
-    docs, inside, far, farther = (tmp_path / p for p in ("docs", "docs/статьи", "far", "farther"))
-    for folder in (docs, inside, far, farther):
+    docs, inside, hidden, far, farther = (tmp_path / p for p in ("docs", "docs/статьи", "docs/.old", "far", "farther"))
+    for folder in (docs, inside, hidden, far, farther):
         folder.mkdir()
 
     def look(*known):
@@ -319,7 +319,9 @@ def test_a_folder_past_the_limit_of_folders_is_named_unless_a_taken_one_holds_it
         cut: list = []
         return held._folders(SimpleNamespace(execute=execute), docs, cut=cut), cut
     assert look(far, inside) == ([docs, far], [])
+    assert look(inside, far) == ([docs, far], [])               # the walk of docs reads the inner one too
     assert look(far, farther) == ([docs, far], [True])
+    assert look(far, hidden) == ([docs, far], [True])           # the walk of docs passes a hidden folder by
 
 
 def test_a_drop_that_was_not_looked_for_everywhere_says_so_and_its_bytes_are_held(serve, pg, tmp_path, monkeypatch):
