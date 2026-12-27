@@ -166,12 +166,16 @@ def own_description(payload: dict) -> bool:
     return payload.get("kind") in OWN_DESCRIPTION
 
 
+_DASHES = re.compile(r"[-–—−]+")                 # правка оформления меняет их вид, а не слова (amemo/textform.py)
+
+
 def _paragraphs(text: str) -> list[str]:
-    return [" ".join(part.strip().removesuffix("…").split()).removesuffix(".") for part in _BREAK.split(text.strip())]
+    return [" ".join(_DASHES.sub("-", part.strip().removesuffix("…")).split()).removesuffix(".")
+            for part in _BREAK.split(text.strip())]
 
 
 def same_text(a: str, b: str) -> bool:
-    """Те же слова: пробелы, последняя точка и многоточие не считаются."""
+    """Те же слова: пробелы, вид тире, последняя точка и многоточие не считаются."""
     return _paragraphs(a) == _paragraphs(b)
 
 
