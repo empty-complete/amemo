@@ -66,7 +66,7 @@ test("a read-only token can browse record types and open the matching records", 
   await expect(page.locator("main .page-head .count")).toBeVisible();
 });
 
-test("the read-only vault summary matches the base response and loads diagnostics on demand", async ({
+test("the read-only vault summary matches the base response and loads the backups on demand", async ({
   page,
 }) => {
   const apiRequests: string[] = [];
@@ -83,12 +83,9 @@ test("the read-only vault summary matches the base response and loads diagnostic
   await expect(region.getByRole("definition")).toHaveText(
     ["atoms", "objects", "links"].map((key) => counts[key].toLocaleString("ru")),
   );
-  expect(apiRequests).not.toContain("GET /api/v1/review/stats");
   expect(apiRequests).not.toContain("GET /api/v1/backups");
   await region.getByText("Служебные сведения").click();
-  await expect(region.getByRole("table", { name: "Записи по статусам" })).toContainText("Проверено");
-  await expect(region.getByRole("table", { name: "Очередь по причинам" })).toContainText("правка");
-  await expect(region.getByRole("table", { name: "Пакеты" })).toContainText("meteo");
+  await expect(region.getByRole("definition").filter({ hasText: "meteo" })).toBeVisible();
   await expect(region.getByRole("table", { name: "Бэкапы" })).toBeVisible();
   expect(apiRequests).not.toContain("GET /api/v1/graph");
   expect(apiRequests.every((r) => r.startsWith("GET "))).toBe(true);
