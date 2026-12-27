@@ -1,0 +1,34 @@
+[
+  {
+    "text": "![План](https://example.org/plan.png) и [сайт](https://example.org/)",
+    "urls": ["https://example.org/plan.png"]
+  },
+  {
+    "text": "![](https://пример.рф/a.png?q=50%&amp;n=балка)",
+    "urls": ["https://xn--e1afmkfd.xn--p1ai/a.png?q=50%25&n=%D0%B1%D0%B0%D0%BB%D0%BA%D0%B0"]
+  },
+  {
+    "text": "![Вид](<https://example.org/a b.png> \"С берега\")",
+    "urls": ["https://example.org/a%20b.png"]
+  },
+  {
+    "text": "(![](https://example.org/a_(1).png))",
+    "urls": ["https://example.org/a_(1).png"]
+  },
+  {
+    "text": "![](https://example.org/a\\_b.png)",
+    "urls": ["https://example.org/a_b.png"]
+  },
+  {
+    "text": "![План][1]\n\n[1]: https://example.org/c.png 'Вид'",
+    "urls": ["https://example.org/c.png"]
+  },
+  {
+    "text": "| Вид |\n|---|\n| ![](https://example.org/a.png?x=1\\|2) |",
+    "urls": ["https://example.org/a.png?x=1%7C2"]
+  },
+  {
+    "text": "![](https://a.example/1.png)![](https://b.example/2.png)",
+    "urls": ["https://a.example/1.png", "https://b.example/2.png"]
+  }
+]
