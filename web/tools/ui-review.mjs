@@ -181,14 +181,18 @@ async function open(page, path, settle = 1200) {
   await skipWizard(page);
 }
 
-/** The requests of the key pages carry the door of the keys folder, as in the desktop app: the state folder of each
- * service comes in REVIEW_STATES («address=folder …»), and the service makes the file at the first refused request. */
+/** The addresses that want the door, as DOORS of src/api/client.ts. */
+const DOORS = /^\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/moved$)/;
+
+/** The requests that need the private key carry the door of the keys folder, as in the desktop app: the state
+ * folder of each service comes in REVIEW_STATES («address=folder …»), and the service makes the file at the first
+ * refused request. */
 async function withDoor(page) {
   const pair = (process.env.REVIEW_STATES ?? "").split(/\s+/).find((v) => v.startsWith(`${base}=`));
   if (!pair) return;
   const file = join(pair.slice(base.length + 1), "keys", "door");
   await page.route(
-    (u) => u.pathname.startsWith("/api/v1/identity/"),
+    (u) => DOORS.test(u.pathname),
     async (route) => {
       if (!existsSync(file)) await route.fetch().catch(() => null); // refused (403 door), and the file is made
       const door = existsSync(file) ? { "x-amemo-door": readFileSync(file, "ascii").trim() } : {};

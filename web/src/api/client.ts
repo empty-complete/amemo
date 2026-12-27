@@ -69,10 +69,12 @@ export function readDoor(): Promise<string | null> {
   return door;
 }
 
+/** The addresses that want the door: the private key, the own card, a crystal that moved (_person in the service). */
+const DOORS = /\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/moved$)/;
+
 const keyDoor: Middleware = {
   async onRequest({ request }) {
-    if (request.method !== "POST" || !new URL(request.url).pathname.includes("/api/v1/identity/"))
-      return request;
+    if (request.method !== "POST" || !DOORS.test(new URL(request.url).pathname)) return request;
     const value = await readDoor();
     if (value) request.headers.set("X-Amemo-Door", value);
     return request;
