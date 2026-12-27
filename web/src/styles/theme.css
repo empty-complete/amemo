@@ -43,6 +43,10 @@
   --press: oklch(22% 0.012 265);
   --press-ink: oklch(98.5% 0.003 265);
   --select: #e9e7e1;
+  --quiet: var(--surface-secondary);
+  --warn: #8a5a00;
+  --bad: #b3392b;
+  --ok: var(--success);
   --mark: oklch(92% 0.09 95);
   --paper: oklch(99% 0.004 265);
   --mark-2: oklch(95% 0.05 95);
@@ -129,6 +133,10 @@
   --press: oklch(95% 0.005 265);
   --press-ink: oklch(16% 0.01 265);
   --select: #3e3d3a;
+  --quiet: #2f2f2c;
+  --warn: #e9b04e;
+  --bad: #ef8a7d;
+  --ok: var(--success);
   --mark: oklch(45% 0.08 95);
   --paper: oklch(96% 0.004 265);
   --mark-2: oklch(33% 0.05 95);

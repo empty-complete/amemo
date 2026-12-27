@@ -1566,6 +1566,80 @@ def test_a_news_event_stays_when_its_related_record_is_hidden(svc, kb):
     assert entry["unread"] == len(entry["events"]), entry
 
 
+@pytest.mark.parametrize("target", ["missing", "private", "outside", "denied"])
+def test_submit_reports_the_location_of_an_unreadable_text_link(svc, kb, target):
+    from amemo import crystals, rights
+    from amemo.ids import uuid7
+
+    svc.open_()
+    main = str(_main(kb))
+    if target == "missing":
+        ref = f"atm:{uuid7()}"
+    elif target == "private":
+        ref = _note(kb, "Unlisted station", scope={"visibility": "private"})
+    else:
+        other = crystals.create(kb, "Other", agent="person:ann")["id"]
+        ref = _note(kb, "Unlisted station", crystal=other)
+    token = _sign_in(svc, write=True, crystals=[main, other] if target == "denied" else [main])["access_token"]
+    sid = _open_mcp(svc, token)
+    if target == "denied":
+        owner = svc.app.state.settings.agent
+        rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="deny")
+    seen = _note(kb, "Visible station")
+    payload = {**BOILER[0]["payload"], "description": {"ru": rf"[[{seen}|Станция]]: [[{ref}\|Г-4]]"}}
+    args = {"crystal": main, "proposals": [*BOILER, {"target": "atom", "payload": payload}]}
+    answer = _tool(svc, token, sid, "amemo_submit", args)
+    assert _refused(answer) == "check_rejected"
+    assert answer["structuredContent"]["issues"] == [{
+        "code": "ref_unknown", "severity": "violation", "ref": "proposals[1]", "path": "description.ru",
+        "message": "No such record: link 2 in this text. Use amemo_search or leave plain words."}]
+    assert ref[4:] not in json.dumps(answer) and "Unlisted station" not in json.dumps(answer)
+    payload["aliases"] = [ref]
+    assert _refused(_tool(svc, token, sid, "amemo_submit", args)) == "not_found"
+
+
+def test_submit_can_keep_a_private_link_but_cannot_copy_or_erase_it(svc, kb):
+    svc.open_()
+    hidden = _note(kb, "Unlisted station", scope={"visibility": "private"})
+    link = f"[[{hidden}|G-4]]"
+    source = _note(kb, "Inspection", body=link)
+    token = _sign_in(svc, write=True, crystals=[str(_main(kb))])["access_token"]
+    sid = _open_mcp(svc, token)
+
+    def submit(text):
+        payload = {**BOILER[0]["payload"], "body": {"en": text}}
+        return _tool(svc, token, sid, "amemo_submit", {"proposals": [{
+            "target": "atom", "record_id": source[4:], "base_revision": 1, "payload": payload}]})
+
+    assert _refused(submit(f"{link} and {link}")) == "check_rejected"
+    assert _refused(submit("Edited with no link.")) == "hidden_references"
+    answer = submit(f"Inspect {link}.")
+    assert not answer.get("isError"), answer
+    assert hidden not in json.dumps(answer)
+    stored = kb.execute("SELECT payload FROM atom_revision WHERE atom_id=%s ORDER BY n DESC LIMIT 1",
+                        (source[4:],)).fetchone()[0]
+    assert stored["body"]["en"] == f"Inspect {link}."
+
+
+def test_submit_can_link_to_a_read_only_record_but_cannot_edit_it(svc, kb):
+    from amemo import crystals, rights
+
+    svc.open_()
+    main = str(_main(kb))
+    other = crystals.create(kb, "Library", agent="person:ann")["id"]
+    ref = _note(kb, "Station", crystal=other)
+    token = _sign_in(svc, write=True, crystals=[main, other])["access_token"]
+    sid = _open_mcp(svc, token)
+    owner = svc.app.state.settings.agent
+    rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="read")
+    payload = {**BOILER[0]["payload"], "body": {"en": f"Inspect [[{ref}|G-4]]."}}
+    args = {"crystal": main, "proposals": [{"target": "atom", "payload": payload}]}
+    answer = _tool(svc, token, sid, "amemo_submit", args)
+    assert not answer.get("isError"), answer
+    args["proposals"][0].update(record_id=ref[4:], base_revision=1)
+    assert _refused(_tool(svc, token, sid, "amemo_submit", args)) == "crystal_read_only"
+
+
 def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     """NEW-8: the chat sees a record without its references to hidden records; its edit keeps them in the stored
     record. Where a hidden reference cannot be kept safely (the body text), the edit is refused and nothing changes."""

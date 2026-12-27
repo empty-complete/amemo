@@ -290,14 +290,6 @@ a.chat-ref:focus-visible {
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.chat-sources {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs);
-  margin: var(--s-xs) 0 0;
-  padding: 0;
-  list-style: none;
-}
 .chat-chips {
   display: flex;
   flex-wrap: wrap;
@@ -460,34 +452,6 @@ a.chat-ref:focus-visible {
 }
 .chat-error p {
   margin: 0;
-}
-.chat-compose {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--s-2xs);
-  padding: var(--s-2xs) var(--s-2xs) var(--s-2xs) var(--s-sm);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--field-background);
-}
-.chat-compose:focus-within {
-  border-color: var(--focus);
-}
-.chat-compose textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  max-height: 160px;
-  padding: 6px 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--field-foreground);
-  font: inherit;
-  line-height: 1.5;
-}
-.chat-compose textarea::placeholder {
-  color: var(--field-placeholder);
 }
 .chat-threads {
   margin: 0;

@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import api, db, news, review, sync, team
+from amemo import api, db, news, records, review, sync, team
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -205,6 +205,18 @@ def test_news_of_a_personal_crystal_on_this_device(kb, store, docs):
     assert api.crystal_news(kb, main, owner=me, agent=me)["unread"] == 0
     listed = {c["id"]: c for c in api.crystal_list(kb)["crystals"]}
     assert listed[str(main)]["unread"] is not None
+
+
+def test_a_record_of_an_unknown_author_is_not_news_in_an_own_amemo(kb, store, docs):
+    """Служба, программа без владельца, запись до 0031: в своём amemo это не чужие люди."""
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    me = "person:ann"
+    api.submit(kb, store, docs, agent=me, proposals=[{"target": "atom", "payload": record("decision", "Моё")}])
+    for agent in ("model:amemo-care", "model:claude-code"):
+        records.commit(kb, [records.Item("atom", record("decision", f"Решение {agent}"))], agent=agent)
+    assert kb.execute("SELECT count(*) FROM changeset WHERE person IS NULL AND agent LIKE 'model:%'").fetchone() == (2,)
+    found = api.crystal_news(kb, main, owner=me, agent=me, everything=True)
+    assert (found["unread_all"], refs(found)) == (0, [])
 
 
 def test_limits_of_the_news_arguments(kb):

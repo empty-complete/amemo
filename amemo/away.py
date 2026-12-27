@@ -20,6 +20,7 @@ import psycopg
 
 from . import authorship, link_review, merges, records, review, visibility
 from .ids import uuid7
+from .ocfl_store import ObjectStore
 
 PUT_AWAY, BACK = "put away", "brought back"     # the reasons in status_log
 PORTION = 100                                   # records in one transaction: a writer waits for these, not for all
@@ -51,9 +52,13 @@ def put_away(conn: psycopg.Connection, refs: Sequence[str], *, agent: str) -> di
     return _each(conn, refs, _put_away, _pairs_away, agent=agent)
 
 
-def bring_back(conn: psycopg.Connection, refs: Sequence[str], *, agent: str) -> dict:
-    """«Вернуть» → the same answer; a joined record is separated by the undo of its merge."""
-    return _each(conn, refs, _bring_back, _pairs_back, agent=agent)
+def bring_back(conn: psycopg.Connection, refs: Sequence[str], *, agent: str, store: ObjectStore | None = None) -> dict:
+    """«Вернуть» → the same answer; a joined record is separated by the undo of its merge. store — where the files
+    that changed meanwhile are read (_compare)."""
+    out = _each(conn, refs, _bring_back, _pairs_back, agent=agent)
+    if store is not None:
+        _compare(conn, store, out["done"])
+    return out
 
 
 # --- the list ---
@@ -283,7 +288,24 @@ def _ask_again(conn, record: uuid.UUID, since: datetime, *, fell: bool, agent: s
                            details=review.source_changed_details(newer), agent=agent, at=at)
     if fell and conn.execute("SELECT 1 FROM review_item WHERE record_id = %s AND state = ANY(%s)",
                              (record, list(review.OPEN))).fetchone() is None:
-        review.insert_item(conn, "atom", record, text, "audit", changeset_id=None, details={}, agent=agent, at=at)
+        # it says why the record is not checked; the person pressed «Вернуть» and asked nothing, so it waits quietly
+        review.insert_item(conn, "atom", record, text, "audit", changeset_id=None, details={review.MADE: "back"},
+                           agent=agent, at=at)
+
+
+def _compare(conn, store: ObjectStore, done: list[str]) -> None:
+    """The new version of a file is read only while a question about it is open (moved.arrived), and the questions of
+    these records were closed when it came. It is read now, after the records are written and with no lock held: a
+    question whose quotes stand in the new text is over, any other one goes to Catalyst."""
+    from . import moved
+
+    for (digest,) in conn.execute(
+            "SELECT DISTINCT v.digest FROM review_item i JOIN source s ON s.atom_revision_id = i.atom_revision_id "
+            "JOIN object_version v ON v.object_id = s.object_id AND v.n > s.object_version "
+            "WHERE i.record_id = ANY(%s::uuid[]) AND i.reason = 'source_changed' AND i.state = ANY(%s) "
+            "AND v.n = (SELECT max(l.n) FROM object_version l WHERE l.object_id = v.object_id)",
+            ([ref[4:] for ref in done], list(review.OPEN))).fetchall():
+        moved.arrived(conn, store, digest)
 
 
 def _pairs_away(conn, ids: list[uuid.UUID]) -> None:

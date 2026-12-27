@@ -29,6 +29,7 @@
       "!python/amemo_web/dist/assets/OntologyWizard-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/markdown-*.js",
+      "!python/amemo_web/dist/assets/Pictures-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/yaml-*.js",
       "!python/amemo_web/dist/assets/ReferenceWindow-*.js",
@@ -122,12 +123,13 @@
     "gzip": true
   },
   {
-    "name": "Лениво: текст записи (Markdown и очистка HTML)",
+    "name": "Лениво: текст записи (Markdown, очистка HTML и картинки по адресу — около 2 kB)",
     "path": [
       "python/amemo_web/dist/assets/markdownRenderer-*.js",
-      "python/amemo_web/dist/assets/markdown-*.js"
+      "python/amemo_web/dist/assets/markdown-*.js",
+      "python/amemo_web/dist/assets/Pictures-*.js"
     ],
-    "limit": "60 kB",
+    "limit": "62 kB",
     "gzip": true
   },
   {
@@ -291,7 +293,7 @@
       "!python/amemo_web/dist/assets/CardStep-*.css",
       "!python/amemo_web/dist/assets/KeyWindows-*.css"
     ],
-    "limit": "70 kB",
+    "limit": "76 kB",
     "gzip": true
   },
   {

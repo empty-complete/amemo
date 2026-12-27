@@ -28,7 +28,7 @@ export function GeneralPage({ page, anchor, go }: PageProps) {
   return <Rows anchor={anchor} go={go} />;
 }
 
-function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
+function Rows({ anchor, go }: PageProps) {
   const { t } = useTranslation();
   const { met } = useNeeds();
   const shown = anchor === "version";
@@ -64,7 +64,7 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
 
 const SPOKEN = { ru: "Русский", en: "English" } as const;
 
-function DictationRow({ go }: Pick<PageProps, "go">) {
+function DictationRow({ go }: PageProps) {
   const { t } = useTranslation();
   const language = useQuery(speechSettings).data?.language;
   return (
@@ -182,6 +182,24 @@ function Keys() {
     ...editor,
     ...review,
   ];
+  const capture: [string, string][] = [
+    ["Enter", t("settings.key_send")],
+    ["Shift+Enter", t("settings.key_line")],
+    ["@", t("settings.key_mention")],
+    ["#", t("settings.key_tag")],
+    ["[[", t("settings.key_link")],
+  ];
+  return (
+    <>
+      <Group title={t("nav.capture")}>
+        <KeyTable rows={capture} />
+      </Group>
+      <KeyTable rows={rows} />
+    </>
+  );
+}
+
+function KeyTable({ rows }: { rows: [string, string][] }) {
   return (
     <table className="settings__keys">
       <tbody>

@@ -3985,6 +3985,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What stands in the place of each picture of a text: here (its copy, src), ask (waits for one press, load) or failed. Without load a site is asked only for an address the person's own hand brought into the record ref, or for one of typed, their typed text that is not a version yet; load asks for every named one. Without ref (a record that is not here) nothing is their own. obj:<id> is a picture among the own documents, its current version. A site is asked once, over https, on public addresses only. Only the person in the session of the local app — 403 person_required; on a team server any member, a reader too */
+        post: operations["getPictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pictures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The kept copy of a picture; id is the sha256 of its address. PNG, JPEG, GIF or WebP by the first bytes */
+        get: operations["getPicture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/queue": {
         parameters: {
             query?: never;
@@ -11348,7 +11382,8 @@ export interface components {
                 file: string | null;
             };
             rule?: {
-                kind: components["schemas"]["NeedNamed"];
+                /** @description The kind that always asks; null — the person put the record into the queue */
+                kind: null | components["schemas"]["NeedNamed"];
             };
             refused?: {
                 /** @description The words of the server */
@@ -12340,6 +12375,13 @@ export interface components {
             /** @enum {string|null} */
             verdict?: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
         };
+        Picture: {
+            url: string;
+            /** @enum {string} */
+            state: "here" | "ask" | "failed";
+            /** @description The path of its bytes at this service, when it is here */
+            src: string | null;
+        };
         ReviewQueueFacet: {
             key: string;
             name: string;
@@ -12640,7 +12682,10 @@ export interface components {
                 digest?: string;
             }[];
             counts?: Record<string, never>;
+            /** @description Questions about records that wait for the person (the tab «Вам» of the review); GET /needs has the other questions too and counts a group as one */
             review_open?: number;
+            /** @description Records Catalyst can still compare with their sources, the number of verification.open_semantic in GET /maintenance; absent from a service before 0.1.0a20 */
+            to_compare?: number;
         };
         FormField: {
             key: string;
@@ -12917,7 +12962,7 @@ export interface components {
             /** @description What came of the work of these runs; a kind of work without a result is left out */
             results: {
                 /**
-                 * @description links and tidying — proposals of the links pass; records_check — records it confirmed and its advice to the person; texts — texts offered in the chat
+                 * @description links and tidying — proposals of the links pass; records_check — records it confirmed, and those it refuted as the person answered them; texts — texts offered in the chat
                  * @enum {string}
                  */
                 work: "links" | "tidying" | "records_check" | "texts";
@@ -12987,12 +13032,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, nobody reads the advice, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
+             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
              * @enum {string}
              */
-            kind: "defaults" | "links" | "advice" | "clean" | "cards" | "limit" | "plenty";
+            kind: "defaults" | "links" | "clean" | "cards" | "limit" | "plenty";
             seen: boolean;
-            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; advice: count; clean: clean, of; empty for the others */
+            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; clean: clean, of; empty for the others */
             data: {
                 [key: string]: number;
             };
@@ -13009,8 +13054,6 @@ export interface components {
             week_share?: number | null;
             /** @description Links are looked for once a week */
             links_weekly?: boolean;
-            /** @description No new advice until fewer than ten wait */
-            advice_paused?: boolean;
             /** @description Records per pass */
             verify_budget?: number;
             /** @description client:model that fills the document cards; null — the one of Catalyst */
@@ -13144,11 +13187,11 @@ export interface components {
                  * @description Only in exchanges saved before entities became atoms (0029); always 0
                  */
                 entities?: number;
-                /** @description Open review items by reason */
+                /** @description Questions that wait for the person, by reason */
                 review_reasons?: {
                     [key: string]: number;
                 };
-                /** @description Age of the oldest open review item in days */
+                /** @description Age of the oldest of these questions in days */
                 review_oldest_days?: number | null;
                 objects: number;
                 links: number;
@@ -13337,7 +13380,7 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on
+             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; off by default until the owner turns it on
              * @default false
              */
             catalyst_verifies: boolean;
@@ -13346,9 +13389,12 @@ export interface components {
                 enabled: boolean;
                 /** @description Items per pass, 1-500; 100 by default */
                 budget: number;
-                /** @description Open semantic items Catalyst may check (not its own records) */
+                /** @description Records Catalyst can still compare with their sources (not its own) */
                 open_semantic: number;
-                /** @description Open items for a person without Catalyst's recommendation yet */
+                /**
+                 * @deprecated
+                 * @description Always 0: Catalyst no longer advises on the person's items
+                 */
                 open_other: number;
                 last_handled: number;
                 last_runs: number;
@@ -22304,10 +22350,77 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getPictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The record whose text holds the pictures */
+                    ref?: string;
+                    urls: string[];
+                    /** @description Those of the text the person typed that is not a version yet */
+                    typed?: string[];
+                    /** @description The press: ask the sites for all of them that are not here */
+                    load?: boolean;
+                    /** @description With load: those whose copy did not open on the page. The site is asked again; the copy stays until another one comes, and that one has another src */
+                    broken?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Picture"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPicture: {
+        parameters: {
+            query?: {
+                /** @description As src has it: another copy of the picture has another one, so the browser does not show the old copy */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listReviewQueue: {
         parameters: {
             query?: {
                 state?: "open" | "done";
+                /** @description person: open questions, or every item of the named reason; model: records Catalyst compares with their sources */
                 who?: "person" | "model" | "all";
                 reason?: components["schemas"]["ReviewReason"];
                 object?: string;

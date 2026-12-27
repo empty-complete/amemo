@@ -13,6 +13,7 @@ import { langOf, pickText, textLang } from "../../ui/lang";
 import { clearCaptureFiles } from "../write/captureFileStore";
 import { submitCapture } from "../write/captureSubmission";
 import {
+  captureScope,
   continueInHome,
   type DeviceDraft,
   dropHeld,
@@ -37,9 +38,7 @@ import { resolveDraft } from "../write/resolve";
 import { notFiled } from "../write/submitQueue";
 import { titleOf } from "../write/title";
 
-/** The vault and login a browser draft belongs to (the home capture's scope). */
-export const captureScope = (session: { base: unknown; agent: unknown }) =>
-  JSON.stringify([session.base, session.agent]);
+export { captureScope };
 
 /** Why a draft is still a draft, when there is a reason: an i18n key under drafts.reason. */
 export type Reason =
@@ -81,7 +80,8 @@ function localRow(d: QuickDraft, copy?: string | null): DraftRow {
   const title =
     publicDraftText(d).trim().split("\n")[0]?.slice(0, 120) || (!hidden && d.files?.[0]?.name) || null;
   return {
-    key: `local:${d.id}`,
+    // A held thought keeps its tick if a lost reply leaves a local copy for retry.
+    key: d.recover ? `held:${d.recover}` : `local:${d.id}`,
     local: d,
     title,
     updated: d.updated ?? null,
@@ -91,7 +91,9 @@ function localRow(d: QuickDraft, copy?: string | null): DraftRow {
         ? "private"
         : d.delivery === "unconfirmed"
           ? "unconfirmed"
-          : null,
+          : d.refused
+            ? "rejected"
+            : null,
     canContinue: true,
     canRemember: !published && !hidden && !d.files?.length && !!d.text.trim(),
     copy,
@@ -130,9 +132,10 @@ function readLocal(scope: string): QuickDraft[] {
   try {
     return readQuickDrafts().filter(
       (d) =>
+        d.delivery !== "queued" &&
         inCaptureScope(d, scope, true) &&
         !isOpen(d.id) &&
-        !(d.id === current && d.delivery !== "published") &&
+        !(d.id === current && d.delivery !== "published" && !d.refused) &&
         (d.text.length > 0 || !!d.files?.length),
     );
   } catch {
@@ -249,16 +252,17 @@ export async function rememberDraft(
     scope: string;
     lang: string;
     markKind: string;
+    epoch: number;
     crystal: string | null;
     qc: QueryClient;
   },
 ) {
   const { qc } = ctx;
   const before = asLocal(row, ctx.scope, ctx.lang);
-  const epoch = auth.generation();
   const checkSession = () => {
-    if (epoch !== auth.generation()) throw new ApiError(403, "session changed");
+    if (ctx.epoch !== auth.generation()) throw new ApiError(403, "session changed");
   };
+  checkSession();
   const body = before.text;
   const slot = textLang(body, before.lang ?? ctx.lang);
   const label = { [slot]: titleOf(body.trim()) };

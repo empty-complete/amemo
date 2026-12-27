@@ -18,7 +18,7 @@ DEFAULTS = "defaults"                    # the message about the new defaults; e
 PLENTY = "plenty"                        # the offer that takes the others back
 # the names of the API and of a notice → the columns; the one place that may turn into SQL
 SETTINGS = {"when": "run_when", "week_share": "week_share", "links_weekly": "links_weekly",
-            "advice_paused": "advice_paused", "verify_budget": "verify_budget", "cards_model": "cards_model"}
+            "verify_budget": "verify_budget", "cards_model": "cards_model"}
 WORDS = ("seen", "yes", "no", "later", "undo")
 SILENT = timedelta(days=30)              # after an answer
 LATER = timedelta(days=7)
@@ -26,8 +26,9 @@ FOR_GOOD = timedelta(days=36500)         # after the second «Нет»
 
 
 def holds(st: dict, values: dict) -> list[str]:
-    """Which of these settings stand at these values. st — runs.state."""
-    return [name for name, value in values.items() if st[SETTINGS[name]] == value]
+    """Which of these settings stand at these values; a setting that is gone from SETTINGS stands at none.
+    st — runs.state."""
+    return [name for name, value in values.items() if name in SETTINGS and st[SETTINGS[name]] == value]
 
 
 def _rows(conn, where: str) -> list[dict]:

@@ -1,16 +1,20 @@
+import { act, renderHook } from "@testing-library/react";
 import { writeLog } from "../../mocks/handlers-d";
 import {
   enqueue,
   flushAll,
+  holdUndo,
   hush,
   landing,
   landSaves,
   lands,
+  notice,
   packetOf,
   resetQueue,
   say,
   UNDO_MS,
   undo,
+  usePending,
   wayOf,
 } from "./submitQueue";
 
@@ -86,7 +90,6 @@ test("отказ проверки — замечания с путями", async
 
 test("an action without onIssues that fails leaves a line with the reason (audit moves-fail-silently)", async () => {
   const { ApiError } = await import("../../api/errors");
-  const { renderHook } = await import("@testing-library/react");
   const { useFailures } = await import("./submitQueue");
   const failures = renderHook(() => useFailures());
   enqueue({
@@ -127,7 +130,6 @@ test("a refused move says what did not happen; without a connection it can be tr
 
 test("a caller's onIssues still gets the refusal, and no line is added", async () => {
   const { ApiError } = await import("../../api/errors");
-  const { renderHook } = await import("@testing-library/react");
   const { useFailures } = await import("./submitQueue");
   const failures = renderHook(() => useFailures());
   const issues = vi.fn();
@@ -229,8 +231,6 @@ test("«Отменить» tells the one who sent, and the line with «Верн�
   undo(enqueue({ ...meta, label: "Раз", body: body("Раз"), onUndo: undone }));
   expect(undone).toHaveBeenCalledTimes(1);
   const back = vi.fn();
-  const { renderHook } = await import("@testing-library/react");
-  const { usePending } = await import("./submitQueue");
   const lines = renderHook(() => usePending());
   say("atm:1", "Отменено", "Вернуть", back);
   lines.rerender();
@@ -244,4 +244,22 @@ test("«Отменить» tells the one who sent, and the line with «Верн�
   hush("atm:1");
   lines.rerender();
   expect(lines.result.current).toEqual([]);
+});
+
+test("a notice lasts 2.4 s, an undo waits for the pointer and stays for eight seconds", () => {
+  vi.useFakeTimers();
+  const lines = renderHook(() => usePending());
+  act(() => {
+    say("one", "Moved", "Undo", vi.fn());
+    notice("Copied");
+  });
+  const id = lines.result.current[0]?.id ?? "";
+  holdUndo(id, true);
+  act(() => void vi.advanceTimersByTime(2400));
+  expect(lines.result.current.map((p) => p.toast)).toEqual(["Moved"]);
+  act(() => void vi.advanceTimersByTime(8000));
+  expect(lines.result.current).toHaveLength(1);
+  holdUndo(id, false);
+  act(() => void vi.advanceTimersByTime(8000));
+  expect(lines.result.current).toHaveLength(0);
 });

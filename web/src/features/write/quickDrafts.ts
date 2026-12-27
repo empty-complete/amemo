@@ -13,7 +13,16 @@ export interface QuickDraft {
   /** Home drafts can be reopened only in the same vault and login. */
   homeScope?: string;
   files?: CaptureFile[];
-  delivery?: "unconfirmed" | "published";
+  delivery?: "unconfirmed" | "published" | "queued";
+  /** Chosen at the press, never taken from the page that later delivers the queue. */
+  outbox?: {
+    crystal: string | null;
+    folder: string;
+    markKind: string;
+    found?: Named & { tags: string[] };
+    generation?: string | null;
+  };
+  refused?: boolean;
   /** held/ token of the generation this draft recovers: dropped once the base confirms this thought */
   recover?: string;
   privateRemoved?: boolean;
@@ -23,6 +32,9 @@ export interface QuickDraft {
   /** When the browser copy was last written (ISO-8601): the drafts list shows it. */
   updated?: string;
 }
+
+export const captureScope = (session: { base: unknown; agent: unknown }) =>
+  JSON.stringify([session.base, session.agent]);
 
 const PREFIX = "amemo.capture:";
 
@@ -65,9 +77,9 @@ export function onDraftsChange(f: () => void) {
 
 export function storeQuickDraft(d: QuickDraft) {
   met.add(d.id);
+  let updated = new Date().toISOString();
   if (d.text.length || d.files?.length) {
     // the time of the last change of the thought: a new delivery state alone keeps it
-    let updated = new Date().toISOString();
     try {
       const was = JSON.parse(localStorage.getItem(PREFIX + d.id) ?? "null") as QuickDraft | null;
       if (was?.updated && was.text === d.text && JSON.stringify(was.files) === JSON.stringify(d.files))
@@ -78,6 +90,7 @@ export function storeQuickDraft(d: QuickDraft) {
     localStorage.setItem(PREFIX + d.id, JSON.stringify({ ...d, updated }));
   } else localStorage.removeItem(PREFIX + d.id);
   changed();
+  return updated;
 }
 
 export function dropQuickDraft(id: string) {
@@ -98,6 +111,19 @@ export function holdOpen(id: string) {
   };
 }
 export const isOpen = (id: string) => open.has(id);
+
+/** Drafts whose saving runs. A field that opens meanwhile never takes one; an open draft alone may move from the field
+ * of a page that leaves to the field of the next one. */
+const sent = new Set<string>();
+export function holdSent(id: string) {
+  const release = holdOpen(id);
+  sent.add(id);
+  return () => {
+    sent.delete(id);
+    release();
+  };
+}
+export const isSent = (id: string) => sent.has(id);
 
 /** The home capture's current draft of this vault and login (QuickWrite keeps it for the tab). */
 export function homeDraftId(scope: string): string | null {
@@ -155,7 +181,7 @@ export function readQuickDrafts(): QuickDraft[] {
     });
 }
 
-/** The drafts this browser still shows and can send itself, with a click: a page does not deliver them behind it. */
+/** Browser drafts, including the outbox, are excluded from the device replay. */
 export function stillHere(): string[] {
   try {
     return readQuickDrafts().flatMap((d) => (d.delivery === "published" ? [] : [d.id]));

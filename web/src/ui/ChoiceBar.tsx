@@ -7,20 +7,24 @@ import { IconButton } from "./IconButton";
 import { More } from "./More";
 import "./ui.css";
 
-export type Deed = { id: string; label: string; run: () => void };
+export type Deed = { id: string; label: string; run: () => void; disabled?: boolean; overflow?: boolean };
 
 export function ChoiceBar({
   label,
   count,
   deeds,
   onClear,
+  more = [],
+  prompt,
 }: {
   /** The accessible name of the bar: what is chosen. */
   label: string;
   count: number;
   /** The first ones keep their place longest when the bar is narrow. */
   deeds: readonly Deed[];
-  onClear: () => void;
+  onClear?: () => void;
+  more?: readonly Deed[];
+  prompt?: string;
 }) {
   const { t } = useTranslation();
   const row = useRef<HTMLDivElement>(null);
@@ -32,18 +36,21 @@ export function ChoiceBar({
     const measure = () => {
       const all = [...box.children] as HTMLElement[];
       const cut = all.findIndex((x) => x.offsetTop > (all[0]?.offsetTop ?? 0));
-      setFit(cut < 0 ? all.length : cut);
+      const phone = box.closest(".record-list")?.clientWidth;
+      const compact = all.findIndex((x) => x.hasAttribute("data-overflow"));
+      const limit = phone && phone < 640 && compact >= 0 ? compact : all.length;
+      setFit(cut < 0 ? limit : Math.min(limit, cut));
     };
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(box);
     return () => seen.disconnect();
   });
-  const rest = deeds.slice(fit);
+  const rest = [...deeds.slice(fit), ...more];
   return (
-    <div className="choicebar" role="toolbar" aria-label={label}>
+    <div className="choicebar" data-inline={!onClear || undefined} role="toolbar" aria-label={label}>
       <span className="choicebar__n" aria-live="polite">
-        {t("select.count", { count })}
+        {!count && prompt ? prompt : t("select.count", { count })}
       </span>
       <div ref={row} className="choicebar__deeds">
         {deeds.map((d, i) => (
@@ -52,6 +59,8 @@ export function ChoiceBar({
             size="sm"
             variant="secondary"
             className={i < fit ? undefined : "choicebar__cut"}
+            data-overflow={d.overflow || undefined}
+            isDisabled={d.disabled}
             onPress={d.run}
           >
             {d.label}
@@ -59,7 +68,7 @@ export function ChoiceBar({
         ))}
       </div>
       {rest.length > 0 && <More deeds={rest} />}
-      <IconButton icon="cross" label={t("select.clear")} onPress={onClear} />
+      {onClear && <IconButton icon="cross" label={t("select.clear")} onPress={onClear} />}
     </div>
   );
 }

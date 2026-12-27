@@ -12,6 +12,7 @@ add — принять приглашение сервера (POST /api/v1/join)
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import ipaddress
@@ -431,40 +432,24 @@ class _Pinned(http.client.HTTPSConnection):
         raise failed or TimeoutError("the deadline of the request has passed")
 
 
-def outside(method: str, url: str, body: dict | None = None, *, private: tuple[str, ...] | None = None,
-            context=None) -> dict:
-    """Запрос JSON к серверу, к которому этот amemo не подключён: только https; имя разрешается один раз, и
-    соединение идёт ровно на проверенный адрес; хоть один адрес имени не общий (limits: частная сеть, loopback,
-    IPv4 внутри IPv6) — отказ address_private без запроса, если имени нет в private (по умолчанию
-    AMEMO_OUTSIDE_PRIVATE, пусто). Ответ и тело отказа не больше limits.OUTSIDE_MAX байт, весь запрос не дольше
-    limits.OUTSIDE_DEADLINE секунд; без переадресаций (3xx — отказ http_3xx) и без токена: заголовка Authorization
-    нет никогда. context — SSLContext (тесты: свой корень), по умолчанию системные корни."""
-    try:
-        parts = urlsplit((url or "").strip())
-        port = parts.port or 443
-        host = (parts.hostname or "").lower().encode("idna").decode("ascii") if parts.hostname else ""
-    except (ValueError, UnicodeError):
-        raise RemoteError(f"the address {url!r}: https://host[:port]/path is required", code="bad_address") from None
-    if parts.scheme != "https":
-        raise RemoteError(f"the address {url!r}: only https is allowed here", code="not_https")
-    if not host or parts.username is not None or parts.password is not None or parts.fragment:
-        raise RemoteError(f"the address {url!r}: https://host[:port]/path is required", code="bad_address")
-    if private is None:
-        private = settings.load().outside_private
-    end = time.monotonic() + limits.OUTSIDE_DEADLINE
-    addresses = _resolve(host, port, limits.OUTSIDE_DEADLINE)
+def request_path(parts) -> str:
+    """Путь и запрос адреса (urlsplit) — по правилам URL: буквы не ASCII и пробелы закодированы, «%» уже
+    закодированного не трогается."""
+    return quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~") + \
+        (f"?{quote(parts.query, safe='/%:@!$&()*+,;=?-._~')}" if parts.query else "")
+
+
+@contextlib.contextmanager
+def checked(url: str, host: str, port: int, end: float, *, private: tuple[str, ...] = (), context=None):
+    """Соединение HTTPS ровно на проверенный адрес (outside, pictures): имя разрешается один раз; хоть один его адрес
+    не общий (частная сеть, loopback, IPv4 внутри IPv6) — отказ address_private без запроса, если имени нет в private.
+    В срок end (time.monotonic) сторож закрывает сокет. Даёт соединение и список, непустой, когда срок сработал."""
+    addresses = _resolve(host, port, max(end - time.monotonic(), 0.0))
     if not addresses:
         raise RemoteError(f"no connection to {host}: the name has no address", code="unreachable", status=503)
     if host not in private and not all(public_address(a) for a in addresses):
         raise RemoteError(f"the address {url!r} leads into a private network: it is not asked",
                           code="address_private", status=400)
-    # путь и запрос — по правилам URL: буквы не ASCII и пробелы закодированы, «%» уже закодированного не трогается
-    path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~") + \
-        (f"?{quote(parts.query, safe='/%:@!$&()*+,;=?-._~')}" if parts.query else "")
-    data = json.dumps(body).encode() if body is not None else None
-    headers = {"Accept": "application/json"}
-    if data is not None:
-        headers["Content-Type"] = "application/json"
     lock, sockets, expired = threading.Lock(), [], []
 
     def guard(sock):
@@ -487,26 +472,56 @@ def outside(method: str, url: str, body: dict | None = None, *, private: tuple[s
     timer = threading.Timer(left, kill)
     timer.daemon = True
     timer.start()
-    slow = f"the server answers too slowly (over {limits.OUTSIDE_DEADLINE:g} s)"
     try:
-        connection.request(method, path, body=data, headers=headers)
-        response = connection.getresponse()
-        raw = read_bounded(response, limits.OUTSIDE_MAX, deadline=end)
-        status = response.status
-    except Unbounded as e:
-        if e.what == "too_large":
-            raise RemoteError(f"{host} answered too much: {e}", code="bad_answer", status=502) from None
-        reason = slow if e.what == "too_slow" or expired else str(e)
-        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
-    except ssl.SSLError as e:
-        reason = slow if expired else f"the certificate is not valid ({getattr(e, 'reason', None) or e})"
-        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
-    except (OSError, http.client.HTTPException) as e:
-        reason = slow if expired else f"{type(e).__name__}: {e}"
-        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+        yield connection, expired
     finally:
         timer.cancel()
         connection.close()
+
+
+def outside(method: str, url: str, body: dict | None = None, *, private: tuple[str, ...] | None = None,
+            context=None) -> dict:
+    """Запрос JSON к серверу, к которому этот amemo не подключён: только https; имя разрешается один раз, и
+    соединение идёт ровно на проверенный адрес; хоть один адрес имени не общий (limits: частная сеть, loopback,
+    IPv4 внутри IPv6) — отказ address_private без запроса, если имени нет в private (по умолчанию
+    AMEMO_OUTSIDE_PRIVATE, пусто). Ответ и тело отказа не больше limits.OUTSIDE_MAX байт, весь запрос не дольше
+    limits.OUTSIDE_DEADLINE секунд; без переадресаций (3xx — отказ http_3xx) и без токена: заголовка Authorization
+    нет никогда. context — SSLContext (тесты: свой корень), по умолчанию системные корни."""
+    try:
+        parts = urlsplit((url or "").strip())
+        port = parts.port or 443
+        host = (parts.hostname or "").lower().encode("idna").decode("ascii") if parts.hostname else ""
+    except (ValueError, UnicodeError):
+        raise RemoteError(f"the address {url!r}: https://host[:port]/path is required", code="bad_address") from None
+    if parts.scheme != "https":
+        raise RemoteError(f"the address {url!r}: only https is allowed here", code="not_https")
+    if not host or parts.username is not None or parts.password is not None or parts.fragment:
+        raise RemoteError(f"the address {url!r}: https://host[:port]/path is required", code="bad_address")
+    if private is None:
+        private = settings.load().outside_private
+    end = time.monotonic() + limits.OUTSIDE_DEADLINE
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    slow = f"the server answers too slowly (over {limits.OUTSIDE_DEADLINE:g} s)"
+    with checked(url, host, port, end, private=private, context=context) as (connection, expired):
+        try:
+            connection.request(method, request_path(parts), body=data, headers=headers)
+            response = connection.getresponse()
+            raw = read_bounded(response, limits.OUTSIDE_MAX, deadline=end)
+            status = response.status
+        except Unbounded as e:
+            if e.what == "too_large":
+                raise RemoteError(f"{host} answered too much: {e}", code="bad_answer", status=502) from None
+            reason = slow if e.what == "too_slow" or expired else str(e)
+            raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+        except ssl.SSLError as e:
+            reason = slow if expired else f"the certificate is not valid ({getattr(e, 'reason', None) or e})"
+            raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+        except (OSError, http.client.HTTPException) as e:
+            reason = slow if expired else f"{type(e).__name__}: {e}"
+            raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
     if expired:
         raise RemoteError(f"no connection to {host}: {slow}", code="unreachable", status=503)
     try:

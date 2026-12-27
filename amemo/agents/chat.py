@@ -19,7 +19,7 @@ from threading import Event, Lock
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import api, duplicates, ids, lang, link_review, private, search, visibility
+from .. import api, duplicates, ids, lang, link_review, private, review, search, visibility
 from ..catalyst import memory_policy, spending
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import access, attest, executors, runner, runs
@@ -761,27 +761,28 @@ REVIEW_LARGE = 100
 
 
 def _large_queue_offer(conn) -> str:
-    """Что предложить при большой очереди: открыть её, а если проверка записей в обходе включена (maintenance.verify) —
-    ещё и запустить обход: Каталист сверит черновики моделей с источниками и посоветует по остальным."""
+    """Что предложить при большой очереди: открыть её, а если сравнение записей в обходе включено (maintenance.verify) —
+    ещё и запустить обход: Каталист сравнит черновики моделей с источниками."""
     row = conn.execute("SELECT catalyst_verifies FROM maintenance_state WHERE id = 1").fetchone()
     if row and row[0]:
         return ("offer two actions: open the review queue, or start a pass so you check model drafts against their "
-                "sources and advise on the rest; the owner decides every other item. Offer no other action for it.")
+                "sources; the questions of the queue stay with the owner. Offer no other action for it.")
     return ("offer two actions: open the review queue, or turn on your record verification (off now): you would check "
             "model drafts against their sources; every verdict is shown as yours and the owner can undo it. Offer no "
             "other action for it.")
 
 
 def _statistics(conn):
-    """Снимок кристалла для ответа о числах: атомы, файлы, связи, открытые проверки (и по причинам, и возраст самой
-    старой), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
+    """Снимок кристалла для ответа о числах: атомы, файлы, связи, вопросы человеку (и по причинам, и возраст самого
+    старого), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
     base = api.base(conn)
     proposals = conn.execute(f"SELECT (SELECT count(*) FROM link_proposal p WHERE state='pending' AND "
                              f"{link_review.in_use_sql('p')} AND {visibility.edge_sql('p.src_atom', 'p.dst_atom')}) "
                              "+ (SELECT count(*) FROM "
                              f"enrich_proposal p WHERE state='pending' AND {visibility.all_sql('p.atoms')})").fetchone()[0]
-    rows = conn.execute("SELECT reason, count(*), min(created_at) FROM review_item WHERE state = ANY(%s) "
-                        f"AND {visibility.record_sql('review_item.record_id')} GROUP BY reason ORDER BY count(*) DESC, reason", (list(api.REVIEW_OPEN),)).fetchall()
+    rows = conn.execute("SELECT ri.reason, count(*), min(ri.created_at) FROM review_item ri WHERE ri.state = ANY(%s) "
+                        f"AND {visibility.record_sql('ri.record_id')} AND {review.lane_sql()} = 'person' "
+                        "GROUP BY ri.reason ORDER BY count(*) DESC, ri.reason", (list(api.REVIEW_OPEN),)).fetchall()
     oldest = min((r[2] for r in rows), default=None)
     counts = {k: v for k, v in base["counts"].items() if k != "entities"}
     return {**counts, "review_open": base["review_open"], "pending_proposals": proposals,

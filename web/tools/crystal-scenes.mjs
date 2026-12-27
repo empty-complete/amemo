@@ -394,7 +394,7 @@ export default ({
       await page.route("**/api/v1/asks", (route) => json(route, { state: "waiting" }, 201));
       await page.route("**/api/v1/asks/look", (route) => json(route, { state: "yes" }));
       await page.goto(`${base}/about#${LINK}`);
-      const box = page.locator(".about__ask");
+      const box = page.locator("form.about__form");
       await page.getByRole("button", { name: t("team.ask.here") }).click();
       await box.getByLabel(t("team.ask.name")).fill("Глеб Орлов");
       await box.getByLabel(t("team.ask.note")).fill("Веду журнал замеров на соседней площадке.");

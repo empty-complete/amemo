@@ -40,3 +40,17 @@ test("what does not fit into the bar stands under «Ещё»", async () => {
   await user.click(screen.getByRole("menuitem", { name: "Список литературы" }));
   expect(run).toHaveBeenCalledWith("Список литературы");
 });
+
+test("the list keeps disabled deeds under More until a record is selected", async () => {
+  const user = userEvent.setup();
+  const run = vi.fn();
+  const more = [{ id: "move", label: "Перенести в кристалл", run, disabled: true }];
+  const bar = render(<ChoiceBar label="Выбор" count={0} deeds={[]} more={more} />);
+  expect(screen.getByRole("button", { name: "Ещё" })).toBeDisabled();
+  bar.rerender(<ChoiceBar label="Выбор" count={1} deeds={[]} more={[...more, ...deeds(run)]} />);
+  await user.click(screen.getByRole("button", { name: "Ещё" }));
+  const move = screen.getByRole("menuitem", { name: "Перенести в кристалл" });
+  expect(move).toHaveAttribute("aria-disabled", "true");
+  await user.click(screen.getByRole("menuitem", { name: "Экспорт" }));
+  expect(run).toHaveBeenCalledWith("Экспорт");
+});

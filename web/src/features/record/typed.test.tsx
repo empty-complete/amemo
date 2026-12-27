@@ -10,6 +10,7 @@ import session from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
+import { picturesMock } from "../../mocks/pictures";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, visible } from "../chat/context";
@@ -351,6 +352,18 @@ test("a draft of 0.1.0a19 is on the page with a line; ✕ puts it away, and «В
   // it goes out only with a press
   expect(landing(ID)).toBe(false);
   expect(seen.sent).toEqual([]);
+});
+
+test("a picture typed over the record is named to the service, one that was in it is not", async () => {
+  const [was, now] = ["https://example.org/was.png", "https://example.org/now.png"];
+  const text = `![Было](${was})`;
+  service({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  leave({ body: `${text}\n\n![Стало](${now})` });
+  await openPage();
+  await line("Не сохранено");
+  await waitFor(() =>
+    expect(picturesMock.asked.at(-1)).toEqual({ ref: N1, urls: [was, now], typed: [now], load: false }),
+  );
 });
 
 test("over a newer record such a draft hides nothing: its line opens the comparison", async () => {

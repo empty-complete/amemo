@@ -29,7 +29,6 @@
   border-top: 1px solid var(--separator);
 }
 .keeper-set__head,
-.kprov__head,
 .kacc,
 .kacc__acts {
   display: flex;
@@ -267,9 +266,6 @@
 .kmem__h {
   margin: 0;
   font-size: var(--t-body, 1rem);
-}
-.kmem__hint {
-  margin: var(--s-2xs) 0;
 }
 .kmem__list {
   display: grid;

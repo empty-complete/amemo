@@ -10,10 +10,19 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
+from typing import NamedTuple
 
 from . import lang
 
 FIELDS = ("body", "description")                    # поля текста записи
+# В таблице перед чертой бывает обратная косая черта (web/src/ui/textMarks.ts). Код и формулы пропускаем целиком.
+_WIKI = re.compile(
+    r"(?m)^[ \t>]*(?:(?:[-*+]|\d+[.)]) +)?(?:(?P<fence>`{3,}(?![^\n]*`)|~{3,})[^\n]*"
+    r"[\s\S]*?(?:^[ \t>]*(?P=fence)[`~]*[ \t]*\r?$|\Z)|\$\$[\s\S]*?(?:\$\$[ \t]*\r?$|\Z))"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?:[^\n]|\n(?![ \t]*\r?\n))*?(?<!`)(?P=ticks)(?!`)"
+    r"|\$\$[^\n]*?\$\$|\$(?![\s$])(?:\\\$|[^$\n]|\n(?![ \t]*\r?\n))+(?<![\\\s])\$(?!\d)"
+    r"|\\[\\`$\[]|!?\[[^\[\]\n]*\]\([^)\n]*\)"
+    r"|\[\[(?P<to>[^\[\]\n|]+?)(?:\\?\|(?P<words>[^\[\]\n]*))?\]\]")
 LETTER = "A-Za-zА-Яа-яЁё"
 UNITS = ("мкм мм см дм км м кг мг кН кПа МПа ГПа Па кВт МВт Вт кВ мВ мА Ом кГц Гц дБА дБ мин руб "
          "µm mm cm dm km m kg mg kN kPa MPa GPa Pa kW MW kV mV mA kHz Hz dBA dB min °C °С °F ° % ‰ ₽ €").split()
@@ -44,6 +53,46 @@ BOLD = re.compile(rf"^\*\*([{LETTER}][^*\n]{{0,59}})\*\*(:?)$")
 POINT = re.compile(r"(?:^|(?<= ))([0-9]{1,2})\) (?=[^ 0-9])")
 LEAD = re.compile(rf"(?::|[0-9{LETTER}»)]{{3}}\.)$")                    # перед первым пунктом; «п.» и «см.» — ссылка
 NUMBER = r"[0-9]+(?:[.,][0-9]+)?"
+
+
+def link_words(text: str) -> str:
+    """В поиске и при проверке запись читается по словам ссылки, без её адреса."""
+    def shown(m):
+        if m["to"] is None:
+            return m[0]
+        return (m["words"] or "").replace(r"\|", "|").strip() or m["to"].strip()
+    return _WIKI.sub(shown, text) if "[[" in text else text
+
+
+def link_spans(text: str):
+    """Границы ссылки в тексте, начало её адреса, сам адрес и подпись для сравнения с прежней версией."""
+    if "[[" not in text:
+        return
+    for m in _WIKI.finditer(text):
+        if m["to"] is None:
+            continue
+        to = m["to"].split("#", 1)[0].strip()
+        if to.startswith(("atm:", "ent:", "@")):
+            start = m.start("to") + len(m["to"]) - len(m["to"].lstrip())
+            words = (m["words"] or "").replace(r"\|", "|").strip()
+            yield m.start(), m.end(), start, to, _nfc(words)
+
+
+class TextLink(NamedTuple):
+    field: str
+    slot: str
+    at: int
+    ref: str
+    words: str
+    number: int
+
+
+def links(payload: dict):
+    """Номер ссылки в каждом тексте, до отбора новых и проверки адресов."""
+    for field in FIELDS:
+        for slot, text in lang.texts(payload.get(field)):
+            for number, (_, _, at, to, words) in enumerate(link_spans(text), 1):
+                yield TextLink(field, slot, at, to, words, number)
 
 
 def _near(units: list[str]) -> str:

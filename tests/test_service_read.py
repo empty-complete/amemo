@@ -4,6 +4,7 @@ starlette.testclient на настоящей базе (PostgreSQL 18), порт 
 import json
 import os
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +12,7 @@ import pytest
 import yaml
 
 import contract
-from amemo import api, crystals, db, embed, folders, objects, recipes, records, review
+from amemo import api, crystals, db, embed, folders, objects, recipes, records, review, rights
 from amemo.ocfl_store import ObjectStore
 from amemo.records import Item
 from conftest import FakeProvider
@@ -996,7 +997,21 @@ def test_base(serve, wind, pg):
     assert body["base_id"] == pg.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
     assert body["name"] is None and "core" in [p["name"] for p in body["packs"]]
     # entities слились с атомами (0029): счётчика сущностей больше нет
-    assert body["counts"] == {"atoms": 5, "objects": 5, "links": 3} and body["review_open"] == 1
+    assert body["counts"] == {"atoms": 5, "objects": 5, "links": 3}
+    assert (body["review_open"], body["to_compare"]) == (1, 0)          # человек сам отложил запись себе
+    record_id = records.resolve(pg, wind.w0)[1]
+    revision = pg.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    pg.execute("UPDATE source SET verdict = 'ok', checked_at = now() WHERE atom_revision_id = %s", (revision,))
+    now = datetime.now(timezone.utc)
+    for reason, numbers in (("semantic", (1, 1)), ("edit", (2, 1))):    # сравнит Каталист; решит человек
+        review.insert_item(pg, "atom", record_id, revision, reason, changeset_id=None, details={}, agent=PERSON,
+                           at=now)
+        body = contract.check(client.get(f"{V1}/base"), "/base")
+        assert (body["review_open"], body["to_compare"]) == numbers
+    # в кристалле, который Каталист только читает, сравнивать ему нечего, как и в числе обхода; вопросы — те же
+    rights.choose(pg, PERSON, "catalyst", seen=rights.version(pg, PERSON), crystal=crystals.main_id(pg), mode="read")
+    body = contract.check(client.get(f"{V1}/base"), "/base")
+    assert (body["review_open"], body["to_compare"]) == (2, 0)
     db.set_base_name(pg, "Метеоплощадка")
     assert contract.check(client.get(f"{V1}/base"), "/base")["name"] == "Метеоплощадка"
 

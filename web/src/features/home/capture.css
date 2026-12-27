@@ -33,63 +33,7 @@
   text-align: center;
 }
 .thought-composer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-xs);
-  padding: 17px 18px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 18px;
   box-shadow: 0 2px 6px rgb(0 0 0 / 5%);
-}
-.thought-composer:focus-within {
-  border-color: color-mix(in srgb, var(--border) 84%, var(--foreground));
-}
-.thought-composer .quick__text {
-  width: 100%;
-  margin: 0;
-  padding: 0 2px;
-  color: var(--foreground);
-  font: inherit;
-  line-height: 1.5;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  outline: none;
-}
-.thought-composer .quick__text::placeholder {
-  color: var(--muted);
-}
-.thought-composer .quick__foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin: auto 0 0;
-}
-.thought-composer p,
-.thought-composer details {
-  font-size: var(--t-label);
-}
-.thought-composer p {
-  margin: 4px 0;
-}
-.thought-composer .thought-submit {
-  min-height: 32px;
-  padding: 4px 14px;
-  margin-inline-start: auto;
-  background: var(--press);
-  color: var(--press-ink);
-}
-/* On phones, give recording status and Cancel the room normally used by the save controls. A sound that was not
- * recognised waits for the person: the text is free meanwhile, and its save button stands on a line below. */
-@media (max-width: 30rem) {
-  .thought-composer .quick__foot:has(.dictation[data-busy]) > :is(.crystal-target, .thought-submit) {
-    display: none;
-  }
-  .thought-composer .quick__foot:has(.dictation__cancel) {
-    flex-wrap: wrap;
-  }
 }
 .capture-receipt {
   position: relative;

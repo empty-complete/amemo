@@ -140,7 +140,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await page.goto(`./atom/${experiment}`);
   await expect(page.getByRole("main")).toContainText("Опыт");
   await page.goto("./records?target=atom&kind=experiment");
-  await expect(page.locator("main .recfilters .uifilter__chip")).toHaveText(/Опыт/);
+  await expect(page.locator("main .record-filter__edit").filter({ hasText: /Опыт/ })).toBeVisible();
 });
 
 test("a deviation departs from a PDF: «Было» is one document record of the file", async ({

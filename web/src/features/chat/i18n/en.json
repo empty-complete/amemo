@@ -5,7 +5,8 @@
     "conversation": "Conversation",
     "thinking": "Catalyst is working…",
     "question": "Ask about your records",
-    "send": "Send message",
+    "send": "Send",
+    "tooLong": "Use up to 4,000 characters.",
     "cancel": "Cancel",
     "empty": "Catalyst has no model yet.",
     "effort": {
@@ -58,7 +59,7 @@
       "pending_proposals_hint": "Links and fields from Catalyst, not yet checked.",
       "open_review": "Open the review",
       "run_review": "Start a pass",
-      "run_review_hint": "Catalyst checks drafts against sources. You decide."
+      "run_review_hint": "Catalyst compares records with sources."
     },
     "runPass": "Find and check links",
     "greeting": "Hello. I am Catalyst, and I answer from your records.",

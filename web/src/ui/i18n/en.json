@@ -1,4 +1,9 @@
 {
+  "grid": {
+    "opened": "Tab opened: {{title}}",
+    "away": "Put away",
+    "merged": "Merged"
+  },
   "chips": {
     "added": "Added: {{name}}",
     "removed": "Removed: {{name}}",

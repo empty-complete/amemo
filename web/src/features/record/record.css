@@ -461,6 +461,85 @@ summary.callout__head::after {
   margin: 6px 0 20px;
   border-radius: 8px;
 }
+/* a picture by its address (Pictures.tsx): a row that waits for a press, then the picture; its words stand under it */
+.pic[data-state] {
+  display: block;
+  margin: 6px 0 20px;
+  font-weight: 400;
+}
+.pic[data-state] > .pic__words {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+/* without words the text gives the address: the row has it already, a picture needs none */
+.pic[data-words=""]:is([data-state="ask"], [data-state="here"]) > .pic__words {
+  display: none;
+}
+/* inline-flex: the line under a link does not go through the row. The address wraps and is never cut */
+.pic__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 8px;
+  background: var(--default);
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  vertical-align: top;
+}
+.pic__says {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pic__row .button {
+  flex: none;
+  color: var(--foreground);
+}
+.pic__box {
+  display: grid;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+.pic__box > span {
+  min-height: 0;
+  overflow: clip;
+}
+.pic__box img {
+  margin: 0;
+}
+/* a table scrolls in its own box: in a cell the address is not broken letter by letter and a picture is not squeezed */
+.prose__table .pic[data-state] {
+  margin: 0;
+}
+.prose__table .pic__row {
+  min-width: 15rem;
+}
+.prose__table .pic__box {
+  grid-template-columns: auto;
+}
+.prose__table .pic__box img {
+  max-width: 20rem;
+}
+/* out of the height of the row it takes the place of */
+.pic__box[data-comes] {
+  animation: pic-comes 300ms var(--sp-size);
+}
+@keyframes pic-comes {
+  from {
+    grid-template-rows: 0fr;
+    min-height: 44px;
+    opacity: 0;
+  }
+}
 .prose .katex-display {
   margin: 6px 0 20px;
   overflow: auto hidden;
@@ -961,13 +1040,4 @@ summary.callout__head::after {
   font-size: var(--t-meta);
   line-height: 1.45;
   text-wrap: pretty;
-}
-
-.hist__compare {
-  grid-column: 1 / -1;
-}
-.hist__compare select {
-  display: inline-block;
-  max-width: 10em;
-  width: auto;
 }

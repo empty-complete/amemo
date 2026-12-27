@@ -42,7 +42,12 @@ export function useMoveRecord() {
 export function useMoveRecords() {
   const qc = useQueryClient();
   return useCallback(
-    (refs: string[] | (() => Promise<string[]>), folder: string | null, what: string) => {
+    (
+      refs: string[] | (() => Promise<string[]>),
+      folder: string | null,
+      what: string,
+      restore?: () => void,
+    ) => {
       let moved: { ref: string; from: string | null; moved: boolean }[] = [];
       return enqueue({
         label: what,
@@ -61,6 +66,8 @@ export function useMoveRecords() {
             back.set(m.from, [...(back.get(m.from) ?? []), m.ref]);
           for (const [from, list] of back)
             await api.POST("/records/move", { body: { refs: list, folder: from } });
+          await qc.invalidateQueries({ queryKey: ["records"] });
+          restore?.();
         },
         onDone: () => {
           for (const k of KEYS) qc.invalidateQueries({ queryKey: [k] });

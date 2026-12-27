@@ -34,8 +34,9 @@ export default ({ t, open, shot, deed }) => ({
       },
     );
     await open(page, "/ui/records");
-    await page.locator(".rows input[type=checkbox]").first().check();
-    await deed(page, t("refs.title"));
+    await page.locator(".record-list__choose").click();
+    await page.locator(".record-list .rowgrid__chk").first().check();
+    await deed(page, t("recordList.refs"));
     const dialog = page.getByRole("dialog", { name: t("refs.title") });
     await dialog.locator(".refs__line").first().waitFor();
     await shot(page, "lit23b-list", { lines: await dialog.locator(".refs__line").count() });

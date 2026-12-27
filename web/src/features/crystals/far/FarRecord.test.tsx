@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
+import { picturesMock } from "../../../mocks/pictures";
 import { dayOf } from "../../../test/day";
 import { renderWithApp } from "../../../test/render";
 import { FarRecord } from "./FarRecord";
@@ -105,6 +106,17 @@ test("both texts of a deviation stand under their names", async () => {
   expect(await screen.findByText("Поставили М12.")).toBeInTheDocument();
   const text = document.querySelector(".prose");
   expect(text?.textContent).toMatch(/^Не прошло\s*М10 не держит\.\s*Решили\s*Поставили М12\.\s*$/);
+});
+
+test("a picture by its address waits here, whoever wrote it, and names no record of this base", async () => {
+  const far = shown("fresh");
+  far.page = {
+    payload: { kind: "note", label: { ru: "Нож" }, body: { ru: "![Вид](https://example.org/a.png)" } },
+  } as never;
+  server.use(record(far));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  expect(await screen.findByText("Картинка: example.org/a.png")).toBeInTheDocument();
+  expect(picturesMock.asked.map((x) => x.ref)).toEqual([undefined]);
 });
 
 test("a file the server does not give says so beside its name", async () => {

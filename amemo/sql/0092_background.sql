@@ -30,7 +30,9 @@ ALTER TABLE maintenance_run ADD COLUMN scan_done timestamptz;
 
 -- The one message about the new defaults, for whoever has the background work on. «Вернуть» sets the old values: what
 -- 0.1.0a19 did. It is shown after the first pass (amemo/catalyst/notices.py).
+-- The id carries the present time: db.seed_ids goes on from the latest id of the base, and a random one there would put
+-- every later record into a far future, which a server refuses.
 INSERT INTO catalyst_notice (id, kind, key, setting, old_value, new_value)
-    SELECT overlay(gen_random_uuid()::text PLACING '7' FROM 15 FOR 1)::uuid, 'defaults', 'defaults', 'maintenance',
+    SELECT uuidv7(), 'defaults', 'defaults', 'maintenance',
            '{"when": "now", "week_share": null}'::jsonb, '{"when": "day", "week_share": 10}'::jsonb
     FROM maintenance_state WHERE enabled AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'team');

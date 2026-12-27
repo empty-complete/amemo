@@ -898,11 +898,11 @@ input[type="number"]::-webkit-outer-spin-button {
     border-radius: 0;
     box-shadow: none;
   }
-  .main__in:has(.choicebar) {
+  .main__in:has(.choicebar:not([data-inline])) {
     padding-bottom: calc(56px + var(--s-md));
   }
   /* «Перенесено · Отменить» of the deed before stands above the bar, not over its buttons */
-  body:has(.choicebar) .undo-stack {
+  body:has(.choicebar:not([data-inline])) .undo-stack {
     bottom: calc(var(--status-height, 32px) + 56px + var(--s-sm));
   }
 }

@@ -156,7 +156,7 @@ restore ФАЙЛ` восстанавливает в пустую базу; `--ob
 | — | `AMEMO_CONFIG` | Другой `amemo.toml` вместо `~/.config/amemo/amemo.toml` |
 | `data` | `AMEMO_DATA` | Хранилище копий процитированных файлов (OCFL) |
 | `docs` | `AMEMO_DOCS` | Папку документов, на которые ссылаются источники |
-| `state` | `AMEMO_STATE` | Черновики, подборки, журнал запросов, обновления, модели диктовки (`~/.local/state/amemo`) |
+| `state` | `AMEMO_STATE` | Черновики, подборки, журнал запросов, обновления, модели диктовки, картинки из текстов (`~/.local/state/amemo`) |
 | `state_quota` | `AMEMO_STATE_QUOTA` | Место под временные подборки на владельца (10 ГиБ) |
 | `backups` | `AMEMO_BACKUPS` | Папку бэкапов |
 | `pg_bin` | `AMEMO_PG_BIN` | Программы PostgreSQL 18 для бэкапов и `amemo setup` |
