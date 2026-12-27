@@ -70,3 +70,40 @@ test("a pick closes the list, so Tab adds nothing from under the pointer", async
   await user.tab();
   expect(screen.queryByRole("button", { name: "Убрать Клей не держит" })).toBeNull();
 });
+
+test("two records with one name are told apart by their first line, the others are not read", async () => {
+  const user = userEvent.setup();
+  const THREE = "atm:01a292a2-77b1-7888-8989-000000000011";
+  const read: string[] = [];
+  server.use(
+    http.get("*/api/v1/suggest", () =>
+      HttpResponse.json([
+        { ref: ONE, target: "atom", kind_or_class: "question", label: "Чем крепить мачту?" },
+        { ref: TWO, target: "atom", kind_or_class: "question", label: "Чем крепить мачту?" },
+        { ref: THREE, target: "atom", kind_or_class: "question", label: "Чем красить мачту?" },
+      ]),
+    ),
+    http.get("*/api/v1/records/:ref", ({ params }) => {
+      read.push(String(params.ref));
+      const text = params.ref === ONE ? "Хомутом или болтом\nДалее" : "Под ветром до 20 м/с";
+      return HttpResponse.json({
+        ref: String(params.ref),
+        target: "atom",
+        revision: 1,
+        payload: { kind: "question", body: { ru: text } },
+        status: "draft",
+        review_state: "none",
+        recorded_at: "2026-12-20T10:00:00Z",
+        agent: "person:ann",
+        sources: [],
+        open_items: [],
+      });
+    }),
+  );
+  await renderWithApp(<Host />);
+  await user.type(screen.getByRole("combobox", { name: "Проверяет" }), "Чем");
+  expect(await screen.findByRole("option", { name: /Хомутом или болтом$/ })).toBeInTheDocument();
+  expect(await screen.findByRole("option", { name: /Под ветром до 20 м\/с$/ })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "Чем красить мачту?" })).toBeInTheDocument();
+  expect([...new Set(read)].sort()).toEqual([ONE, TWO]);
+});

@@ -19,6 +19,7 @@ import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { crystalSignals } from "../../ui/crystal/signals";
+import { FirstLine, twins } from "../../ui/FirstLine";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
@@ -387,6 +388,8 @@ export function QuickWrite({
     ...q.pick("atom", words),
     enabled: fresh && source === "records",
   });
+  const records = (recordHits.data?.items ?? []).map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+  const same = twins(records.map((h) => h.label));
   const tagPool = useTagPool(words, fresh && source === "tags");
   const options: Option[] = !fresh
     ? []
@@ -394,7 +397,11 @@ export function QuickWrite({
       ? tagPool.map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }))
       : source === "kind"
         ? mentionMatches(ofKind.data ?? [], words).map((h) => ({ id: h.ref, label: h.label }))
-        : (recordHits.data?.items ?? []).map((h) => ({ id: h.ref, label: h.label ?? h.ref }));
+        : records.map((h) => ({
+            id: h.ref,
+            label: h.label,
+            line: same.has(h.label) && <FirstLine recordRef={h.ref} />,
+          }));
   const suggest = useSuggest(options, typing?.from ?? null, (o) => {
     const current = latestDraft.current;
     if (!typing || !current) return;
@@ -812,9 +819,7 @@ export function QuickWrite({
                   ? "quick.send_public"
                   : failure || draft.delivery === "unconfirmed"
                     ? "quick.retry"
-                    : home
-                      ? "capture.save"
-                      : "quick.done",
+                    : "capture.save",
             )}
 
             {!home && keyboardSubmit && (

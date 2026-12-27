@@ -68,6 +68,13 @@
       }
     },
     {
+      "id": "pass_card",
+      "ru": "Pass Card",
+      "en": "Pass Card",
+      "note": "What a person signs and shows about themselves. One name in every language; in Russian feminine and not declined: «ваша Pass Card».",
+      "do_not_write": { "ru": ["визит(к|ок)"], "en": ["business card"] }
+    },
+    {
       "id": "plain",
       "ru": "",
       "en": "",

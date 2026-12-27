@@ -1,22 +1,12 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
-import {
-  ComboBox,
-  ComboBoxStateContext,
-  Dialog,
-  Heading,
-  Input,
-  ListBox,
-  ListBoxItem,
-  Modal,
-  ModalOverlay,
-  Popover,
-} from "react-aria-components";
+import { ComboBox, ComboBoxStateContext, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { FirstLine, twins } from "../../ui/FirstLine";
 import { unitLabel } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { langOf, pickText, typedString, useText } from "../../ui/lang";
@@ -30,6 +20,7 @@ import { knownSpelling } from "./tagPool";
 import "../record/record.css";
 import "./write.css";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 
 const ICON: Record<FormField["type"], IconName> = {
   object: "link",
@@ -96,9 +87,13 @@ export function RefField({
   const items = (hits.data?.items ?? []).filter(
     (h) => !value.includes(h.ref) && (!kinds.length || !h.kind || kinds.includes(h.kind)),
   );
-  const choices = items.map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+  const same = twins(items.map((h) => h.label ?? h.ref));
+  const choices = items.map((h) => {
+    const label = h.label ?? h.ref;
+    return { ref: h.ref, label, line: same.has(label) };
+  });
   if (named && session.data?.can_write && session.data.agent.startsWith("person:"))
-    choices.push({ ref: "create", label: t("edit.create_object") });
+    choices.push({ ref: "create", label: t("edit.create_object"), line: false });
 
   function closeCreate() {
     setNewName(null);
@@ -163,8 +158,9 @@ export function RefField({
         <Popover className="palette" placement="bottom start">
           <ListBox className="palette__list">
             {(h: (typeof choices)[number]) => (
-              <ListBoxItem id={h.ref} textValue={h.label ?? h.ref} className="palette__opt">
+              <ListBoxItem id={h.ref} textValue={h.label} className="palette__opt">
                 <span className="palette__label">{h.label}</span>
+                {h.line && <FirstLine recordRef={h.ref} />}
               </ListBoxItem>
             )}
           </ListBox>
@@ -244,50 +240,37 @@ function NewObject({
   }
 
   return (
-    <ModalOverlay
-      isOpen
-      isDismissable={!saving}
-      isKeyboardDismissDisabled={saving}
-      onOpenChange={(open) => {
-        if (!open && !busy.current) onClose();
-      }}
-      className="modal-overlay"
-    >
-      <Modal className="modal">
-        <Dialog className="modal__in">
-          <Heading slot="title">{t("edit.create_object")}</Heading>
-          <p>{t("edit.object_help")}</p>
-          <label className="object-field">
-            {t("edit.object_name")}
-            <input className="fld" value={name} onChange={(e) => setName(e.target.value)} disabled={saving} />
-          </label>
-          <fieldset className="object-field" disabled={saving}>
-            <legend>{t("edit.object_class")}</legend>
-            <KindPicker
-              inline
-              value={kind}
-              placeholder={t("edit.object_choose_class")}
-              kinds={kinds.length ? kinds : undefined}
-              family={kinds.length ? undefined : "object"}
-              onChange={(x) => setKind(x.code)}
-            />
-          </fieldset>
-          {error && (
-            <p className="fielderr" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="editor__foot">
-            <Button className="pillbtn" isDisabled={!valid} isPending={saving} onPress={create}>
-              {t("edit.object_attach")}
-            </Button>
-            <Button variant="ghost" isDisabled={saving} onPress={onClose}>
-              {t("folders.cancel")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Window title={t("edit.create_object")} busy={saving} onOpenChange={(open) => !open && onClose()}>
+      <p>{t("edit.object_help")}</p>
+      <label className="object-field">
+        {t("edit.object_name")}
+        <input className="fld" value={name} onChange={(e) => setName(e.target.value)} disabled={saving} />
+      </label>
+      <fieldset className="object-field" disabled={saving}>
+        <legend>{t("edit.object_class")}</legend>
+        <KindPicker
+          inline
+          value={kind}
+          placeholder={t("edit.object_choose_class")}
+          kinds={kinds.length ? kinds : undefined}
+          family={kinds.length ? undefined : "object"}
+          onChange={(x) => setKind(x.code)}
+        />
+      </fieldset>
+      {error && (
+        <p className="fielderr" role="alert">
+          {error}
+        </p>
+      )}
+      <WindowFoot>
+        <Button variant="ghost" isDisabled={saving} onPress={onClose}>
+          {t("folders.cancel")}
+        </Button>
+        <Button className="pillbtn" isDisabled={!valid} isPending={saving} onPress={create}>
+          {t("edit.object_attach")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 

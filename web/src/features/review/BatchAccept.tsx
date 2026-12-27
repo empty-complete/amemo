@@ -3,11 +3,11 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { BATCH_KEYS, reviewBatchApi } from "../../api/queries/reviewBatch";
 import { Icon } from "../../ui/icons";
+import { Window, WindowFoot } from "../../ui/Window";
 
 export type BatchDone = { batch: string; count: number; reason: string };
 
@@ -54,62 +54,58 @@ export function BatchAccept({
     }
   };
   return (
-    <ModalOverlay
-      isOpen
-      onOpenChange={(open) => !open && !busy && onClose()}
-      isDismissable
-      className="modal-overlay"
+    <Window
+      title={t("review.batch_title")}
+      describedBy="rbatch-text"
+      busy={busy}
+      onOpenChange={(open) => !open && onClose()}
+      className="modal rbatch"
     >
-      <Modal className="modal rbatch">
-        <Dialog className="modal__in" aria-describedby="rbatch-text">
-          <Heading slot="title">{t("review.batch_title")}</Heading>
-          <p id="rbatch-text" className="muted">
-            {t("review.batch_text", { reason: t(`review.r.${reason}`) })}
-          </p>
-          {/* both counts above the list: the rejected ones stand at its end, out of sight */}
-          {counts.length > 1 && <p>{counts.join(" · ")}</p>}
-          {list.isPending ? (
-            <p className="muted">{t("region.loading")}</p>
-          ) : (
-            <div className="rbatch__lists">
-              {(["accept", "reject"] as const).map((what) => {
-                const part = items.filter((i) => i.recommend === what);
-                if (!part.length) return null;
-                return (
-                  <section key={what} aria-label={t(`review.batch_${what}`, { n: part.length })}>
-                    <h3 className="rbatch__part">
-                      <Icon name={what === "accept" ? "check" : "cross"} size={12} />
-                      {t(`review.batch_${what}`, { n: part.length })}
-                    </h3>
-                    <ul className="rbatch__list">
-                      {part.map((i) => (
-                        <li key={i.item}>
-                          <span className="rbatch__label">{i.label}</span>
-                          <span className="muted rbatch__why">{i.why}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                );
-              })}
-            </div>
-          )}
-          {failure && (
-            <p className="rbatch__error" role="alert">
-              {failure}
-            </p>
-          )}
-          <div className="rbatch__actions">
-            <Button variant="ghost" onPress={onClose} isDisabled={busy}>
-              {t("review.batch_cancel")}
-            </Button>
-            <Button className="pillbtn" onPress={apply} isDisabled={busy || items.length === 0}>
-              {t("review.batch_go", { n: items.length })}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      <p id="rbatch-text" className="muted">
+        {t("review.batch_text", { reason: t(`review.r.${reason}`) })}
+      </p>
+      {/* both counts above the list: the rejected ones stand at its end, out of sight */}
+      {counts.length > 1 && <p>{counts.join(" · ")}</p>}
+      {list.isPending ? (
+        <p className="muted">{t("region.loading")}</p>
+      ) : (
+        <div>
+          {(["accept", "reject"] as const).map((what) => {
+            const part = items.filter((i) => i.recommend === what);
+            if (!part.length) return null;
+            return (
+              <section key={what} aria-label={t(`review.batch_${what}`, { n: part.length })}>
+                <h3 className="rbatch__part">
+                  <Icon name={what === "accept" ? "check" : "cross"} size={12} />
+                  {t(`review.batch_${what}`, { n: part.length })}
+                </h3>
+                <ul className="rbatch__list">
+                  {part.map((i) => (
+                    <li key={i.item}>
+                      <span className="rbatch__label">{i.label}</span>
+                      <span className="muted rbatch__why">{i.why}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {failure && (
+        <p className="rbatch__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <WindowFoot>
+        <Button variant="ghost" onPress={onClose} isDisabled={busy}>
+          {t("review.batch_cancel")}
+        </Button>
+        <Button className="pillbtn" onPress={apply} isDisabled={busy || items.length === 0}>
+          {t("review.batch_go", { n: items.length })}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }
 

@@ -477,7 +477,7 @@
   height: 28px;
   padding: 0 var(--s-sm);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface-secondary);
   color: var(--foreground);
   font: inherit;
@@ -498,10 +498,6 @@
   gap: var(--s-2xs);
   margin: var(--s-sm) 0 var(--s-2xs);
   font-size: var(--t-meta);
-}
-.rbatch__lists {
-  max-height: min(50vh, 420px);
-  overflow-y: auto;
 }
 .rbatch-done {
   display: flex;
@@ -532,12 +528,6 @@
 }
 .rbatch__error {
   color: var(--danger);
-}
-.rbatch__actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-xs);
 }
 
 /* предложение включить проверку записей Каталистом (выключена по умолчанию) */

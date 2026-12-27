@@ -4,14 +4,15 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
+import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 import { Outgoing } from "./Outgoing";
 import { PublishDocuments } from "./PublishDocuments";
 import { PublishFiles } from "./PublishFiles";
@@ -175,208 +176,191 @@ function Publish({
   };
 
   return (
-    <ModalOverlay
-      isOpen
-      onOpenChange={(open) => !open && !busy && onClose()}
-      isDismissable
-      className="modal-overlay"
+    <Window
+      title={t("team.publish.title")}
+      describedBy={`${ids}-text`}
+      busy={busy}
+      onOpenChange={(open) => !open && onClose()}
     >
-      <Modal className="modal teamdlg teamdlg--wide">
-        <Dialog className="modal__in" aria-describedby={`${ids}-text`}>
-          <Heading slot="title">{t("team.publish.title")}</Heading>
-          {/* the confirmation names each record that leaves: the title is not said twice */}
-          {!(confirming && outgoing.length > 0) && <p className="teamdlg__muted teamdlg__record">{label}</p>}
-          {targets.length > 1 && (
-            <div className="crymerge__target">
-              <span>{t("team.publish.crystal")}</span>
-              <Select
-                look="pill"
-                label={t("team.publish.crystal")}
-                value={into}
-                onChange={(v) => {
-                  setInto(v);
-                  setMode(null);
-                  setHand(new Set());
-                  setConfirming(false);
-                }}
-              >
-                {targets.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          )}
-          {seen.isPending ? (
-            <p className="teamdlg__note" id={`${ids}-text`}>
-              {t("team.publish.loading")}
-            </p>
-          ) : seen.isError && there.length ? (
-            <PublishThere items={there} onLeave={onClose} />
-          ) : seen.isError || !p ? (
-            <RegionState
-              state="error"
-              message={errorText(seen.error, t("region.offline"))}
-              retry={() => seen.refetch()}
-            />
-          ) : confirming ? (
-            <div id={`${ids}-text`} className="teamdlg__confirm">
-              <p>{t("team.publish.confirm", { count, crystal: crystal?.name ?? "" })}</p>
-              <p className="crymerge__warn">
-                <Icon name="warn" />
-                <span>{t("team.publish.final")}</span>
-              </p>
-              <Outgoing items={outgoing.filter((o) => !o.document)} />
-              {homeLinks.length > 0 && (
-                <>
-                  <p className="teamdlg__note">{t("team.publish.home_links", { count: homeLinks.length })}</p>
-                  <ul
-                    className="teampub__chain"
-                    aria-label={t("team.publish.home_links", { count: homeLinks.length })}
-                  >
-                    {homeLinks.map((l) => (
-                      <li key={`${l.ref} ${l.target}`}>{l.label || l.target}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              <PublishFiles
-                shown={!!p.server_files}
-                items={
-                  effective === "hand" && hand.size
-                    ? (check.data?.outgoing ?? [])
-                    : effective === "chain"
-                      ? (p.outgoing ?? [])
-                      : (p.outgoing ?? []).filter(
-                          (o) =>
-                            refs.includes(o.record) ||
-                            (o.document && documents.some((d) => d.ref === o.record)),
-                        )
-                }
-                busy={seen.isFetching || check.isFetching}
-                onChange={(digests, on) =>
-                  setSend((was) => ({ ...was, ...Object.fromEntries(digests.map((d) => [d, on])) }))
-                }
-              />
-              <PublishDocuments
-                documents={documents}
-                already={(effective === "hand" && hand.size ? check.data : p)?.already_there?.length ?? 0}
-                server={p.server_cards}
-                items={(effective === "hand" && hand.size
-                  ? (check.data?.outgoing ?? [])
-                  : (p.outgoing ?? [])
-                ).filter((o) => o.document)}
-              />
-            </div>
-          ) : p.missing.length === 0 ? (
-            <p id={`${ids}-text`} className="teamdlg__muted">
-              {t("team.publish.none")}
-            </p>
-          ) : (
+      {/* the confirmation names each record that leaves: the title is not said twice */}
+      {!(confirming && outgoing.length > 0) && <p className="teamdlg__muted teamdlg__record">{label}</p>}
+      {targets.length > 1 && (
+        <div className="crymerge__target">
+          <span>{t("team.publish.crystal")}</span>
+          <Select
+            look="pill"
+            label={t("team.publish.crystal")}
+            value={into}
+            onChange={(v) => {
+              setInto(v);
+              setMode(null);
+              setHand(new Set());
+              setConfirming(false);
+            }}
+          >
+            {targets.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
+      {seen.isPending ? (
+        <p className="teamdlg__note" id={`${ids}-text`}>
+          {t("team.publish.loading")}
+        </p>
+      ) : seen.isError && there.length ? (
+        <PublishThere items={there} onLeave={onClose} />
+      ) : seen.isError || !p ? (
+        <RegionState
+          state="error"
+          message={errorText(seen.error, t("region.offline"))}
+          retry={() => seen.refetch()}
+        />
+      ) : confirming ? (
+        <div id={`${ids}-text`} className="teamdlg__confirm">
+          <p>{t("team.publish.confirm", { count, crystal: crystal?.name ?? "" })}</p>
+          <p className="crymerge__warn">
+            <Icon name="warn" />
+            <span>{t("team.publish.final")}</span>
+          </p>
+          <Outgoing items={outgoing.filter((o) => !o.document)} />
+          {homeLinks.length > 0 && (
             <>
-              <p id={`${ids}-text`} className="teamdlg__muted">
-                {t("team.publish.refers", { count: p.missing.length })}
-              </p>
-              <RadioGroup
-                aria-label={t("team.publish.title")}
-                className="crymove__list"
-                value={mode ?? ""}
-                onChange={(v) => setMode(v as Mode)}
+              <p className="teamdlg__note">{t("team.publish.home_links", { count: homeLinks.length })}</p>
+              <ul
+                className="teampub__chain"
+                aria-label={t("team.publish.home_links", { count: homeLinks.length })}
               >
-                <Radio value="chain" className="crymove__opt" isDisabled={person}>
-                  {({ isSelected }) => (
-                    <>
-                      <span className="crymove__name">
-                        {t("team.publish.chain")} ({refs.length + chain.length})
-                      </span>
-                      {isSelected && <Icon name="check" />}
-                    </>
-                  )}
-                </Radio>
-                <Radio value="hand" className="crymove__opt">
-                  {({ isSelected }) => (
-                    <>
-                      <span className="crymove__name">{t("team.publish.hand")}</span>
-                      {isSelected && <Icon name="check" />}
-                    </>
-                  )}
-                </Radio>
-              </RadioGroup>
-              <ul className="teampub__chain" aria-label={t("team.publish.chain")}>
-                {chain.map((r) => (
-                  <li key={r.ref}>
-                    {mode === "hand" ? (
-                      <Check
-                        className="teampub__pick"
-                        disabled={r.person}
-                        checked={hand.has(r.ref)}
-                        onChange={(on) =>
-                          setHand((x) => {
-                            const next = new Set(x);
-                            if (on) next.add(r.ref);
-                            else next.delete(r.ref);
-                            return next;
-                          })
-                        }
-                      >
-                        {r.label || r.ref}
-                      </Check>
-                    ) : (
-                      <span>{r.label || r.ref}</span>
-                    )}
-                    {r.person && <span className="teampub__person">{t("team.publish.person")}</span>}
-                  </li>
+                {homeLinks.map((l) => (
+                  <li key={`${l.ref} ${l.target}`}>{l.label || l.target}</li>
                 ))}
               </ul>
-              {person && (
-                <p className="crymerge__warn">
-                  <Icon name="warn" />
-                  <span>{t("team.publish.person_block")}</span>
-                </p>
-              )}
-              {mode === "hand" && missing.length > 0 && (
-                <p className="crymerge__warn" role="status">
-                  <Icon name="warn" />
-                  <span>{t("team.publish.missing", { count: missing.length })}</span>
-                </p>
-              )}
             </>
           )}
-          {p && <PublishThere items={there} onLeave={onClose} />}
-          {p?.mark && marking && (
-            <Check className="teampub__pick" checked={mark} onChange={setMark}>
-              {t("team.publish.mark", { crystal: marked.join(", ") })}
-            </Check>
-          )}
-          {/* a record that may not leave says why before anything is confirmed */}
-          {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
-          {failure && (
-            <p className="crymerge__error" role="alert">
-              {failure}
+          <PublishFiles
+            shown={!!p.server_files}
+            items={
+              effective === "hand" && hand.size
+                ? (check.data?.outgoing ?? [])
+                : effective === "chain"
+                  ? (p.outgoing ?? [])
+                  : (p.outgoing ?? []).filter(
+                      (o) =>
+                        refs.includes(o.record) ||
+                        (o.document && documents.some((d) => d.ref === o.record)),
+                    )
+            }
+            busy={seen.isFetching || check.isFetching}
+            onChange={(digests, on) =>
+              setSend((was) => ({ ...was, ...Object.fromEntries(digests.map((d) => [d, on])) }))
+            }
+          />
+          <PublishDocuments
+            documents={documents}
+            already={(effective === "hand" && hand.size ? check.data : p)?.already_there?.length ?? 0}
+            server={p.server_cards}
+            items={(effective === "hand" && hand.size
+              ? (check.data?.outgoing ?? [])
+              : (p.outgoing ?? [])
+            ).filter((o) => o.document)}
+          />
+        </div>
+      ) : p.missing.length === 0 ? (
+        <p id={`${ids}-text`} className="teamdlg__muted">
+          {t("team.publish.none")}
+        </p>
+      ) : (
+        <>
+          <p id={`${ids}-text`} className="teamdlg__muted">
+            {t("team.publish.refers", { count: p.missing.length })}
+          </p>
+          <Radios
+            label={t("team.publish.title")}
+            value={mode}
+            onChange={setMode}
+            options={[
+              {
+                value: "chain",
+                label: `${t("team.publish.chain")} (${refs.length + chain.length})`,
+                disabled: person,
+              },
+              { value: "hand", label: t("team.publish.hand") },
+            ]}
+          />
+          <ul className="teampub__chain" aria-label={t("team.publish.chain")}>
+            {chain.map((r) => (
+              <li key={r.ref}>
+                {mode === "hand" ? (
+                  <Check
+                    className="teampub__pick"
+                    disabled={r.person}
+                    checked={hand.has(r.ref)}
+                    onChange={(on) =>
+                      setHand((x) => {
+                        const next = new Set(x);
+                        if (on) next.add(r.ref);
+                        else next.delete(r.ref);
+                        return next;
+                      })
+                    }
+                  >
+                    {r.label || r.ref}
+                  </Check>
+                ) : (
+                  <span>{r.label || r.ref}</span>
+                )}
+                {r.person && <span className="teampub__person">{t("team.publish.person")}</span>}
+              </li>
+            ))}
+          </ul>
+          {person && (
+            <p className="crymerge__warn">
+              <Icon name="warn" />
+              <span>{t("team.publish.person_block")}</span>
             </p>
           )}
-          <div className="crymerge__actions">
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={confirming ? () => setConfirming(false) : onClose}
-              isDisabled={busy}
-            >
-              {t("team.cancel")}
-            </Button>
-            {confirming ? (
-              <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
-                {t("team.publish.do")} ({count})
-              </Button>
-            ) : (
-              <Button size="sm" isDisabled={!ready} onPress={() => setConfirming(true)}>
-                {t("team.publish.do")}…
-              </Button>
-            )}
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          {mode === "hand" && missing.length > 0 && (
+            <p className="crymerge__warn" role="status">
+              <Icon name="warn" />
+              <span>{t("team.publish.missing", { count: missing.length })}</span>
+            </p>
+          )}
+        </>
+      )}
+      {p && <PublishThere items={there} onLeave={onClose} />}
+      {p?.mark && marking && (
+        <Check className="teampub__pick" checked={mark} onChange={setMark}>
+          {t("team.publish.mark", { crystal: marked.join(", ") })}
+        </Check>
+      )}
+      {/* a record that may not leave says why before anything is confirmed */}
+      {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <WindowFoot>
+        <Button
+          size="sm"
+          variant="ghost"
+          onPress={confirming ? () => setConfirming(false) : onClose}
+          isDisabled={busy}
+        >
+          {t("team.cancel")}
+        </Button>
+        {confirming ? (
+          <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
+            {t("team.publish.do")} ({count})
+          </Button>
+        ) : (
+          <Button size="sm" isDisabled={!ready} onPress={() => setConfirming(true)}>
+            {t("team.publish.do")}…
+          </Button>
+        )}
+      </WindowFoot>
+    </Window>
   );
 }

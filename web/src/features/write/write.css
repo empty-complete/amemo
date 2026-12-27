@@ -41,7 +41,7 @@
   height: 36px;
   padding: 0 var(--s-md);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--press-ink);
   font: inherit;
@@ -65,8 +65,8 @@
 .title--edit {
   display: block;
   width: 100%;
-  field-sizing: content;
-  resize: none;
+  min-height: 0;
+  max-height: none;
   overflow: hidden;
   margin: 0;
   padding: var(--s-2xs) 0;
@@ -183,7 +183,6 @@ textarea.fld {
   height: auto;
   padding: var(--s-xs);
   line-height: 1.5;
-  resize: vertical;
 }
 /* «Суть» — строка свойств: поле растёт по тексту, без рамки, пока не в фокусе */
 .prop--gist {
@@ -196,8 +195,6 @@ textarea.fld {
   width: 100%;
   min-height: 28px;
   padding: var(--s-3xs) var(--s-xs);
-  field-sizing: content;
-  resize: none;
   line-height: 1.5;
 }
 .refs,
@@ -236,12 +233,6 @@ textarea.fld {
 }
 .prop[data-invalid] .fld {
   border-color: var(--danger);
-}
-.fielderr,
-.modal__in .fielderr {
-  margin: 0;
-  color: var(--danger);
-  font-size: var(--t-meta);
 }
 .addprop {
   display: inline-flex;
@@ -465,51 +456,9 @@ body:has(.editor__foot--stick) .undo-stack {
   font-size: var(--t-label);
 }
 
-.modal-overlay {
-  position: fixed;
-  z-index: 600;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  /* a dimming of the page in both themes (a mix with --foreground would lighten a dark page) */
-  background: rgb(0 0 0 / 52%);
-}
-.modal {
-  width: min(420px, calc(100% - 2 * var(--s-md)));
-  border-radius: var(--r-panel);
-  background: var(--overlay);
-  color: var(--overlay-foreground);
-  box-shadow: var(--overlay-shadow);
-}
-.modal__in {
-  display: grid;
-  /* a long line inside is cut or wrapped, it never pushes the fields to the edge of the window */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-sm);
-  padding: var(--s-lg);
-  outline: none;
-}
-/* the words of the window itself: a text shown in it (a Markdown file) keeps the look of .prose */
-.modal__in h2:not(:where(.prose *)) {
-  margin: 0;
-  font-size: var(--t-section);
-}
-/* the head of a window: its title and the ⊗ that closes it */
-.modal__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-xs);
-  min-width: 0;
-}
 .object-field {
   display: grid;
   gap: var(--s-2xs);
-  font-size: var(--t-label);
-}
-.modal__in p:not(:where(.prose *)) {
-  margin: 0;
-  color: var(--ink-2);
   font-size: var(--t-label);
 }
 
@@ -539,6 +488,7 @@ body:has(.editor__foot--stick) .undo-stack {
 }
 .quick__text {
   width: 100%;
+  min-height: 0;
   padding: var(--s-xs) 0;
   border: 0;
   background: transparent;
@@ -546,7 +496,6 @@ body:has(.editor__foot--stick) .undo-stack {
   font: inherit;
   font-size: var(--t-body);
   line-height: 1.5;
-  resize: none;
   overflow-y: hidden;
   /* the height follows the text (useAutoGrow) at once: text being typed never moves */
 }
@@ -684,11 +633,6 @@ body:has(.editor__foot--stick) .undo-stack {
 }
 
 /* «+ Источник» */
-.modal--wide {
-  width: min(760px, calc(100% - 2 * var(--s-md)));
-  max-height: calc(100dvh - 2 * var(--s-lg));
-  overflow: auto;
-}
 .pick__find,
 .pick__row {
   display: flex;
@@ -745,31 +689,6 @@ body:has(.editor__foot--stick) .undo-stack {
   position: absolute;
   border: 2px solid var(--focus);
   background: color-mix(in oklab, var(--focus) 16%, transparent);
-}
-.movelist {
-  display: grid;
-  gap: var(--s-3xs);
-  max-height: 50dvh;
-  overflow: auto;
-}
-.moveopt {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 var(--s-xs);
-  border-radius: 6px;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.moveopt[data-hovered] {
-  background: var(--surface-secondary);
-}
-.moveopt[data-selected] {
-  background: var(--surface-tertiary);
-  font-weight: 500;
-}
-.moveopt[data-focus-visible] {
-  outline: 2px solid var(--focus);
 }
 
 .cm.cm--edit .cm-placeholder {
@@ -921,12 +840,8 @@ body:has(.editor__foot--stick) .undo-stack {
   padding: 0;
   list-style: none;
 }
-.samename__line {
-  display: block;
+.samename .firstline {
   max-width: min(40ch, 100%);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .samename li {
   min-width: 0;

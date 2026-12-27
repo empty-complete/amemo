@@ -7,7 +7,6 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -19,6 +18,7 @@ import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
 import { Radios } from "../../ui/Radios";
 import { keep, recall, recalled } from "../../ui/remember";
+import { Window } from "../../ui/Window";
 import "./i18n/load";
 
 type Remembered = components["schemas"]["ExportFileRemembered"];
@@ -192,82 +192,69 @@ export default function Export({
   };
   const error = save.error ?? remember.error;
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal docs-export">
-        <Dialog className="modal__in" aria-label={t("docs.export.do.export")}>
-          <div className="modal__bar">
-            <Heading slot="title">{t("docs.export.do.export")}</Heading>
-            <IconButton icon="cross" label={t("window.close")} onPress={onClose} />
-          </div>
-          <Radios
-            label={t("docs.export.do.export")}
-            value={program}
-            onChange={(v) => {
-              setProgram(v as Program);
-              keep("export-program", v);
-            }}
-            options={NAMES.map((name) => ({ value: name, label: t(`docs.export.${name}`) }))}
-          />
-          {format !== "csl" && (
-            <Check checked={paths} onChange={setPaths}>
-              {t("docs.export.paths")}
-            </Check>
-          )}
-          <div className="docs-export__acts">
-            <Button size="sm" isDisabled={save.isPending} onPress={() => save.mutate()}>
-              <Icon name="download" />
-              {t("docs.export.do.save")}
-            </Button>
-            {app && (
-              <Button
-                size="sm"
-                variant="secondary"
-                isDisabled={remember.isPending || oldApp}
-                onPress={() => void folder()}
-              >
-                <Icon name="folder" />
-                {t("docs.export.do.folder")}
-              </Button>
-            )}
-          </div>
-          {!app && (
-            <form className="docs-add__path" onSubmit={typed}>
-              <label>
-                <span>{t("docs.path")}</span>
-                <input
-                  type="text"
-                  value={path}
-                  onChange={(e) => setPath(e.target.value)}
-                  spellCheck={false}
-                  autoComplete="off"
-                  placeholder="C:\Docs\…"
-                />
-              </label>
-              <Button
-                size="sm"
-                variant="secondary"
-                type="submit"
-                isDisabled={remember.isPending || !path.trim()}
-              >
-                <Icon name="folder" />
-                {t("docs.export.do.folder")}
-              </Button>
-            </form>
-          )}
-          <p role="status" aria-live="polite">
-            {oldApp && t("docs.old_app")}
-          </p>
-          {written && <LeftOut got={written} left={left} />}
-          {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-          {!!files.data?.length && (
-            <ul className="docs-export__files">
-              {files.data.map((file) => (
-                <FileRow key={file.id} file={file} />
-              ))}
-            </ul>
-          )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <Window title={t("docs.export.do.export")} onOpenChange={(open) => !open && onClose()}>
+      <Radios
+        label={t("docs.export.do.export")}
+        value={program}
+        onChange={(v) => {
+          setProgram(v as Program);
+          keep("export-program", v);
+        }}
+        options={NAMES.map((name) => ({ value: name, label: t(`docs.export.${name}`) }))}
+      />
+      {format !== "csl" && (
+        <Check checked={paths} onChange={setPaths}>
+          {t("docs.export.paths")}
+        </Check>
+      )}
+      <div className="docs-export__acts">
+        <Button size="sm" isDisabled={save.isPending} onPress={() => save.mutate()}>
+          <Icon name="download" />
+          {t("docs.export.do.save")}
+        </Button>
+        {app && (
+          <Button
+            size="sm"
+            variant="secondary"
+            isDisabled={remember.isPending || oldApp}
+            onPress={() => void folder()}
+          >
+            <Icon name="folder" />
+            {t("docs.export.do.folder")}
+          </Button>
+        )}
+      </div>
+      {!app && (
+        <form className="docs-add__path" onSubmit={typed}>
+          <label>
+            <span>{t("docs.path")}</span>
+            <input
+              type="text"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="C:\Docs\…"
+            />
+          </label>
+          <Button size="sm" variant="secondary" type="submit" isDisabled={remember.isPending || !path.trim()}>
+            <Icon name="folder" />
+            {t("docs.export.do.folder")}
+          </Button>
+        </form>
+      )}
+      <p role="status" aria-live="polite">
+        {oldApp && t("docs.old_app")}
+      </p>
+      {written && <LeftOut got={written} left={left} />}
+      {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
+      {!!files.data?.length && (
+        <ul className="docs-export__files">
+          {files.data.map((file) => (
+            <FileRow key={file.id} file={file} />
+          ))}
+        </ul>
+      )}
+    </Window>
   );
 }

@@ -1,18 +1,6 @@
 /* Team crystals, loaded with the dialogs: connect, turning off, publish, divergence and the team section. The same
    tokens, sizes and spacing as the crystal rows and dialogs (crystals.css). */
 
-/* dialogs: the width of the merge dialog; publish and divergence are wider */
-.modal.teamdlg {
-  width: min(460px, calc(100% - 2 * var(--s-lg)));
-  max-height: calc(100dvh - 2 * var(--s-lg));
-  overflow-y: auto;
-}
-.modal.teamdlg--wide {
-  width: min(560px, calc(100% - 2 * var(--s-lg)));
-}
-.modal.teamdlg--diverge {
-  width: min(880px, calc(100% - 2 * var(--s-lg)));
-}
 .teamdlg__muted {
   color: var(--muted) !important;
 }
@@ -36,8 +24,10 @@
   white-space: nowrap;
   color: var(--foreground) !important;
 }
+/* a column, not a grid: a row of a grid would hold the foot of the window, and it could not stay in sight */
 .teamdlg__form {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--s-sm);
 }
 .teamdlg__field {
@@ -209,7 +199,6 @@
   width: 100%;
   min-height: 160px;
   padding: var(--s-xs);
-  resize: vertical;
   font: inherit;
   font-size: var(--t-label);
   line-height: 22px;
@@ -412,11 +401,6 @@
   }
 }
 
-/* a choice that does not apply here: dimmed; the sentence under it says why */
-.teamdlg .crymove__opt[data-disabled] {
-  color: var(--muted);
-  cursor: default;
-}
 /* the «i» beside a refusal: the longer reason in its title («Сервер уже знает ваш id.») */
 .teamdlg__info {
   display: inline-flex;
@@ -425,12 +409,7 @@
   color: var(--muted);
   cursor: help;
 }
-/* «Вошли за 7 дней» with its «i»; «Закрыть прежние» with one box per computer */
-.teamdlg__row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
+/* «Закрыть прежние» with one box per computer */
 .teamsec__close {
   display: flex;
   flex-wrap: wrap;

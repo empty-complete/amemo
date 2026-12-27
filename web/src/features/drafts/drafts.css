@@ -17,13 +17,6 @@
 .drafts__notice[data-error] {
   color: var(--danger);
 }
-.drafts__ask {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--s-xs);
-  padding-top: var(--s-2xs);
-}
 @media (max-width: 40rem) {
   /* the actions stay on the row's last line, at the right */
   .drafts__row .row__side {

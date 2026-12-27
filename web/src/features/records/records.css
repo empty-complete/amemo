@@ -201,30 +201,3 @@
 .rows > li[data-selected] .row {
   background: var(--surface-secondary);
 }
-.selbar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-  margin: 0 0 var(--s-sm);
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--r-panel);
-  background: var(--surface);
-  box-shadow: var(--overlay-shadow);
-}
-.selbar__n {
-  font-size: var(--t-label);
-  font-weight: 500;
-}
-.selbar .spacer {
-  flex: 1;
-}
-/* on a phone the icons go to the second line together, not one by one */
-@media (max-width: 40rem) {
-  .selbar:has(> .chipbtn) .spacer {
-    flex-basis: 100%;
-  }
-}

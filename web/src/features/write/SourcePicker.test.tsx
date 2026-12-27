@@ -43,7 +43,7 @@ test("PDF: найти файл, выделить цитату на страни�
   expect(screen.getByRole("textbox", { name: /Цитата/ })).toHaveValue(
     "Погрешность ±2 % в диапазоне от 10 до 90 %",
   );
-  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
     expect.objectContaining({
       object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
@@ -67,7 +67,7 @@ test("таблица: протяжка по ячейкам — лист и ди�
   fireEvent.pointerEnter(cell("85"));
   fireEvent.pointerUp(cell("85"));
   expect(screen.getByRole("textbox", { name: "Диапазон" })).toHaveValue("B4:C9");
-  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
     expect.objectContaining({
       selectors: [
@@ -98,7 +98,7 @@ test("повторная загрузка прежней версии показ
   const preview = await screen.findByRole("button", { name: "выделить на странице 1" });
   expect(preview).toHaveAttribute("data-url", `${location.origin}/api/v1/objects/${id}/versions/1/content`);
   await user.click(preview);
-  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(expect.objectContaining({ object_version: 1, digest: older.digest }));
 });
 
@@ -128,7 +128,7 @@ test("a file changed at its place is shown and quoted in its present version", a
   const page = () => screen.getByRole("button", { name: "выделить на странице 1" });
   await waitFor(() => expect(page().getAttribute("data-url")).toContain("/versions/2/"));
   await user.click(page());
-  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(expect.objectContaining({ object_version: 2, digest: second?.digest }));
 });
 

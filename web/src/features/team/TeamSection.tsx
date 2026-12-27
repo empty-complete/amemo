@@ -107,8 +107,8 @@ export function TeamSection({
   );
 }
 
-/** «Чужие визитки: N» with its switch (net-13): cards members bring from other servers. A server without cards
- * answers with an error — then there is no row. */
+/** «Чужие Pass Card: N» with its switch (net-13): cards members bring from other servers. A server without
+ * cards answers with an error — then there is no row. */
 function Outside({ api, place }: { api: TeamApi; place: TeamPlace }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();

@@ -5,14 +5,13 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { setKinds, toggledKinds, tw } from "../../api/queries/teamWork";
-import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { Window, WindowFoot } from "../../ui/Window";
 import type { Crystal } from "../crystals/choice";
 import { plainMeaning } from "../kinds/shown";
 import { kindLabel } from "../records/RecordList";
@@ -92,110 +91,89 @@ export function KindsDialog({
 
   return (
     <>
-      <ModalOverlay
-        isOpen
-        isDismissable
+      <Window
+        title={t("teamwork.kinds.title")}
+        label={`${t("teamwork.kinds.title")}: ${crystal.name}`}
         onOpenChange={(open) => !open && onClose()}
-        className="modal-overlay"
       >
-        <Modal className="modal tw-kinds-modal">
-          <Dialog className="modal__in" aria-label={`${t("teamwork.kinds.title")}: ${crystal.name}`}>
-            <div className="tw-kinds__head">
-              <Heading slot="title">{t("teamwork.kinds.title")}</Heading>
-              <IconButton icon="cross" label={t("teamwork.kinds.close")} onPress={onClose} />
-            </div>
-            <p className="tw-kinds__crystal" title={crystal.name}>
-              {crystal.name}
-            </p>
-            {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
-            {kinds.data?.restricted && <p>{t("teamwork.kinds.objects_always")}</p>}
-            {failure && (
-              <p className="tw-form__error" role="alert">
-                {failure}
-              </p>
-            )}
-            {kinds.isPending || vocab.isPending ? (
-              <RegionState state="loading" />
-            ) : kinds.isError ? (
-              <RegionState
-                state="error"
-                message={errorText(kinds.error, t("region.offline"))}
-                retry={() => void kinds.refetch()}
-              />
-            ) : (
-              <ul className="tw-kinds" aria-label={t("teamwork.kinds.title")}>
-                {rows.map((r) => {
-                  const on = allowed.has(r.code);
-                  return (
-                    <li key={r.code} data-kind={r.code}>
-                      <span>
-                        <span className="tw-kinds__name">{r.label}</span>
-                        <span className="tw-kinds__meta">
-                          {t("teamwork.kinds.count", { count: counts[r.code] ?? 0 })}
-                          {r.meaning && ` · ${r.meaning}`}
-                        </span>
-                      </span>
-                      {editable ? (
-                        <Switch
-                          label={`${r.label}: ${t("teamwork.kinds.allowed")}`}
-                          checked={on}
-                          disabled={busy}
-                          onChange={(v) => toggle(r.code, v)}
-                        />
-                      ) : (
-                        <span className="tw-kinds__state">
-                          {on ? t("teamwork.kinds.on") : t("teamwork.kinds.off")}
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <div className="crymerge__actions">
-              <Button size="sm" variant="ghost" onPress={onClose}>
-                {t("teamwork.kinds.close")}
-              </Button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <p className="tw-kinds__crystal" title={crystal.name}>
+          {crystal.name}
+        </p>
+        {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
+        {kinds.data?.restricted && <p>{t("teamwork.kinds.objects_always")}</p>}
+        {failure && (
+          <p className="tw-form__error" role="alert">
+            {failure}
+          </p>
+        )}
+        {kinds.isPending || vocab.isPending ? (
+          <RegionState state="loading" />
+        ) : kinds.isError ? (
+          <RegionState
+            state="error"
+            message={errorText(kinds.error, t("region.offline"))}
+            retry={() => void kinds.refetch()}
+          />
+        ) : (
+          <ul className="tw-kinds" aria-label={t("teamwork.kinds.title")}>
+            {rows.map((r) => {
+              const on = allowed.has(r.code);
+              return (
+                <li key={r.code} data-kind={r.code}>
+                  <span>
+                    <span className="tw-kinds__name">{r.label}</span>
+                    <span className="tw-kinds__meta">
+                      {t("teamwork.kinds.count", { count: counts[r.code] ?? 0 })}
+                      {r.meaning && ` · ${r.meaning}`}
+                    </span>
+                  </span>
+                  {editable ? (
+                    <Switch
+                      label={`${r.label}: ${t("teamwork.kinds.allowed")}`}
+                      checked={on}
+                      disabled={busy}
+                      onChange={(v) => toggle(r.code, v)}
+                    />
+                  ) : (
+                    <span className="tw-kinds__state">
+                      {on ? t("teamwork.kinds.on") : t("teamwork.kinds.off")}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Window>
       {asking && (
-        <ModalOverlay
-          isOpen
-          isDismissable
+        <Window
+          title={t("teamwork.kinds.confirm_title", {
+            kind: rows.find((r) => r.code === asking)?.label ?? asking,
+          })}
+          role="alertdialog"
+          describedBy="tw-kinds-ask"
           onOpenChange={(open) => !open && setAsking(null)}
-          className="modal-overlay"
         >
-          <Modal className="modal">
-            <Dialog className="modal__in" role="alertdialog" aria-describedby="tw-kinds-ask">
-              <Heading slot="title">
-                {t("teamwork.kinds.confirm_title", {
-                  kind: rows.find((r) => r.code === asking)?.label ?? asking,
-                })}
-              </Heading>
-              <p id="tw-kinds-ask">{t("teamwork.kinds.confirm_text")}</p>
-              {asking === "note" && <p>{t("teamwork.kinds.note_needed")}</p>}
-              <div className="crymerge__actions">
-                <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
-                  {t("teamwork.kinds.cancel")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  isPending={busy}
-                  onPress={() => {
-                    const code = asking;
-                    setAsking(null);
-                    void save(code, false);
-                  }}
-                >
-                  {t("teamwork.kinds.confirm_yes")}
-                </Button>
-              </div>
-            </Dialog>
-          </Modal>
-        </ModalOverlay>
+          <p id="tw-kinds-ask">{t("teamwork.kinds.confirm_text")}</p>
+          {asking === "note" && <p>{t("teamwork.kinds.note_needed")}</p>}
+          <WindowFoot>
+            <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
+              {t("teamwork.kinds.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              isPending={busy}
+              onPress={() => {
+                const code = asking;
+                setAsking(null);
+                void save(code, false);
+              }}
+            >
+              {t("teamwork.kinds.confirm_yes")}
+            </Button>
+          </WindowFoot>
+        </Window>
       )}
     </>
   );

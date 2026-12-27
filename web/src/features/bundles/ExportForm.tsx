@@ -1,7 +1,6 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api } from "../../api/client";
@@ -19,7 +18,7 @@ import "./bundles.css";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { useKindVocab } from "../crystals/kindVocab";
 import "../documents/i18n/load";
 import "./i18n/load";
@@ -72,25 +71,12 @@ function ReportButton({ href }: { href: string }) {
         </span>
       )}
       <Window
+        title={t("bundles.report_title")}
         isOpen={html != null}
         onOpenChange={(o) => !o && setHtml(null)}
-        isDismissable
-        className="modal modal--wide"
+        className="modal modal--page"
       >
-        <Dialog className="modal__in report" aria-label={t("bundles.report_title")}>
-          <Heading slot="title">{t("bundles.report_title")}</Heading>
-          <iframe
-            className="report__frame"
-            title={t("bundles.report_title")}
-            sandbox=""
-            srcDoc={html ?? ""}
-          />
-          <div className="editor__foot">
-            <Button slot="close" variant="ghost" onPress={() => setHtml(null)}>
-              {t("window.close")}
-            </Button>
-          </div>
-        </Dialog>
+        <iframe className="report__frame" title={t("bundles.report_title")} sandbox="" srcDoc={html ?? ""} />
       </Window>
     </>
   );
@@ -210,6 +196,11 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
     );
   }
 
+  const collect = (
+    <Button type="submit" className="pillbtn" isDisabled={busy}>
+      {busy ? t("bundles.building") : t("bundles.build")}
+    </Button>
+  );
   return (
     <form
       className="bform"
@@ -317,11 +308,7 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
           {err}
         </p>
       )}
-      <div className="editor__foot">
-        <Button type="submit" className="pillbtn" isDisabled={busy}>
-          {busy ? t("bundles.building") : t("bundles.build")}
-        </Button>
-      </div>
+      {refs ? <WindowFoot>{collect}</WindowFoot> : <div className="editor__foot">{collect}</div>}
     </form>
   );
 }

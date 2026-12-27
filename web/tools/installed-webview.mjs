@@ -108,7 +108,7 @@ async function passWizard(page) {
   if (!shown) return;
   await page.screenshot({ path: join(report, "connection-wizard.png") });
   for (let step = 0; step < 4 && (await wizard.isVisible()); step++) {
-    for (const name of ["Пропустить", "Дальше", "Закрыть"]) {
+    for (const name of ["Пропустить", "Дальше", "Готово"]) {
       const button = wizard.getByRole("button", { name, exact: true });
       if (await button.isVisible()) {
         await button.click();

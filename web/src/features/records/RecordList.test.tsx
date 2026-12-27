@@ -258,7 +258,7 @@ test("a list of one author says whose records it holds; the chip's cross brings 
   expect(seen).toEqual([undefined]);
 });
 
-test("выбор: флажок и Shift — диапазон; «Выбрать все отобранные» и перенос списком одним запросом", async () => {
+test("выбор: флажок и Shift — диапазон; «Все N» и перенос списком одним запросом", async () => {
   const user = userEvent.setup();
   const total = db.records.length;
   await renderWithApp(<FilterHarness />);
@@ -268,10 +268,10 @@ test("выбор: флажок и Shift — диапазон; «Выбрать �
   await user.click(rows[3] as HTMLElement);
   await user.keyboard("{/Shift}");
   const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
-  expect(within(bar).getByText("Выбрано 4 записи")).toBeInTheDocument();
-  await user.click(within(bar).getByRole("button", { name: `Выбрать все отобранные: ${total}` }));
-  expect(within(bar).getByText(`Выбраны все отобранные: ${total}`)).toBeInTheDocument();
-  await user.click(within(bar).getByRole("button", { name: "Перенести в папку" }));
+  expect(within(bar).getByText("Выбрано 4")).toBeInTheDocument();
+  await user.click(within(bar).getByRole("button", { name: `Все ${total}` }));
+  expect(within(bar).getByText(`Выбрано ${total}`)).toBeInTheDocument();
+  await user.click(within(bar).getByRole("button", { name: "В папку" }));
   const dlg = await screen.findByRole("dialog");
   await user.click(within(dlg).getByRole("radio", { name: "Архив" }));
   await user.click(within(dlg).getByRole("button", { name: /^Перенести/ }));
@@ -302,5 +302,5 @@ test("Ctrl-щелчок по строке выбирает её, а не отк�
   await user.click(link);
   await user.keyboard("{/Control}");
   expect(screen.getByRole("checkbox", { name: `Выбрать «${first.label}»` })).toBeChecked();
-  expect(screen.getByText("Выбрана 1 запись")).toBeInTheDocument();
+  expect(screen.getByText("Выбрано 1")).toBeInTheDocument();
 });

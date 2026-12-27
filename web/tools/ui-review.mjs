@@ -20,7 +20,7 @@ const out = process.argv[5] ?? join(tmpdir(), "ui-review");
 const here = dirname(fileURLToPath(import.meta.url));
 const VIEWPORTS = {
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 };
 const device = VIEWPORTS[viewportName];
 if (!device) throw new Error(`нет размера окна ${viewportName}: ${Object.keys(VIEWPORTS).join(", ")}`);
@@ -497,6 +497,9 @@ async function openPlace(page, id) {
   await page.mouse.move(2, 2);
   await page.mouse.move(3, 3);
 }
+
+/** The pointer rests on the element: only a mouse can. On the phone what opens so is opened by a press. */
+const rest = (locator) => (phone ? null : locator.hover());
 
 const lines = [
   "Проверить В-2 после ночи с инеем",
@@ -2364,7 +2367,7 @@ const scenes = {
   async "02-capture-info"(page) {
     await open(page, "/ui/");
     const tip = page.locator(".thought-composer .infotip__btn");
-    await tip.hover();
+    await (phone ? tip.click() : tip.hover());
     await page.locator(".thought-composer .infotip[data-open] .infotip__text").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "02-capture-info", { tip: await box(page.locator(".thought-composer .infotip__text")) });
@@ -3368,13 +3371,13 @@ const scenes = {
     await page.getByRole("button", { name: t("record.more") }).click();
     const item = page.getByRole("menuitem", { name: t("crystals.move_menu") });
     await item.waitFor();
-    await item.hover();
+    await rest(item);
     await shot(page, "35-move-menu");
     await item.click();
-    await page.locator(".crymove").waitFor();
-    await page.locator(".crymove__opt").filter({ hasText: "Obsidian" }).click();
+    await page.locator(".modal").waitFor();
+    await page.locator(".uiradio").filter({ hasText: "Obsidian" }).click();
     await page.waitForTimeout(300);
-    await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".crymove")) });
+    await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
     await open(page, "/ui/records");
     const boxes = page.locator(".row__chk");
@@ -3384,13 +3387,29 @@ const scenes = {
       await boxes.nth(i).evaluate((el) => el.scrollIntoView({ block: "center" }));
       await boxes.nth(i).click({ force: true });
     }
-    await page.locator(".selbar").waitFor();
-    await shot(page, "35-move-selbar", { bar: await box(page.locator(".selbar")) });
-    await page.getByRole("button", { name: t("crystals.move_menu") }).click();
-    await page.locator(".crymove").waitFor();
-    await page.locator(".crymove__opt").filter({ hasText: "Манипулятор" }).click();
+    const bar = page.locator(".choicebar");
+    await bar.waitFor();
+    await shot(page, "35-move-selbar", { bar: await box(bar) });
+    // на телефоне то, что не вошло в полосу, стоит под «Ещё»
+    const more = bar.getByRole("button", { name: t("record.more") });
+    if (await more.count()) {
+      await more.click();
+      await page.getByRole("menu").waitFor();
+      await page.waitForTimeout(300);
+      await shot(page, "35-move-selbar-more");
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "hidden" });
+    }
+    const deed = bar.getByRole("button", { name: t("select.crystal") });
+    if (await deed.isVisible()) await deed.click();
+    else {
+      await more.click();
+      await page.getByRole("menuitem", { name: t("select.crystal") }).click();
+    }
+    await page.locator(".modal").waitFor();
+    await page.locator(".uiradio").filter({ hasText: "Манипулятор" }).click();
     await page.waitForTimeout(300);
-    await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".crymove")) });
+    await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
   // 36. переезд: выбор приложения и просмотр выгрузок Notion и Evernote по образцам tests/fixtures/notion-export и
@@ -3527,7 +3546,7 @@ const scenes = {
       dialog: await box(dialog),
       listed: await dialog.locator(".rbatch__list li").count(),
     });
-    await dialog.locator(".rbatch__actions .pillbtn").click();
+    await dialog.locator(".modal__foot .pillbtn").click();
     const done = page.locator(".rbatch-done");
     await done.waitFor();
     await page.waitForTimeout(800);
@@ -3613,9 +3632,11 @@ const scenes = {
         .locator(".teamstate")
         .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
     });
-    await page.locator("[data-team-crystal] .teamstate").nth(2).hover();
-    await page.locator(".icontip").waitFor();
-    await shot(page, "41-team-list-tip", { tip: await page.locator(".icontip").textContent() });
+    if (!phone) {
+      await page.locator("[data-team-crystal] .teamstate").nth(2).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "41-team-list-tip", { tip: await page.locator(".icontip").textContent() });
+    }
     await page
       .locator("[data-team-crystal]")
       .first()
@@ -3751,7 +3772,7 @@ const scenes = {
     await page.getByRole("button", { name: t("record.more") }).click();
     const item = page.getByRole("menuitem", { name: t("version.menu_own") });
     await item.waitFor();
-    await item.hover();
+    await rest(item);
     await shot(page, "52-versions-own-menu");
     await item.click();
     await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
@@ -3865,7 +3886,7 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("record.more") }).click();
     await page.getByRole("menuitem", { name: t("folders.move_to") }).click();
-    await page.locator(".moveopt").first().click();
+    await page.locator(".uiradio").first().click();
     await page
       .locator(".modal")
       .getByRole("button", { name: t("folders.move_to") })
@@ -4121,9 +4142,11 @@ const scenes = {
     await open(page, "/ui/changes?since=ever", 800);
     await page.locator(".ev").first().waitFor();
     await shot(page, "66-authors-changes");
-    const bubble = page.locator(".author__ai").first();
-    await bubble.hover().catch(() => {});
-    await shot(page, "66-authors-tooltip");
+    if (!phone) {
+      const bubble = page.locator(".author__ai").first();
+      await bubble.hover().catch(() => {});
+      await shot(page, "66-authors-tooltip");
+    }
     // the versions list: Анна's own revision and one her agent wrote with a known model
     const ref = await find("Проверить крепление мачты");
     await fakeVersions(page, ref, {
@@ -4262,7 +4285,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "90-team-ai-token");
   },
-  // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами за «i»
+  // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами под ней
   async "91-team-remove"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     await openStorage(page);
@@ -4664,7 +4687,7 @@ const scenes = {
     await page.locator(".drafts .rows li").first().waitFor();
     await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
     await page.locator(".drafts .rows li").first().locator(".row__chk").check();
-    await page.locator(".drafts .selbar").waitFor();
+    await page.locator(".drafts .choicebar").waitFor();
     await shot(page, "39-drafts-selected");
     await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
     await page
@@ -4724,9 +4747,9 @@ const scenes = {
     await page.locator(".dpair").waitFor();
     await shot(page, "45-review-duplicate", { pair: await box(page.locator(".dpair")) });
     await page.getByRole("button", { name: t("dup.merge") }).click();
-    await page.locator(".merge input.fld").first().waitFor();
+    await page.locator(".modal input.fld").first().waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
   // 46. «Объединить с…» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
@@ -4736,18 +4759,18 @@ const scenes = {
     await page.getByRole("button", { name: t("record.more") }).click();
     const item = page.getByRole("menuitem", { name: t("merge.menu") });
     await item.waitFor();
-    await item.hover();
+    await rest(item);
     await shot(page, "46-merge-menu");
     await item.click();
     const field = page.getByRole("searchbox", { name: t("merge.find") });
     await field.waitFor();
     await field.fill("Пальчиковский");
     await page.locator(".merge__hit").first().waitFor();
-    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".modal")) });
     await page.locator(".merge__hit").first().click();
-    await page.locator(".merge__keep").waitFor();
+    await page.locator(".uiradios").waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
   // 47. полоса объединения: у остающейся записи («Объединено» и «Отменить») и у заменённой
@@ -4756,7 +4779,7 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     const bar = page.locator(".mergebar").first();
     await bar.waitFor();
-    await bar.getByRole("button", { name: t("merge.undo") }).hover();
+    await rest(bar.getByRole("button", { name: t("merge.undo") }));
     await shot(page, "47-merged-bar-survivor", { bar: await box(bar) });
     await bar.getByRole("link").click();
     await page.locator(".mergebar").first().waitFor();
@@ -4863,7 +4886,7 @@ const scenes = {
     await open(page, "/ui/review");
     const button = page.getByRole("button", { name: t("dup.scan") });
     await button.waitFor();
-    await button.hover();
+    await rest(button);
     await page.waitForTimeout(300);
     await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".review__top")) });
     await button.click();
@@ -5001,9 +5024,9 @@ const scenes = {
       .getByRole("button", { name: t("dup.merge") })
       .first()
       .click();
-    await page.locator(".merge__keep").waitFor();
+    await page.locator(".uiradios").waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "51-catalyst-duplicates-merge", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "51-catalyst-duplicates-merge", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
 
@@ -5944,8 +5967,8 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "106-person");
   },
-  // 107. Визитки (net-12, net-13): «Показать визитку» в окне подключения — выключен, включён — «О себе»; ответы
-  // сервера подменены (RemotePreview с people), секрет «открыт», визитки ещё нет
+  // 107. Pass Card (net-12, net-13): «Показать Pass Card» в окне подключения — выключен, включён — «О себе»; ответы
+  // сервера подменены (RemotePreview с people), секрет «открыт», Pass Card ещё нет
   async "107-people-connect-card"(page) {
     await fakeTeam(page, { states: [] });
     await page.route("**/api/v1/remotes/preview", (route) =>
@@ -5998,7 +6021,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "107-people-connect-card-on", { dialog: await box(dialog) });
   },
-  // 108. «Люди» без своей строки: «Вас здесь нет» и строка визитки (список подменён: me — null)
+  // 108. «Люди» без своей строки: «Вас здесь нет» и строка Pass Card (список подменён: me — null)
   async "108-people-not-here"(page) {
     await page.route(
       (u) => u.pathname === "/api/v1/people",
@@ -6015,7 +6038,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "108-people-not-here", { row: await box(here) });
   },
-  // 109. Команда облачного кристалла, администратор: «Чужие визитки: 1 240» с переключателем
+  // 109. Команда облачного кристалла, администратор: «Чужие Pass Card: 1 240» с переключателем
   async "109-team-outside-cards"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     let brought = true;
@@ -6030,7 +6053,7 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие визитки: / });
+    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие Pass Card: / });
     await sw.waitFor();
     await sw.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);

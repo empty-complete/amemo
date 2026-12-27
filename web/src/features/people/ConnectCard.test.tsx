@@ -26,7 +26,7 @@ function Host() {
   return <ConnectCard value={v} onChange={setV} />;
 }
 
-test("the switch «Показать визитку» is off; on, it asks «О себе» when there is no card", async () => {
+test("the switch «Показать Pass Card» is off; on, it asks «О себе» when there is no card", async () => {
   const user = userEvent.setup();
   noKey();
   await renderWithApp(<Host />);

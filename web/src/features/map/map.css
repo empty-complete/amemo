@@ -60,7 +60,7 @@
   align-items: center;
   gap: var(--s-3xs);
   padding: var(--s-3xs);
-  border-radius: 999px;
+  border-radius: calc(var(--radius) + var(--s-3xs));
   background: color-mix(in oklab, var(--map-bg) 70%, transparent);
 }
 .memory-map__bar button,
@@ -70,7 +70,7 @@
 }
 .memory-map__bar [aria-pressed="true"],
 .memory-map__bar [data-selected] {
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: color-mix(in oklab, var(--map-ink) 22%, transparent);
 }
 /* the depth choice reads as round buttons, as the other chosen controls: no separator lines between them */
@@ -129,26 +129,6 @@
   align-items: center;
   gap: var(--s-2xs);
   margin-top: var(--s-2xs);
-}
-.pillbtn {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 var(--s-md);
-  border-radius: 999px;
-  background: var(--press);
-  color: var(--press-ink);
-  font-size: var(--t-label);
-  font-weight: 500;
-  text-decoration: none;
-}
-.pillbtn:hover {
-  opacity: 0.9;
-}
-/* a button that cannot be pressed yet does not look like one that can */
-.pillbtn:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .mapcard .navlink {
   border: 0;

@@ -71,7 +71,7 @@ type Own = {
         verified?: boolean;
       })
     | null;
-  /** former — only the card of a former id lies there: «старая визитка» */
+  /** former — only the card of a former id lies there: «старая Pass Card» */
   crystals: { remote: string; crystal: string; want: boolean; result: string | null; former?: boolean }[];
   name_changed: boolean;
   /** the removal is signed already: «Убрать» needs no password */

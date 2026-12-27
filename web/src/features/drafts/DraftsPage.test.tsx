@@ -273,7 +273,7 @@ test("several drafts are selected and deleted at once", async () => {
   await userEvent.click(await screen.findByRole("checkbox", { name: "Выбрать «Первый»" }));
   await userEvent.click(screen.getByRole("checkbox", { name: "Выбрать «Второй»" }));
   const bar = screen.getByRole("toolbar", { name: "Выбранные черновики" });
-  expect(within(bar).getByText("Выбрано 2 черновика")).toBeVisible();
+  expect(within(bar).getByText("Выбрано 2")).toBeVisible();
   await userEvent.click(within(bar).getByRole("button", { name: "Удалить" }));
   const ask = await screen.findByRole("dialog");
   expect(within(ask).getByRole("heading")).toHaveTextContent("Удалить 2 черновика?");

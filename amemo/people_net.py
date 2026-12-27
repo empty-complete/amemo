@@ -344,7 +344,7 @@ def _trim_revocations(conn, shelf) -> None:
 
 
 def team_people(conn: psycopg.Connection) -> dict:
-    """GET /api/v1/team/people: переключатель чужих визиток и их число («Чужие визитки: 1 240»); closed — id, закрытые
+    """GET /api/v1/team/people: переключатель чужих визиток и их число («Чужие Pass Card: 1 240»); closed — id, закрытые
     «Убрать с сервера»: по ним страница человека показывает «Вернуть на сервер». Списком, а не ответом об одном id:
     сервер не узнаёт, чью страницу открыл администратор."""
     count = conn.execute("SELECT count(*) FROM people_card WHERE brought_by IS NOT NULL AND signed IS NOT NULL "
@@ -663,7 +663,7 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
 
 
 def _take_home(conn, remote, env, *, page: int, verdict: list | None = None) -> int:
-    """Одна визитка из списка сервера: проверка дома по порядку раздела «Визитка». Не прошла — не хранится."""
+    """Одна визитка из списка сервера: проверка дома по порядку раздела «Pass Card». Не прошла — не хранится."""
     claim = _claim(env)
     if claim is None:
         return 0

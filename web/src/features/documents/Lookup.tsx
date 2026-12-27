@@ -8,13 +8,13 @@ import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
+import { Window, WindowFoot } from "../../ui/Window";
 import "./i18n/load";
 import "./lookup.css";
 
@@ -216,88 +216,74 @@ export function Lookup({
   }
 
   return (
-    <ModalOverlay
-      isOpen
+    <Window
+      title={t("docs.lookup.do.look")}
       isDismissable={!job || !!single}
       onOpenChange={(open) => !open && onClose()}
-      className="modal-overlay"
     >
-      <Modal className="modal lookup">
-        <Dialog className="modal__in" aria-label={t("docs.lookup.do.look")}>
-          <Heading slot="title">{t("docs.lookup.do.look")}</Heading>
-          {body}
-          {refused.length > 0 && (
-            <p className="lookup__error" role="status">
-              {t("docs.lookup.refused", { count: refused.length })}
-            </p>
-          )}
-          {failure && (
-            <p className="lookup__error" role="alert">
-              {stateText(t, failure)}
-            </p>
-          )}
-          <div className="lookup__actions">
-            {!job ? (
-              <Button
-                size="sm"
-                isDisabled={!lines.length || plan.isFetching}
-                isPending={search.isPending}
-                onPress={() => search.mutate()}
-              >
-                <Icon name="search" />
-                {t("docs.lookup.do.search")}
+      {body}
+      {refused.length > 0 && (
+        <p className="lookup__error" role="status">
+          {t("docs.lookup.refused", { count: refused.length })}
+        </p>
+      )}
+      {failure && (
+        <p className="lookup__error" role="alert">
+          {stateText(t, failure)}
+        </p>
+      )}
+      <WindowFoot>
+        {!job ? (
+          <Button
+            size="sm"
+            isDisabled={!lines.length || plan.isFetching}
+            isPending={search.isPending}
+            onPress={() => search.mutate()}
+          >
+            <Icon name="search" />
+            {t("docs.lookup.do.search")}
+          </Button>
+        ) : sureOne ? (
+          <>
+            <Button size="sm" variant="ghost" onPress={onClose}>
+              {t("docs.lookup.do.wrong")}
+            </Button>
+            <Button
+              size="sm"
+              isPending={accept.isPending}
+              onPress={() => accept.mutate([{ card: single.card, candidate: 0 }])}
+            >
+              <Icon name="check" />
+              {t("docs.lookup.do.right")}
+            </Button>
+          </>
+        ) : (
+          <>
+            {running && (
+              <Button size="sm" variant="ghost" isPending={stop.isPending} onPress={() => stop.mutate()}>
+                <Icon name="pause" />
+                {t("docs.jobs.do.stop")}
               </Button>
-            ) : sureOne ? (
-              <>
-                <Button size="sm" variant="ghost" onPress={onClose}>
-                  {t("docs.lookup.do.wrong")}
-                </Button>
-                <Button
-                  size="sm"
-                  isPending={accept.isPending}
-                  onPress={() => accept.mutate([{ card: single.card, candidate: 0 }])}
-                >
-                  <Icon name="check" />
-                  {t("docs.lookup.do.right")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" variant="ghost" onPress={onClose}>
-                  {t("window.close")}
-                </Button>
-                {running && (
-                  <Button size="sm" variant="ghost" isPending={stop.isPending} onPress={() => stop.mutate()}>
-                    <Icon name="pause" />
-                    {t("docs.jobs.do.stop")}
-                  </Button>
-                )}
-                {got?.job.state === "stopped" && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isPending={resume.isPending}
-                    onPress={() => resume.mutate()}
-                  >
-                    <Icon name="refresh" />
-                    {t("docs.jobs.do.continue")}
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  isDisabled={running || !chosen.length}
-                  isPending={accept.isPending}
-                  onPress={() => accept.mutate(chosen)}
-                >
-                  <Icon name="check" />
-                  {t("docs.lookup.do.accept")}
-                </Button>
-              </>
             )}
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+            {got?.job.state === "stopped" && (
+              <Button size="sm" variant="ghost" isPending={resume.isPending} onPress={() => resume.mutate()}>
+                <Icon name="refresh" />
+                {t("docs.jobs.do.continue")}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              isDisabled={running || !chosen.length}
+              isPending={accept.isPending}
+              onPress={() => accept.mutate(chosen)}
+            >
+              <Icon name="check" />
+              {t("docs.lookup.do.accept")}
+            </Button>
+          </>
+        )}
+      </WindowFoot>
+    </Window>
   );
 }
 

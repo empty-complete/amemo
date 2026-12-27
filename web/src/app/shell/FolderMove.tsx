@@ -2,20 +2,21 @@ import { Button } from "@heroui/react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
 import type { components } from "../../api/schema";
 import { savedScope, saveScope } from "../../features/map/prefs";
+import { Field, type Wrong } from "../../ui/Field";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 import { inFolder, moveFolderPreferences, remapFolderPath } from "./folderTree";
 
 type Folder = components["schemas"]["Folder"];
 const pathsOf = (folders: Folder[]): string[] => folders.flatMap((f) => [f.path, ...pathsOf(f.children)]);
 const leafOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
-type Choice = { from: string; parent: string; name: string; error?: string };
+type Choice = { from: string; parent: string; name: string; wrong?: Wrong };
 
 export function useFolderMove(folders: Folder[] | undefined) {
   const { t } = useTranslation();
@@ -77,18 +78,19 @@ export function useFolderMove(folders: Folder[] | undefined) {
   }
   async function submit(c: Choice) {
     if (pending.current || inFolder(c.parent, c.from)) return;
-    if (validation(c)) {
-      setChoice(c);
+    const text = validation(c);
+    if (text) {
+      setChoice({ ...c, wrong: { text } });
       return;
     }
     const to = destination(c);
-    if (to === c.from) return;
+    if (to === c.from) return close();
     pending.current = true;
     setBusy(true);
     try {
       await rename(c.from, to);
     } catch (e) {
-      setChoice({ ...c, error: e instanceof ApiError ? problemText(e) : String(e) });
+      setChoice({ ...c, wrong: { text: e instanceof ApiError ? problemText(e) : String(e) } });
       void qc.invalidateQueries({ queryKey: ["folders"] });
     } finally {
       pending.current = false;
@@ -100,77 +102,62 @@ export function useFolderMove(folders: Folder[] | undefined) {
     setFocus(choice.from);
     setChoice(null);
   }
-  const invalid = choice && validation(choice);
-  const error = invalid ?? choice?.error;
   return {
     rename,
     choose: (from: string) => setChoice({ from, parent: parentOf(from), name: leafOf(from) }),
     drop: (from: string, parent: string | null) => submit({ from, parent: parent ?? "", name: leafOf(from) }),
     dialog: choice && (
-      <ModalOverlay
-        isOpen
+      <Window
+        title={t("folders.move_branch", { name: leafOf(choice.from) })}
+        busy={busy}
         onOpenChange={(open) => !open && close()}
-        isDismissable={!busy}
-        className="modal-overlay"
       >
-        <Modal className="modal">
-          <Dialog className="modal__in" aria-label={t("folders.move_branch", { name: leafOf(choice.from) })}>
-            <Heading slot="title">{t("folders.move_branch", { name: leafOf(choice.from) })}</Heading>
-            <form
-              className="folder-move"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submit(choice);
-              }}
+        <form
+          className="folder-move"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(choice);
+          }}
+        >
+          <div className="uifield">
+            <span aria-hidden="true">{t("folders.move_title")}</span>
+            <Select
+              label={t("folders.move_title")}
+              disabled={busy}
+              value={choice.parent}
+              onChange={(parent) => setChoice({ ...choice, parent, wrong: undefined })}
             >
-              <div className="folder-move__field">
-                <span aria-hidden="true">{t("folders.move_title")}</span>
-                <Select
-                  label={t("folders.move_title")}
-                  disabled={busy}
-                  value={choice.parent}
-                  onChange={(parent) => setChoice({ ...choice, parent, error: undefined })}
-                >
-                  <option value="">{t("folders.root")}</option>
-                  {[...paths]
-                    .filter((path) => !inFolder(path, choice.from))
-                    .map((path) => (
-                      <option key={path} value={path}>
-                        {path}
-                      </option>
-                    ))}
-                </Select>
-              </div>
-              <label>
-                {t("folders.name")}
-                <input
-                  className="fld"
-                  value={choice.name}
-                  disabled={busy}
-                  onChange={(e) => setChoice({ ...choice, name: e.target.value, error: undefined })}
-                />
-              </label>
-              {error && (
-                <p className="fielderr" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="editor__foot">
-                <button
-                  className="pillbtn"
-                  type="submit"
-                  disabled={busy || !!invalid || destination(choice) === choice.from}
-                >
-                  {t("folders.move_confirm")}
-                </button>
-                <Button type="button" variant="ghost" onPress={close} isDisabled={busy}>
-                  {t("folders.cancel")}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+              <option value="">{t("folders.root")}</option>
+              {[...paths]
+                .filter((path) => !inFolder(path, choice.from))
+                .map((path) => (
+                  <option key={path} value={path}>
+                    {path}
+                  </option>
+                ))}
+            </Select>
+          </div>
+          <Field label={t("folders.name")} wrong={choice.wrong}>
+            {(input) => (
+              <input
+                {...input}
+                className="fld"
+                value={choice.name}
+                disabled={busy}
+                onChange={(e) => setChoice({ ...choice, name: e.target.value, wrong: undefined })}
+              />
+            )}
+          </Field>
+          <WindowFoot>
+            <Button type="button" variant="ghost" onPress={close} isDisabled={busy}>
+              {t("folders.cancel")}
+            </Button>
+            <button className="pillbtn" type="submit" disabled={busy}>
+              {t("folders.move_confirm")}
+            </button>
+          </WindowFoot>
+        </form>
+      </Window>
     ),
   };
 }

@@ -194,8 +194,8 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
 - **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → Profile → **People**: who wrote in the cloud crystals of this computer. **My name for
-  them**, **Remove** and **Same person as…** stay with you. Your card (name and **About**) is signed by your key, and
-  others see it only after **Show**. Cards of others travel between crystals only after **Turn on**.
+  them**, **Remove** and **Same person as…** stay with you. Your Pass Card (name and **About**) is signed by your key, and
+  others see it only after **Show**. Pass Cards of others travel between crystals only after **Turn on**.
 
 ## See it in action
 
@@ -336,7 +336,7 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
 - To a cloud crystal: a record, its card, quotes and attached pictures, for records written there or published; a
   document file only with the **Send file** tick. Publishing shows first what will leave; a record written there goes
   with the next exchange. Page text and file places never leave.
-- To the members: the id of a record after the pencil; your draft after **Together**; your card after **Show**.
+- To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
 - To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.

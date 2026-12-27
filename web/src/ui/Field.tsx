@@ -1,0 +1,42 @@
+// A field of a form: its name over it and, after the press of the button, one red line under it with what is wrong.
+// The button is not dead without a reason: it presses, the reason stands here and the cursor is in the field.
+import { type ReactNode, useEffect, useId } from "react";
+import "./ui.css";
+
+/** What is wrong with a field. A new object for every press: the cursor goes to the field each time. */
+export type Wrong = { text: string };
+
+export function Field({
+  label,
+  wrong,
+  children,
+}: {
+  label: string;
+  wrong?: Wrong | null;
+  /** The input, with the attributes given to it. */
+  children: (input: {
+    id: string;
+    "aria-invalid": true | undefined;
+    "aria-describedby": string | undefined;
+  }) => ReactNode;
+}) {
+  const id = useId();
+  useEffect(() => {
+    if (wrong) document.getElementById(id)?.focus();
+  }, [wrong, id]);
+  return (
+    <div className="uifield">
+      <label htmlFor={id}>{label}</label>
+      {children({
+        id,
+        "aria-invalid": wrong ? true : undefined,
+        "aria-describedby": wrong ? `${id}-wrong` : undefined,
+      })}
+      {wrong && (
+        <p id={`${id}-wrong`} className="fielderr" role="alert">
+          {wrong.text}
+        </p>
+      )}
+    </div>
+  );
+}

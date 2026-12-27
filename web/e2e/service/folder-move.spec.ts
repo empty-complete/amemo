@@ -53,7 +53,7 @@ test("перенос ветки мышью и с клавиатуры сохра
     await row("Астралит").dragTo(row("Проекты"));
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("alert")).toContainText("уже есть");
-    await expect(dialog.getByRole("button", { name: "Перенести", exact: true })).toBeDisabled();
+    await expect(dialog.getByRole("textbox", { name: "Имя папки" })).toBeFocused();
     const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
     expect(audit.violations.map((v) => v.id)).toEqual([]);
     expect(requests).toEqual([]);
@@ -86,8 +86,8 @@ test("перенос ветки мышью и с клавиатуры сохра
     await page.keyboard.press("Enter");
     await expect(destination).toContainText("Ресурсы");
     await expect(destination).toBeFocused();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
+    // the name, «Отмена», «Перенести»
+    for (let i = 0; i < 3; ++i) await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect.poll(readFolder).toBe(`${source}/Листы`);
     await row("Астралит").press("Shift+F10");

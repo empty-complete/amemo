@@ -211,7 +211,7 @@ def _owners(conn, kids: list[str]) -> dict[str, tuple[str, bool]]:
 
 
 def _join_proven(conn, everyone: list[dict]) -> list[dict]:
-    """«Обе визитки» (net-13): the row of a former id and the row of the new one get one `group`. Counted each time and
+    """«Обе Pass Card» (net-13): the row of a former id and the row of the new one get one `group`. Counted each time,
     kept nowhere, so a ban that comes later takes it off; what the person parted by hand stays apart. `was` of the new
     row — [(former id, day)], `next` of the former row, when it stands here — [(new id, day, former id)]."""
     for p in everyone:
@@ -814,7 +814,7 @@ def shown(conn: psycopg.Connection, uid) -> dict:
     return {**_shown(p), "met": _met(conn, [p["who"]]).get(p["who"], [])}
 
 
-# --- визитка (net-12; спецификация «Люди», раздел «Визитка») ---
+# --- визитка (net-12; спецификация «Люди», раздел «Pass Card») ---
 
 CARD_SIGNED_MAX = 4096                   # байт строки signed
 CARD_MAX = 16384                         # байт всей оболочки
@@ -878,7 +878,7 @@ def more(signed: str | None) -> dict:
 
 
 def card_fields(claim: dict) -> dict:
-    """Поля утверждения card по правилам «Визитки»: какие поля вместе, пределы и знаки, `n` сходится с `at`.
+    """Поля утверждения card по правилам «Pass Card»: какие поля вместе, пределы и знаки, `n` сходится с `at`.
     Отдаёт поля для строки people_card; не подходит — CardError bad (или код знака и длины)."""
     kid, n, at = claim.get("id"), claim.get("n"), claim.get("at")
     if not isinstance(kid, str) or not ID.match(kid) or type(n) is not int or n <= 0 or not isinstance(at, str):
@@ -914,7 +914,7 @@ def card_fields(claim: dict) -> dict:
 
 
 def judge_card(envelope, public: bytes, *, today: date | None = None) -> tuple[str, dict | None]:
-    """Проверка чужой или своей визитки, по порядку раздела «Визитка»: пределы, `keys.check(…, "card")`, поля и знаки,
+    """Проверка чужой или своей визитки, по порядку раздела «Pass Card»: пределы, `keys.check(…, "card")`, поля и знаки,
     `n` и `at`. Ответ: ("fits", поля), ("bad", None), ("unchecked", None) — набор или поле незнакомы, хранить нельзя;
     ("aside", поля) — подпись верна, а день больше чем на сутки впереди своих часов: отложить."""
     from . import keys
@@ -1028,7 +1028,7 @@ def _own_id(conn) -> str | None:
     return row[0] if row else None
 
 
-# «старая визитка»: показана с прежним своим id и ещё лежит там. Ответы wait, other и removed — её там нет; указатель,
+# «старая Pass Card»: показана с прежним своим id и ещё лежит там. Ответы wait, other и removed — её там нет; указатель,
 # который сервер уже принял, стоит на её месте
 _OLD_CARD = ("f.id <> %(own)s AND f.want AND coalesce(f.result, '') NOT IN ('wait', 'other', 'removed') AND NOT EXISTS "
              "(SELECT 1 FROM people_card c WHERE c.id = f.id AND c.now_id IS NOT NULL AND f.n >= c.n)")
@@ -1070,7 +1070,7 @@ def _former_leave(conn, kid: str | None, remote: str | None = None) -> None:
 
 
 def remove_former(conn: psycopg.Connection, uid: str, name: str | None, remote: Any) -> dict:
-    """«Убрать» у «старая визитка» одного кристалла. Нынешняя визитка и другие кристаллы остаются как были."""
+    """«Убрать» у «старая Pass Card» одного кристалла. Нынешняя визитка и другие кристаллы остаются как были."""
     if not isinstance(remote, str) or not UID.match(remote):
         raise PeopleError("remote: the id of a connected crystal")
     _former_leave(conn, _own_id(conn), remote)

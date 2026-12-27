@@ -194,6 +194,23 @@ test("a phone keeps the column behind «Меню» and ignores a saved rail", as
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
+test("the pages of a phone leave 16 px on both sides", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone layout");
+  for (const [path, part] of [
+    ["./", ".capture-center"],
+    ["./records", ".page-head"],
+    ["./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b", "#rec-title"],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.locator(part)).toBeVisible();
+    const gaps = await page.locator(part).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [Math.round(box.left), Math.round(innerWidth - box.right)];
+    });
+    expect(gaps, path).toEqual([16, 16]);
+  }
+});
+
 for (const theme of ["light", "dark"] as const) {
   for (const rail of [false, true]) {
     for (const [path] of screens) {

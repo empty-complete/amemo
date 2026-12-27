@@ -34,7 +34,7 @@ for (const opener of ["Ctrl+N", "header button"]) {
       else await write.click();
       await sheet.getByRole("textbox").fill(text);
       const [draft] = await stored();
-      if (opener === "Ctrl+N") await sheet.getByRole("button", { name: /^(Done|Готово)$/ }).click();
+      if (opener === "Ctrl+N") await sheet.getByRole("button", { name: /^(Remember|Запомнить)$/ }).click();
       else await page.keyboard.press("Control+Enter");
       expect(await stored()).toEqual([draft]);
       await expect(sheet.getByRole("textbox")).toHaveJSProperty("readOnly", true);

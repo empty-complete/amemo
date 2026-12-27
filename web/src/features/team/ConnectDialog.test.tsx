@@ -82,6 +82,27 @@ test("вставленная ссылка проверяется сразу: к�
   expect(screen.queryByText(ru.team.everywhere)).toBeNull();
 });
 
+test("пока сервер отвечает, окно ждёт: × выключен, потом закрывает", async () => {
+  let answer: () => void = () => {};
+  const slow = new Promise<void>((done) => {
+    answer = done;
+  });
+  server.use(
+    http.post("/api/v1/remotes/preview", async () => {
+      await slow;
+      return HttpResponse.json(SEEN);
+    }),
+  );
+  const closed = vi.fn();
+  await renderWithApp(<ConnectDialog onClose={closed} />);
+  await paste(LINK);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" })).toBeDisabled());
+  answer();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(closed).toHaveBeenCalledOnce();
+});
+
 test("«Имя изменится везде.» — только при другом имени, и только тогда everywhere", async () => {
   const sent: Record<string, unknown>[] = [];
   serve(SEEN, [], sent);
@@ -527,13 +548,13 @@ test("«ждёт первого компьютера» — «Повторить�
   await paste(link);
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
   expect(await screen.findByText("Кухня: ждёт первого компьютера")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: ru.team.close })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Закрыть" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.cancel })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: ru.team.retry }));
   expect(await screen.findByText("Кухня: подключён")).toBeInTheDocument();
   expect(sent).toEqual([{ link }, { link }]);
   expect(screen.queryByRole("button", { name: ru.team.retry })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: ru.team.close })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Закрыть" })).toBeInTheDocument();
 });
 
 test.each([

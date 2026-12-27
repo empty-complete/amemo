@@ -1,4 +1,4 @@
-"""Визитка (net-12; спецификация «Люди», раздел «Визитка»): подпись ключом человека, правила полей, номер по дню,
+"""Визитка (net-12; спецификация «Люди», раздел «Pass Card»): подпись ключом человека, правила полей, номер по дню,
 победа большего `n`, порог. Проверки без базы — проверка визитки; с базой — что лежит в people_card."""
 import uuid
 from datetime import date, timedelta
@@ -215,7 +215,7 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
         assert model.request(method, f"{V1}{path}", json={}).status_code == 403, path
 
 
-# --- сервер и обмен (net-12; «Как визитки едут», «Адреса», «Убрать») ---
+# --- сервер и обмен (net-12; «Как Pass Card едут», «Адреса», «Убрать») ---
 
 @pytest.mark.parametrize("ids,kid,fields,word", [
     ({ID: "bound"}, ID, {}, None),

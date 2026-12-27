@@ -19,6 +19,8 @@ export interface Option {
   label: string;
   /** Справа мелко: число записей, вид. */
   meta?: string;
+  /** Под названием: первая строка записи, если такое название в списке не одно. */
+  line?: ReactNode;
 }
 
 /** Состояние списка и обработчик клавиш для поля; onPick — что сделать с выбранным. */
@@ -117,6 +119,7 @@ export function useSuggest(
           >
             <span className="palette__label">{o.label}</span>
             {o.meta && <span className="palette__meta">{o.meta}</span>}
+            {o.line}
           </div>
         ))}
       </SuggestList>

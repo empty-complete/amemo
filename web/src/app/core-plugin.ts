@@ -40,7 +40,7 @@ export const corePlugin: Plugin = {
     },
     {
       id: "amemo.capture",
-      title: { ru: "Записать", en: "Write" },
+      title: { ru: "Запомнить", en: "Remember" },
       keys: `${MOD}N`,
       run: placeStore.openCapture,
     },

@@ -695,7 +695,7 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
     if member is None:                        # доказательство рядом с кодом: какие подписи сервер прочтёт
         from . import key_join
         answer["key_sets"] = key_join.key_sets()
-    answer["people"] = True                   # визитки (net-12): окно подключения показывает «Показать визитку»
+    answer["people"] = True                   # визитки (net-12): окно подключения показывает «Показать Pass Card»
     return answer
 
 

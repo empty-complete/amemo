@@ -95,7 +95,7 @@
   align-items: center;
   height: 32px;
   padding: 0 var(--s-sm);
-  border-radius: 999px;
+  border-radius: var(--radius);
   color: var(--foreground);
   text-decoration: none;
   font-size: var(--t-label);

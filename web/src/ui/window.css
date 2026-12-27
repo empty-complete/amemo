@@ -1,0 +1,105 @@
+/* The windows over the page (ui/Window.tsx): 560 px, the title and × on top, the buttons lower right. What is long
+   scrolls under both, so the head and the buttons are always seen; on a phone the window is a sheet from below. How
+   a window comes and goes: styles/move.css. */
+.modal-overlay {
+  position: fixed;
+  z-index: 600;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  /* a dimming of the page in both themes (a mix with --foreground would lighten a dark page) */
+  background: rgb(0 0 0 / 52%);
+}
+.modal {
+  --pad: var(--s-lg);
+  width: min(560px, calc(100% - 2 * var(--s-md)));
+  max-height: calc(100dvh - 2 * var(--s-lg));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-panel);
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  box-shadow: var(--overlay-shadow);
+}
+/* only a window that shows a page of a document: its text must be readable in it */
+.modal--page {
+  width: min(760px, calc(100% - 2 * var(--s-md)));
+}
+/* a column, not a grid: a row of a grid would hold the head and the foot, and they could not stick */
+.modal__in {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-sm);
+  min-width: 0;
+  padding: var(--pad);
+}
+/* the window itself has the focus only when nothing in it can be typed in: no frame around it. Two classes: the ring
+   of app.css weighs as much as one */
+.modal__in,
+.modal__in:focus-visible {
+  outline: none;
+}
+/* the words of the window itself: a text shown in it (a Markdown file) keeps the look of .prose */
+.modal__in h2:not(:where(.prose *)) {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.modal__in p:not(:where(.prose *)) {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.modal__bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) calc(-1 * var(--s-2xs));
+  padding: var(--pad) var(--pad) var(--s-2xs);
+  background: var(--overlay);
+}
+/* the sign of × stands on the right edge of the content, not its larger place for a finger */
+.modal__bar > .iconbtn {
+  flex: none;
+  margin: -2px -8px -2px 0;
+}
+.modal__foot {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: var(--s-2xs) var(--pad) var(--pad);
+  background: var(--overlay);
+}
+.modal__foot:empty {
+  display: none;
+}
+@media (max-width: 40rem) {
+  /* the keyboard of a phone takes a part of the page: the sheet stands on it (React Aria writes the height left) */
+  .modal-overlay {
+    align-items: end;
+    padding-bottom: max(0px, calc(100dvh - var(--visual-viewport-height, 100dvh)));
+  }
+  .modal-overlay > .modal {
+    --pad: var(--s-md);
+    width: 100%;
+    max-height: calc(min(100dvh, var(--visual-viewport-height, 100dvh)) - var(--s-xl));
+    border-radius: var(--r-panel) var(--r-panel) 0 0;
+  }
+  .modal__foot > :is(.button, .pillbtn) {
+    min-height: 2.75rem;
+  }
+}

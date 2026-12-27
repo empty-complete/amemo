@@ -6,7 +6,6 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import {
@@ -16,10 +15,10 @@ import {
   referenceApi,
 } from "../../api/references";
 import { Check } from "../../ui/Check";
-import { IconButton } from "../../ui/IconButton";
 import { Radios } from "../../ui/Radios";
 import { keep, recall } from "../../ui/remember";
 import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
 import { FromText } from "./FromText";
 import { Lines } from "./Lines";
 import { StyleSelect } from "./StyleSelect";
@@ -123,132 +122,120 @@ export default function ReferenceWindow({
   const count = (n: number | null | undefined) => (n ?? 0).toLocaleString(i18n.language);
   const error = answer.error ?? job.error;
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal refs-win">
-        <Dialog className="modal__in" aria-label={t("refs.title")}>
-          <div className="modal__bar">
-            <Heading slot="title">{t("refs.title")}</Heading>
-            <IconButton icon="cross" label={t("window.close")} onPress={onClose} />
-          </div>
-          <div className="refs__controls">
-            {styles.data && style && (
-              <StyleSelect styles={styles.data.styles} value={style} onChange={setStyle} />
-            )}
-            {picked && !picked.sorts && (
-              <Radios
-                row
-                label={`${t("refs.do.cited")} / ${t("refs.do.alphabet")}`}
-                value={order}
-                onChange={(v) => {
-                  setOrder(v as Order);
-                  keep("refs-order", v);
-                }}
-                options={[
-                  { value: "cited", label: t("refs.do.cited") },
-                  { value: "alpha", label: t("refs.do.alphabet") },
-                ]}
-              />
-            )}
-            {picked && !picked.own_locale && !gost && (
-              <Select
-                label={t("refs.language")}
-                value={language}
-                onChange={(v) => {
-                  setLanguage(v as Language);
-                  keep("refs-language", v);
-                }}
-              >
-                <option value="en">{t("refs.languages.en")}</option>
-                <option value="ru">{t("refs.languages.ru")}</option>
-              </Select>
-            )}
-            {picked && !gost && list?.cyrillic && (
-              <Check
-                checked={latin}
-                onChange={(on) => {
-                  setLatin(on);
-                  keep("refs-latin", on ? "yes" : "no");
-                }}
-              >
-                {t("refs.latin")}
-              </Check>
-            )}
-            <FromText value={text} onChange={setText} />
-          </div>
-          <div
-            className="refs__body"
-            aria-busy={answer.isFetching || !!running || undefined}
-            lang={i18n.language}
+    <Window title={t("refs.title")} onOpenChange={(open) => !open && onClose()}>
+      <div className="refs__controls">
+        {styles.data && style && (
+          <StyleSelect styles={styles.data.styles} value={style} onChange={setStyle} />
+        )}
+        {picked && !picked.sorts && (
+          <Radios
+            row
+            label={`${t("refs.do.cited")} / ${t("refs.do.alphabet")}`}
+            value={order}
+            onChange={(v) => {
+              setOrder(v as Order);
+              keep("refs-order", v);
+            }}
+            options={[
+              { value: "cited", label: t("refs.do.cited") },
+              { value: "alpha", label: t("refs.do.alphabet") },
+            ]}
+          />
+        )}
+        {picked && !picked.own_locale && !gost && (
+          <Select
+            label={t("refs.language")}
+            value={language}
+            onChange={(v) => {
+              setLanguage(v as Language);
+              keep("refs-language", v);
+            }}
           >
-            {failed ? (
-              <p className="refs__failed" role="alert">
-                {t("refs.failed")}
-              </p>
-            ) : list ? (
-              <Lines
-                lines={list.lines}
-                missing={list.missing}
-                left={[...(text?.trim() ? [] : left), ...(list.left ?? [])]}
-              />
-            ) : running ? (
-              <p className="refs__progress" role="status">
-                <span>{t("refs.done", { done: count(running.done), total: count(running.total) })}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => void referenceApi.stop(running.id).then(() => job.refetch())}
-                >
-                  {t("refs.do.stop")}
-                </Button>
-              </p>
-            ) : stopped ? (
-              <p className="refs__progress" role="status">
-                <span>{t("refs.done", { done: count(stopped.done), total: count(stopped.total) })}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => void answer.refetch().then(() => job.refetch())}
-                >
-                  {t("refs.do.continue")}
-                </Button>
-              </p>
-            ) : error ? (
-              <p className="refs__failed" role="alert">
-                {error instanceof ApiError ? t(`error.code.${error.code}`, error.title) : String(error)}
-              </p>
-            ) : null}
-          </div>
-          <div className="refs__acts">
-            <span className="refs__note" aria-live="polite">
-              {message}
-            </span>
+            <option value="en">{t("refs.languages.en")}</option>
+            <option value="ru">{t("refs.languages.ru")}</option>
+          </Select>
+        )}
+        {picked && !gost && list?.cyrillic && (
+          <Check
+            checked={latin}
+            onChange={(on) => {
+              setLatin(on);
+              keep("refs-latin", on ? "yes" : "no");
+            }}
+          >
+            {t("refs.latin")}
+          </Check>
+        )}
+        <FromText value={text} onChange={setText} />
+      </div>
+      <div
+        className="refs__body"
+        aria-busy={answer.isFetching || !!running || undefined}
+        lang={i18n.language}
+      >
+        {failed ? (
+          <p className="refs__failed" role="alert">
+            {t("refs.failed")}
+          </p>
+        ) : list ? (
+          <Lines
+            lines={list.lines}
+            missing={list.missing}
+            left={[...(text?.trim() ? [] : left), ...(list.left ?? [])]}
+          />
+        ) : running ? (
+          <p className="refs__progress" role="status">
+            <span>{t("refs.done", { done: count(running.done), total: count(running.total) })}</span>
             <Button
               size="sm"
-              variant="outline"
-              isDisabled={!list?.lines.length}
-              onPress={() => list && copied(copyList(list))}
+              variant="ghost"
+              onPress={() => void referenceApi.stop(running.id).then(() => job.refetch())}
             >
-              {t("refs.do.copy")}
+              {t("refs.do.stop")}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              isDisabled={!list?.lines.length}
-              onPress={() => list && copied(navigator.clipboard.writeText(list.latex))}
-            >
-              {t("refs.do.latex")}
+          </p>
+        ) : stopped ? (
+          <p className="refs__progress" role="status">
+            <span>{t("refs.done", { done: count(stopped.done), total: count(stopped.total) })}</span>
+            <Button size="sm" variant="ghost" onPress={() => void answer.refetch().then(() => job.refetch())}>
+              {t("refs.do.continue")}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              isDisabled={!list?.lines.length}
-              onPress={() => list && save(list)}
-            >
-              {t("refs.do.save")}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          </p>
+        ) : error ? (
+          <p className="refs__failed" role="alert">
+            {error instanceof ApiError ? t(`error.code.${error.code}`, error.title) : String(error)}
+          </p>
+        ) : null}
+      </div>
+      <WindowFoot>
+        <span className="refs__note" aria-live="polite">
+          {message}
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          isDisabled={!list?.lines.length}
+          onPress={() => list && copied(copyList(list))}
+        >
+          {t("refs.do.copy")}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          isDisabled={!list?.lines.length}
+          onPress={() => list && copied(navigator.clipboard.writeText(list.latex))}
+        >
+          {t("refs.do.latex")}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          isDisabled={!list?.lines.length}
+          onPress={() => list && save(list)}
+        >
+          {t("refs.do.save")}
+        </Button>
+      </WindowFoot>
+    </Window>
   );
 }

@@ -4,12 +4,12 @@
 // чатам — только если служба его умеет (GET /cloud-access не 404); (в) итог: что подключено и что осталось.
 import { Button } from "@heroui/react";
 import { Fragment, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
+import { Window, WindowFoot } from "../../ui/Window";
 import {
   addressPending,
   CHECKING,
@@ -149,296 +149,291 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const claude = list.data?.programs.find((p) => p.id === "claude-web");
   const addClaude = s?.state === "on" && claude?.state !== "connected" ? s.connector_url : null;
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} isDismissable className="modal-overlay">
-      <Modal className="modal connwiz">
-        <Dialog className="modal__in" aria-describedby="connwiz-text">
-          <Heading slot="title">{t("connections.wizard.title")}</Heading>
-          {current === "connect" && (
-            <>
-              <p id="connwiz-text">{t("connections.wizard.connect")}</p>
-              <ul className="connwiz__marks" aria-label={t("connections.found")}>
-                {found.map((p) => {
-                  const will = programs.some((x) => x.id === p.id);
-                  const ready =
-                    (p.state === "connected" || p.state === "never_called") &&
-                    !will &&
-                    !decide.some((x) => x.id === p.id);
-                  return (
-                    <li key={p.id} className="connwiz__mark" data-will={will}>
-                      <ProviderMark id={markOf(p.id)} size={20} />
-                      <span>{p.name}</span>
-                      {will ? (
-                        <span className="connwiz__note connwiz__will">
-                          {t(`connections.wizard.${willBe(p)}`)}
-                        </span>
-                      ) : ready ? (
-                        <span className="connwiz__note muted">
-                          <Icon name="check" size={13} />
-                          {t("connections.wizard.already")}
-                        </span>
-                      ) : decide.some((x) => x.id === p.id) ? (
-                        <span className="connwiz__note connwiz__ask">
-                          <Icon name="warn" size={13} />
-                          {t("connections.wizard.decide")}
-                        </span>
-                      ) : (
-                        p.state === "manual_entry" && (
-                          <span className="connwiz__note connwiz__ask">
-                            <Icon name="warn" size={13} />
-                            {t("connections.wizard.by_hand")}
-                          </span>
-                        )
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-              {act.connect.error && (
-                <p className="conn__error" role="alert">
-                  {errorText(act.connect.error, t("region.offline"))}
-                </p>
-              )}
-              <div className="connwiz__actions">
+    <Window
+      title={t("connections.wizard.title")}
+      describedBy="connwiz-text"
+      onOpenChange={(open) => !open && dismiss()}
+      className="modal connwiz"
+    >
+      {current === "connect" && (
+        <>
+          <p id="connwiz-text">{t("connections.wizard.connect")}</p>
+          <ul className="connwiz__marks" aria-label={t("connections.found")}>
+            {found.map((p) => {
+              const will = programs.some((x) => x.id === p.id);
+              const ready =
+                (p.state === "connected" || p.state === "never_called") &&
+                !will &&
+                !decide.some((x) => x.id === p.id);
+              return (
+                <li key={p.id} className="connwiz__mark" data-will={will}>
+                  <ProviderMark id={markOf(p.id)} size={20} />
+                  <span>{p.name}</span>
+                  {will ? (
+                    <span className="connwiz__note connwiz__will">
+                      {t(`connections.wizard.${willBe(p)}`)}
+                    </span>
+                  ) : ready ? (
+                    <span className="connwiz__note muted">
+                      <Icon name="check" size={13} />
+                      {t("connections.wizard.already")}
+                    </span>
+                  ) : decide.some((x) => x.id === p.id) ? (
+                    <span className="connwiz__note connwiz__ask">
+                      <Icon name="warn" size={13} />
+                      {t("connections.wizard.decide")}
+                    </span>
+                  ) : (
+                    p.state === "manual_entry" && (
+                      <span className="connwiz__note connwiz__ask">
+                        <Icon name="warn" size={13} />
+                        {t("connections.wizard.by_hand")}
+                      </span>
+                    )
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {act.connect.error && (
+            <p className="conn__error" role="alert">
+              {errorText(act.connect.error, t("region.offline"))}
+            </p>
+          )}
+          <WindowFoot>
+            <Button
+              variant="ghost"
+              onPress={() => next("connect", "skipped")}
+              isDisabled={act.connect.isPending || cloud.isPending}
+            >
+              {t("connections.wizard.skip")}
+            </Button>
+            <Button
+              autoFocus
+              isPending={act.connect.isPending}
+              isDisabled={cloud.isPending}
+              onPress={acceptConnect}
+            >
+              {t("connections.wizard.accept")}
+            </Button>
+          </WindowFoot>
+        </>
+      )}
+      {current === "cloud" && s && (
+        <>
+          {/* the text changes with the helper's state while the focused button keeps its place: announce it */}
+          <p id="connwiz-text" aria-live="polite">
+            {s.state === "on"
+              ? t("connections.wizard.cloud_on")
+              : waiting
+                ? t(waitKey(s, `connections.wizard.cloud_${s.state}`))
+                : s.detail
+                  ? t(`cloud.detail.${detailKey(s.detail)}`)
+                  : s.own_address
+                    ? t("connections.wizard.cloud_own")
+                    : t("connections.wizard.cloud")}
+          </p>
+          {s.state === "on" && s.connector_url && (
+            <p className="connwiz__url">
+              <code>{s.connector_url}</code>
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => void copy(s.connector_url ?? "", t("connections.copied"))}
+                aria-label={t("connections.copy")}
+              >
+                <Icon name="copy" />
+              </Button>
+              <span aria-live="polite" className="muted">
+                {message}
+              </span>
+            </p>
+          )}
+          {/* after «Подключить чат»: until when, and where the chat's sign-in waits for the person (the list lives
+              in «Облачные чаты», not in this dialog); before the press the button says it */}
+          {s.state === "on" && s.window_until && (
+            <p className="muted">
+              {t("cloud.window_open", {
+                time: new Date(s.window_until).toLocaleTimeString(i18n.language, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                }),
+              })}
+            </p>
+          )}
+          {s.state === "on" && s.window_until && (
+            <p className="connwiz__allow">
+              <span>{t("connections.wizard.chat_allow")}</span>
+              <Button size="sm" variant="outline" onPress={toSignIns}>
+                {t("connections.wizard.to_sign_ins")}
+              </Button>
+            </p>
+          )}
+          {/* the consent page may say that all is set already: then the policy is left */}
+          {waiting && policy && !policy.only && (
+            <p className="connwiz__allow">
+              <Button size="sm" variant="outline" onPress={() => link.open(policy.url)}>
+                <Icon name="external" />
+                {t("cloud.policy")}
+              </Button>
+            </p>
+          )}
+          {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
+            <LinkFallback url={openedHere(s, link.opened)} />
+          )}
+          {(start.error || chat.error) && (
+            <p className="conn__error" role="alert">
+              {errorText(start.error || chat.error, t("region.offline"))}
+            </p>
+          )}
+          <WindowFoot>
+            {s.state === "on" ? (
+              <>
                 <Button
                   variant="ghost"
-                  onPress={() => next("connect", "skipped")}
-                  isDisabled={act.connect.isPending || cloud.isPending}
+                  isPending={chat.isPending}
+                  isDisabled={!!s.window_until}
+                  onPress={() => {
+                    page.forget();
+                    chat.mutate();
+                  }}
+                >
+                  <Icon name={s.window_until ? "check" : "plus"} />
+                  {t("cloud.connect")}
+                </Button>
+                <Button autoFocus onPress={() => next("cloud", "accepted")}>
+                  {t("connections.wizard.next")}
+                </Button>
+              </>
+            ) : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") ? (
+              <>
+                {keep ? (
+                  <Button variant="ghost" onPress={() => next("cloud", "accepted")}>
+                    {t("connections.wizard.next")}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    onPress={() => {
+                      stop.mutate();
+                      next("cloud", "skipped");
+                    }}
+                  >
+                    {t("connections.wizard.skip")}
+                  </Button>
+                )}
+                <Button
+                  autoFocus
+                  isDisabled={!s.action_url}
+                  onPress={() => s.action_url && link.open(s.action_url)}
+                >
+                  <Icon name="external" />
+                  {t(policy?.only ? "cloud.policy" : `connections.wizard.open_${s.state}`)}
+                </Button>
+              </>
+            ) : checking || keep ? (
+              // the address exists and is being checked from the internet: going on leaves access open (the
+              // status-bar icon keeps reporting it)
+              <Button autoFocus onPress={() => next("cloud", "accepted")}>
+                {t("connections.wizard.next")}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  onPress={() => {
+                    if (opened && s.enabled && s.state === "starting") stop.mutate();
+                    next("cloud", "skipped");
+                  }}
+                  isDisabled={start.isPending}
                 >
                   {t("connections.wizard.skip")}
                 </Button>
                 <Button
                   autoFocus
-                  isPending={act.connect.isPending}
-                  isDisabled={cloud.isPending}
-                  onPress={acceptConnect}
+                  isPending={start.isPending || (s.enabled && s.state === "starting")}
+                  onPress={accept}
                 >
                   {t("connections.wizard.accept")}
                 </Button>
-              </div>
-            </>
+              </>
+            )}
+          </WindowFoot>
+        </>
+      )}
+      {current === "done" && (
+        <>
+          <p id="connwiz-text">
+            {connected.length || left.length
+              ? t("connections.wizard.done")
+              : cloudOpened
+                ? t("connections.wizard.done_cloud")
+                : t("connections.wizard.done_none")}
+          </p>
+          {/* what was connected right under «Готово», then what is left; the Catalyst's team and Git stay in its
+              settings; «Цифровой портрет» closes the step */}
+          {connected.length > 0 && (
+            <ul className="connwiz__marks">
+              {connected.map((r) => (
+                <li key={r.program} className="connwiz__mark">
+                  <Icon name="check" size={13} />
+                  {nameOf(r.program)}
+                </li>
+              ))}
+            </ul>
           )}
-          {current === "cloud" && s && (
-            <>
-              {/* the text changes with the helper's state while the focused button keeps its place: announce it */}
-              <p id="connwiz-text" aria-live="polite">
-                {s.state === "on"
-                  ? t("connections.wizard.cloud_on")
-                  : waiting
-                    ? t(waitKey(s, `connections.wizard.cloud_${s.state}`))
-                    : s.detail
-                      ? t(`cloud.detail.${detailKey(s.detail)}`)
-                      : s.own_address
-                        ? t("connections.wizard.cloud_own")
-                        : t("connections.wizard.cloud")}
+          {cloudOpened && (connected.length > 0 || left.length > 0) && (
+            <p>{t("connections.wizard.done_cloud")}</p>
+          )}
+          {left.map((r) => (
+            <Fragment key={r.program}>
+              <p className="conn__problem">
+                <Icon name="info" size={13} />
+                <span>{t(`connections.left.${r.left}`)}</span>
               </p>
-              {s.state === "on" && s.connector_url && (
-                <p className="connwiz__url">
-                  <code>{s.connector_url}</code>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onPress={() => void copy(s.connector_url ?? "", t("connections.copied"))}
-                    aria-label={t("connections.copy")}
-                  >
-                    <Icon name="copy" />
-                  </Button>
-                  <span aria-live="polite" className="muted">
-                    {message}
-                  </span>
-                </p>
-              )}
-              {/* after «Подключить чат»: until when, and where the chat's sign-in waits for the person (the list lives
-                  in «Облачные чаты», not in this dialog); before the press the button says it */}
-              {s.state === "on" && s.window_until && (
-                <p className="muted">
-                  {t("cloud.window_open", {
-                    time: new Date(s.window_until).toLocaleTimeString(i18n.language, {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    }),
-                  })}
-                </p>
-              )}
-              {s.state === "on" && s.window_until && (
-                <p className="connwiz__allow">
-                  <span>{t("connections.wizard.chat_allow")}</span>
-                  <Button size="sm" variant="outline" onPress={toSignIns}>
-                    {t("connections.wizard.to_sign_ins")}
-                  </Button>
-                </p>
-              )}
-              {/* the consent page may say that all is set already: then the policy is left */}
-              {waiting && policy && !policy.only && (
-                <p className="connwiz__allow">
-                  <Button size="sm" variant="outline" onPress={() => link.open(policy.url)}>
-                    <Icon name="external" />
-                    {t("cloud.policy")}
-                  </Button>
-                </p>
-              )}
-              {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
-                <LinkFallback url={openedHere(s, link.opened)} />
-              )}
-              {(start.error || chat.error) && (
-                <p className="conn__error" role="alert">
-                  {errorText(start.error || chat.error, t("region.offline"))}
-                </p>
-              )}
-              <div className="connwiz__actions">
-                {s.state === "on" ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      isPending={chat.isPending}
-                      isDisabled={!!s.window_until}
-                      onPress={() => {
-                        page.forget();
-                        chat.mutate();
-                      }}
-                    >
-                      <Icon name={s.window_until ? "check" : "plus"} />
-                      {t("cloud.connect")}
-                    </Button>
-                    <Button autoFocus onPress={() => next("cloud", "accepted")}>
-                      {t("connections.wizard.next")}
-                    </Button>
-                  </>
-                ) : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") ? (
-                  <>
-                    {keep ? (
-                      <Button variant="ghost" onPress={() => next("cloud", "accepted")}>
-                        {t("connections.wizard.next")}
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        onPress={() => {
-                          stop.mutate();
-                          next("cloud", "skipped");
-                        }}
-                      >
-                        {t("connections.wizard.skip")}
-                      </Button>
-                    )}
-                    <Button
-                      autoFocus
-                      isDisabled={!s.action_url}
-                      onPress={() => s.action_url && link.open(s.action_url)}
-                    >
-                      <Icon name="external" />
-                      {t(policy?.only ? "cloud.policy" : `connections.wizard.open_${s.state}`)}
-                    </Button>
-                  </>
-                ) : checking || keep ? (
-                  // the address exists and is being checked from the internet: going on leaves access open (the
-                  // status-bar icon keeps reporting it)
-                  <Button autoFocus onPress={() => next("cloud", "accepted")}>
-                    {t("connections.wizard.next")}
-                  </Button>
-                ) : (
-                  <>
-                    <Button
-                      variant="ghost"
-                      onPress={() => {
-                        if (opened && s.enabled && s.state === "starting") stop.mutate();
-                        next("cloud", "skipped");
-                      }}
-                      isDisabled={start.isPending}
-                    >
-                      {t("connections.wizard.skip")}
-                    </Button>
-                    <Button
-                      autoFocus
-                      isPending={start.isPending || (s.enabled && s.state === "starting")}
-                      onPress={accept}
-                    >
-                      {t("connections.wizard.accept")}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          )}
-          {current === "done" && (
-            <>
-              <p id="connwiz-text">
-                {connected.length || left.length
-                  ? t("connections.wizard.done")
-                  : cloudOpened
-                    ? t("connections.wizard.done_cloud")
-                    : t("connections.wizard.done_none")}
+              {/* the plugin file the person uploads: where it lies */}
+              {r.left === "upload_plugin" && r.notes[0] && <p className="conn__detail muted">{r.notes[0]}</p>}
+            </Fragment>
+          ))}
+          {results
+            .filter((r) => r.left === "decide" && r.program === "claude-desktop")
+            .map((r) => (
+              <p key={r.program} className="conn__problem">
+                <Icon name="info" size={13} />
+                <span>{t("connections.left.one_app")}</span>
               </p>
-              {/* what was connected right under «Готово», then what is left; the Catalyst's team and Git stay in its
-                  settings; «Цифровой портрет» closes the step */}
-              {connected.length > 0 && (
-                <ul className="connwiz__marks">
-                  {connected.map((r) => (
-                    <li key={r.program} className="connwiz__mark">
-                      <Icon name="check" size={13} />
-                      {nameOf(r.program)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {cloudOpened && (connected.length > 0 || left.length > 0) && (
-                <p>{t("connections.wizard.done_cloud")}</p>
-              )}
-              {left.map((r) => (
-                <Fragment key={r.program}>
-                  <p className="conn__problem">
-                    <Icon name="info" size={13} />
-                    <span>{t(`connections.left.${r.left}`)}</span>
-                  </p>
-                  {/* the plugin file the person uploads: where it lies */}
-                  {r.left === "upload_plugin" && r.notes[0] && (
-                    <p className="conn__detail muted">{r.notes[0]}</p>
-                  )}
-                </Fragment>
-              ))}
-              {results
-                .filter((r) => r.left === "decide" && r.program === "claude-desktop")
-                .map((r) => (
-                  <p key={r.program} className="conn__problem">
-                    <Icon name="info" size={13} />
-                    <span>{t("connections.left.one_app")}</span>
-                  </p>
-                ))}
-              {decide.map((r) => (
-                <p key={r.id} className="conn__problem">
-                  <Icon name="warn" size={13} />
-                  <span>{t("connections.left.decide", { name: r.name })}</span>
-                </p>
-              ))}
-              {failed.map((r) => (
-                <Fragment key={r.program}>
-                  <p className="conn__error">{nameOf(r.program)}</p>
-                  <Refusal
-                    said={old.includes(r.program) ? "not_updated" : "not_connected"}
-                    reason={r.error}
-                  />
-                </Fragment>
-              ))}
-              {chat.error && (
-                <p className="conn__error" role="alert">
-                  {errorText(chat.error, t("region.offline"))}
-                </p>
-              )}
-              <ProfileConsent />
-              <div className="connwiz__actions">
-                {addClaude && (
-                  <Button variant="outline" isPending={chat.isPending} onPress={() => addToClaude(addClaude)}>
-                    <Icon name="external" />
-                    {t("cloud.add_claude")}
-                  </Button>
-                )}
-                <Button autoFocus isDisabled={cloud.isPending} onPress={finish}>
-                  {t("connections.wizard.close")}
-                </Button>
-              </div>
-            </>
+            ))}
+          {decide.map((r) => (
+            <p key={r.id} className="conn__problem">
+              <Icon name="warn" size={13} />
+              <span>{t("connections.left.decide", { name: r.name })}</span>
+            </p>
+          ))}
+          {failed.map((r) => (
+            <Fragment key={r.program}>
+              <p className="conn__error">{nameOf(r.program)}</p>
+              <Refusal said={old.includes(r.program) ? "not_updated" : "not_connected"} reason={r.error} />
+            </Fragment>
+          ))}
+          {chat.error && (
+            <p className="conn__error" role="alert">
+              {errorText(chat.error, t("region.offline"))}
+            </p>
           )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          <ProfileConsent />
+          <WindowFoot>
+            {addClaude && (
+              <Button variant="outline" isPending={chat.isPending} onPress={() => addToClaude(addClaude)}>
+                <Icon name="external" />
+                {t("cloud.add_claude")}
+              </Button>
+            )}
+            <Button autoFocus isDisabled={cloud.isPending} onPress={finish}>
+              {t("connections.wizard.close")}
+            </Button>
+          </WindowFoot>
+        </>
+      )}
+    </Window>
   );
 }

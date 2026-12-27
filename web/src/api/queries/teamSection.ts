@@ -38,7 +38,7 @@ export function teamApi(place: TeamPlace) {
       ids: async () => data(await api.GET("/team/ids")),
       decideId: async (uid: string, id: string, accept: boolean) =>
         data(await api.POST("/team/ids/{uid}", { params: { path: { uid } }, body: { id, accept } })),
-      /** «Чужие визитки: N» (net-13) and its switch. */
+      /** «Чужие Pass Card: N» (net-13) and its switch. */
       people: async () => data(await api.GET("/team/people")),
       setPeople: async (brought: boolean) => data(await api.PUT("/team/people", { body: { brought } })),
     };

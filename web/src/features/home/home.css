@@ -59,14 +59,14 @@
 .home__disclosure[aria-expanded="true"] svg {
   rotate: 180deg;
 }
-/* «Статистика графа» and «Фильтры» look like the author and crystal pills beside them (not HeroUI's tinted
+/* «Статистика графа» and «Фильтры» look like the author and crystal choices beside them (not HeroUI's tinted
    tertiary button) */
 .home__actions .home__disclosure {
   height: 32px;
   min-width: 0;
   padding: 0 var(--s-xs);
   gap: var(--s-2xs);
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface-secondary);
   color: var(--ink-2);
   font-size: var(--t-meta);
@@ -196,7 +196,7 @@
   height: 32px;
   padding: 0 var(--s-xs);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--surface-secondary);
   color: var(--ink-2);
   font: inherit;

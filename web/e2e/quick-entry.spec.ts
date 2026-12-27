@@ -46,7 +46,7 @@ test("Write opens one focused field over the graph and restores the button on Es
   const bounds = await sheet.boundingBox();
   expect(bounds?.width).toBeLessThanOrEqual(600);
   await sheet.getByRole("textbox").fill("Мысль для проверки");
-  await sheet.getByRole("button", { name: "Готово" }).click({ trial: true });
+  await sheet.getByRole("button", { name: "Запомнить" }).click({ trial: true });
   await page.screenshot({
     path: test.info().outputPath("quick-entry.png"),
     animations: "disabled",
@@ -122,12 +122,12 @@ test("Ctrl+N in the full editor leaves its draft and route intact", async ({ pag
   await expect(page).toHaveURL(/\/new$/);
 });
 
-test("the palette distinguishes Write from the full editor and Ctrl+K restores search", async ({ page }) => {
+test("the palette tells Remember from the full editor and Ctrl+K restores search", async ({ page }) => {
   await page.goto("./changes");
   const search = page.getByRole("search").getByRole("combobox");
-  await search.pressSequentially("Записать");
+  await search.pressSequentially("Запомнить");
   await search.press("ArrowDown");
-  await page.getByRole("option", { name: /Записать.*(Ctrl\+|⌘)N/ }).click();
+  await page.getByRole("option", { name: /Запомнить.*(Ctrl\+|⌘)N/ }).click();
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Control+k");
   await expect(search).toBeFocused();

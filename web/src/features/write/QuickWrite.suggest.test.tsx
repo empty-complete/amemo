@@ -82,7 +82,7 @@ test("@ suggests atoms of the person kind; the pick stays in the text and goes t
   expect(within(await found()).getByText("О чём: Анна Петрова")).toBeVisible();
   expect(document.querySelectorAll('.quick__mark[data-state="mention"]')).toHaveLength(2);
 
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   const text = "Созвон с @Глеб и @[[Анна Петрова]] ";
   await waitFor(() => expect(noteWith(text)).toBeDefined(), { timeout: SAVED });
   expect(noteWith(text)?.about.map((a) => a.ref)).toEqual([GLEB, ANNA]);
@@ -98,7 +98,7 @@ test("an @name with no atom of that kind is shown as not found and is neither cr
   expect(within(await found()).getByText("О чём: Глеб")).toBeVisible();
   expect(document.querySelector('.quick__mark[data-state="missing"]')).toHaveTextContent("@Незнакомец");
 
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   const text = "Спросить @Глеб и @Незнакомец";
   await waitFor(() => expect(noteWith(text)).toBeDefined(), { timeout: SAVED });
   expect(noteWith(text)?.about.map((a) => a.ref)).toEqual([GLEB]);
@@ -126,7 +126,7 @@ test("with another kind chosen, @ suggests that kind and sends the pick in about
   await userEvent.type(field, "а");
   await userEvent.click(await screen.findByRole("option", { name: "Мачта М-2" }));
   expect(field).toHaveValue("Про @[[Мачта М-2]] ");
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(noteWith("Про @[[Мачта М-2]] ")).toBeDefined(), { timeout: SAVED });
   expect(noteWith("Про @[[Мачта М-2]] ")?.about.map((a) => a.ref)).toEqual([MAST]);
 });
@@ -142,7 +142,7 @@ test("# suggests tags with counts; the tag stays highlighted in the text and is 
   expect(document.querySelector('.quick__mark[data-state="tag"]')).toHaveTextContent("#метео");
   expect(within(await found()).getByText("#метео")).toBeVisible();
   await userEvent.type(field, "#зима");
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: SAVED });
   expect(sent[0]?.proposals?.[0]?.payload).toMatchObject({
     body: { ru: "Иней #метео #зима" },
@@ -158,7 +158,7 @@ test("a typed #tag takes the spelling the pool has: #work beside #Work is saved 
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   await userEvent.type(field, "Созвон #work и #новый ");
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: SAVED });
   expect(sent[0]?.proposals?.[0]?.payload).toMatchObject({ tags: ["Work", "новый"] });
 });
@@ -171,7 +171,7 @@ test("+ suggests records, inserts +[[Label]] and sends a see_also link from the 
   await userEvent.click(await screen.findByRole("option", { name: DEW }));
   expect(field).toHaveValue(`См. +[[${DEW}]] `);
   expect(within(await found()).getByText(`Связь: ${DEW}`)).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   const text = `См. +[[${DEW}]] `;
   await waitFor(() => expect(noteWith(text)).toBeDefined(), { timeout: SAVED });
   const dew = db.records.find((r) => r.label === DEW)?.ref;
@@ -192,7 +192,7 @@ test("[[ stays an alias of +; [[Label|text]] shows its display text and links to
   const chips = await screen.findByRole("list", { name: "Распознано" }, { timeout: 3000 });
   expect(await within(chips).findByText("Связь: росу")).toBeVisible();
   expect(document.querySelector('.quick__mark[data-state="link"]')).toHaveTextContent(`[[${DEW}|росу]]`);
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(noteWith(`Про [[${DEW}|росу]]`)).toBeDefined(), { timeout: SAVED });
   const dew = db.records.find((r) => r.label === DEW)?.ref;
   expect(bodies.at(-1)?.links?.map((l) => [l.rel, l.dst])).toEqual([["see_also", dew]]);

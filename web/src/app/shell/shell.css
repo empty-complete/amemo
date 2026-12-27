@@ -118,7 +118,7 @@
   gap: var(--s-xs);
   height: 32px;
   padding: 0 var(--s-sm);
-  border-radius: 999px;
+  border-radius: var(--radius);
   color: var(--foreground);
   text-decoration: none;
   font-size: var(--t-label);
@@ -141,7 +141,7 @@
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--foreground);
   cursor: pointer;
@@ -160,7 +160,7 @@ kbd {
   box-shadow: var(--surface-shadow);
   color: var(--muted);
 }
-/* a key hint inside a button («Готово Ctrl+Enter») means nothing on a touch screen and pushes the button out of a
+/* a key hint inside a button («Запомнить Ctrl+Enter») means nothing on a touch screen and pushes the button out of a
    narrow window */
 @media (pointer: coarse), (max-width: 40rem) {
   button > kbd {
@@ -506,18 +506,11 @@ kbd {
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.folder-move,
-.folder-move label,
-.folder-move__field {
-  display: grid;
-  gap: var(--s-xs);
-  min-width: 0;
-}
+/* a column, not a grid: a row of a grid would hold the foot of the window, and it could not stay in sight */
 .folder-move {
+  display: flex;
+  flex-direction: column;
   gap: var(--s-sm);
-}
-.folder-move .pillbtn:disabled {
-  opacity: 0.5;
 }
 .ctxmenu .ctxmenu__sep {
   height: 1px;

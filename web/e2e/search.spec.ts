@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 test("поиск из верхней строки: точное совпадение кода первым", async ({ page, isMobile }) => {
   await page.goto("./records");
@@ -59,6 +59,15 @@ test("фильтр списка записей живёт в адресе: пе�
   await expect(count).toHaveText(all ?? "");
 });
 
+/** A deed of the bar of a choice: on a phone what does not fit into the bar stands under «Ещё». */
+async function deed(bar: Locator, name: string) {
+  await expect(bar).toBeVisible();
+  const button = bar.getByRole("button", { name, exact: true });
+  if (await button.isVisible()) return button.click();
+  await bar.getByRole("button", { name: "Ещё" }).click();
+  await bar.page().getByRole("menuitem", { name, exact: true }).click();
+}
+
 test("все отобранные — в папку одним запросом, одна строка «Отменить»; те же — в подборку", async ({
   page,
 }) => {
@@ -72,8 +81,8 @@ test("все отобранные — в папку одним запросом,
     .first()
     .check();
   const bar = page.getByRole("toolbar", { name: "Выбранные записи" });
-  if (n > 1) await bar.getByRole("button", { name: `Выбрать все отобранные: ${n}` }).click();
-  await bar.getByRole("button", { name: "Выгрузить подборкой" }).click();
+  if (n > 1) await deed(bar, `Все ${n}`);
+  await deed(bar, "Экспорт");
   const dlg = page.getByRole("dialog", { name: "Выгрузить подборкой" });
   await expect(dlg.getByText(new RegExp(`^В подборке ${n} запис`))).toBeVisible();
   await page.keyboard.press("Escape");
@@ -81,7 +90,7 @@ test("все отобранные — в папку одним запросом,
   page.on("request", (r) => {
     if (r.url().endsWith("/records/move")) moves.push(r.postData() ?? "");
   });
-  await bar.getByRole("button", { name: "Перенести в папку" }).click();
+  await deed(bar, "В папку");
   await page.getByRole("radio", { name: "Архив" }).check({ force: true });
   await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
   await expect(page.getByRole("button", { name: "Отменить" })).toHaveCount(1);

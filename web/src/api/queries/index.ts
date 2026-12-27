@@ -42,7 +42,7 @@ export function recordQuery(folder: string | null, f: RecordFilter) {
   };
 }
 
-/** Все ссылки под фильтром — по страницам у службы («Выбрать все отобранные», а не только загруженные). */
+/** Все ссылки под фильтром — по страницам у службы («Все N» полосы выбора, а не только загруженные). */
 export async function allRecordRefs(folder: string | null, f: RecordFilter) {
   const refs: string[] = [];
   let cursor: string | null = null;

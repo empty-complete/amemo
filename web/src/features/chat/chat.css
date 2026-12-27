@@ -197,16 +197,18 @@
   font-weight: 600;
 }
 a.chat-ref {
-  display: inline;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--surface-secondary);
   color: var(--ink-2, var(--foreground));
   font-size: var(--t-meta);
-  white-space: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   text-decoration: none;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  vertical-align: bottom;
 }
 a.chat-ref:hover {
   background: var(--surface-tertiary);
@@ -440,11 +442,11 @@ a.chat-ref:focus-visible {
 .chat-compose textarea {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   max-height: 160px;
   padding: 6px 0;
   border: 0;
   outline: none;
-  resize: none;
   background: transparent;
   color: var(--field-foreground);
   font: inherit;
