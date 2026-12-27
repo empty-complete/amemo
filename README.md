@@ -160,7 +160,8 @@ other records.
 The **Documents** section is in the left column. Press **Add** or **Folder** (in a browser, paste the path of a file or
 a folder and press **Add**): the file stays where it lies, and amemo keeps its card, place, fingerprint and quotes. A
 copy of a file appears only after **Keep copy**; Settings → Documents and search counts and removes copies. A backup
-with files: **About this crystal** → **With files** → **Back up**.
+with files: Settings → Crystals → **About this crystal** → **Technical details**, tick **With files** and press
+**Back up**.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
   only the file name is known; a DOI or an ISBN typed into the field and **Add** make a card without a file. Fields
@@ -173,8 +174,9 @@ with files: **About this crystal** → **With files** → **Back up**.
   Settings → **Styles**: **From file**, **More styles**, **Restore defaults**.
 - **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote and Zotero;
   from **More** it saves every card.
-- **Zotero if you want it.** Turn it on in Settings → Zotero and press **Read**: amemo reads the library through
-  Zotero's local API and changes nothing in it. The Zotero icon of the chosen documents adds them to Zotero.
+- **Zotero if you want it.** Turn it on in Settings → Zotero, tick collections or **Whole library** and press
+  **Read**: amemo reads the library through Zotero's local API and changes nothing in it. The Zotero icon of the
+  chosen documents adds them to Zotero.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-dark.png">
@@ -305,8 +307,8 @@ The server is installed from a ready Docker image. One person with several compu
   **Merge…**, **Keep mine** or **Send…**. Members accept a version that was sent, merge it or keep it as a branch.
   **Versions** draws the graph of changes: press a dot to see how it differs from your current text. The previous text
   stays in the versions, and an action can be undone. A reader compares and merges at home; a member can send a version.
-- **Who edits.** When a member presses the pencil in a record of a cloud crystal, the others see «Анна правит» (Anna
-  is editing); reading is told to nobody. **Together** opens one text with everyone's cursors; **Own version** makes
+- **Who edits.** When a member presses the pencil in a record of a cloud crystal, the others see **Anna is
+  editing**; reading is told to nobody. **Together** opens one text with everyone's cursors; **Own version** makes
   your own record.
 - **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
   equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
@@ -324,16 +326,20 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
 
 **What leaves the computer, and when.**
 
-- To a cloud crystal: a record, its card and quotes, for records written there or published; a document file only
-  with the **Send file** tick. **What leaves** shows it first. Page text and file places never leave.
+- To a cloud crystal: a record, its card, quotes and attached pictures, for records written there or published; a
+  document file only with the **Send file** tick. Publishing shows first what will leave; a record written there goes
+  with the next exchange. Page text and file places never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your card after **Show**.
 - To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
   list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals you
-  keep in brief. By itself amemo asks GitHub and PyPI for a new version; nothing of yours goes with it.
-- To Zotero on this computer: cards and files after **Send to Zotero**. Your private key: only as a file or the words.
+  keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a request for
+  the page whose address you give there. By itself amemo asks GitHub and PyPI for a new version; nothing of yours goes
+  with it.
+- To Zotero on this computer: cards and files after **Send to Zotero**; Zotero may upload the files to its server.
+- Your private key: only as a file or the words.
 
 ## How it works
 

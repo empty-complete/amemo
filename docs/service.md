@@ -122,15 +122,20 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   in `amemo.toml`.
 - **Docker and source checkouts** are not updated by the service, it only reports the new version. The first start of
   the new version changes the database and makes no copy, so run `amemo backup create` first (in Docker:
-  `docker compose exec amemo amemo backup create`). For the image: `git pull`, then
+  `docker compose exec amemo amemo backup create`, with the web UI
+  `docker compose exec amemo-web amemo backup create`). For the image: `git pull`, then
   `docker compose up -d --build amemo` or, if you run the web UI,
   `docker compose --profile web up -d --build amemo-web`. For a checkout: `git pull` and `pip install -e .`. Update a
   wheel from a local file the way you installed it. `pipx run` takes the latest version at its next run.
 - **Rollback.** Database migrations are not undone. To return to the previous version, run `amemo update auto off`
   first, or amemo updates itself again. Then stop the service, install the previous version, create an empty database,
-  set it as `dsn` in `amemo.toml` and restore the backup taken before the update: `amemo backup restore FILE`. Records
-  written after the update are lost. The Windows app cannot go back this way. Deprecated API parameters are marked in
-  the [contract](api/http-v1.openapi.yaml).
+  set it as `dsn` in `amemo.toml` and restore the backup taken before the update: `amemo backup restore FILE`. FILE is
+  the `.json` beside the `.dump` that `amemo backup create` prints; keep both. Records written after the update are
+  lost. The Windows app cannot go back this way. In Docker the address of the database is fixed: check out the
+  previous tag and build it, stop the service, empty the database with `dropdb` and `createdb` in the `db` container
+  and run `docker compose run --rm amemo amemo backup restore /var/lib/amemo/backups/NAME.json` (with the web UI
+  `amemo-web` instead of the first `amemo`). Deprecated API parameters are marked in the
+  [contract](api/http-v1.openapi.yaml).
 
 ## Writing from the web
 
@@ -261,6 +266,7 @@ names `amemo/<version>` and carries no e-mail.
 | **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
 | **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
 | **More styles** → **Download** in Settings → Styles | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
+| `/research` or `/literature_review` in the Catalyst chat → **Allow** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the search words you typed |
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
 
