@@ -398,6 +398,10 @@ def test_publication_preserves_a_machine_edge_without_a_delegation(kb, pair):
     assert link_id == legacy and link_review.review_classes(kb) == {legacy: "unknown"}
     assert proposal_state(kb, pid)[:2] == ("pending", "external_link")
     assert review_rows(kb, pid)[0][:2] == ("void", "external_link")
+    # no model is asked about it again while the other link stands
+    assert not claims.waiting(kb) and claims.claim(kb, principal=running(kb), limit=20) == []
+    records.retire_link(kb, legacy, agent=OWNER, reason="wrong")
+    assert claims.waiting(kb)
 
 
 def test_manual_edge_written_meanwhile_is_kept_and_referenced(kb, pair, staged_pair):

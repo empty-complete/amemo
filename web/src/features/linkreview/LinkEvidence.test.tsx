@@ -174,7 +174,11 @@ test("a link that was not made says why, and not that the owner removed it", asy
     link_id: null,
     reviews: [],
   });
-  const items = [closed("cloud", "cloud_record"), closed("owner", "owner_withdrawn")];
+  const items = [
+    closed("cloud", "cloud_record"),
+    closed("owner", "owner_withdrawn"),
+    { ...closed("other", "external_link"), state: "pending" },
+  ];
   server.use(http.get("/api/v1/link-proposals", () => HttpResponse.json({ items, total: items.length })));
   await renderWithApp(<LinksWidget recordRef={A} />);
   await user.click(
@@ -183,6 +187,7 @@ test("a link that was not made says why, and not that the owner removed it", asy
   const cloud = (await screen.findByText("Не установлена")).closest("li");
   expect(cloud).toHaveTextContent("Запись в облачном кристалле: её меняют там.");
   expect(screen.getByText("Убрана владельцем").closest("li")).toHaveTextContent("вы её убрали");
+  expect(screen.getByText("Ожидает").closest("li")).toHaveTextContent("уже есть связь другого приложения");
 });
 
 test("владелец убирает связь с причиной и возвращает её; всё с клавиатуры", async () => {

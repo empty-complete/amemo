@@ -75,11 +75,16 @@ def _candidates() -> str:
 
 def _item(conn, run: lr._Run, p: dict) -> dict | None:
     """The claim view of a candidate, or None when an end is unreadable, vetoed or its quote no longer sits in the
-    privacy-stripped text of its revision, or when the vocabulary lost the relation."""
+    privacy-stripped text of its revision, when the vocabulary lost the relation, or when the link of another
+    program that already stopped this proposal still stands (external_link): a verdict could not be written."""
     try:
         concept = lr._concept(conn, p["rel"])
     except lr.Invalid:
         return None
+    if p["pending_reason"] == "external_link":
+        link = lr._active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], bool(concept.get("symmetric")))
+        if link is not None and not lr._manual(link[1]):
+            return None
     ends = {}
     for side in ("src", "dst"):
         e = _pinned(p, side)

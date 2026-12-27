@@ -2161,6 +2161,7 @@
       "cloud_record": "The record is in a cloud crystal: it is changed there.",
       "not_written": "It could not be saved; Catalyst will not try again.",
       "placeholder_reason": "The reason for the link said nothing.",
+      "external_link": "Another app's link is already there.",
       "exit": "The program exited with an error code.",
       "stale_revision": "A note changed after the proposal; it needs a new check.",
       "vetoed": "You withdrew this link.",
