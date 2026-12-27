@@ -962,12 +962,3 @@ summary.callout__head::after {
   line-height: 1.45;
   text-wrap: pretty;
 }
-
-.hist__compare {
-  grid-column: 1 / -1;
-}
-.hist__compare select {
-  display: inline-block;
-  max-width: 10em;
-  width: auto;
-}
