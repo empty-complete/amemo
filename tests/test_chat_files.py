@@ -96,6 +96,25 @@ def test_sweep_is_local_to_one_base_and_keeps_recent_unknown_receipts(serve, pg)
     assert not unknown.exists() and other.exists()
 
 
+def test_picture_catalogues_survive_a_cold_cache_without_a_probe(tmp_path, monkeypatch):
+    monkeypatch.setattr(providers, "_cache", {})
+    monkeypatch.setattr(providers, "_which", lambda *_: "test")
+    monkeypatch.setattr(providers, "_claude_init", lambda *_: [{"value": "claude-opus-4-6"}])
+    rows = [{"slug": "gpt-6.2-sol", "input_modalities": ["text", "image"]}, {"slug": "only-text-3"}]
+    monkeypatch.setattr(providers, "_probe", lambda *_: (0, json.dumps({"models": rows}), ""))
+    for name in ("openai", "claude"):
+        providers.models(name, {}, state=tmp_path)
+    providers.reset()
+    monkeypatch.setattr(providers, "_probe", lambda *_: pytest.fail("unexpected probe"))
+    monkeypatch.setattr(providers, "_claude_init", lambda *_: pytest.fail("unexpected probe"))
+    providers.restore_pictures(tmp_path)
+    assert providers.pictures("codex", "gpt-6.2-sol")
+    assert providers.pictures("claude-code", "claude-opus-4-6")
+    assert not providers.pictures("codex-api", "gpt-6.2-sol")
+    assert not providers.pictures("codex", "only-text-3")
+    assert not providers.pictures("claude-code", "claude-opus-999")
+
+
 def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(providers, "_cache", {})
     catalog = {"models": [{"slug": "one-1", "input_modalities": ["text", "image"]}, {"slug": "two-2"}]}

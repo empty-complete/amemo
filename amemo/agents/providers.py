@@ -314,10 +314,42 @@ def _codex_catalogue(p: Provider, env) -> list | None:
     except (ValueError, KeyError, TypeError):
         catalogue = None
     entries = catalogue if isinstance(catalogue, list) else None
-    _cache[("pictures", client(p.id, env))] = (time.monotonic(), {
-        m["slug"] for m in entries or () if isinstance(m, dict) and isinstance(m.get("slug"), str)
-        and isinstance(m.get("input_modalities"), list) and "image" in m["input_modalities"]})
+    if entries is not None:
+        _cache[("pictures", client(p.id, env))] = (time.monotonic(), {
+            m["slug"] for m in entries if isinstance(m, dict) and isinstance(m.get("slug"), str)
+            and isinstance(m.get("input_modalities"), list) and "image" in m["input_modalities"]})
     return entries
+
+
+PICTURE_CLIENTS = ("claude-code", "codex", "codex-api")
+
+
+def _save_pictures(state, name, marks):
+    """Only model ids from a successful catalogue. No account data, keys or prompts."""
+    if state is None or name not in PICTURE_CLIENTS:
+        return
+    try:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=state, mode="w", encoding="utf-8", delete=False) as out:
+            json.dump(sorted(marks), out)
+        os.replace(out.name, state / f"chat-pictures-{name}.json")
+    except OSError:
+        log.warning("picture capabilities could not be cached")
+
+
+def restore_pictures(state):
+    """On a cold cache read the last local catalogues without probing a client."""
+    for name in PICTURE_CLIENTS:
+        key = ("pictures", name)
+        if key in _cache:
+            continue
+        path = state / f"chat-pictures-{name}.json"
+        try:
+            values = json.loads(path.read_text(encoding="utf-8")) if path.stat().st_size <= 256 * 1024 else []
+            marks = set(values) if isinstance(values, list) and all(isinstance(v, str) for v in values) else set()
+        except (ValueError, OSError):
+            marks = set()
+        _cache.setdefault(key, (time.monotonic(), marks))
 
 
 def pictures(client_name: str, model: str) -> bool:
@@ -325,8 +357,9 @@ def pictures(client_name: str, model: str) -> bool:
     if client_name == "claude-code":
         if not re.fullmatch(r"claude-(?:opus|sonnet|haiku|fable)-[0-9][0-9.-]*", model or ""):
             return False
-        return efforts(client_name, model) is not None or any(m["id"] == model for m in _fallback("claude")["models"])
-    if client_name in ("codex", "codex-api"):
+        if efforts(client_name, model) is not None or any(m["id"] == model for m in _fallback("claude")["models"]):
+            return True
+    if client_name in PICTURE_CLIENTS:
         return model in _cache.get(("pictures", client_name), (None, ()))[1]
     return False
 
@@ -381,7 +414,7 @@ def client(provider_id: str, env) -> str | None:
     return accounts.openai_client(env) if p.id == "openai" else p.client
 
 
-def models(provider_id: str, env, *, refresh: bool = False) -> dict:
+def models(provider_id: str, env, *, refresh: bool = False, state=None) -> dict:
     """ProviderModels of one listed, installed provider; cached for TTL seconds unless refresh. stale — the client
     gave no list, and the list is the dated fallback file."""
     p = BY_ID.get(provider_id)
@@ -390,8 +423,18 @@ def models(provider_id: str, env, *, refresh: bool = False) -> dict:
     if _which(p, env) is None:
         raise ProviderError(409, "executor_missing", f"{p.name} is not installed on the service computer")
     kind = client(p.id, env)
-    return _cached(("models", p.id, kind), refresh,
-                   lambda: {"provider": p.id, "client": kind, "stale": False, "checked": None, **LISTERS[kind](p, env)})
+
+    def read():
+        key = ("pictures", kind)
+        previous = _cache.get(key)
+        result = {"provider": p.id, "client": kind, "stale": False, "checked": None, **LISTERS[kind](p, env)}
+        if kind == "claude-code" and not result["stale"]:
+            _cache[key] = (time.monotonic(), {m["id"] for m in result["models"]})
+        if key in _cache and _cache[key] is not previous:
+            _save_pictures(state, kind, _cache[key][1])
+        return result
+
+    return _cached(("models", p.id, kind), refresh, read)
 
 
 def efforts(client_name: str, model_id: str) -> list[str] | None:

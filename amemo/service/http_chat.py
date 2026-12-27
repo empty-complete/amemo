@@ -34,8 +34,12 @@ def _login(request):
 
 
 async def _operate(request, operation):
+    def run(conn):
+        providers.restore_pictures(request.app.state.settings.state)
+        return operation(conn)
+
     try:
-        return JSONResponse(await _call(request, operation))
+        return JSONResponse(await _call(request, run))
     except chat.ChatError as e:
         raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
     except derived.DerivedError as e:
@@ -275,8 +279,9 @@ async def provider_models(request: Request) -> JSONResponse:
     refresh = request.query_params.get("refresh") == "true"
     name = request.path_params["provider"]
     try:
+        state = request.app.state.settings.state
         out = await _call(request, lambda c: providers.models(name, accounts.effective(c, os.environ),
-                                                              refresh=refresh))
+                                                              refresh=refresh, state=state))
     except providers.ProviderError as e:
         raise problems.Problem(e.status, e.code, str(e)) from None
     return JSONResponse(out)
