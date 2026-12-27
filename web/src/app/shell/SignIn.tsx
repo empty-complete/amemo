@@ -49,6 +49,7 @@ export function SignIn() {
           <span>{t("signin.token")}</span>
           <input
             ref={input}
+            id="signin-token"
             className="fld"
             type="password"
             autoComplete="off"

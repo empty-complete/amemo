@@ -164,7 +164,7 @@ test("a #tag written in the body joins the tags in the pool's spelling; # comple
   expect(sent[0]?.proposals[0]?.payload.tags).not.toContain("обход");
 });
 
-test("пустой заголовок — замечание проверки у поля, правка снова открыта", async () => {
+test("пустой заголовок — строка говорит, чего нет, а «Исправить» ведёт к полю с замечанием", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
@@ -172,8 +172,12 @@ test("пустой заголовок — замечание проверки у
   await user.clear(await screen.findByRole("textbox", { name: "Заголовок" }));
   await user.click(screen.getByRole("button", { name: "Записать" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  expect(await screen.findByText("Не сохранилось: нет названия")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Исправить" }));
   expect(await screen.findByText("Нужен заголовок")).toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: "Заголовок" })).toHaveAttribute("aria-invalid", "true");
+  const title = screen.getByRole("textbox", { name: "Заголовок" });
+  expect(title).toHaveAttribute("aria-invalid", "true");
+  await waitFor(() => expect(title).toHaveFocus());
 });
 
 const guidanceRu = 'Укажите  «A: B» и `field["code"]`.';
@@ -219,6 +223,8 @@ test.each([
     await user.type(await screen.findByRole("textbox", { name: i18n.t("edit.title") }), " 2");
     await user.click(await screen.findByRole("button", { name: i18n.t("edit.save") }));
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+    await user.click(await screen.findByRole("button", { name: i18n.t("session.fix") }));
+    await screen.findByRole("textbox", { name: i18n.t("edit.title") });
     const alert = await screen.findByRole("alert");
     expect(language).toBe(locale);
     expect(alert).toBeVisible();

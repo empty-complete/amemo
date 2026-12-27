@@ -2,38 +2,46 @@
 // of the stored one, what is said of it, and the record with that text in it. The page and the versions read it here.
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useAuthNeeded } from "../../api/auth";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { type LangString, pickText } from "../../ui/lang";
 import { useRecordTeam } from "../team/RecordSync";
 import { readRecord } from "../write/afterOwnSaves";
-import { draftMark, dropDraft, editKeyOf, loadDraft, useDraft } from "../write/drafts";
+import {
+  authorOf,
+  draftMark,
+  dropDraft,
+  editKeyOf,
+  loadDraft,
+  useDraft,
+  useInWindow,
+} from "../write/drafts";
+import { HAND, livingHands } from "../write/hands";
+import { CATCH_UP_MS } from "../write/land";
 import { type Draft, type DraftSource, saysNothingNew, type Template } from "../write/proposal";
-import { asRead, authorOf, differs, settle, standing, typedOver, type Waits } from "../write/session";
+import { rests } from "../write/rest";
+import {
+  asRead,
+  differs,
+  type Session,
+  settle,
+  standing,
+  typedOver,
+  type Waits,
+} from "../write/session";
 import { packetOf, usePending, wayOf } from "../write/submitQueue";
+import { within } from "../write/within";
 
 type View = components["schemas"]["RecordView"];
 type LinkView = { direction: string; rel: string; other: { ref: string } };
 
-/** How long «Записать» waits for the text another wrote meanwhile; after it the text goes as it is. */
-export const CATCH_UP_MS = 5000;
 /** How long a text on its way needs no word, and one whose packet is lost waits for the record to be read once more. */
 const SOON_MS = 2000;
+/** How often it is asked whether the window that types the text is still there. */
+const LOOK_MS = 5000;
 /** The person may not write there any more. */
 const CLOSED = ["reader", "revoked", "detached"];
-
-/** What comes first: the end of the work, or `late` when the time is over. */
-export async function within<T, L>(work: Promise<T>, ms: number, late: L): Promise<T | L> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<L>((done) => {
-    timer = setTimeout(() => done(late), ms);
-  });
-  try {
-    return await Promise.race([work, limit]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** The record has a link to this one, or names it in «О чём»: such a record gets no link of its own. */
 const linksTo = (links: readonly LinkView[], record: View) => (ref: string, rel?: string) =>
@@ -80,6 +88,28 @@ function useSlow(on: boolean): boolean {
   return slow;
 }
 
+/** The text is typed somewhere now: on a tab of amemo behind this one, or in another window. Until that is known it is,
+ * and no line is false. */
+function useLives(key: string | null, s: Session | undefined): boolean {
+  const [living, setLiving] = useState<(text: Session) => boolean>(() => () => true);
+  const asks = !!s && s.hand !== HAND && (s.state === "typing" || s.state === "ended");
+  useEffect(() => {
+    if (!asks) return;
+    let here = true;
+    const look = async () => {
+      const lives = await livingHands();
+      if (here) setLiving(() => lives);
+    };
+    void look();
+    const timer = setInterval(() => void look(), LOOK_MS);
+    return () => {
+      here = false;
+      clearInterval(timer);
+    };
+  }, [asks]);
+  return asks ? living(s) : s?.state === "typing" && !!key && rests(key);
+}
+
 export interface Typed {
   /** The place of this person's text over the record; null until both are known. */
   key: string | null;
@@ -90,8 +120,13 @@ export interface Typed {
   shown: boolean;
   /** What its line says; null: nothing needs a word. */
   waits: Waits | null;
-  /** The person may write the record now. */
+  /** The person may write the record: now, or once its server is there again. */
   can: boolean;
+  /** Others see the crystal, or it is not known yet; its name, when they do. */
+  seen: boolean;
+  name?: string;
+  /** A page of a server. */
+  server: boolean;
 }
 
 /** The text that waits over a record. writing: its editor is open, which holds the text itself. */
@@ -101,21 +136,30 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   const ref = saved?.ref ?? "";
   const team = useRecordTeam(ref, saved?.crystal?.id);
   const who = session.data;
-  const can = !!who?.can_write && who.agent.startsWith("person:") && !team.change;
+  const away = team.change === "needs_server";
+  const can = !!who?.can_write && who.agent.startsWith("person:") && (!team.change || away);
+  const server = !!who?.role;
+  const crystals = useQuery(q.crystals());
+  const seen = server || !!team.remote || !crystals.data;
+  const name = server || team.remote ? saved?.crystal?.name : undefined;
   const key = saved && who ? editKeyOf(ref, authorOf(who) || null) : null;
   const { draft: left, mark } = useDraft(writing ? null : key);
+  const full = useInWindow(key);
   // on a page of a server nobody knows whose a text of 0.1.0a19 is: only one who may write here sees it
-  const draft = left && (left.session || can || !who?.role) ? left : null;
+  const draft = left && (left.session || can || !server) ? left : null;
   const forms = useQuery({ ...q.templates("atom", saved?.crystal?.id), enabled: !!draft });
   const links = useQuery({ ...q.links(ref), enabled: !!draft });
   usePending(); // each step of a text on its way is told with the queue
   const way = wayOf(ref.replace(/^(atm|ent):/, ""));
   const slow = useSlow(way === "going");
 
+  const signin = useAuthNeeded();
+
   const state = draft?.session?.state;
+  const lives = useLives(key, draft?.session);
   const moved = !!draft?.revision && draft.revision !== saved?.revision;
   // the window was closed within the time to undo: whether the packet went out is not known
-  const lost = state === "ended" && !way;
+  const lost = state === "ended" && !way && !lives && !draft?.session?.silent;
   const known = !!draft && !forms.isPending && !links.isPending;
   const says = useMemo(() => {
     if (!known || !draft || !saved || moved) return true;
@@ -126,7 +170,8 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   // no false line: over another revision, or lost on its way, the record may say it all by now, and is asked first
   const stamp = `${mark}@${saved?.revision}`;
   const [asked, setAsked] = useState("");
-  const asks = known && (moved || lost) && !way && state !== "written" && state !== "shared";
+  const waitsHere = !way && !lives && !draft?.session?.silent && state !== "written" && state !== "shared";
+  const asks = known && (moved || lost) && waitsHere;
   const open = asks && asked !== stamp;
   useEffect(() => {
     if (!open || !key || !saved) return;
@@ -146,14 +191,20 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   useEffect(() => {
     if (!key || !saved || !draft) return;
     if (state === "written") settle(key, saved);
-    // typed, and typed back
-    else if (!says && !way && state !== "shared") dropDraft(key, mark);
-  }, [key, saved, draft, state, says, way, mark]);
+    // typed, and typed back; what went out before without an answer may be in the record all the same
+    else if (!says && !draft.session?.sent && waitsHere) dropDraft(key, mark);
+  }, [key, saved, draft, state, says, waitsHere, mark]);
 
-  if (!draft || !saved) return { key, draft: null, mark, shown: false, waits: null, can };
+  const about = { key, mark, can, seen, name, server };
+  // the open editor holds the text itself, and the browser does not
+  const alone = writing && full ? "full" : null;
+  if (!draft || !saved) return { ...about, draft: null, shown: false, waits: alone };
   const closed = !who?.can_write || CLOSED.includes(team.change ?? "");
   const news = known && says && !open;
-  return { key, draft, mark, can, ...standing(draft, saved, { way, slow, news, closed }) };
+  const gone = away || (server && !navigator.onLine);
+  const nobody = signin ? "signin" : gone ? "offline" : null;
+  const around = { way, slow, news, closed, lives, lost: nobody, full };
+  return { ...about, draft, ...standing(draft, saved, around) };
 }
 
 /** The sources of a typed text in the shape of the record's: one that is stored keeps what its check said. */
