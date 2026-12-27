@@ -25,26 +25,36 @@ export function useCanConnect(local = false): boolean {
   return !!s && !!s.owner && !s.role && (!local || !!s.local);
 }
 
-/** The rows say cloud access is closed while it is open, or the other way round: they were read before the change. */
-const behind = (rows: ConnectionRow[], enabled: boolean) =>
-  rows.some((r) => r.kind === "cloud" && r.reason !== "no_mcp" && (r.reason === "needs_cloud") === enabled);
+type Seen = Pick<CloudAccess, "enabled" | "state" | "grants">;
+
+/** The kept rows say something else than the cloud access does now: they were read before the change. The service
+ * makes them of the same state (http_connections): off — needs_cloud, open without a ready address — address_wait,
+ * on — connected by the grants. A grant without a row of its own (a second account) costs one more reading. */
+function behind(rows: ConnectionRow[], state: Seen["state"], grants: number): boolean {
+  const chats = rows.filter((r) => r.kind === "cloud" && r.reason !== "no_mcp");
+  if (!chats.length) return false;
+  if (state !== "on") {
+    const reason = state === "off" ? "needs_cloud" : "address_wait";
+    return chats.some((r) => r.reason !== reason);
+  }
+  return chats.some((r) => r.reason) || chats.filter((r) => r.state === "connected").length !== grants;
+}
 
 /** The cloud-chat rows (ChatGPT, claude.ai, Алиса) come from GET /connections, their truth from the cloud access:
  * when access opens, closes, becomes ready or a chat is let in or revoked, the rows are read again at once; also when
  * the first state seen here does not agree with rows kept from an earlier visit. */
-export function useRowsFollowCloud(
-  s: { enabled: boolean; state: string; grants: number } | null | undefined,
-) {
+export function useRowsFollowCloud(s: Seen | null | undefined) {
   const qc = useQueryClient();
   const sign = s ? `${s.enabled}|${s.state}|${s.grants}` : "";
-  const enabled = !!s?.enabled;
+  const state = s?.state ?? "off";
+  const grants = s?.grants ?? 0;
   const last = useRef("");
   useEffect(() => {
     if (!sign || sign === last.current) return;
     const kept = qc.getQueryData<Connections>(KEY)?.programs ?? [];
-    if (last.current || behind(kept, enabled)) void qc.invalidateQueries({ queryKey: KEY });
+    if (last.current || behind(kept, state, grants)) void qc.invalidateQueries({ queryKey: KEY });
     last.current = sign;
-  }, [sign, enabled, qc]);
+  }, [sign, state, grants, qc]);
 }
 
 /** Programs and their state. A service without /connections (404) — undefined, quietly and without retries. */

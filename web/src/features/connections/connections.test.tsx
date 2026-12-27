@@ -856,31 +856,59 @@ test("строки облачных чатов: что чат может; без
   expect(document.activeElement).toHaveAttribute("data-chat", "chatgpt");
 });
 
-test("строки, прочитанные до открытия доступа, перечитываются: адрес ещё не готов", async () => {
-  let reason: ConnectionRow["reason"] = "needs_cloud";
-  server.use(
-    http.get("/api/v1/connections", () => {
-      const programs = [chatRow({ state: "unavailable", way: null, reason })];
-      reason = "address_wait";
-      return HttpResponse.json({
-        amemo_version: "0.1.0.dev0",
-        plugin_api: 2,
-        min_plugin_api: 2,
-        wizard_due: false,
-        autostart: null,
-        checked_at: "2026-12-15T10:00:00+03:00",
-        programs,
-      });
-    }),
-    http.get("/api/v1/cloud-access", async () => {
-      await delay(150); // the rows are here first
-      return HttpResponse.json({ ...cloudOff, enabled: true, state: "starting" });
-    }),
-  );
-  await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText("Нужен доступ из облака.")).toBeInTheDocument();
-  expect(await screen.findByText("Адрес ещё не готов.")).toBeInTheDocument();
-});
+const kept = { state: "unavailable", way: null } as const;
+for (const [name, was, cloud, now, before, after] of [
+  [
+    "доступ открыли, адреса ещё нет",
+    chatRow({ ...kept, reason: "needs_cloud" }),
+    { state: "starting" },
+    chatRow({ ...kept, reason: "address_wait" }),
+    "Нужен доступ из облака.",
+    "Адрес ещё не готов.",
+  ],
+  [
+    "адрес стал готов",
+    chatRow({ ...kept, reason: "address_wait" }),
+    { state: "on" },
+    chatRow(),
+    "Адрес ещё не готов.",
+    "Доступ открыт",
+  ],
+  [
+    "чат подключили",
+    chatRow(),
+    { state: "on", grants: 1 },
+    chatRow({ state: "connected", write: true }),
+    "Доступ открыт",
+    "Подключено: читает и пишет.",
+  ],
+] as const) {
+  test(`строки, прочитанные до перемены доступа, перечитываются: ${name}`, async () => {
+    let row: ConnectionRow = was;
+    server.use(
+      http.get("/api/v1/connections", () => {
+        const programs = [row];
+        row = now;
+        return HttpResponse.json({
+          amemo_version: "0.1.0.dev0",
+          plugin_api: 2,
+          min_plugin_api: 2,
+          wizard_due: false,
+          autostart: null,
+          checked_at: "2026-12-15T10:00:00+03:00",
+          programs,
+        });
+      }),
+      http.get("/api/v1/cloud-access", async () => {
+        await delay(150); // the rows are here first
+        return HttpResponse.json({ ...cloudOff, enabled: true, ...cloud });
+      }),
+    );
+    await renderWithApp(<ConnectionsSection />);
+    expect(await screen.findByText(before)).toBeInTheDocument();
+    expect(await screen.findByText(after)).toBeInTheDocument();
+  });
+}
 
 test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
   expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close the access in Connections.");
