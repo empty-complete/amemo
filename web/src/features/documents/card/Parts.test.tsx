@@ -59,6 +59,30 @@ test("two cards of the whole file stand side by side, each with its own «Стр
   await waitFor(() => expect(sent).toEqual([[SECOND, { pages: "6-9", object: base.id, own: true }]]));
 });
 
+test("a card of a cloud crystal is listed without a button; the buttons go to the own card", async () => {
+  const SECOND = "0193b7c2-5e1a-7d40-9f2e-0000000000c2";
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/documents/:id/parts", async ({ params, request }) => {
+      sent.push([params.id, await request.json()]);
+      return HttpResponse.json({ card: SECOND });
+    }),
+  );
+  const theirs = { id: `atm:${CARD}`, label: "Доклад Анны", part: null, short: "Доклад", cloud: true };
+  const second = { ...theirs, id: `atm:${SECOND}`, label: "Второй доклад" };
+  const cloud = await renderWithApp(<Parts o={{ ...base, cards: [theirs, second] }} />);
+  expect(await screen.findByRole("link", { name: "Доклад Анны" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Страницы|Ещё/ })).toBeNull();
+  cloud.unmount();
+  await renderWithApp(<Parts o={{ ...base, cards: [theirs, { ...second, cloud: false }] }} />);
+  expect(await screen.findByRole("button", { name: "Страницы: Второй доклад" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Страницы: Доклад Анны" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: ru.docs.file.do.another_document }));
+  await userEvent.type(screen.getByLabelText(ru.docs.parts.pages), "3-5");
+  await userEvent.click(screen.getByRole("button", { name: ru.docs.do.create }));
+  await waitFor(() => expect(sent).toEqual([[SECOND, { pages: "3-5", object: base.id }]]));
+});
+
 test("a file with only cards of pages still lists them", async () => {
   const o = { ...base, cards: [{ id: `atm:${CARD}`, label: "Доклад", part: "3-5", short: "Доклад" }] };
   await renderWithApp(<Parts o={o} />);

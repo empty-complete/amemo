@@ -1283,11 +1283,16 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             from . import moved     # the last version is lost: a version put back at its path stands for the file
             if (back := moved.put_back(conn, objects.object_uuid(view["id"]), versions[-1]["n"])) is not None:
                 extra["back"] = back
-        # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19)
+        # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19); cloud —
+        # карточка облачного кристалла: диапазон и файл ей отсюда не дать (cards_fill._card), кнопок у неё нет
         held = cards.file_cards(conn, objects.object_uuid(view["id"]))
         names = _labels(conn, [c["id"] for c in held])
+        theirs = {f"atm:{r[0]}" for r in conn.execute(
+            "SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND EXISTS (SELECT 1 FROM remote rm "
+            "WHERE rm.crystal = a.crystal)", ([c["id"][4:] for c in held],)).fetchall()} if held else set()
         extra["cards"] = [{"id": c["id"], "label": names[c["id"]]["label"], "part": c["part"],
-                           "short": cards.short(c["payload"]["bib"], lang.current() or "ru")} for c in held]
+                           "short": cards.short(c["payload"]["bib"], lang.current() or "ru"),
+                           **({"cloud": True} if c["id"] in theirs else {})} for c in held]
         last = versions[-1]["n"] if versions else None
         if last is not None and conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is not None:
             from .zotero import files as zotero_files

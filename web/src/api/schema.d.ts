@@ -10722,6 +10722,8 @@ export interface components {
                 label: string;
                 part: string | null;
                 short: string;
+                /** @description A card of a cloud crystal: it takes no pages and no file from here; absent for an own card */
+                cloud?: boolean;
             }[];
             /** @description У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API */
             zotero?: {
