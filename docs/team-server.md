@@ -579,8 +579,8 @@ in one line and records go to the personal crystal.
 
 **A binding works only after you trust it in the amemo app**, like workspace trust in an editor: a repository can
 name any crystal, so the file alone routes nothing. When an agent starts a session in the repository, your amemo
-records a request; open the app, Settings, the crystals section, and under Projects choose Trust or Decline (the
-status bar says when a project waits). Until then the agent is told that the project asks to be bound, that you have
+records a request; open the app, Settings, the crystals section, and under Projects choose Trust or Decline.
+Until then the agent is told that the project asks to be bound, that you have
 not confirmed it and where you confirm it, and records go to your personal crystal. Trust is granted only there, by
 you signed in to the app: no command or MCP tool grants it, because a model with a shell can run any command a person
 can. `amemo project bind` writes the file and records the request; `amemo project trust` only says where to confirm
