@@ -121,6 +121,25 @@ def test_a_clean_claim_a_table_and_a_computed_number_pass():
     assert judged(claim(body={"en": f"The planks:\n\n- {WALL}\n\n```\n{WALL}\n```\n\n$$\n{WALL}\n$$"})) == {}
 
 
+CREW = [f"Section {n} of the deck was laid on a Friday by the night crew of the yard." for n in range(1, 7)]
+
+
+def test_a_dense_paragraph_goes_back():
+    """Больше 400 знаков и шесть предложений или шесть величин в одном абзаце; ссылка считается за свои слова."""
+    dense = " ".join(CREW)
+    assert 400 < len(dense) < writing.PARAGRAPH_MAX
+    [f] = writing.judge(claim(body={"en": dense}), families=FAMILIES)
+    assert (f.code, f.severity) == ("text_wall", "violation")
+    assert (f.details["length"], f.details["sentences"], f.details["values"]) == (len(dense), 6, 0)
+    assert judged(claim(body={"en": dense.replace(". Section 6", ", and section 6")})) == {}        # пять
+    assert judged(claim(body={"en": "\n\n".join(CREW)})) == {}
+    loads = " and ".join(f"beam {n} carries {n}0 kN along the whole southern approach to the bridge"
+                         for n in range(1, 7))
+    assert judged(claim(body={"en": loads})) == {"text_wall": "violation"}
+    linked = " ".join(f"Beam [[atm:{uuid7()}|B-{n}]] was painted on a Friday by the night crew." for n in range(1, 7))
+    assert len(linked) > 400 and judged(claim(body={"en": linked})) == {}
+
+
 def test_a_hash_in_a_quote_does_not_stop_the_check():
     """«3e7654321» в хэше коммита читается числом, у которого abs() даёт Overflow: ответ — отчёт, а не сбой."""
     commit = quoted("Built from commit 9b1c3e7654321d0f")
@@ -165,6 +184,9 @@ def test_an_old_record_can_be_corrected_in_one_place():
     assert judged(fixed, OLD) == {}                                               # исправлено одно число
     assert judged({**OLD, "body": {"en": f"{WALL}\n\n{SIZES}\n\n{WALL}Oiled."}}, OLD) == {"text_wall": "violation"}
     assert judged({**OLD, "label": {"en": "E" * 90}}, OLD) == {"label_long": "violation"}
+    # прежний абзац с поправленными пробелами — не новый
+    wide = claim(body={"en": WALL.replace(". ", ".  ")})
+    assert judged({**wide, "body": {"en": f"{WALL}\n\nOiled."}}, wide) == {}
 
 
 def test_quotes_of_an_old_record_can_be_corrected():
