@@ -88,8 +88,9 @@ describe("the form and the fields of the record", () => {
 });
 
 describe("useSharedFields (spec-28 live-4)", () => {
-  /** The form of NOTE beside a text shared with Борис; typed: what stands in it when the text opens. */
-  function form(typed: Partial<Draft> = {}) {
+  /** The form of NOTE beside a text shared with Борис; typed: what stands in it when the text opens. stored: another
+   * record of the kind `by`; there: what the room has by then. */
+  function form(typed: Partial<Draft> = {}, stored: Body = NOTE, by = T("note"), there = stored) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const sent: Body[] = [];
     const text = new SharedText({
@@ -99,7 +100,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
       key: "K",
       me: { name: "Анна", color: "#000", colorLight: "#0003" },
       slot: "ru",
-      from: () => NOTE,
+      from: () => stored,
       post: async (body) => {
         sent.push(body);
         return { ok: true, status: 200, json: null };
@@ -114,20 +115,20 @@ describe("useSharedFields (spec-28 live-4)", () => {
       base: 5,
       base_id: "rev5",
       slot: "ru",
-      fields: structuredClone(NOTE),
+      fields: structuredClone(there),
       you: 1,
       people: [
         { uid: "a", name: "Анна", n: 1, color: 0 },
         { uid: "b", name: "Борис", n: 2, color: 1 },
       ],
     });
-    const latest: { current: Draft } = { current: { ...draft(NOTE), ...typed } };
+    const latest: { current: Draft } = { current: { ...fromPayload(stored, by, "atom"), ...typed } };
     const chosen: string[] = [];
     const show = (next: Draft, keys: string[]) => {
       latest.current = next;
       chosen.push(...keys);
     };
-    const hook = renderHook(() => useSharedFields(text, T("note"), latest, show));
+    const hook = renderHook(() => useSharedFields(text, by, latest, show));
     const room = (event: string, data: Body) =>
       act(() => {
         text.receive(event, { room: "R", ...data });
@@ -220,6 +221,52 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(latest.current.values.tags).toEqual(["ветер"]);
     await wait(2000);
     expect(sets()).toEqual([]);
+  });
+
+  it("the same when another put something else into that field: the form has it too (read-25)", async () => {
+    const { latest, room, type, wait, sets } = form();
+    const tags = (version: number, ...value: string[]) =>
+      room("room.set", { key: "tags", value, version, from: 2 });
+    type({ values: { ...latest.current.values, tags: ["ветер", "иней"] } });
+    tags(2, "ветер", "иней", "снег");
+    expect(latest.current.values.tags).toEqual(["ветер", "иней", "снег"]);
+    tags(3, "ветер", "снег");
+    expect(latest.current.values.tags).toEqual(["ветер", "снег"]);
+    await wait(2000);
+    expect(sets()).toEqual([]);
+  });
+
+  it("an emptied field takes one value out, never the next one the form did not show (read-25)", async () => {
+    const load = (amount: number) => ({ property: "load", amount, unit: "kN" });
+    const stored = { kind: "parameter", label: { ru: "Нагрузка" }, content: { values: [load(5), load(4)] } };
+    const { latest, room, type, wait, sets } = form({}, stored, T("parameter"));
+    const value = (x: object) => type({ values: { ...latest.current.values, value: x } });
+    value({ property: "load", amount: null, value_text: null, unit: "kN" });
+    await wait(1000);
+    const four = { values: [load(4)] };
+    room("room.set", { key: "content", value: four, version: 2, from: 1 });
+    await wait(2000);
+    expect(sets()).toEqual([["content", four]]);
+    value(load(6));
+    await wait(1000);
+    expect(sets().slice(1)).toEqual([["content", { values: [load(6), load(4)] }]]);
+  });
+
+  it("the own value that waits has what the others changed beside it, also a new property (read-25)", async () => {
+    const field = (key: string) => ({ key, path: `qualifiers[property=${key}]`, type: "text" });
+    const by = { ...T("note"), form: ["status", "due", "owner"].map(field) } as unknown as Template;
+    const record = (all: Record<string, string>) => ({
+      ...NOTE,
+      qualifiers: Object.entries(all).map(([property, value_text]) => ({ property, value_text })),
+    });
+    const there = record({ status: "готово", due: "9 мая", owner: "Вера" });
+    const typed = { values: { status: "в работе", due: "1 марта" } };
+    const { latest, text, wait } = form(typed, record({ status: "новая", due: "1 марта" }), by, there);
+    await wait(1000);
+    expect(latest.current.values).toEqual({ status: "готово", due: "9 мая", owner: "Вера" });
+    expect(text.aside).toEqual({
+      qualifiers: record({ status: "в работе", due: "9 мая", owner: "Вера" }).qualifiers,
+    });
   });
 
   it("a kind chosen here goes with an own save alone, and is not forgotten before it (read-24)", async () => {

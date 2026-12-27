@@ -850,6 +850,18 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.fields.label).toEqual({ ru: "Верино" });
   });
 
+  it("an own value that comes back with another id of the same record holds nothing up (read-25)", async () => {
+    const { e } = withBoris();
+    const about = (version: number, from: number, ref: string) =>
+      e.receive("room.set", { room: "R", key: "about", value: [ref], version, from });
+    await e.putFields({ ...start, about: ["atm:own"] });
+    about(2, 1, "atm:cloud");
+    about(3, 2, "atm:other");
+    const fields = { ...start, about: ["atm:other"] };
+    e.receive("room.revision", { room: "R", version: 4, revision: 8, fields });
+    expect(e.fields.about).toEqual(["atm:other"]);
+  });
+
   it("a kind written alone is what the next change of it is counted from (read-24)", async () => {
     const { e } = withBoris();
     const lesson = { ...start, kind: "lesson" };

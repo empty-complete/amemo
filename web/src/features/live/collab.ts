@@ -200,6 +200,8 @@ export class SharedText {
   private over = new Map<string, { was: unknown; value: unknown }>();
   /** What the room had when an own value gave way to it. */
   private gave: Fields = {};
+  /** What the form was counted from before that. */
+  readonly before: Fields = {};
   /** The ordinary text in another language of the body, typed before this one opened: only an own save takes it. */
   beside: { slot: string; text: string } | null = null;
   /** Changes of the text typed here, and how many there were at the last freeze. */
@@ -640,7 +642,8 @@ export class SharedText {
       const due = data.from === this.you ? (this.echo.get(key) ?? 0) : 0;
       if (due) {
         this.echo.set(key, due - 1);
-        if (same(this.ahead.get(key), data.value)) this.ahead.delete(key);
+        // the last one is back, and the room's order is known: also when it comes with another id of the same record
+        if (due < 2 || same(this.ahead.get(key), data.value)) this.ahead.delete(key);
         this.wroteAt = this.version;
         if (!same(data.value, this.fields[key])) this.wrote = true;
       }
@@ -867,6 +870,7 @@ export class SharedText {
    * not all of the value. */
   private giveWay(key: string, value: unknown, own = value) {
     this.aside[key] = structuredClone(value ?? null);
+    this.before[key] = this.start[key];
     this.start[key] = structuredClone(this.fields[key]);
     this.gave[key] = this.start[key];
     this.taken.set(key, structuredClone(own ?? null));

@@ -5,8 +5,16 @@
 // вошло» (collab.ts).
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type { RoomPerson, SharedText } from "../live/collab";
-import { inRoom, same } from "../live/fields";
-import { type Draft, type FormField, fromPayload, type Template, toProposal } from "./proposal";
+import { fieldPlan, inRoom, same } from "../live/fields";
+import {
+  type Draft,
+  type FormField,
+  fromPayload,
+  isEmpty,
+  storedValues,
+  type Template,
+  toProposal,
+} from "./proposal";
 
 const PUT = 800; // ms: the others see a typed value after this pause
 const LAST = 3000; // ms: «Выйти» waits for the values on their way no longer
@@ -22,9 +30,14 @@ export function storedKeys(f: FormField): string[] {
 }
 
 /** What this person changed in the form, over the fields it was filled from (start). A field the form only spells
- * another way is not a change. */
-export function ownFields(d: Draft, t: Template | undefined, start: Payload): Payload {
-  const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start }).proposal.payload;
+ * another way is not a change. gone: emptied fields whose value start has no longer (toProposal). */
+export function ownFields(
+  d: Draft,
+  t: Template | undefined,
+  start: Payload,
+  gone?: ReadonlySet<string>,
+): Payload {
+  const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
   const [typed, untouched] = [made(d), made(fromPayload(start, t, d.target, undefined, d.slots))];
   const out = { ...start };
   for (const key of new Set([...Object.keys(typed), ...Object.keys(untouched)])) {
@@ -117,16 +130,45 @@ export function useSharedFields(
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const here = useRef<string | null>(null); // the field with the focus
   const tried = useRef("");
+  // fields emptied here, with the stored values of the property before and after. The start of the form goes on to
+  // what was sent, and there the next value of the property would look like one this person takes away too (read-25)
+  const emptied = useRef(new Map<string, { from: unknown[]; to: unknown[] }>());
+
+  const count = useCallback((d: Draft, start: Payload) => {
+    const { template: t } = now.current;
+    const gone = (t?.form ?? []).filter((f) => {
+      const out = emptied.current.get(f.key);
+      return out && same(out.to, storedValues(f, start));
+    });
+    return ownFields(d, t, start, new Set(gone.map((f) => f.key)));
+  }, []);
 
   const own = useCallback(
-    (d: Draft) => ownFields(d, now.current.template, now.current.shared?.start ?? {}),
-    [],
+    (d: Draft) => {
+      const start = now.current.shared?.start ?? {};
+      const mine = count(d, start);
+      for (const f of now.current.template?.form ?? []) {
+        const [from, to] = [storedValues(f, start), storedValues(f, mine)];
+        const out = emptied.current.get(f.key);
+        if (out && !same(out.from, from) && !same(out.to, from)) emptied.current.delete(f.key);
+        if (isEmpty(f, d.values[f.key]) && to.length && !same(from, to))
+          emptied.current.set(f.key, { from, to });
+      }
+      return mine;
+    },
+    [count],
   );
 
   /** The values of the others go into the form where nothing was changed here. */
   const pull = useCallback(() => {
     const text = now.current.shared;
     if (!text?.opened) return;
+    // a value that gave way, as the form has it now: counted over the start of before, which knows what was typed
+    const late: Payload = {};
+    for (const key of text.taken.keys()) {
+      if (!(key in text.aside)) continue;
+      late[key] = count(latest.current, { ...text.start, [key]: text.before[key] })[key];
+    }
     const typed = own(latest.current);
     const chosen: string[] = [];
     let next = latest.current;
@@ -138,22 +180,32 @@ export function useSharedFields(
       if (key === "body") continue; // not in the form
       const there = text.fields[key];
       if (text.taken.has(key)) {
+        const mine = late[key];
         if (!(key in text.aside)) chosen.push(key);
-        // typed on while the value before was on its way: the last one is the one that waits
-        else if (!same(typed[key], there) && !same(typed[key], text.taken.get(key)))
-          text.aside[key] = structuredClone(typed[key] ?? null);
+        else if (!same(mine, there) && !same(mine, text.taken.get(key))) {
+          // typed on while the value before was on its way: the last one is the one that waits
+          const last = fieldPlan({ [key]: mine }, { [key]: text.before[key] }, { [key]: there });
+          text.aside[key] = structuredClone(last.mine[key] ?? last.set[key] ?? mine ?? null);
+        }
         text.taken.delete(key);
       } else if (same(there, text.start[key])) continue;
       else if (same(typed[key], there)) {
         // the form has what the room has: nothing of it is a change of this person any longer
         text.start[key] = structuredClone(there);
         continue;
-      } else if (!inRoom(key) || !same(typed[key], text.start[key])) continue;
+      } else if (!inRoom(key)) continue;
+      else if (!same(typed[key], text.start[key])) {
+        // changed here: the form waits only while the room lacks something of it, or has another value
+        const rest = fieldPlan({ [key]: typed[key] }, { [key]: text.start[key] }, { [key]: there });
+        if (key in rest.set || rest.clash.includes(key)) continue;
+      }
       next = withField(next, key, text.fields, now.current.template);
+      for (const f of now.current.template?.form ?? [])
+        if (storedKeys(f).includes(key)) emptied.current.delete(f.key);
       text.start[key] = structuredClone(there);
     }
     if (next !== latest.current) now.current.show(next, chosen);
-  }, [latest, own]);
+  }, [latest, count, own]);
 
   /** What was changed here goes to the others. */
   const push = useCallback(async () => {
