@@ -439,6 +439,23 @@ def test_an_item_of_a_connected_crystal_does_not_block_the_queue_of_a_program(kb
     assert semantic(theirs) in [str(i["id"]) for i in review.items(kb)]
 
 
+def test_verdicts_that_fail_twice_are_void_and_their_items_wait_again(kb, store, docs, monkeypatch):
+    s = send(kb, store, docs, 1)
+    p = verifier(kb, 1, 0)
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(s), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+
+    def broken(*_args, **_kwargs):
+        raise KeyError("kind")
+
+    monkeypatch.setattr(review, "resolve", broken)
+    with pytest.raises(KeyError):
+        finish(kb, p)
+    assert verify.seal(kb, p.run_id) == {"verified": 0, "to_person": 0, "recommended": 0, "void": 1}
+    assert status(kb, s) == "draft" and item_state(kb, semantic(s)) == "queued"
+
+
 def test_verifier_selection_precedes_limits_counts_and_replay(kb, store, docs):
     from amemo.catalyst import scope
 
@@ -467,7 +484,7 @@ def test_replaying_old_verifier_cannot_use_another_runs_lease(kb, store, docs):
     verify.record(kb, principal=first, item=item, outcome="doubt", confidence=0.4, reason="Needs review.")
     kb.execute("UPDATE review_item SET claimed_until=now()-interval '1 second' WHERE id=%s", (item,))
     assert verify.queue(kb, principal=second)["issued"] == 1
-    assert finish(kb, first) == {"verified": 0, "to_person": 0, "recommended": 0, "void": 0}
+    assert finish(kb, first) == {"verified": 0, "to_person": 0, "recommended": 0, "void": 1}     # closed for good
     assert status(kb, s) == "draft" and item_state(kb, item) == "claimed"
     verify.record(kb, principal=second, item=item, outcome="confirmed", confidence=0.95,
                   reason="Источник даёт то же давление.", place=PLACE)
