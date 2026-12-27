@@ -1146,19 +1146,19 @@ test("both changed the title: both values are shown, the own one is kept over «
   room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
   expect(title).toHaveValue("Мачта М-2"); // never taken away under the hand
   await user.click(screen.getByLabelText("Суть"));
-  expect(await screen.findByRole("button", { name: "Ваше Мачта М-2" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Сейчас Борино" })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /^Мачта М-2\s*Моё$/ })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /^Борино\s*Сейчас$/ })).toBeChecked();
   expect(title).toHaveValue("Борино");
   await user.click(screen.getByRole("button", { name: "Записать" }));
   await waitFor(() => expect(together.save).toHaveBeenCalled());
   await waitFor(() => expect(screen.getByRole("button", { name: "Записать" })).toBeEnabled());
   expect(loadDraft("beside-boris")).toMatchObject({ label: "Мачта М-2" }); // not lost with the page either
   expect(sets()).toEqual([]);
-  await user.click(screen.getByRole("button", { name: "Ваше Мачта М-2" }));
+  await user.click(screen.getByRole("radio", { name: /^Мачта М-2\s*Моё$/ }));
   await waitFor(() => expect(title).toHaveValue("Мачта М-2"));
   // the #tag of the text went into its field with «Записать», and to the others beside the title
   expect(sets()).toContainEqual(["label", { ru: "Мачта М-2" }]);
-  expect(screen.queryByRole("button", { name: /^Ваше/ })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: /^Выберите/ })).toBeNull();
   shared.leave();
 });
 
