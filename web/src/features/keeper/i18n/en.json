@@ -80,7 +80,7 @@
     "pause": "Pause",
     "clarity": "Fix typos",
     "clarity_info": "Catalyst proposes fixes for typos. A fix applies after review.",
-    "last": "Last pass",
+    "last": "Last run",
     "never": "No passes",
     "run_now": "Run",
     "resources": "Job limits",

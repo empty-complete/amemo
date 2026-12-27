@@ -304,6 +304,7 @@ test("фоновая работа, пауза и опечатки — перек
   await user.click(screen.getByRole("switch", { name: "Пауза" }));
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { paused: true } }));
   await screen.findByText("На паузе");
+  expect(screen.getByText("Последний раз").closest(".settings__row")).toHaveTextContent("На паузе");
   const run = screen.getByRole("button", { name: "Запустить" });
   await waitFor(() => expect(run).toBeEnabled());
   await user.click(run);
