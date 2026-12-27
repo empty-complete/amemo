@@ -12,6 +12,7 @@ import {
   pickText,
   slotFor,
   slotOf,
+  textLang,
   withText,
 } from "../../ui/lang";
 
