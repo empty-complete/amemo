@@ -180,9 +180,10 @@ def test_migration_makes_the_old_conversation_the_first_chat(pg, migrations_befo
     rows = pg.execute("SELECT th.login, th.title, count(t.id) FROM agent_chat_thread th "
                       "JOIN agent_chat_turn t ON t.thread = th.id GROUP BY th.login, th.title ORDER BY 1").fetchall()
     assert rows == [("ann", "Где мой камертон?", 2), ("bob", "Боб спрашивает", 1)]
-    ann = pg.execute("SELECT t.question, t.followups FROM agent_chat_turn t JOIN agent_chat_thread th "
-                     "ON th.id = t.thread WHERE th.login = 'ann' ORDER BY t.id").fetchall()
-    assert ann == [("Где\n мой   камертон?", None), ("Второй", None)]
+    # what was answered before 0089 has no theme and no time, and its follow-up questions are never asked for again
+    ann = pg.execute("SELECT t.question, t.followups, t.theme, t.answered_at FROM agent_chat_turn t "
+                     "JOIN agent_chat_thread th ON th.id = t.thread WHERE th.login = 'ann' ORDER BY t.id").fetchall()
+    assert ann == [("Где\n мой   камертон?", [], None, None), ("Второй", [], None, None)]
 
 
 def test_scoped_jobs_share_the_thread_without_entering_legacy_history(connected, pg):
