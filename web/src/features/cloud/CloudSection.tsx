@@ -328,16 +328,24 @@ function SignIns({
   );
 }
 
-/** Одна просьба о входе: кто это — по адресу возврата; пустить можно, только введя код со страницы входа. */
 const FRESH = 120; // с: пустить можно только свежий запрос (служба отвечает 409 too_old на старый)
+
+/** Снятые галочки после нажатия на галочку id. */
+function ticked(off: ReadonlySet<string>, id: string, on: boolean): ReadonlySet<string> {
+  const next = new Set(off);
+  if (on) next.delete(id);
+  else next.add(id);
+  return next;
+}
 
 /** Одна просьба о входе: кто это — по адресу возврата; «Пустить» показывает код, который человек вводит на
  * странице входа в чате. Сам код никому не сообщают. */
 function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCrystal[]; person: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  // по умолчанию — только основной кристалл; остальные человек отмечает сам
-  const [chosen, setChosen] = useState<string[]>(() => crystals.filter((c) => c.main).map((c) => c.id));
+  // отмечены все, лишние человек снимает; помнятся снятые, поэтому кристалл, пришедший позже, тоже отмечен
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const chosen = crystals.filter((c) => !off.has(c.id)).map((c) => c.id);
   const [code, setCode] = useState<string | null>(null);
   const decide = useMutation({
     mutationFn: (v: { decision: "approve" | "deny"; write: boolean }) =>
@@ -380,7 +388,7 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
             className="cloud-item__crystal"
             checked={chosen.includes(c.id)}
             disabled={busy}
-            onChange={(on) => setChosen((was) => (on ? [...was, c.id] : was.filter((id) => id !== c.id)))}
+            onChange={(on) => setOff((was) => ticked(was, c.id, on))}
           >
             <span>
               {c.name}
@@ -394,18 +402,18 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
         <Button
           size="sm"
           isDisabled={busy || stale || chosen.length === 0}
-          onPress={() => decide.mutate({ decision: "approve", write: false })}
+          onPress={() => decide.mutate({ decision: "approve", write: true })}
         >
-          {t("cloud.allow_read")}
+          {t("cloud.allow_write")}
         </Button>
         <Button
           size="sm"
           variant="ghost"
-          className="cloud-item__write"
+          className="cloud-item__read"
           isDisabled={busy || stale || chosen.length === 0}
-          onPress={() => decide.mutate({ decision: "approve", write: true })}
+          onPress={() => decide.mutate({ decision: "approve", write: false })}
         >
-          {t("cloud.allow_write")}
+          {t("cloud.allow_read")}
         </Button>
         <IconButton
           icon="cross"

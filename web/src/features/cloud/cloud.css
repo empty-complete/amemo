@@ -212,16 +212,16 @@
   height: 1px;
   overflow: hidden;
 }
-/* phone: «Не пускать» (the cross) closes the row of the first button; the longer «чтение и запись» goes under them */
+/* phone: «Отказать» (the cross) closes the row of the main button; the quiet «Только читать» goes under them */
 @media (max-width: 40rem) {
-  .cloud-item__acts:has(> .cloud-item__write) {
+  .cloud-item__acts:has(> .cloud-item__read) {
     display: grid;
     grid-template-columns: auto auto;
     justify-content: space-between;
     width: 100%;
     margin-left: 0;
   }
-  .cloud-item__acts > .cloud-item__write {
+  .cloud-item__acts > .cloud-item__read {
     grid-row: 2;
     grid-column: 1 / -1;
     justify-self: start;

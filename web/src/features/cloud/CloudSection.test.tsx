@@ -284,36 +284,33 @@ test("фокус не возвращается к переключателю, е
   expect(own).toHaveFocus();
 }, 15_000);
 
+const ready = {
+  enabled: true,
+  state: "on",
+  address: "https://amemo.tail0.ts.net",
+  connector_url: "https://amemo.tail0.ts.net/mcp",
+};
+const MAIN = { id: "01900000-0000-7000-8000-0000000000aa", name: "Основной", main: true, team: false };
+const TEAM = { id: "01900000-0000-7000-8000-0000000000cc", name: "Метеостанция", main: false, team: true };
+const LATE = { id: "01900000-0000-7000-8000-0000000000ee", name: "Рыбалка", main: false, team: false };
+const ASK = {
+  id: "01900000-0000-7000-8000-0000000000bb",
+  redirect_host: "claude.ai",
+  client_name: "Claude",
+  known: true,
+  name_unverified: false,
+  client_host: null,
+  created_at: new Date().toISOString(),
+  expires_at: new Date(Date.now() + 8 * 60_000).toISOString(),
+  age_seconds: 20,
+  approved: false,
+};
+
 test("вход чата ждёт решения: кристалл на сервере назван облачным, не командным", async () => {
-  const soon = new Date(Date.now() + 8 * 60_000).toISOString();
-  status({
-    enabled: true,
-    state: "on",
-    address: "https://amemo.tail0.ts.net",
-    connector_url: "https://amemo.tail0.ts.net/mcp",
-  });
+  status(ready);
   server.use(
     http.get("/api/v1/cloud-access/requests", () =>
-      HttpResponse.json({
-        requests: [
-          {
-            id: "01900000-0000-7000-8000-0000000000bb",
-            redirect_host: "claude.ai",
-            client_name: "Claude",
-            known: true,
-            name_unverified: false,
-            client_host: null,
-            created_at: new Date().toISOString(),
-            expires_at: soon,
-            age_seconds: 20,
-            approved: false,
-          },
-        ],
-        crystals: [
-          { id: "01900000-0000-7000-8000-0000000000aa", name: "Основной", main: true, team: false },
-          { id: "01900000-0000-7000-8000-0000000000cc", name: "Метеостанция", main: false, team: true },
-        ],
-      }),
+      HttpResponse.json({ requests: [ASK], crystals: [MAIN, TEAM] }),
     ),
   );
   await renderWithApp(<CloudSection />);
@@ -322,3 +319,33 @@ test("вход чата ждёт решения: кристалл на серв�
   ).toBeInTheDocument();
   expect(screen.queryByText(/Командный/)).toBeNull();
 });
+
+test("вход чата: отмечены все кристаллы, главная — «Читать и писать»; снятое не возвращается", async () => {
+  status(ready);
+  let crystals = [MAIN, TEAM];
+  let sent: unknown = null;
+  server.use(
+    http.get("/api/v1/cloud-access/requests", () => HttpResponse.json({ requests: [ASK], crystals })),
+    http.post("/api/v1/cloud-access/requests/:id", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json({ id: ASK.id, decision: "approved", confirm: "K7M-2QX" });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByRole("checkbox", { name: "Основной" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /Метеостанция/ })).toBeChecked();
+  const write = screen.getByRole("button", { name: "Читать и писать" });
+  expect(write).toHaveClass("button--primary");
+  expect(screen.getByRole("button", { name: "Только читать" })).toHaveClass("button--ghost");
+  await waitFor(() => expect(write).toBeEnabled());
+  await user.click(screen.getByRole("checkbox", { name: /Метеостанция/ }));
+  // a crystal made meanwhile is ticked like the rest; the one the person unticked stays out
+  crystals = [MAIN, TEAM, LATE];
+  expect(await screen.findByRole("checkbox", { name: "Рыбалка" }, { timeout: 6000 })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /Метеостанция/ })).not.toBeChecked();
+  await user.click(write);
+  await waitFor(() =>
+    expect(sent).toEqual({ decision: "approve", write: true, crystals: [MAIN.id, LATE.id] }),
+  );
+}, 15_000);

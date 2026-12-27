@@ -669,8 +669,8 @@ def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool =
 
 
 def crystal_choices(conn: psycopg.Connection) -> list[dict]:
-    """Кристаллы для экрана согласия: основной первым (отмечен по умолчанию); team — подключённый командный
-    кристалл: в нём записи других людей."""
+    """Кристаллы для экрана согласия: основной первым (сначала отмечены все, лишние человек снимает); team —
+    подключённый командный кристалл: в нём записи других людей."""
     from . import crystals as crystals_
 
     team = set()
@@ -681,24 +681,20 @@ def crystal_choices(conn: psycopg.Connection) -> list[dict]:
 
 
 def granted_crystals(conn: psycopg.Connection, chosen) -> list[uuid.UUID]:
-    """Кристаллы выдачи: названные человеком действующие кристаллы; не названы — только основной."""
+    """Кристаллы выдачи: действующие кристаллы, названные человеком поимённо. Список обязателен: «все» выбирает
+    экран, где человек их видит, а молчание не открывает ничего."""
     from . import crystals as crystals_
 
-    if chosen is None:
-        main = crystals_.main_id(conn)
-        if main is None:
-            raise LookupError("the base has no main crystal yet")
-        return [main]
-    if not isinstance(chosen, (list, tuple)) or not chosen or len(chosen) > 100:
-        raise ValueError("crystals: a list of 1 to 100 crystal ids")
+    if not isinstance(chosen, (list, tuple)) or not chosen:
+        raise ValueError("crystals: name at least one crystal id")
     out = []
-    active = {c["id"] for c in crystals_.listing(conn)}
+    active = {str(c["id"]) for c in crystals_.listing(conn)}
     for value in chosen:
         try:
             cid = uuid.UUID(str(value))
         except ValueError:
             raise ValueError(f"crystals: {value!r} is not a crystal id") from None
-        if str(cid) not in {str(a) for a in active}:
+        if str(cid) not in active:
             raise ValueError(f"crystals: {cid} is not an active crystal")
         if cid not in out:
             out.append(cid)
@@ -725,8 +721,8 @@ def _decide_step(conn, rid, *, approve, write, chosen=None):
     granted = f"{READ} {WRITE}" if write else READ
     try:
         crystal_ids = granted_crystals(conn, chosen)
-    except (ValueError, LookupError) as e:
-        return ValueError(str(e))
+    except ValueError as e:
+        return e
     conn.execute("UPDATE oauth_request SET approved_at = now(), approved_scope = %s, approved_crystals = %s "
                  "WHERE id = %s", (granted, crystal_ids, rid))
     # одно одобрение — один вход: прочие ждущие запросы отклоняются, окно закрывается (повтор ревью NEW-6)

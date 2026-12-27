@@ -25565,7 +25565,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         requests: components["schemas"]["CloudSignIn"][];
-                        /** @description The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records */
+                        /** @description The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records */
                         crystals: {
                             id: string;
                             name: string;
@@ -25593,7 +25593,7 @@ export interface operations {
                     /** @enum {string} */
                     decision: "approve" | "deny";
                     write?: boolean;
-                    /** @description The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals */
+                    /** @description The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed */
                     crystals?: string[];
                 };
             };

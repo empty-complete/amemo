@@ -82,16 +82,25 @@ def _type_code(client, handle, code):
 
 
 def _approve(client, page, *, write=False, extra=None) -> str:
-    """«Пустить» in the app (it answers with the code), then the code on the sign-in page."""
-    waiting = client.get(f"{API}/requests").json()["requests"]
+    """«Пустить» in the app (it answers with the code), then the code on the sign-in page. Without extra the person
+    leaves only the main crystal ticked."""
+    body = client.get(f"{API}/requests").json()
+    waiting = body["requests"]
     assert len(waiting) == 1
     done = client.post(f"{API}/requests/{waiting[0]['id']}",
-                       json={"decision": "approve", "write": write, **(extra or {})})
+                       json={"decision": "approve", "write": write, "crystals": [body["crystals"][0]["id"]],
+                             **(extra or {})})
     assert done.status_code == 200, done.text
     code = done.json()["confirm"]
     typed = _type_code(client, _handle(page), code)
     assert typed.status_code == 303, typed.text
     return code
+
+
+def _yes(client, rid):
+    """«Пустить» in the app with every crystal ticked, as the screen starts."""
+    everything = [c["id"] for c in client.get(f"{API}/requests").json()["crystals"]]
+    return client.post(f"{API}/requests/{rid}", json={"decision": "approve", "crystals": everything})
 
 
 def _code(client, handle) -> str:
@@ -520,7 +529,7 @@ def _granted(conn) -> dict:
     oauth.open_window(conn)
     started = oauth.authorize(conn, {"response_type": "code", "client_id": client_id, "redirect_uri": CALLBACK,
                                      "code_challenge": CHALLENGE, "code_challenge_method": "S256"}, cloud)
-    approved = oauth.decide(conn, started["id"], approve=True)
+    approved = oauth.decide(conn, started["id"], approve=True, crystals=[_main(conn)])
     assert oauth.confirm(conn, started["handle"], approved["confirm"])["state"] == "granted"
     location = oauth.wait(conn, started["handle"], cloud)["location"]
     code = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))["code"]
@@ -615,7 +624,7 @@ def test_the_app_shows_the_code_and_the_sign_in_page_takes_it(svc):
     page = _authorize(svc, _register(svc))
     handle = _handle(page)
     rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
-    code = svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).json()["confirm"]
+    code = _yes(svc, rid).json()["confirm"]
     assert code not in page.text                                   # the browser never sees the code by itself
     assert svc.get(f"{API}/grants").json()["grants"] == []           # nothing is granted before the code is typed
     assert "<form" in svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}).text
@@ -628,7 +637,7 @@ def test_the_app_shows_the_code_and_the_sign_in_page_takes_it(svc):
     assert svc.get(f"{API}/grants").json()["grants"] == []
     page = _authorize(svc, _register(svc))
     rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
-    code = svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).json()["confirm"]
+    code = _yes(svc, rid).json()["confirm"]
     assert _type_code(svc, _handle(page), code.lower().replace("-", " ")).status_code == 303
     assert len(svc.get(f"{API}/grants").json()["grants"]) == 1
 
@@ -648,9 +657,9 @@ def test_sign_in_needs_the_connect_window_and_a_fresh_request(svc, kb):
     waiting = svc.get(f"{API}/requests").json()["requests"]
     kb.execute("UPDATE oauth_request SET created_at = now() - interval '3 minutes' WHERE id = %s",
                (waiting[1]["id"],))
-    old = svc.post(f"{API}/requests/{waiting[1]['id']}", json={"decision": "approve"})
+    old = _yes(svc, waiting[1]["id"])
     assert old.status_code == 409 and old.json()["code"] == "too_old"
-    assert svc.post(f"{API}/requests/{waiting[0]['id']}", json={"decision": "approve"}).status_code == 200
+    assert _yes(svc, waiting[0]["id"]).status_code == 200
     assert svc.get(API).json()["window_until"] is None                # one approval closes the window
     assert _authorize(svc, client_id, window=False).status_code == 400
 
@@ -688,7 +697,7 @@ def _refused(result) -> str:
 
 
 def test_a_grant_sees_only_its_crystals_and_no_private_records(svc, kb):
-    """P1-1: by default a grant reads only the main crystal; other crystals and private records stay hidden."""
+    """P1-1: a grant with one crystal ticked reads only it; other crystals and private records stay hidden."""
     from amemo import crystals
 
     svc.open_()
@@ -771,9 +780,12 @@ def test_consent_lists_crystals_with_the_main_one_first_and_team_marked(svc, kb)
     assert body["crystals"][0]["main"] is True and body["crystals"][0]["team"] is False
     _authorize(svc, _register(svc))
     rid = [r for r in svc.get(f"{API}/requests").json()["requests"]][-1]["id"]
-    wrong = svc.post(f"{API}/requests/{rid}", json={"decision": "approve",
-                                                     "crystals": ["0190a000-0000-7000-8000-000000000000"]})
-    assert wrong.status_code == 400 and wrong.json()["code"] == "bad_crystals"
+    # nothing is granted unnamed: no list, an empty one and an unknown crystal are refused, the request goes on waiting
+    for named in ({}, {"crystals": []}, {"crystals": ["0190a000-0000-7000-8000-000000000000"]}):
+        wrong = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", **named})
+        assert wrong.status_code == 400 and wrong.json()["code"] == "bad_crystals", named
+    every = _yes(svc, rid).json()["crystals"]
+    assert set(every) == {str(r[0]) for r in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
 
 
 def _main(kb):
@@ -1389,7 +1401,7 @@ def test_one_approval_declines_the_others_and_a_closed_window_looks_like_any_ref
     second = _authorize(svc, client_id, window=False)
     waiting = svc.get(f"{API}/requests").json()["requests"]
     assert len(waiting) == 2
-    assert svc.post(f"{API}/requests/{waiting[0]['id']}", json={"decision": "approve"}).status_code == 200
+    assert _yes(svc, waiting[0]["id"]).status_code == 200
     assert [r["id"] for r in svc.get(f"{API}/requests").json()["requests"]] == [waiting[0]["id"]]
     back = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": _handle(second)}, follow_redirects=False)
     assert "error=access_denied" in back.headers["location"]
@@ -1510,7 +1522,7 @@ def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
     # Only the narrower owner policy should remove the hidden note from this graph.
     granted = [str(c[0]) for c in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")]
     assert {main, other} <= set(granted)
-    token = _sign_in(svc, crystals=granted)["access_token"]
+    token = _sign_in(svc, write=True, crystals=granted)["access_token"]
     sid = _open_mcp(svc, token)
     scope.update(kb, svc.app.state.settings.agent, {"version": 0, "crystal": other, "mode": "deny", "priority": "auto"})
     got = _tool(svc, token, sid, "amemo_search", {"query": "raven", "limit": 1})
@@ -1518,6 +1530,14 @@ def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
     assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [hidden]})) == "not_found"
     graph = _tool(svc, token, sid, "amemo_graph_roles", {})
     assert not graph.get("isError") and hidden not in json.dumps(graph)
+    # writing was given as well: the crystal closed to AI takes nothing from the chat, the open one does
+    note = [{"target": "atom", "payload": {"kind": "note", "label": {"en": "Boiler inspection"},
+                                           "body": {"en": "Check the feed valve"},
+                                           "summary_plain": {"en": "Feed valve inspection"}, "basis": "assumed"}}]
+    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": note, "crystal": str(other)})) == "not_found"
+    assert kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (other,)).fetchone()[0] == 1
+    wrote = _tool(svc, token, sid, "amemo_submit", {"proposals": note, "crystal": main})
+    assert not wrote.get("isError"), wrote
     empty = _sign_in(svc, crystals=[other])["access_token"]
     empty_sid = _open_mcp(svc, empty)
     assert _tool(svc, empty, empty_sid, "amemo_search", {"query": "raven"})["structuredContent"]["items"] == []
