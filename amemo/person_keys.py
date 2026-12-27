@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from psycopg.types.json import Jsonb
 
@@ -1233,6 +1233,16 @@ def _way(conn, remote):
     return sync.within(sync.transport_for(conn, remote.name), limits.KEYS_WAIT)
 
 
+def _at_once(ask: Callable[[Any], Any], remotes: list) -> list[tuple[Any, Any]]:
+    """(кристалл, ask(кристалл)) в порядке remotes. Серверы спрошены разом: человек у кнопки ждёт самый медленный из
+    них, а не их сумму. Соединение с базой у потоков общее, запросы к нему psycopg ставит в очередь; транзакцию ask не
+    открывает: в неё попали бы и запросы соседа."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=max(1, min(limits.KEYS_AT_ONCE, len(remotes)))) as pool:
+        return list(zip(remotes, pool.map(ask, remotes)))
+
+
 def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     """Токены ключа key на сервере кристалла и все, что от них пошли (via), — POST /team/tokens/revoke. True —
     закрыто (или закрывать нечего); False — сервер отказал; "unknown" — у меня там остались токены без ключа
@@ -1306,18 +1316,22 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
                          (own_id, key, uid, env["signed"], keys.unb64url(env["sig"])))
         sent = conn.execute("SELECT 1 FROM computer_key WHERE key = %s AND cancel_signed IS NOT NULL",
                             (key,)).fetchone() is not None
+
+    def close(remote) -> tuple[bool | str, bool]:
+        """Что вышло в кристалле (_close_there) и молчал ли его сервер."""
+        if remote.state == "detached":
+            return "unknown", False
+        try:
+            return _close_there(conn, remote, key, (transports or {}).get(remote.name)), False
+        except Exception as e:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
+            return False, isinstance(e, TransportError)
+
     result, lost = [], set()
-    for remote in remotes:
-        done: bool | str = "unknown"
-        if remote.state != "detached":
-            try:
-                done = _close_there(conn, remote, key, (transports or {}).get(remote.name))
-            except Exception as e:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
-                done = False
-                if isinstance(e, TransportError):
-                    lost.add(remote.name)
-            if done:
-                _closed_there(conn, key, remote.crystal)
+    for remote, (done, silent) in _at_once(close, remotes):
+        if silent:
+            lost.add(remote.name)
+        if done and remote.state != "detached":
+            _closed_there(conn, key, remote.crystal)
         result.append({"crystal": str(remote.crystal), "name": remote.name,
                        "state": "unknown" if done == "unknown" else "closed" if done else "waiting"})
     if sent:                                   # cancel уходит сразу: расклад изменился или в прошлый раз не дошёл
@@ -1333,14 +1347,19 @@ def _push_all(conn, transports: dict | None = None, lost: Iterable[str] = ()) ->
     что не ответили: второй раз их не ждут."""
     from . import sync
 
-    for remote in _remotes(conn):
-        if remote.name in lost:
-            continue
+    def state(remote) -> tuple[Any, dict | None]:
         try:
             transport = (transports or {}).get(remote.name) or _way(conn, remote)
-            st = _call(transport, "GET", "/api/v1/sync/state", params={"features": ",".join(sync.CLIENT_FEATURES)})
-            if st is not None:
-                send(conn, remote, transport, st)
+            return transport, _call(transport, "GET", "/api/v1/sync/state",
+                                    params={"features": ",".join(sync.CLIENT_FEATURES)})
+        except Exception:  # noqa: BLE001 — уйдёт со следующим обменом
+            return None, None
+
+    for remote, (transport, st) in _at_once(state, [r for r in _remotes(conn) if r.name not in lost]):
+        if st is None:
+            continue
+        try:
+            send(conn, remote, transport, st)
         except Exception:  # noqa: BLE001 — уйдёт со следующим обменом
             continue
 

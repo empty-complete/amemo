@@ -346,13 +346,14 @@ def test_revoke_writes_what_waits_before_it_asks_a_server(monkeypatch):
     monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None, lost=(): None)
     got = person_keys.revoke(conn, None, uuid.uuid4(), keys.derive(b"\x05" * 32, "computer").id())
     both = [kitchen.crystal, lab.crystal]
-    assert seen == [("kitchen", both), ("lab", both)] and conn.closing == [kitchen.crystal]
+    assert sorted(seen) == [("kitchen", both), ("lab", both)] and conn.closing == [kitchen.crystal]
     assert [c["state"] for c in got["crystals"]] == ["waiting", "closed", "unknown"]
 
 
 def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):
-    """a20: «Отозвать» ждёт молчащий сервер KEYS_WAIT, а не минуту обмена, спрашивает следующий и второй раз, с cancel,
-    к молчащему не идёт. «Да» и «Повторить» шлют тем же коротким путём."""
+    """a20: «Отозвать» ждёт молчащий сервер KEYS_WAIT, а не минуту обмена, спрашивает остальные в то же время и второй
+    раз, с cancel, к молчащему не идёт. «Да» и «Повторить» шлют тем же коротким путём."""
+    import threading
     from types import SimpleNamespace
 
     from amemo import keyfile, limits, sync
@@ -362,9 +363,11 @@ def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):
             self.timeout, self.asked = 60.0, []
 
         def request(self, method, path, **kw):
+            both.wait(5)                                           # по очереди второй сервер сюда не придёт
             self.asked.append((path, self.timeout))
             raise sync.TransportError("no answer", sent=True)
 
+    both = threading.Barrier(2)
     ways = {"kitchen": Silent(), "lab": Silent()}
     remotes = [SimpleNamespace(name=n, crystal=uuid.uuid4(), state=None) for n in ways]
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
