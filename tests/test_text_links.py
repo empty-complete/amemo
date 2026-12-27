@@ -173,16 +173,38 @@ def test_forwarding_checks_only_new_addresses_against_the_cloud_crystal(kb, monk
 def test_forwarding_a_batch_link_requires_server_support(monkeypatch):
     features, sent = forwarding(monkeypatch, uuid7())
     payload = {"kind": "note", "description": {"en": r"[[ @gate\|G-4]]"}, "about": ["@gate"]}
-    edit = {"target": "atom", "record_id": str(uuid7()), "base_revision": 1, "payload": payload}
+    edit = {"target": "atom", "record_id": str(uuid7()), "base_revision": 1, "payload": {"kind": "note"}}
+    note = {"target": "atom", "payload": payload}
     gate = {"target": "atom", "payload": {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}}}
     with pytest.raises(api.BadRequest, match="Create it in this crystal, then link it by its atm: id"):
-        api.submit(None, None, None, agent=BOT, proposals=[edit, gate], outside=True)
+        api.submit(None, None, None, agent=BOT, proposals=[edit, note, gate], outside=True)
     assert not sent
     code = {**payload, "description": {"en": "`[[@gate|G-4]]`"}}
-    api.submit(None, None, None, agent=BOT, proposals=[{**edit, "payload": code}, gate], outside=True)
+    api.submit(None, None, None, agent=BOT, proposals=[edit, {**note, "payload": code}, gate], outside=True)
     features.update(sync_docs.FEATURES)
-    api.submit(None, None, None, agent=BOT, proposals=[edit, gate], outside=True)
+    api.submit(None, None, None, agent=BOT, proposals=[edit, note, gate], outside=True)
     assert len(sent) == 2
+
+
+def test_an_old_server_allows_a_literal_batch_link_kept_from_the_base_revision(kb, monkeypatch):
+    lab = cloud_crystal(kb)
+    old = "[[@gate|G-4]]"
+    original = {"kind": "note", "label": {"en": "Inspection"}, "body": {"en": f"{old}\n\nCheck."}}
+    rid = write(kb, original, crystal=lab)
+    write(kb, {**original, "body": {"en": "Another version."}}, record_id=rid, crystal=lab)
+    _, sent = forwarding(monkeypatch, lab)
+
+    def edit(link):
+        payload = {**original, "body": {"en": f"{link}\n\nCheck again."}}
+        proposal = {"target": "atom", "record_id": str(rid), "base_revision": 1, "payload": payload}
+        api.submit(kb, None, None, agent=BOT, proposals=[proposal], outside=True)
+
+    edit(old)
+    for changed in ("[[@gate|G-5]]", f"{old} {old}"):
+        with pytest.raises(api.BadRequest, match="This server needs the record first"):
+            edit(changed)
+    assert len(sent) == 1
+    assert sent[0]["proposals"][0]["payload"]["body"]["en"] == f"{old}\n\nCheck again."
 
 
 def test_an_old_unresolved_link_is_repaired_when_the_batch_has_its_target(kb):

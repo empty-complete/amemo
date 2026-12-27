@@ -124,7 +124,7 @@ def submit_links(arguments):
     return {**arguments, "proposals": proposals}, links
 
 
-def _added_links(conn, proposal, refs):
+def added_links(conn, proposal, refs):
     """Ссылки, которых не было в версии, от которой начата правка."""
     try:
         rid = uuid.UUID(str(proposal.get("record_id")))
@@ -149,15 +149,20 @@ def _added_links(conn, proposal, refs):
     return added
 
 
-def check_submit_links(conn, arguments, links, *, crystal=None, agent=""):
-    """После проверки record_id. В отказе только место ссылки, одинаково для чужого и отсутствующего."""
+def check_submit_links(conn, arguments, links):
+    """Адреса из вызова MCP, после проверки record_id."""
     if not links:
         return
+    proposals = arguments["proposals"]
+    added = {i: added_links(conn, proposals[i], refs) for i, refs in links.items()}
+    check_text_links(conn, proposals, added)
+
+
+def check_text_links(conn, proposals, added, *, crystal=None, agent=""):
+    """В отказе только место ссылки, одинаково для чужого и отсутствующего."""
     from .check import level1
     from .service import problems
 
-    proposals = arguments["proposals"]
-    added = {i: _added_links(conn, proposals[i], refs) for i, refs in links.items()}
     targets = {link.ref for group in added.values() for link in group}
     if not targets:
         return
