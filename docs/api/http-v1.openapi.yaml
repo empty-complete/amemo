@@ -323,7 +323,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
     post:
-      summary: "Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo"
+      summary: "Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. At most 100 files are remembered: then 409 export_full. Only the person of this amemo"
       operationId: rememberExportFile
       tags: [references]
       requestBody:
@@ -4230,11 +4230,11 @@ paths:
     post:
       tags: [updates]
       operationId: retryUpdate
-      summary: "Снова попробовать откатившееся обновление (без тела); только человек (person:) с правом записи"
+      summary: "Снова попробовать обновление, которое не встало (без тела); только человек (person:) с правом записи"
       description: >-
-        Снимает метку отката (rolled_back): версия пробуется снова. Откатило приложение для Windows — метка снимается
-        в его state.json, и служба завершается: приложение поднимает её заново и переходит на свой комплект. Откатила
-        служба — версия уходит из списка не вставших, затем проверка релизов. Отката нет — 409 no_update.
+        Снимает метку (rolled_back): версия пробуется снова. Метка приложения для Windows — в его state.json, и служба
+        завершается: приложение поднимает её заново и переходит на свой комплект. Метка службы — версия уходит из
+        списка не вставших, затем проверка релизов. Метки нет — 409 no_update.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4286,7 +4286,8 @@ paths:
       description: >-
         Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json`
         (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are
-        unsupported. A read is kept 5 minutes; refresh=true reads again.
+        unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3
+        seconds; one that is still silent is read on in the background and stands as reading.
       parameters:
         - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
       responses:
@@ -9400,13 +9401,13 @@ components:
       type: object
       required: [type, title, status]
       additionalProperties: true
-      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде…)"
+      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…)"
       properties:
         type: { type: string }
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        code: { type: string }
+        code: { type: string, description: "refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows" }
         issues: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — все замечания отчёта" }
         changeset_id: { type: string, description: "у check_rejected — отклонённый пакет (записан с отчётом)" }
         warnings: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — предупреждения службы (private_removed, secret_like)" }
@@ -11470,8 +11471,8 @@ components:
         client: { type: string }
         state:
           type: string
-          enum: [ok, unsupported, unavailable]
-          description: unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+          enum: [ok, unsupported, unavailable, reading]
+          description: unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read); reading — the client has not answered yet (windows are the last read), ask again in a few seconds
         windows:
           type: array
           items:
@@ -11781,9 +11782,9 @@ components:
         rolled_back:
           type: [object, "null"]
           description: >-
-            Обновление до версии новее текущей откатилось, и причина — ошибка, с которой упала установка; null — такого
-            нет. by: app — откатило приложение для Windows (метка skipped_runtime в его state.json), service — сама
-            служба (версия в списке не вставших). POST /updates/retry снимает метку.
+            Обновление до версии новее текущей не встало, и причина — ошибка, с которой упал его шаг (бэкап, загрузка,
+            установка); null — такого нет. by: app — приложение для Windows (метка skipped_runtime в его state.json),
+            service — сама служба (версия в списке не вставших). POST /updates/retry снимает метку.
           required: [version, reason, by]
           properties:
             version: { type: string }

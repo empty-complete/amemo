@@ -81,7 +81,9 @@ class TeamError(ValueError):
         super().__init__(message)
         self.code = code
         self.status = self.STATUS.get(code, 400)
-        self.extra = extra or {}              # поля тела отказа сверх code и detail (identity_taken: reason)
+        # поля тела отказа сверх code и detail (identity_taken: reason); forbidden здесь — всегда о роли, и метка
+        # та же, что у таблицы ролей (service/access.py)
+        self.extra = {**({"reason": "role"} if code == "forbidden" else {}), **(extra or {})}
         self.person: uuid.UUID | None = None  # identity_taken: the known uid, never in the answer (net-14)
 
 
@@ -1217,7 +1219,7 @@ def agent_token(conn: psycopg.Connection, person: uuid.UUID, name, *, token: uui
     с тем токеном (сервер сам по via ничего не закрывает)."""
     label = _name(name)
     if len(label) > 60:
-        raise TeamError("name: at most 60 characters", code="bad_request")
+        raise TeamError("name: at most 60 characters", code="too_long")
     db.require_autocommit(conn)
     with conn.transaction():
         _require(conn)

@@ -139,6 +139,18 @@ print(json.dumps({"type":"text","part":{"text":"."}}))
         opencode.command("openai/default")
 
 
+SAID = '{"type":"step_start"}\n\n{"type":"text","part":{"text":"I have no tools."}}\n{"type":"step_finish"}\n'
+
+
+@pytest.mark.parametrize("stdout, idle", [
+    (SAID, True),
+    (SAID + '{"type":"tool_use","part":{"tool":"amemo_amemo_link_changes","state":{"status":"error"}}}', False),
+    (SAID + '{"type":"tool.called"}', False),           # a renamed event
+    (SAID + '{"type":"te', False), (SAID + "[]", False), ("", False), (None, False)])
+def test_opencode_is_idle_only_when_its_output_surely_names_no_tool(stdout, idle):
+    assert opencode.idle(stdout) is idle
+
+
 @pytest.mark.skipif(not os.environ.get("AMEMO_TEST_CODEX_BIN"), reason="pinned Codex installed by CI")
 def test_real_codex_uses_provider_and_reports_success(monkeypatch, tmp_path):
     mock_openai(monkeypatch)

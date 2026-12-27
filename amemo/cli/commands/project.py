@@ -57,7 +57,7 @@ def run_bind(ctx, args) -> int:
         raise api.Forbidden("Catalyst's memory crystal takes no project records")
     why = binding.refusal(conn, crystals.as_id(found["id"]))
     if why is not None:
-        raise api.Forbidden(why)
+        raise why
     root = _root(args)
     try:
         path = binding.write(root, crystals.as_id(found["id"]), args.name or found["name"], force=args.force)

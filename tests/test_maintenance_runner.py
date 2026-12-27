@@ -239,6 +239,62 @@ def test_linker_that_exits_zero_without_scanning_keeps_the_interval(kb):
     assert [c[1] for c in store.calls if c[0] == "complete_run"] == ["linker"]
 
 
+class AnyClient(FakeExecutors):
+    def available(self, client, env=None):
+        return None
+
+
+class SlowTools(Spawner):
+    """A client that goes on without the amemo tools at the given starts (counted from 0)."""
+
+    def __init__(self, kb, idle, then=None):
+        super().__init__(kb)
+        self.idle, self.then = idle, then
+
+    def __call__(self, argv, *, env, timeout, cwd=None):
+        assert cwd.is_dir() and 0 < timeout <= runner.TIMEOUT
+        self.scan_window = len(self.seen) not in self.idle
+        super().__call__(argv, env=env, timeout=timeout, cwd=cwd)
+        events = [{"type": "text", "part": {"text": "ready"}}]
+        if self.scan_window:
+            events.insert(0, {"type": "tool_use", "part": {"tool": "amemo_amemo_link_changes"}})
+        elif self.then:
+            self.kb.execute(self.then)
+        return SimpleNamespace(state="done", reason=None, stdout="\n".join(map(json.dumps, events)), detail=None)
+
+
+OPENCODE = {"AMEMO_MAINTAIN_LINKER": "opencode:openai/gpt-5.4"}
+
+
+def test_opencode_without_the_tools_is_started_once_more_in_the_same_run(kb):
+    out, spawn, _ = go(kb, OPENCODE, spawn=SlowTools(kb, {0, 2}), executors=AnyClient())
+    assert [c["role"] for c in spawn.seen] == ["linker", "linker", "reviewer", "reviewer"]
+    assert out["result"] == "done" and out["linker"]["state"] == out["reviewer"]["state"] == "done"
+    assert spawn.seen[0]["secret"] == spawn.seen[1]["secret"] and len(runs.recent(kb)) == 2
+
+
+def test_opencode_twice_without_the_tools_names_the_reason_for_every_role(kb):
+    out, spawn, _ = go(kb, OPENCODE, spawn=SlowTools(kb, {0, 1}), executors=AnyClient())
+    assert out["result"] == "failed" and out["linker"]["reason"] == "tools_missing" and len(spawn.seen) == 2
+    assert out["verifier"]["reason"] == "tools_missing" and runs.state(kb)["checkpoint"] is None
+    out, spawn, store = go(kb, OPENCODE, spawn=SlowTools(kb, {1, 2}), executors=AnyClient())
+    assert out["linker"]["state"] == "done" and out["reviewer"]["reason"] == "tools_missing" and len(spawn.seen) == 3
+    assert "tools_missing" in out["reasons"] and ("mark_waiting", "reviewer_unavailable") in store.calls
+
+
+@pytest.mark.parametrize("then, reason", [
+    ("UPDATE maintenance_state SET paused = true", "tools_missing"),
+    ("UPDATE catalyst_policy_epoch SET epoch = epoch + 1", "policy_changed")])
+def test_opencode_is_not_started_again_when_the_owner_stopped_it(kb, then, reason):
+    out, spawn, _ = go(kb, OPENCODE, spawn=SlowTools(kb, {0}, then), executors=AnyClient())
+    assert len(spawn.seen) == 1 and out["result"] == "failed" and reason in out["reasons"]
+
+
+def test_another_client_without_the_tools_is_started_once(kb):
+    out, spawn, _ = go(kb, {"AMEMO_MAINTAIN_LINKER": "codex:gpt-5.5-codex"}, spawn=SlowTools(kb, {0}))
+    assert len(spawn.seen) == 1 and out["linker"]["reason"] == "scan_incomplete"
+
+
 def test_credential_only_in_child_environment(kb):
     _, spawn, _ = go(kb, SAME_CLI)
     for child in spawn.seen:

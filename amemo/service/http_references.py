@@ -41,7 +41,8 @@ def run(conn, body: dict, *, use: bool = True, state=None) -> dict:
         if len(source.get(name, ())) > reference_list.MAX_ASKED:
             raise reference_list.ListError("too_large", f"{name}: at most {reference_list.MAX_ASKED} strings")
     if "text" in source and (not isinstance(source["text"], str) or len(source["text"]) > TEXT_MAX):
-        raise reference_list.ListError("bad_request", f"text: at most {TEXT_MAX} characters")
+        raise reference_list.ListError("too_long" if isinstance(source["text"], str) else "bad_request",
+                                       f"text: at most {TEXT_MAX} characters")
     if source.get("all", True) is not True:
         raise reference_list.ListError("bad_request", "all: true")
     style = body.get("style")

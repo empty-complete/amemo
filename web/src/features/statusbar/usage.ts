@@ -12,6 +12,7 @@ export type ProviderUsage = components["schemas"]["ProviderUsage"];
 export type UsageWindow = ProviderUsage["windows"][number];
 
 const EVERY = 5 * 60_000;
+const SOON = 3_000;
 const KEY = "amemo.usage.polling";
 const subs = new Set<() => void>();
 const read = () => {
@@ -47,7 +48,11 @@ export const useUsagePolling = () =>
     () => true,
   );
 
-/** Расход по провайдерам: раз в 5 минут, пока чтение включено и вошёл владелец; ошибка — тихо, без повторов. */
+const reading = (rows?: ProviderUsage[]) => !!rows?.some((p) => p.state === "reading");
+/** Раз в 5 минут; пока клиент ещё отвечает службе (reading) — раз в 3 секунды. */
+export const pollEvery = (rows?: ProviderUsage[]) => (reading(rows) ? SOON : EVERY);
+
+/** Расход по провайдерам: по pollEvery, пока чтение включено и вошёл владелец; ошибка — тихо, без повторов. */
 export function useUsage() {
   const enabled = useUsagePolling();
   const { owner, scope } = useConnections();
@@ -57,7 +62,7 @@ export function useUsage() {
     queryKey: key,
     queryFn: async () => data(await api.GET("/chat/usage")),
     enabled: enabled && owner,
-    refetchInterval: EVERY,
+    refetchInterval: (query) => pollEvery(query.state.data?.providers),
     staleTime: EVERY,
     retry: false,
     refetchOnWindowFocus: false,
@@ -67,7 +72,7 @@ export function useUsage() {
     qc.setQueryData(key, fresh);
   };
   const shown = enabled && owner ? (query.data?.providers ?? []).filter((p) => p.windows.length > 0) : [];
-  return { query, shown, refresh, enabled };
+  return { query, shown, refresh, enabled, reading: reading(query.data?.providers) };
 }
 
 /** Время до сброса коротко: «4 д 13 ч», «3 ч 30 м», «12 м»; прошло или неизвестно — пусто. */

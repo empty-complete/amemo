@@ -408,8 +408,10 @@ def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
 
     from . import person_keys, sync
     from .sync_ids import Ids
-    if not isinstance(q, str) or not q.strip() or len(q) > 2000:
+    if not isinstance(q, str) or not q.strip():
         raise FarError("q: the text of the query is required")
+    if len(q) > 2000:
+        raise FarError("q: at most 2000 characters", code="too_long")
     query = private.strip(q).strip()
     if not query:
         raise FarError("q: the text of the query is required")

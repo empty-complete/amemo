@@ -267,7 +267,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
         raise Refused("invalid_filter", 422)
     q = " ".join((q or "").split())
     if len(q) > 200:
-        raise Refused("invalid_query", 422)
+        raise Refused("too_long", 422)
     n = _limit(limit)
     args: dict = {"retired": RETIRED, "limit": n + 1, "link_files": list(LINK_FILES)}
     where = ["true"]

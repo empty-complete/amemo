@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from starlette.routing import Route
 
-from amemo import __version__, bundle, db, embed, objects, private, records, review, service, settings, vocab
+from amemo import __version__, api, bundle, db, embed, objects, private, records, review, service, settings, vocab
 from amemo.canon import CanonError
 from amemo.check import CheckError
 from amemo.folders import FolderError
@@ -523,10 +523,14 @@ CLOSED_AT = datetime(2026, 11, 7, 12, 30, tzinfo=timezone.utc)
 PROBLEMS = [
     (records.RecordNotFound("atm:x: записи нет"), 404, "not_found"),
     (records.RecordError("ссылка: нужен atm:"), 400, "bad_request"),
+    (records.RecordError("ключ занят", code="key_taken"), 400, "key_taken"),
+    (api.BadRequest("refs: больше 100", code="too_many_chosen"), 400, "too_many_chosen"),
     (CheckError("пустая пачка"), 400, "bad_request"),
     (objects.ObjectError("объект: неверный путь"), 400, "bad_request"),
     (objects.ObjectError("неверный диапазон", code="invalid"), 400, "bad_request"),
     (objects.ObjectError("объекта нет", code="not_found"), 404, "not_found"),
+    (objects.ObjectError("имя файла длинное", code="too_long"), 400, "too_long"),
+    (objects.ObjectError("файл не прочитать", code="not_readable"), 422, "not_readable"),
     (objects.ObjectError("лист больше 10 000 ячеек", code="too_large"), 413, "too_large"),
     (review.ReviewError("пункт закрыт", code="closed", by="person:anna", at=CLOSED_AT), 409, "review_closed"),
     (review.ReviewError("нет права", code="forbidden"), 403, "review_forbidden"),

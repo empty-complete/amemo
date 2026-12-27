@@ -66,7 +66,7 @@ beforeEach(() => {
       if (body.kind === "parameter")
         return problem(409, "template_unmet", {
           issues: [
-            { level: 1, severity: "violation", code: "field_required", ref: A3, message: "values needed" },
+            { level: 1, severity: "violation", code: "unit_required", ref: A3, message: "unit is required" },
           ],
         });
       state = {
@@ -141,7 +141,7 @@ test("a kind whose template the record does not meet keeps the current kind and 
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   const alert = await within(dialog).findByRole("alert");
   expect(alert).toHaveTextContent("Вид не изменён");
-  expect(alert).toHaveTextContent("values needed");
+  expect(alert).toHaveTextContent("Укажите единицу; для безразмерной величины — 1");
   expect(state.kind).toBe("fact");
 });
 

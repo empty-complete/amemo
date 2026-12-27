@@ -162,7 +162,7 @@ def remember(conn, folder: Path, source, fmt: str, *, with_paths: bool = False) 
     missing, left и no_path."""
     source = _source(source)
     if conn.execute("SELECT count(*) FROM bib_export").fetchone()[0] >= MAX_FILES:
-        raise ExchangeError("bad_request", f"at most {MAX_FILES} remembered files")
+        raise ExchangeError("export_full", f"at most {MAX_FILES} remembered files")
     text, _, apart = text_of(conn, source, fmt, with_paths=with_paths)
     file = _free(Path(folder), _base(source), FORMATS[fmt][0])
     _write(file, text)

@@ -153,7 +153,8 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
     if not access.permits_value(conn, text):
         raise records.RecordNotFound("no such record")
     if not 3 <= len(text) <= REASON_MAX:
-        raise records.RecordError(f"reason: from 3 to {REASON_MAX} characters")
+        raise records.RecordError(f"reason: from 3 to {REASON_MAX} characters",
+                                  code="too_long" if len(text) > REASON_MAX else None)
     with conn.transaction():
         records._ensure_agent(conn, agent)
         last = records._lock_many(conn, [("atom", x), ("atom", y)])

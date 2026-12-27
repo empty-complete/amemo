@@ -59,8 +59,8 @@ def test_without_a_remembered_owner_nothing_counts():
 @pytest.mark.parametrize("change, code", [
     ({"n": 3}, "moved_old"),
     ({"crystal": uuid.UUID("0190a000-0000-7000-8000-000000000002")}, "other_crystal"),
-    ({"url": "http://new.example.org"}, "bad_request"),
-    ({"url": "https://new.example.org/path"}, "bad_request"),
+    ({"url": "http://new.example.org"}, "bad_address"),
+    ({"url": "https://new.example.org/path"}, "bad_address"),
     ({"at": _at(timedelta(days=3))}, "clock"),
 ])
 def test_an_old_a_foreign_a_plain_or_a_future_statement_is_refused(change, code):
@@ -153,8 +153,8 @@ def test_a_pasted_statement_itself_is_checked_and_asks_nobody(kb, monkeypatch):
     assert about.moved(kb, lab) is None
     assert about.moved_look(kb, lab, statement=f"  {text}\n") == {
         "url": "https://new.example.org", "host": "new.example.org", "n": 1, "from": "pasted"}
-    for wrong, code in ((json.dumps(statement(other, crystal=lab)), "not_owner"), ("not a statement", "bad_request"),
-                        ("[1]", "bad_request"), (7, "bad_request"), ("x" * 40_000, "bad_request")):
+    for wrong, code in ((json.dumps(statement(other, crystal=lab)), "not_owner"), ("not a statement", "bad_statement"),
+                        ("[1]", "bad_statement"), (7, "bad_statement"), ("x" * 40_000, "bad_statement")):
         with pytest.raises(about.AboutError) as e:
             about.moved_look(kb, lab, statement=wrong)
         assert e.value.code == code

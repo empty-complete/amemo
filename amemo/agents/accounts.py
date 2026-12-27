@@ -110,11 +110,13 @@ def _text_ok(value: str) -> bool:
 def add(conn, provider, label, secret, *, activate: bool = True) -> str:
     """Add an API-key account; by default it becomes the provider's active account. Returns its id."""
     provider = _provider(provider)
-    if not isinstance(label, str) or not label.strip() or len(label.strip()) > LABEL_MAX or not _text_ok(label):
-        raise AccountError(400, "bad_request", f"label: 1-{LABEL_MAX} characters")
+    if not isinstance(label, str) or not label.strip() or not _text_ok(label):
+        raise AccountError(400, "bad_request", "label: a name is required")
+    if len(label.strip()) > LABEL_MAX:
+        raise AccountError(400, "too_long", f"label: at most {LABEL_MAX} characters")
     if (not isinstance(secret, str) or not KEY_MIN <= len(secret.strip()) <= KEY_MAX
             or any(c.isspace() for c in secret.strip()) or not secret.strip().isprintable()):
-        raise AccountError(400, "bad_request", "key: the API key as the provider issued it")
+        raise AccountError(400, "invalid_key", "key: the API key as the provider issued it")
     secret = secret.strip()
     account = uuid7()
     with conn.transaction():

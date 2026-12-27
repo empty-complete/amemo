@@ -340,8 +340,10 @@ def threads(conn, login, slot):
 
 
 def rename_thread(conn, login, slot, thread, title):
-    if not isinstance(title, str) or not " ".join(title.split()) or len(title) > 120:
-        raise ChatError(400, "bad_request", "a title has 1 to 120 characters")
+    if not isinstance(title, str) or not " ".join(title.split()):
+        raise ChatError(400, "bad_request", "a title is required")
+    if len(title) > 120:
+        raise ChatError(400, "too_long", "a title has at most 120 characters")
     with conn.transaction():
         _own_thread(conn, login, slot, thread, lock=True)
         row = conn.execute(f"UPDATE agent_chat_thread SET title=%s WHERE id=%s RETURNING {THREAD_FIELDS}",
@@ -939,9 +941,11 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         key = uuid.UUID(str(key))
     except ValueError as e:
         raise ChatError(400, "bad_request", "a UUID client key is required") from e
-    if (not isinstance(question, str) or not question.strip() or len(question) > 4000
+    if (not isinstance(question, str) or not question.strip()
             or "\x00" in question or any(0xD800 <= ord(c) <= 0xDFFF for c in question)):
         raise ChatError(400, "bad_request", "send between 1 and 4000 characters")
+    if len(question) > 4000:
+        raise ChatError(400, "too_long", "send at most 4000 characters")
     if private.marked(question):
         raise ChatError(422, "private_message", "remove private spans before sending a message to an agent")
     with conn.transaction():

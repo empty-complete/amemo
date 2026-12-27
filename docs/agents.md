@@ -262,7 +262,8 @@ Claude Code):
 
 In Settings → Catalyst choose the provider and the model: Claude (through Claude Code), OpenAI (through Codex) or
 OpenCode. The model is picked from the provider's list. In the chat the model has no tools; in background work it has
-only the amemo tools. `amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
+only the amemo tools. If OpenCode goes on without them, amemo starts it once more and then names the reason.
+`amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
 
 Settings → Catalyst lists each provider's accounts. **Claude Code sign-in** is the program's own sign-in on this
 computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from every Claude

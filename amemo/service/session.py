@@ -440,7 +440,7 @@ class Guard:
         if refusal is None and rule.scope == "own_merge_record":
             refusal = await anyio.to_thread.run_sync(_own_merge_record, app, principal, params.get("ref"))
         if refusal is not None:
-            return problems.response(refusal.status, refusal.code, refusal.detail)
+            return problems.response(refusal.status, refusal.code, refusal.detail, extra=refusal.extra)
         state.update(agent=model or principal.agent, can_write=access.ROLE[principal.role] >= access.MEMBER,
                      grant_agent=None, token=f"team:{principal.token_id}", owner=principal.agent, team=principal,
                      role=principal.role)

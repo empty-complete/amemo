@@ -178,7 +178,9 @@ const setRemote = (over: Record<string, unknown>) => {
 };
 
 const NOT_TEAM = (id: unknown) =>
-  id !== TEAM || !teamRow()?.remote ? problem(400, "bad_request", "this crystal is not connected") : null;
+  id !== TEAM || !teamRow()?.remote
+    ? problem(400, "nothing_connected", "this crystal is not connected")
+    : null;
 
 function teamRoutes(prefix: string) {
   return [

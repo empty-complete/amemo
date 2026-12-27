@@ -182,7 +182,7 @@ function Catalyst({ onChat }: { onChat: () => void }) {
 
 function Usage() {
   const { t } = useTranslation();
-  const { shown, refresh } = useUsage();
+  const { shown, refresh, reading } = useUsage();
   const [busy, setBusy] = useState(false);
   if (!shown.length) return null;
   const now = Date.now();
@@ -233,7 +233,7 @@ function Usage() {
             }
           }}
         >
-          <span className="sbar__spin" data-busy={busy || undefined}>
+          <span className="sbar__spin" data-busy={busy || reading || undefined}>
             <Icon name="refresh" />
           </span>
         </Button>

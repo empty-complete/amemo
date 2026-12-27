@@ -204,8 +204,12 @@ amemo становится программой, которой пользуют
 | `ObjectError(code=too_large)` | 413 | `too_large` |
 | `ObjectError(code=not_found)` | 404 | `not_found` |
 | `ObjectError(code=invalid)` | 400 | `bad_request` |
+| `ObjectError(code=too_long)` — имя файла длиннее, чем берёт диск | 400 | `too_long` |
+| `ObjectError(code=not_readable)` — файл на месте, но не читается | 422 | `not_readable` |
+| `BadRequest`, `RecordError` с `code` — предел, до которого доходит человек на экране | 400 | `code` ошибки (`too_long`, `too_many_chosen`, `key_taken`, …) |
+| `names.NotPlain` | 400 | `hidden_character`; номер знака — только в журнале службы |
 | `RecordNotFound`, `BaseNameError`, `VocabError` — по классу (у них нет `code`) | 404 / 400 / 400 | `not_found` / `bad_request` |
-| `CheckError`, `RecordError`, `ObjectError`, `db.BaseNameError`, `vocab.VocabError`, ошибка разбора запроса | 400 | `bad_request` |
+| `CheckError`, `RecordError` без `code`, `ObjectError`, `db.BaseNameError`, `vocab.VocabError`, ошибка разбора запроса | 400 | `bad_request` |
 | `EmbeddingError` (нет модели, провайдер запроса не совпал с базой) | 503 | `semantic_unavailable`. У `/search` и `/similar` по тексту — не ошибка: рецепт зовётся с `on_semantic_error="skip"`, смысловой канал пропускается (`semantic: unavailable`, `channels.reasons.vector` — `provider_mismatch`, `fastembed_missing`, `embedding_failed`, `backend_unknown`), марки и полнотекстовый канал отвечают |
 | `CanonError`, `PackError` | 400 | `bad_request` |
 | Прочий `ValueError` — последняя ступень перед 500 (так библиотека отвечает на неверный ввод: `limit`, неизвестный вид) | 400 | `bad_request`; в `detail` — сообщение библиотеки |

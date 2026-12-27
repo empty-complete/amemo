@@ -1,5 +1,5 @@
 import { i18n } from "../app/i18n";
-import { russian } from "./issues";
+import { rejectedText, russian } from "./issues";
 import type { components } from "./schema";
 
 type Problem = components["schemas"]["Problem"];
@@ -12,6 +12,19 @@ export function problemTitle(code: string | undefined, status: number, fallback?
   const byCode = code ? i18n.t(`error.code.${code}`, { defaultValue: "" }) : "";
   const byStatus = i18n.t(`error.status.${status}`, { defaultValue: "" });
   return byCode || (code ? byStatus || fallback : fallback || byStatus) || i18n.t("error.unknown");
+}
+
+/** Почему нельзя человеку: reason отказа forbidden → код, чьи слова это говорят. */
+const FORBIDDEN: Record<string, string> = { role: "role_forbidden", access: "access_revoked" };
+
+/** Код, по которому отказ берёт слова: forbidden и review_forbidden — это несколько разных причин. Сервер прежней
+ * версии reason не присылает: своё amemo помечает его отказ (server), и там причина — роль. */
+function wordsCode(code: string | undefined, extra: Record<string, unknown>): string | undefined {
+  if (code === "forbidden") {
+    const reason = extra.reason ?? (typeof extra.server === "string" ? "role" : "");
+    return FORBIDDEN[String(reason)] ?? code;
+  }
+  return code === "review_forbidden" && extra.review === "claimed" ? "review_claimed" : code;
 }
 
 /** Ошибка службы в формате problem+json (RFC 9457), разобранная для экрана. */
@@ -45,11 +58,9 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
         warnings: _w,
         ...extra
       } = p as Partial<Problem> & Record<string, unknown>;
-      // a refusal of a cloud server (extension server): the role there, not «only for a person»
-      const role = p.code === "forbidden" && typeof extra.server === "string";
       return new ApiError(
         p.status ?? res.status,
-        role ? i18n.t("error.code.role_forbidden") : problemTitle(p.code, p.status ?? res.status, p.title),
+        problemTitle(wordsCode(p.code, extra), p.status ?? res.status, p.title),
         p.detail,
         p.code,
         // у check_rejected рядом с ошибками — предупреждения (private_removed и др.): человек видит всё сразу
@@ -68,9 +79,27 @@ export function offlineError(cause: unknown): ApiError {
   return new ApiError(0, i18n.t("region.offline"), cause instanceof Error ? cause.message : undefined);
 }
 
-/** Текст ошибки службы для экрана. Подробности служба пишет по-английски — их читают агенты и журналы, — поэтому
- * в русском интерфейсе впереди идёт заголовок по коду на русском, за ним подробность службы как есть. Подробность
- * уже по-русски (служба прежней версии) или интерфейс английский — она одна. */
+/** Коды, у которых за своими словами идёт и подробность службы: в ней то, без чего не поправить, — файл и строка,
+ * ключ настройки, версия, команда. У остальных кодов со своими словами на экране только эти слова. */
+const DETAILED = new Set([
+  "bundle_invalid",
+  "bundle_damaged",
+  "bundle_key_collision",
+  "bundle_pack_missing",
+  "bundle_pack_conflict",
+  "bundle_object_conflict",
+  "template_invalid",
+  "ontology_invalid",
+  "env_override",
+  "settings",
+  "backup_required",
+  "download_failed",
+  "update_unsupported",
+]);
+
+/** Текст ошибки службы для экрана. Подробности служба пишет по-английски — их читают агенты и журналы, — поэтому у
+ * кода со своими словами (error.code.*) на экране стоят они одни, на обоих языках; подробность за ними — только у
+ * DETAILED. У кода без своих слов (служба новее) отказ не молчит: заголовок по статусу и подробность как есть. */
 export function problemText(err: ApiError): string {
   const text = plainText(err);
   // a file that moved was looked for, but a limit stopped the search: it may still lie somewhere
@@ -85,15 +114,16 @@ function plainText(err: ApiError): string {
         .filter(Boolean)
     : [];
   if (rules.length) return `${err.title.replace(/[.!?]$/, "")}: ${rules.join("; ")}.`;
-  // подробность Каталиста — тот же код словами («api account required»): заголовка по коду достаточно, но только
-  // когда у кода есть свой текст; иначе заголовок общий по статусу («Уже решено») и без подробности вводит в заблуждение
-  // текст кода — целое предложение («…в «Настройки → Каталист».»): он и есть ответ, английская подробность после
-  // него («.: the owner turned off…») только мешает — и в английском интерфейсе показывается он, а не подробность
-  const words = err.code && err.detail === err.code.replaceAll("_", " ");
-  const own = !!err.code && i18n.exists(`error.code.${err.code}`);
   // no answer at all: the detail is the browser's own («Failed to fetch»), it tells the person nothing
-  if (!err.detail || err.status === 0 || (own && (words || /[.!?]$/.test(err.title)))) return err.title;
-  if (i18n.language !== "ru" || russian(err.detail)) return err.detail;
+  if (err.status === 0) return err.title;
+  // отказ проверки называет замечание: слова «Отклонено проверкой.» без него ничего не говорят
+  if (err.code === "check_rejected" && err.issues.length) return rejectedText(err.issues);
+  const code = err.code ?? "";
+  const own = !!code && i18n.exists(`error.code.${code}`);
+  // подробность Каталиста — тот же код словами («download failed»): она ничего не добавляет
+  const words = err.detail === code.replaceAll("_", " ");
+  if (!err.detail || (own && (words || !DETAILED.has(code)))) return err.title;
+  if (russian(err.detail) || (!own && i18n.language !== "ru")) return err.detail;
   return `${err.title}: ${err.detail}`;
 }
 
