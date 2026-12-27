@@ -655,19 +655,22 @@ def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason)
             "replayed": False}
 
 
+def _queued(conn, run_id, limit: int) -> list:
+    return [r[0] for r in conn.execute(
+        f"SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
+        f"AND p.op <> 'define' AND {visible_proposal()} "
+        "AND NOT (p.op = 'clarify' AND p.body->>'field' IS NOT DISTINCT FROM 'label') AND NOT EXISTS "
+        "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
+        "ORDER BY p.created_at, p.id LIMIT %s", (run_id, limit))]
+
+
 @link_review.bound("reviewer", _principal)
 def queue(conn: psycopg.Connection, *, principal, limit=None) -> list[dict]:
     """Pending proposals a reviewer run may judge (no staged verdict, not its own), with the pinned texts to read."""
     run = principal
     limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 100 else 20
-    ids = [r[0] for r in conn.execute(
-        f"SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
-        f"AND p.op <> 'define' AND {visible_proposal()} "
-        "AND NOT (p.op = 'clarify' AND p.body->>'field' IS NOT DISTINCT FROM 'label') AND NOT EXISTS "
-        "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
-        "ORDER BY p.created_at, p.id LIMIT %s", (run.run_id, limit))]
     out = []
-    for proposal_id in ids:
+    for proposal_id in _queued(conn, run.run_id, limit):
         view = proposal(conn, proposal_id)
         view["texts"] = {}
         for item in (i for i in view["inputs"] if "atom" in i):
@@ -893,9 +896,17 @@ def complete_run(conn: psycopg.Connection, evidence, *, read_run=None) -> dict:
     return out
 
 
+def reviewable(conn: psycopg.Connection) -> bool:
+    """Is there a link or an enrichment proposal for a reviewer run to judge? Without one it is not started."""
+    from . import link_review_claims
+    return bool(_queued(conn, uuid.UUID(int=0), 1)) or link_review_claims.waiting(conn)
+
+
 class _Store:
-    """The link store with the enrichment step added to complete_run; every other attribute is link_review's."""
+    """The link store with the enrichment step added to complete_run and to the question whether there is anything to
+    review; every other attribute is link_review's."""
     complete_run = staticmethod(complete_run)
+    reviewable = staticmethod(reviewable)
 
     def __getattr__(self, name):
         return getattr(link_review, name)

@@ -11,7 +11,7 @@ from amemo.check import Proposal
 from amemo.maintenance import runner, runs, status, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK
-from test_maintenance_runner import FakeExecutors, FakeStore
+from test_maintenance_runner import FakeExecutors, FakeStore, something_new
 
 PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
 
@@ -79,8 +79,9 @@ class Agent:
 
 
 def go(kb, agent):
-    return runner.run_once(kb, {"PATH": "/usr/bin"}, spawn=agent, store=FakeStore(), executors=FakeExecutors(),
-                           amemo=["amemo"])
+    with something_new():
+        return runner.run_once(kb, {"PATH": "/usr/bin"}, spawn=agent, store=FakeStore(), executors=FakeExecutors(),
+                               amemo=["amemo"])
 
 
 def counts(conn):

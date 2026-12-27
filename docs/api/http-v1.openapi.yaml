@@ -1216,6 +1216,26 @@ paths:
                 $ref: '#/components/schemas/CatalystSettings'
         default:
           $ref: '#/components/responses/Problem'
+  /catalyst/usage:
+    get:
+      operationId: getCatalystUsage
+      summary: What Catalyst's work cost in the last seven days and what came of it; only the owner of this computer.
+      description: >-
+        Read from the journal on this computer; no provider is asked (the windows are the last reading of /chat/usage).
+        Tokens are what the programs named themselves. Nothing says which program spent a percent of the limit, so the
+        share is told by the best level that can be defended. A team server refuses with 403 scope_unavailable or
+        person_required.
+      tags: [maintenance]
+      responses:
+        "200": { description: The report, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystUsage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: eraseCatalystUsage
+      summary: Erase the statistics (runs and readings of the limit); only the owner of this computer. Returns the empty report.
+      tags: [maintenance]
+      responses:
+        "200": { description: The empty report, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystUsage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /catalyst/destinations:
     get:
       tags:
@@ -11759,7 +11779,7 @@ components:
         observed_model: { type: [string, "null"], description: "The exact model the client reported at completion" }
         model_source: { type: string, enum: [observed, claimed, unknown] }
         evidence_sha256: { type: [string, "null"], description: "sha256 of the client output; the output itself is not kept" }
-        flags: { type: array, items: { type: string } }
+        flags: { type: array, items: { type: string }, description: "empty — there was nothing to read, no model was started" }
         state: { type: string, enum: [running, done, failed, skipped] }
         reason: { type: [string, "null"] }
         label: { type: string, description: "English operation label" }
@@ -11829,6 +11849,92 @@ components:
               minutes: { type: [integer, "null"], description: Window length }
               scope: { type: [string, "null"], description: The model of a model window }
         read_at: { type: [string, "null"], format: date-time }
+    CatalystUsage:
+      type: object
+      required: [since, tokens, runs, partial, kinds, days, purposes, results, money, limits]
+      properties:
+        since: { type: [string, "null"], format: date-time, description: When the statistics began; null — nothing is kept yet }
+        tokens: { type: integer }
+        runs: { type: integer, description: Starts of a model without the ones the provider refused }
+        partial: { type: boolean, description: "Some runs did not name their tokens: the number is «at least»" }
+        kinds:
+          type: object
+          required: [input, cache_write, cache_read, output]
+          properties:
+            input: { type: integer, description: Input without its cached part }
+            cache_write: { type: integer }
+            cache_read: { type: integer }
+            output: { type: integer }
+        days:
+          type: array
+          description: Seven days of this computer's clock, the oldest first, today the last
+          items:
+            type: object
+            required: [day, tokens, runs, partial, purposes]
+            properties:
+              day: { type: string, format: date }
+              tokens: { type: integer }
+              runs: { type: integer }
+              partial: { type: boolean }
+              purposes: { type: array, items: { $ref: "#/components/schemas/CatalystUsagePurpose" } }
+        purposes: { type: array, description: The same seven days by purpose, items: { $ref: "#/components/schemas/CatalystUsagePurpose" } }
+        results:
+          type: array
+          description: What came of the work of these runs; a kind of work without a result is left out
+          items:
+            type: object
+            required: [work, accepted, rejected, waiting]
+            properties:
+              work: { type: string, enum: [links, tidying, records_check, texts], description: "links and tidying — proposals of the links pass; records_check — records it confirmed and its advice to the person; texts — texts offered in the chat" }
+              accepted: { type: integer, description: "Links: published and not removed since" }
+              rejected: { type: integer }
+              waiting: { type: integer, description: Nobody has looked at them yet; never counted against the work }
+        money:
+          type: [object, "null"]
+          description: Only for the person's own API keys, by the list prices; null — no run on a key
+          required: [micros, partial, prices_of]
+          properties:
+            micros: { type: integer, description: Millionths of a US dollar }
+            partial: { type: boolean, description: Some runs have no price }
+            prices_of: { type: string, format: date, description: The day the list prices were checked }
+        limits:
+          type: array
+          description: Accounts with a window that still goes on, the one read last first
+          items:
+            type: object
+            required: [provider, read_at, windows]
+            properties:
+              provider: { type: string }
+              read_at: { type: string, format: date-time }
+              windows:
+                type: array
+                items:
+                  type: object
+                  required: [kind, scope, percent, minutes, resets_at, read_at, tokens, partial, share]
+                  properties:
+                    kind: { type: string, enum: [session, week, model, other], description: As in ProviderUsage }
+                    scope: { type: [string, "null"], description: The model of a model window }
+                    percent: { type: integer, minimum: 0, maximum: 100, description: "Used by every program of the account" }
+                    minutes: { type: [integer, "null"], description: Window length }
+                    resets_at: { type: [string, "null"], format: date-time }
+                    read_at: { type: string, format: date-time }
+                    tokens: { type: [integer, "null"], description: Tokens of Catalyst in this window until now; null — its beginning is not known }
+                    partial: { type: boolean, description: "tokens is «at least»" }
+                    share:
+                      type: object
+                      description: The part of percent that went to Catalyst, as of read_at
+                      required: [level, points]
+                      properties:
+                        level: { type: string, enum: [tokens, bound, estimate], description: "tokens — the share is not known yet; bound — not more than points; estimate — about points, never above the bound" }
+                        points: { type: [integer, "null"], description: Percentage points of the limit; null with tokens }
+    CatalystUsagePurpose:
+      type: object
+      required: [purpose, tokens, runs, partial]
+      properties:
+        purpose: { type: string, enum: [answer, route, links, links_review, records_check, card, research, revision, other], description: "route — the choice of what kind of answer is needed; card — a document card" }
+        tokens: { type: integer }
+        runs: { type: integer }
+        partial: { type: boolean }
     AgentProviders:
       type: object
       required: [providers]

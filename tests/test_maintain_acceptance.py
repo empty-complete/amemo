@@ -224,7 +224,7 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
     while time.monotonic() < until and not published(kb):
         time.sleep(0.1)
     assert published(kb) == 1
-    assert {row["model_source"] for row in runs.recent(kb)} == {"observed"}
+    assert {row["model_source"] for row in runs.recent(kb) if "empty" not in row["flags"]} == {"observed"}
 
 
 def test_opencode_background_uses_run_scoped_mcp_and_leaves_proposals_pending(kb, menv, pair, strict):

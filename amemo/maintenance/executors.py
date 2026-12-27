@@ -9,6 +9,9 @@ Nothing here touches the database or writes logs. Client output is returned only
 and parse it; failures carry a fixed reason code. ``Result`` never shows its output in ``repr``. Credentials reach a
 child only through its environment, never through argv or files.
 
+Every finished run also carries ``usage`` — the tokens the client itself named, whatever the outcome (usage()): the
+output of a failed run is dropped, its numbers are not.
+
 Неудача несёт ещё код выхода и ``tail`` — конец того, что клиент сказал об ошибке, очищенный (без <private>, без
 ключей, ограниченный по длине): его видит человек, выбравший модель, и журнал службы. В ``repr`` его нет.
 
@@ -46,6 +49,19 @@ _WINDOWS = os.name == "nt"
 
 
 @dataclass(frozen=True)
+class Usage:
+    """Tokens of one run as its client named them. None — the client did not say (never a zero)."""
+    input: int | None = None                     # without the part read from or written to the cache
+    cache_write: int | None = None
+    cache_read: int | None = None
+    output: int | None = None
+    reasoning: int | None = None                 # a part of output, not an addition to it
+    hour: int | None = None                      # the part of cache_write kept for an hour (it costs more)
+    model: str | None = None                     # the one model named by the run; None — none or several
+    listed: int | None = None                    # Claude Code's own list price, millionths of a dollar
+
+
+@dataclass(frozen=True)
 class Result:
     state: str                                   # done | failed | skipped
     reason: str | None                           # see spawn()
@@ -53,6 +69,7 @@ class Result:
     detail: str | None = None                    # fixed, non-sensitive context; never client text
     exit_code: int | None = None                 # код выхода клиента, если он доработал до конца
     tail: str = field(default="", repr=False)    # при неудаче: очищенный конец его текста об ошибке (tail())
+    usage: Usage | None = None                   # tokens in any state; None — the client named none
 
 
 # ---------- availability and argv ----------
@@ -271,6 +288,107 @@ def evidence(client: str, requested, stdout, *, run_id: str | None = None) -> Mo
                          evidence_sha256=digest, run_id=run_id, models=models)
 
 
+# ---------- usage ----------
+
+def _count(value) -> int | None:
+    return value if type(value) is int and 0 <= value < 10**12 else None
+
+
+def _total(values) -> int | None:
+    """A sum of parts; an unknown part makes it unknown."""
+    values = list(values)
+    return None if not values or None in values else sum(values)
+
+
+def together(parts) -> Usage | None:
+    """Several turns as one run; None when one of them said nothing: a smaller number would look like the whole."""
+    parts = list(parts)
+    if not parts or None in parts:
+        return None
+    models = {part.model for part in parts if part.input or part.output}
+    return Usage(model=models.pop() if len(models) == 1 else None,
+                 **{name: _total(getattr(part, name) for part in parts) for name in (
+                     "input", "cache_write", "cache_read", "output", "reasoning", "hour", "listed")})
+
+
+def _part(row, name) -> dict:
+    value = row.get(name)
+    return value if isinstance(value, dict) else {}
+
+
+def anthropic_usage(row, model: str | None = None) -> Usage | None:
+    """``usage`` of a Claude message: input_tokens does not hold the cached part."""
+    if not isinstance(row, dict) or _count(row.get("input_tokens")) is None:
+        return None
+    return Usage(_count(row.get("input_tokens")), _count(row.get("cache_creation_input_tokens")),
+                 _count(row.get("cache_read_input_tokens")), _count(row.get("output_tokens")),
+                 _count(_part(row, "output_tokens_details").get("thinking_tokens")),
+                 hour=_count(_part(row, "cache_creation").get("ephemeral_1h_input_tokens")), model=model)
+
+
+def openai_usage(row, model: str | None = None) -> Usage | None:
+    """``usage`` of an OpenAI response or of a Codex turn: input_tokens holds the cached part, so it is taken out."""
+    total = _count(row.get("input_tokens")) if isinstance(row, dict) else None
+    if total is None:
+        return None
+    details = _part(row, "input_tokens_details")
+    read = _count(row.get("cached_input_tokens", details.get("cached_tokens")))
+    write = _count(row.get("cache_write_input_tokens", details.get("cache_write_tokens")))
+    return Usage(max(total - (read or 0) - (write or 0), 0), write, read, _count(row.get("output_tokens")),
+                 _count(row.get("reasoning_output_tokens", _part(row, "output_tokens_details").get("reasoning_tokens"))),
+                 model=model)
+
+
+def _claude_usage(event) -> Usage | None:
+    """modelUsage of the result — also of a failed one; without it the same numbers from its ``usage``."""
+    rows = event.get("modelUsage")
+    infos = [info for info in rows.values() if isinstance(info, dict)] if isinstance(rows, dict) else []
+
+    def total(name):
+        return _total(_count(info.get(name)) for info in infos)
+
+    if not infos or len(infos) != len(rows) or total("inputTokens") is None:
+        return anthropic_usage(event.get("usage"))
+    prices = [info.get("costUSD") for info in infos]
+    listed = (round(sum(prices) * 1_000_000)
+              if all(type(price) in (int, float) and 0 <= price < 10**6 for price in prices) else None)
+    return Usage(total("inputTokens"), total("cacheCreationInputTokens"), total("cacheReadInputTokens"),
+                 total("outputTokens"), total("thinkingTokens"), hour=total("cacheCreationEphemeral1hInputTokens"),
+                 model=next(iter(rows)) if len(rows) == 1 else None, listed=listed)
+
+
+def _step_usage(event) -> Usage | None:
+    """One step of OpenCode. Reasoning stands beside the output or inside it, by version: only the step's own total
+    tells, and without one it is not added, so that nothing is counted twice."""
+    row = _part(_part(event, "part"), "tokens")
+    cache = _part(row, "cache")
+    parts = [_count(v) for v in (row.get("input"), cache.get("write"), cache.get("read"), row.get("output"))]
+    reasoning = _count(row.get("reasoning"))
+    if parts[0] is None or parts[3] is None:
+        return None
+    if reasoning and _count(row.get("total")) == sum(n or 0 for n in parts) + reasoning:
+        parts[3] += reasoning
+    return Usage(*parts, reasoning)
+
+
+def usage(stdout) -> Usage | None:
+    """What one run used, read from its own output whatever the outcome: Claude Code's result, Codex's
+    turn.completed, the steps of OpenCode. None — the client named nothing (a failed Codex turn carries only an
+    error)."""
+    found, steps = None, []
+    for event in _events(stdout or ""):
+        if not isinstance(event, dict):
+            continue
+        kind = event.get("type")
+        if kind == "result":
+            found = _claude_usage(event) or found
+        elif kind == "turn.completed":
+            found = openai_usage(event.get("usage")) or found
+        elif kind == "step_finish":
+            steps.append(_step_usage(event))
+    return found or together(steps)
+
+
 # ---------- failure classification and sanitizing ----------
 
 _FAILURES = (
@@ -453,7 +571,8 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
 
     state/reason: done/None; skipped/executor_missing; failed/ timeout | cancelled | killed | spawn_failed |
     output_undecodable | auth_required | usage_limit | model_unavailable | client_error | exit_<code>.
-    On timeout or cancel the whole process tree is killed. stderr is read only to classify the failure.
+    On timeout or cancel the whole process tree is killed. stderr is read only to classify the failure. usage holds
+    the tokens the client named by then, in every state.
     """
     kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _WINDOWS else {"start_new_session": True}
     try:
@@ -480,10 +599,10 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
     try:
         while True:
             if cancel is not None and cancel.is_set():
-                return _stop(proc, "cancelled", readers)
+                return _stop(proc, "cancelled", readers, chunks["out"])
             left = deadline - time.monotonic()
             if left <= 0:
-                return _stop(proc, "timeout", readers)
+                return _stop(proc, "timeout", readers, chunks["out"])
             try:
                 proc.wait(timeout=min(_POLL, left))
                 break
@@ -496,22 +615,23 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
     for reader in readers:
         reader.join(_REAP)
     out, err = b"".join(chunks["out"]), b"".join(chunks["err"])
+    used = usage(out.decode("utf-8", "replace"))
     try:
         stdout = out.decode("utf-8")
     except UnicodeDecodeError:
         return Result("failed", "output_undecodable", exit_code=proc.returncode,
-                      tail=tail("", err.decode("utf-8", "replace")))
+                      tail=tail("", err.decode("utf-8", "replace")), usage=used)
     stderr = err.decode("utf-8", "replace")
     code = proc.returncode
     if code < 0:
-        return Result("failed", "killed", exit_code=code, tail=tail(stdout, stderr))
+        return Result("failed", "killed", exit_code=code, tail=tail(stdout, stderr), usage=used)
     if code != 0:
         return Result("failed", failure_reason(stdout, stderr) or f"exit_{code}", exit_code=code,
-                      tail=tail(stdout, stderr))
+                      tail=tail(stdout, stderr), usage=used)
     if _reports_error(stdout):
         return Result("failed", failure_reason(stdout, stderr) or "client_error", exit_code=code,
-                      tail=tail(stdout, stderr))
-    return Result("done", None, stdout, exit_code=code)
+                      tail=tail(stdout, stderr), usage=used)
+    return Result("done", None, stdout, exit_code=code, usage=used)
 
 
 def _drain(pipe, sink: list) -> None:
@@ -530,7 +650,7 @@ def _write_input(pipe, text: str) -> None:
         pass  # The client may have exited or been cancelled before consuming its whole prompt.
 
 
-def _stop(proc, reason: str, readers=()) -> Result:
+def _stop(proc, reason: str, readers=(), out=()) -> Result:
     _kill_tree(proc)
     try:
         proc.wait(timeout=_REAP)
@@ -538,5 +658,5 @@ def _stop(proc, reason: str, readers=()) -> Result:
         pass
     for reader in readers:
         reader.join(_REAP)
-    return Result("failed", reason)
+    return Result("failed", reason, usage=usage(b"".join(out).decode("utf-8", "replace")))
 

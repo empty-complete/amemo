@@ -133,7 +133,7 @@ def test_every_reason_code_has_an_english_label():
              "auth_required", "usage_limit", "model_unavailable", "client_error", "scan_incomplete",
              "linker_incomplete", "runner_error", "interrupted", "same_model", "model_unattested", "model_unpinned",
              "executor_unsupported", "reviewer_unavailable", "disabled", "paused", "text_only", "lease_held",
-             "run_incomplete", "same_run", "agent_not_connected", "tools_missing"]
+             "run_incomplete", "same_run", "agent_not_connected", "tools_missing", "runs_limit"]
     for code in codes:
         assert runner.reason_label(code) != code and runner.reason_label(code).isascii(), code
     assert runner.reason_label("exit_3") == "The agent client exited with code 3."

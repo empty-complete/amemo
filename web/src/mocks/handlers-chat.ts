@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { type LangString, pickText, slotOf } from "../ui/lang";
+import { catalystUsage, emptyUsage } from "./catalystUsage";
 import { db, MAIN_CRYSTAL } from "./db";
 import graph from "./fixtures/graph-base.json";
 
@@ -152,6 +153,7 @@ export function chatHandlers() {
       stale: false,
     },
   };
+  let usageErased = false;
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
     version: 0,
@@ -305,6 +307,13 @@ export function chatHandlers() {
       const patch = (await request.json()) as components["schemas"]["CatalystSettingsUpdate"];
       resourceSettings = { ...resourceSettings, ...patch };
       return HttpResponse.json(resourceSettings);
+    }),
+    http.get("*/api/v1/catalyst/usage", () =>
+      HttpResponse.json(usageErased ? emptyUsage() : catalystUsage()),
+    ),
+    http.delete("*/api/v1/catalyst/usage", () => {
+      usageErased = true;
+      return HttpResponse.json(emptyUsage());
     }),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),

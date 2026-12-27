@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import api, settings, visibility
-from ..catalyst import scope
+from ..catalyst import limits, resources, scope, spending
 from . import attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
 
@@ -35,6 +35,7 @@ CLIENT_MODELS = {"claude-code": "claude-opus-5-5", "codex": "gpt-5.5-codex",
 ENV = {"linker": "AMEMO_MAINTAIN_LINKER", "reviewer": "AMEMO_MAINTAIN_REVIEWER"}
 DROP_ENV = ("AMEMO_AS_MODEL", "AMEMO_RUN_CREDENTIAL", "CLAUDECODE")
 REVIEW_LIMIT = 20
+PURPOSES = {"linker": "links", "reviewer": "links_review", "verifier": "records_check"}   # in the journal of costs
 
 LABELS = {
     "done": "The pass finished.",
@@ -64,6 +65,7 @@ REASONS = {
     "auth_required": "The agent client needs you to sign in.",
     "usage_limit": "The agent client reached its usage limit.",
     "interrupted": "The run was interrupted before it finished.",
+    "runs_limit": "Catalyst has no runs left for today; the work continues later.",
     "text_only": "Semantic search was unavailable; text search only.",
     "paused": "Paused by the owner; nothing ran.",
     "lease_held": "Another pass holds the lease; nothing ran.",
@@ -256,12 +258,60 @@ def _idle(conn, run, res) -> bool:
     return not row["scan_seen"] and row["scan_complete_at"] is None
 
 
-def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo,
+def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo, begin,
          interval_start=None) -> dict:
+    """One run of a role. begin — catalyst.limits.around: it reads the limit before the first model of a pass."""
+    if role.problem is None and role.client in resources.SIGNIN:
+        begin()
+    effort = None if role.client == "opencode" else role.effort
     run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
-                     interval_end=interval_end, flags=flags, writer_role="catalyst",
-                     effort=None if role.client == "opencode" else role.effort)
+                     interval_end=interval_end, flags=flags, writer_role="catalyst", effort=effort)
+    with spending.journal(conn, asked="desktop_session" not in flags, purpose=PURPOSES[role.role], ref_kind="pass",
+                          ref=run) as book:
+        out = _carry_out(conn, run, role=role, prompt=prompt, flags=flags, spawn=spawn, executors=executors,
+                         store=store, env=env, amemo=amemo)
+        if book.starts:
+            book.starts[-1].items = _handled(conn, run, role.role)
+    return out
+
+
+def _nothing_new(conn, *, role: Role, interval_start, interval_end, flags, store) -> dict:
+    """An empty window costs no start of a model: the run is recorded as read to its end, so the checkpoint moves."""
+    run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
+                     interval_end=interval_end, flags=[*flags, "empty"], writer_role="catalyst")
+    try:
+        with runs.run_operation(conn, run):
+            conn.execute("UPDATE maintenance_run SET scan_complete_at = now() WHERE id = %s", (run,))
+            state, reason = runs.finish(conn, run, state="done")
+    except (api.Forbidden, api.Conflict):
+        runs.finish(conn, run, state="failed", reason="policy_changed")
+        raise
+    _seal(conn, store, run)
+    return _outcome(conn, run, state, reason)
+
+
+def _outcome(conn, run, state, reason) -> dict:
+    row = runs.get(conn, run)
+    return {"run": str(run), "state": state, "reason": reason, "model_source": row["model_source"],
+            "observed_model": row["observed_model"]}
+
+
+def _handled(conn, run, role: str) -> int:
+    """How many records the run went through, or how many proposals it judged."""
+    if role != "reviewer":
+        return runs.get(conn, run)["scan_seen"] or 0
+    return conn.execute("SELECT (SELECT count(*) FROM link_review WHERE reviewer_run_id = %s) + "
+                        "(SELECT count(*) FROM enrich_review WHERE reviewer_run_id = %s)", (run, run)).fetchone()[0]
+
+
+def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, store, env, amemo) -> dict:
+    """The started run from its credential to its seal."""
     state, reason, evidence, toolless = "failed", "runner_error", None, False
+
+    def note(began, res, key, used=None):
+        spending.note(role.client, role.model, began, res, used=used, key=key,
+                      effort=None if role.client == "opencode" else role.effort)
+
     try:
         from ..catalyst import recovery
         if "desktop_session" in flags and not recovery.credential_live(conn, flags):
@@ -303,17 +353,23 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                     with responses.provider(key, role.model) as (url, token, observations):
                         child_env[responses.TOKEN_ENV] = token
                         argv[2:2] = responses.provider_args(url)
+                        began = spending.now()
                         res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
+                    note(began, res, key, observations.usage())
                     if res.state == "done":
                         evidence = observations.evidence(role.model, res.stdout, str(run))
                 else:
-                    started = time.monotonic()
+                    started, key = time.monotonic(), spending.key_of(role.client, child_env)
+                    began = spending.now()
                     res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
+                    note(began, res, key)
                     toolless = role.client == "opencode" and _idle(conn, run, res)
                     left = TIMEOUT - (time.monotonic() - started)
                     # once more, if the owner still allows the run: the files of the amemo server are in the cache now
                     if toolless and left > 0 and runs.principal(conn, secret) and not runs.state(conn)["paused"]:
+                        began = spending.now()
                         res = spawn(argv, env=child_env, timeout=left, cwd=cwd)
+                        note(began, res, key)
                         toolless = _idle(conn, run, res)
             state, reason = ("failed", "tools_missing") if toolless else (res.state, res.reason)
             if state == "done" and evidence is None:
@@ -334,9 +390,7 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
             verify.seal(conn, run)                  # вердикты — только после конца запуска; не done — всё void
         else:
             _seal(conn, store, run)
-    row = runs.get(conn, run)
-    return {"run": str(run), "state": state, "reason": reason, "model_source": row["model_source"],
-            "observed_model": row["observed_model"]}
+    return _outcome(conn, run, state, reason)
 
 
 def _duplicates(conn) -> dict:
@@ -396,7 +450,7 @@ def keeper_memory(conn, st, owner=None) -> str:
 
 
 CLIENT_DOWN = ("auth_required", "usage_limit", "model_unavailable", "spawn_failed", "executor_missing",
-               "executor_incompatible", "cancelled", "killed", "tools_missing")
+               "executor_incompatible", "cancelled", "killed", "tools_missing", "runs_limit")
 
 
 def reasonless(code: str | None) -> str:
@@ -404,7 +458,14 @@ def reasonless(code: str | None) -> str:
     return (code or "").split(":", 1)[0]
 
 
-def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder) -> dict:
+def _spent(conn, role: Role, flags) -> bool:
+    """Work nobody asked for keeps to the runs of the day (resources.background_runs). What a person started is
+    counted and never stopped here."""
+    return ("desktop_session" in flags and role.client in resources.SIGNIN
+            and resources.background_left(conn, runs.owner()) <= 0)
+
+
+def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder, begin) -> dict:
     """Стадия проверки (maintenance.verify): Каталист на модели связывателя разбирает очередь порциями по
     verify.CHUNK, самые старые пункты первыми, пока не исчерпан бюджет владельца (verify_budget), не кончилась работа,
     порция не закончилась неудачей или не разобрала ни одного пункта. Выключено владельцем — ничего не запускается."""
@@ -415,18 +476,20 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
     if linker.problem:
         return {"state": "skipped", "reason": linker.problem, "runs": [], "handled": 0}
     role = Role("verifier", linker.client, linker.model, "keeper", None, linker.effort)
-    remaining, handled, done = int(st.get("verify_budget") or 0), 0, []
+    remaining, handled, done, idle = int(st.get("verify_budget") or 0), 0, [], "nothing_to_verify"
     # the size of the whole stage, for its progress over every chunk (maintenance.progress)
     stage = min(remaining, sum(verify.open_counts(conn)))
     while remaining > 0:
         semantic, other = verify.split(min(remaining, verify.CHUNK), *verify.open_counts(conn))
         if semantic + other == 0:
             break
+        if _spent(conn, role, flags):
+            idle = "runs_limit"
+            break
         runs.renew(conn, holder=holder)
         res = _one(conn, role=role, prompt=verify.prompt(semantic, other), interval_end=None,
                    flags=[*flags, f"semantic:{semantic}", f"other:{other}", f"stage:{stage}"], spawn=spawn,
-                   executors=executors,
-                   store=None, env=env, amemo=amemo)
+                   executors=executors, store=None, env=env, amemo=amemo, begin=begin)
         seen = runs.get(conn, res["run"])["scan_seen"] or 0
         done.append(res)
         handled += seen
@@ -434,23 +497,24 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
         if res["state"] != "done" or seen == 0:
             break
     if not done:
-        return {"state": "skipped", "reason": "nothing_to_verify", "runs": [], "handled": 0}
+        return {"state": "skipped", "reason": idle, "runs": [], "handled": 0}
     last = done[-1]
-    return {"state": last["state"], "reason": last["reason"], "runs": done, "handled": handled}
+    return {"state": last["state"], "reason": last["reason"] or (idle if idle == "runs_limit" else None), "runs": done,
+            "handled": handled}
 
 
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
              scheduled: bool = False, holder: str | None = None, owner: str | None = None) -> dict:
     owner = owner or (runs.owner() if scope.current_step() else settings.load(env).agent)
     try:
-        with scope.operation(conn, owner, service=True):
+        with scope.operation(conn, owner, service=True), limits.around(conn, env) as begin:
             return _pass(conn, env, spawn=spawn, executors=executors, store=store, amemo=amemo,
-                         semantic_ok=semantic_ok, scheduled=scheduled, holder=holder)
+                         semantic_ok=semantic_ok, scheduled=scheduled, holder=holder, begin=begin)
     except (api.Forbidden, api.Conflict):
         return _finish(conn, {"result": "failed", "reasons": ["policy_changed"]}, record=False)
 
 
-def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder):
+def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder, begin):
     from ..agents import accounts
 
     from ..catalyst import recovery
@@ -513,12 +577,20 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             else:
                 _seal(conn, store, run_id)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
-        out["linker"] = _one(
-            conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn, executors=executors, store=store, env=env,
-            amemo=list(amemo), prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each "
-                                      f"returned cursor, until it answers complete: true; it lists every atom changed "
-                                      f"since {since}, up to {end.isoformat()}. The pass counts only if you page "
-                                      f"through all of it. rules_version={RULES_VERSION}.")
+        read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
+        if not read:
+            out["linker"] = _nothing_new(conn, role=linker, interval_start=st["checkpoint"], interval_end=end,
+                                         flags=flags, store=store)
+        elif _spent(conn, linker, flags):
+            out["linker"] = {"state": "skipped", "reason": "runs_limit"}
+        else:
+            out["linker"] = _one(
+                conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn,
+                executors=executors, store=store, env=env, amemo=list(amemo), begin=begin,
+                prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each returned cursor, "
+                       f"until it answers complete: true; it lists every atom changed since {since}, up to "
+                       f"{end.isoformat()}. The pass counts only if you page through all of it. "
+                       f"rules_version={RULES_VERSION}.")
         if out["linker"]["state"] != "done":
             out["result"] = out["linker"]["state"]
             out["reasons"].append(out["linker"]["reason"])
@@ -529,28 +601,35 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 out["verifier"] = {"state": "skipped", "reason": out["linker"]["reason"], "runs": [], "handled": 0}
             else:
                 out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn,
-                                                executors=executors, env=env, amemo=list(amemo), holder=holder)
+                                                executors=executors, env=env, amemo=list(amemo), holder=holder,
+                                                begin=begin)
             return _finish(conn, out, started_at=end)
-        if strict and out["linker"]["model_source"] != "observed":
+        if strict and read and out["linker"]["model_source"] != "observed":
             out["reasons"].append("model_unattested")
         runs.renew(conn, holder=holder)
         if not pub["enabled"]:
             out["reviewer"] = {"state": "skipped", "reason": reviewer.problem or pub["reason"]}
             out["reasons"].append(pub["reason"])
+        elif not store.reviewable(conn):
+            out["reviewer"] = {"state": "skipped", "reason": "nothing_to_review"}
+        elif _spent(conn, reviewer, flags):
+            out["reviewer"] = {"state": "skipped", "reason": "runs_limit"}
+            out["reasons"].append("runs_limit")
         else:
             out["reviewer"] = _one(
                 conn, role=reviewer, interval_end=None, flags=flags, spawn=spawn, executors=executors, store=store,
-                env=env, amemo=list(amemo),
+                env=env, amemo=list(amemo), begin=begin,
                 prompt=f"Use the amemo-link-review skill: review up to {REVIEW_LIMIT} proposals.")
             if out["reviewer"]["state"] != "done":
                 out["reasons"].append(out["reviewer"]["reason"])
             elif strict and out["reviewer"]["model_source"] != "observed":
                 out["reasons"].append("model_unattested")
-        if out["reviewer"]["state"] != "done":
+        if out["reviewer"]["state"] != "done" and out["reviewer"]["reason"] != "nothing_to_review":
             with runs.publication(conn):
                 store.mark_waiting(conn, reason="reviewer_unavailable")
         out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,
-                                        env=env, amemo=list(amemo), holder=holder)
-        if out["verifier"].get("reason") and out["verifier"]["state"] not in ("done", "skipped"):
+                                        env=env, amemo=list(amemo), holder=holder, begin=begin)
+        if out["verifier"].get("reason") and (out["verifier"]["state"] not in ("done", "skipped")
+                                              or out["verifier"]["reason"] == "runs_limit"):
             out["reasons"].append(out["verifier"]["reason"])
         return _finish(conn, out, started_at=end)

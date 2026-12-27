@@ -14,7 +14,7 @@ from psycopg.types.json import Jsonb
 from ..agents import accounts
 from ..ids import uuid7
 from ..maintenance import attest
-from . import adapters, orchestrator, resources
+from . import adapters, orchestrator, resources, spending
 from .team import runtime as team_runtime
 from .dispatch import Connection, Envelope, Outcome, Refused, permitted
 
@@ -27,6 +27,9 @@ RENEWABLE = ("scope_changed", "selection_changed", "graph_changed", "finding_una
              "settings_changed")
 TERMINAL = ("completed", "partial", "failed", "cancelled")
 READS_FILES = ("chat", "compare", "specialist")      # intents whose model reads the attached files
+WAITED = ("chat", "compare", "open", "specialist")   # intents whose answer the person waits for in the chat
+# what a run is for in the journal of costs (spending); a kind that is not here is «other»
+PURPOSES = {**dict.fromkeys(WAITED, "answer"), "research": "research", "deep_revision": "revision"}
 # Days a job may take; one day unless named here. A deep revision of an ordinary crystal runs for days on the
 # subscription's daily runs (plan 04 T3): it gets a month.
 DEADLINE_DAYS = {"deep_revision": 30}
@@ -625,7 +628,7 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     """The connection for one step, by one rule. A paid turn runs without a question only when (a) the role is
     assigned to that key, (b) the owner's order puts the key before the sign-ins, (c) the owner chose no sign-in
     at all, or (d) the person answered «continue on the key» in this job. In every other case the job asks, once."""
-    background = row["intent"] not in ("chat", "compare", "open", "specialist")
+    background = row["intent"] not in WAITED
     every = resources.ordered(definition, policy)
     options, independent = every, None
     if strict and prior:
@@ -959,8 +962,10 @@ def execute(connect, registry, ticket, live):
                                 "RETURNING 1", (attempt,)).fetchone():
                 raise Refused("already_dispatched", 409)
         try:
-            text, observed, measured_tokens = registry.complete(candidate, keys, prompt, snapshot["inputs"],
-                                                               ticket["parents"], attempt)
+            with spending.journal(connect, asked=row["intent"] in WAITED, ref_kind="job", ref=row["id"],
+                                  purpose=PURPOSES.get(row["intent"], "other")):
+                text, observed, measured_tokens = registry.complete(candidate, keys, prompt, snapshot["inputs"],
+                                                                   ticket["parents"], attempt)
         except Refused as exc:
             if signin:
                 # The owner's own client answered with a refusal (no login, a limit, a timeout): the outcome is

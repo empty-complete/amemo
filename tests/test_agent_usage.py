@@ -79,6 +79,8 @@ def fresh(monkeypatch):
     providers.reset()
     usage.reset()
     monkeypatch.setattr(usage, "WAIT", 60)          # медленная машина CI: ответа ждём, сколько нужно
+    yield
+    usage.reset()                                   # и дальше никто не следит за лимитом
 
 
 def env_for(tmp_path, **extra):
@@ -218,7 +220,7 @@ def test_signed_out_and_missing_providers_are_left_out(tmp_path):
     assert usage.summary(env_for(tmp_path)) == {"providers": []}
 
 
-def test_http_usage_is_owner_only_and_reads_the_clients(serve, tmp_path, monkeypatch):
+def test_http_usage_is_owner_only_reads_the_clients_and_keeps_what_they_said(serve, pg, tmp_path, monkeypatch):
     claude_cli(tmp_path)
     codex_cli(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path))
@@ -231,7 +233,13 @@ def test_http_usage_is_owner_only_and_reads_the_clients(serve, tmp_path, monkeyp
     out = by_id(r.json())
     assert [w["percent"] for w in out["claude"]["windows"]] == [13, 34, 36]
     assert [w["percent"] for w in out["openai"]["windows"]] == [44]
+    assert usage.wanted()
     assert c.get(V1 + "/chat/usage?refresh=true").status_code == 200
+    kept = pg.execute("SELECT DISTINCT provider, kind, scope, percent FROM limit_reading "
+                      "ORDER BY provider, percent").fetchall()
+    assert kept == [("claude", "session", None, 13), ("claude", "week", None, 34), ("claude", "model", "Fable", 36),
+                    ("openai", "week", None, 44)]
+    assert "ann" not in pg.execute("SELECT string_agg(limit_reading::text, ' ') FROM limit_reading").fetchone()[0]
     added = c.post(V1 + "/chat/providers/claude/accounts", json={"label": "Work", "key": "sk-ant-account-key-9876"},
                    headers=SAME)
     assert added.status_code == 200, added.text

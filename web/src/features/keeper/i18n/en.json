@@ -151,6 +151,7 @@
     "queue": "Review queue",
     "queue_state": "To check: {{semantic}} · Awaiting advice: {{other}} · Per pass: up to {{budget}}",
     "seen": "answered: {{n}}",
+    "run_empty": "no new records",
     "flagged": "Notes against the rules: {{n}}",
     "flagged_move": "Move",
     "flagged_keep": "Keep",

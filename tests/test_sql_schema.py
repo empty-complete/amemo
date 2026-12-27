@@ -131,6 +131,10 @@ NOT_ENUM = {
     ("catalyst_verdict", "state"),
     ("catalyst_memory", "origin"),
     ("catalyst_note_flag", "decision"),
+    # Расходы Каталиста (0091): итог запуска модели, вид окна лимита, ответ на сообщение.
+    ("model_run", "state"),
+    ("limit_reading", "kind"),
+    ("catalyst_notice", "answer"),
 }
 
 # поля записей схемы, которых нет в теле ревизии, → где они хранятся

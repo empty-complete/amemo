@@ -2144,6 +2144,7 @@
       "timeout": "The program took too long and was stopped.",
       "auth_required": "The program needs you to sign in.",
       "usage_limit": "The program reached its usage limit.",
+      "runs_limit": "No runs left for today; the work continues later.",
       "interrupted": "The run was interrupted before it finished.",
       "text_only": "Search by meaning was unavailable; text search was used.",
       "lease_held": "Another pass was already running; nothing new started.",

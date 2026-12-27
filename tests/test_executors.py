@@ -176,6 +176,31 @@ def test_bytes_output_is_hashed_raw():
     assert ev.source == "observed" and ev.evidence_sha256 == hashlib.sha256(raw).hexdigest()
 
 
+# ---------- usage: one reader for every client ----------
+
+def _step(**tokens):
+    return json.dumps({"type": "step_finish", "part": {"tokens": tokens}})
+
+
+@pytest.mark.parametrize("stdout, used", [
+    # Claude: the cached part stands beside the input; the price is the client's own, in millionths of a dollar
+    (fixture("claude_print_result.json"), executors.Usage(2, 2536, 649, 4, 0, hour=2536, model=OPUS, listed=20506)),
+    (json.dumps({**_real(), "modelUsage": {}}), executors.Usage(2, 2536, 649, 4, 0, hour=2536)),
+    (fixture("synthetic_claude_usage_limit.json"), None),
+    # Codex: the input holds the cached part
+    (fixture("codex_exec_events.jsonl"), executors.Usage(5161, 0, 10112, 5, 0)),
+    (fixture("codex_exec_unsupported_model.jsonl"), None),
+    # OpenCode: the steps are added; reasoning joins the output only when the total says it stands beside it
+    ("\n".join([_step(input=10, output=3, reasoning=2, cache={"read": 5, "write": 1}, total=21),
+                _step(input=1, output=4, reasoning=2, cache={"read": 0, "write": 0})]),
+     executors.Usage(11, 1, 5, 9, 4)),
+    (_step(input=10, output=3) + '\n{"type":"step_finish"}', None),
+    ("", None), ("not json", None), ('{"type":"result","modelUsage":{"x":"y"}}', None),
+])
+def test_usage_is_read_from_the_output_of_each_client(stdout, used):
+    assert executors.usage(stdout) == used
+
+
 # ---------- failure classification ----------
 
 @pytest.mark.parametrize("stdout,stderr,reason", [
@@ -261,9 +286,11 @@ def test_exit_zero_with_codex_turn_failed_is_failed(tmp_path):
     assert res.state == "failed" and res.reason == "model_unavailable"
 
 
-def test_exit_zero_with_unclassified_error_result_is_client_error(tmp_path):
-    res = executors.spawn(emit(tmp_path, "synthetic_claude_max_turns.json"), env=ENV, timeout=10)
-    assert res.state == "failed" and res.reason == "client_error"
+@pytest.mark.parametrize("code, reason", [(0, "client_error"), (3, "exit_3")])
+def test_a_failed_run_still_names_its_tokens(tmp_path, code, reason):
+    res = executors.spawn(emit(tmp_path, "synthetic_claude_max_turns.json", code=code), env=ENV, timeout=10)
+    assert res.state == "failed" and res.reason == reason and res.stdout == ""
+    assert (res.usage.input, res.usage.cache_write, res.usage.cache_read, res.usage.output) == (2, 2536, 649, 4)
 
 
 def _alive(pid):

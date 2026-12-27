@@ -50,6 +50,19 @@ TEXT_TIME = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
 NOT_CARD = "NOT (a.kind = 'document' AND c.payload ? 'bib')"
 
 
+def _window() -> str:
+    """FROM and WHERE of a pass window. Parameters: inactive statuses, until, since, since."""
+    return (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
+            f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
+            f"  AND {TEXT_TIME} <= %s "
+            f"  AND (%s::timestamptz IS NULL OR {TEXT_TIME} > %s) ")
+
+
+def waiting(conn, since: datetime | None, until: datetime) -> bool:
+    """Is there anything to read in the window? An empty one costs no model start (runner._pass)."""
+    return conn.execute(f"SELECT EXISTS (SELECT 1 {_window()})", (list(INACTIVE), until, since, since)).fetchone()[0]
+
+
 def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> dict:
     if getattr(principal, "role", None) != "linker":
         raise api.Forbidden("only a linker run reads the changed window")
@@ -75,11 +88,7 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
             position = _decode(cursor)
         t = TEXT_TIME
         rows = conn.execute(
-            f"SELECT c.atom_id, c.n, a.kind, {t} AS t "
-            f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
-            f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
-            f"  AND {t} <= %s "
-            f"  AND (%s::timestamptz IS NULL OR {t} > %s) "
+            f"SELECT c.atom_id, c.n, a.kind, {t} AS t {_window()}"
             "  AND (%s::timestamptz IS NULL "
             f"       OR ({t}, c.atom_id) > (%s, %s::uuid)) "
             "ORDER BY t, c.atom_id LIMIT %s",

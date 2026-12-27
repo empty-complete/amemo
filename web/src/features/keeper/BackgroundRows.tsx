@@ -26,8 +26,14 @@ function Runs({ runs }: { runs: MaintenanceRun[] }) {
               {t(`maintenance.run_state.${r.state}`, { defaultValue: r.state })}
             </span>
             <span className="muted">
-              <code>{r.observed_model ?? r.requested_model ?? "?"}</code> ·{" "}
-              {t(`maintenance.model_source.${r.model_source}`, { defaultValue: r.model_source })}
+              {r.flags?.includes("empty") ? (
+                t("keeper.run_empty")
+              ) : (
+                <>
+                  <code>{r.observed_model ?? r.requested_model ?? "?"}</code> ·{" "}
+                  {t(`maintenance.model_source.${r.model_source}`, { defaultValue: r.model_source })}
+                </>
+              )}
             </span>
             {r.reason && (
               <span>{t(`maintenance.reason.${reasonBase(r.reason)}`, { defaultValue: r.reason })}</span>

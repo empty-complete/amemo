@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..maintenance.attest import ModelEvidence
+from . import spending
 from .dispatch import Refused
 
 PROVIDERS = {"claude-api": "claude", "codex-api": "openai"}
@@ -85,8 +86,10 @@ def signin_response(spec, instruction, inputs, parents, attempt, *, env=None, sp
         answer = cwd / "answer.txt"
         command = _signin_command(spec, cwd, instruction, answer)
         prompt = user if spec.client == "codex" else instruction + "\n\n" + user
+        started = spending.now()
         result = (spawn or executors.spawn)(command, env=chat.client_env(base, spec.client, spec.model),
                                             timeout=SIGNIN_TIMEOUT, cwd=cwd, input_text=prompt)
+        spending.note(spec.client, spec.model, started, result, effort=spec.effort)
         if result.state != "done":
             # A known outcome: no answer came back. "skipped" means nothing started (no run is counted).
             refused = Refused(TURN_CODES.get(result.reason, "provider_failed"))
@@ -149,6 +152,18 @@ def room(spec, instruction, inputs, parents):
     return spec.tokens - len(user.encode()) - len(instruction.encode()) - 256
 
 
+def _note(spec, credentials, started, reply, reason):
+    """The tokens of a request on the person's own key, also of one whose answer was refused here."""
+    from ..maintenance import executors
+    read = executors.anthropic_usage if spec.client == "claude-api" else executors.openai_usage
+    reply = reply if isinstance(reply, dict) else {}
+    named = reply.get("model")
+    used = read(reply.get("usage"), named if isinstance(named, str) else None)
+    spending.note(spec.client, spec.model, started,
+                  executors.Result("failed" if reason else "done", reason, usage=used), effort=spec.effort,
+                  key=credentials.get("ANTHROPIC_API_KEY" if spec.client == "claude-api" else "OPENAI_API_KEY"))
+
+
 def text_response(spec, credentials, instruction, inputs, parents, attempt):
     # The registered adapter supplies a hard token bound and the corresponding
     # monetary upper bound. Reserve UTF-8 bytes plus protocol overhead for input.
@@ -161,6 +176,21 @@ def text_response(spec, credentials, instruction, inputs, parents, attempt):
     if remaining < 16:
         raise Refused("input_limit")
     host, path, headers, body = _request(spec, credentials, instruction, user, min(remaining, 4096))
+    started, reply, reason = spending.now(), None, "provider_failed"
+    try:
+        reply, header, digest = _send(spec, host, path, headers, body)
+        out = _text(spec, reply, header, digest, attempt)
+        reason = None
+        return out
+    except Refused as refused:
+        reason = refused.code
+        raise
+    finally:
+        _note(spec, credentials, started, reply, reason)
+
+
+def _send(spec, host, path, headers, body):
+    """(the reply, the serving model the provider names in a header, sha256 of the raw reply)."""
     with closing(http.client.HTTPSConnection(host, timeout=45)) as upstream:
         upstream.request("POST", path, json.dumps(body).encode(), {**headers, "Content-Type": "application/json"})
         with upstream.getresponse() as res:
@@ -170,7 +200,10 @@ def text_response(spec, credentials, instruction, inputs, parents, attempt):
             header = res.getheader("openai-model") if spec.client == "codex-api" else None
     if len(raw) > 262144:
         raise Refused("output_limit")
-    reply = json.loads(raw)
+    return json.loads(raw), header, hashlib.sha256(raw).hexdigest()
+
+
+def _text(spec, reply, header, digest, attempt):
     if not reply.get("id") or not reply.get("model"):
         raise Refused("incomplete_response")
     output, tokens = _answer(spec.client, reply)
@@ -179,6 +212,6 @@ def text_response(spec, credentials, instruction, inputs, parents, attempt):
     models = tuple(sorted({reply["model"], header} if header else {reply["model"]}))
     observed = models == (spec.model,)
     evidence = ModelEvidence(spec.client, spec.model, spec.model if observed else None,
-                             "observed" if observed else "unknown", hashlib.sha256(raw).hexdigest(),
+                             "observed" if observed else "unknown", digest,
                              str(attempt), models, None if observed else "model_mismatch")
     return "\n".join(output), evidence, tokens

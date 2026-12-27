@@ -272,6 +272,13 @@ the app run `amemo maintain now`, for example from cron. Larger jobs from the ch
 record, the next one reads them again. Each run gets a short-lived credential in its environment only; it is never
 written to settings, logs or backups.
 
+A pass starts a model only when there is something to read, to check or to judge. Every start of Claude Code or Codex,
+also for an answer in the chat, counts toward **Claude Code or Codex runs a day** in Settings → Catalyst → Job limits.
+A pass that starts by itself leaves a part of these runs to you and goes on later; a pass you ask for is not stopped.
+A job you wait for in the chat is held back only by the runs of jobs, not by answers, document cards or passes.
+amemo keeps on this computer what each run cost: tokens, the model and the percent of the limit that the provider
+names, never a text or a title. Rows are deleted after 90 days and are not in a backup.
+
 ```bash
 amemo maintain enable     # automatic, while the amemo app for Windows is open (or in the tray)
 amemo maintain now        # one pass right away

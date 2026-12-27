@@ -26,6 +26,7 @@ KEY_PROVIDERS = ("claude", "openai")
 CLAUDE_KEY = "AMEMO_KEEPER_ANTHROPIC_KEY"          # private: the key of the active Claude API-key account
 OPENAI_ACCOUNT = "AMEMO_KEEPER_OPENAI_KEY"         # private: set while an OpenAI API-key account is active
 CLAUDE_STRIP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+CACHE_TTL = "CLAUDE_CODE_PROMPT_CACHE_TTL"          # documented by Claude Code: 5m or 1h; older versions ignore it
 PRIVATE = (CLAUDE_KEY, OPENAI_ACCOUNT)
 LABEL_MAX = 80
 KEY_MIN, KEY_MAX = 8, 400
@@ -45,9 +46,13 @@ def drop_private(env) -> dict:
 def claude_env(env) -> dict:
     """The environment of a Claude Code child: no ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN from the service
     environment, so Claude Code uses its own login (the subscription). Only the key of an API-key account the owner
-    added and chose (CLAUDE_KEY, set by effective()) becomes ANTHROPIC_API_KEY."""
+    added and chose (CLAUDE_KEY, set by effective()) becomes ANTHROPIC_API_KEY.
+
+    The prompt cache lives five minutes: every call of a run comes sooner and nobody returns to a run that is over,
+    while the hour that a subscription takes by default writes at twice the input price instead of 1.25."""
     key = next((v for k, v in env.items() if k.upper() == CLAUDE_KEY), "")
-    out = {k: v for k, v in env.items() if k.upper() not in CLAUDE_STRIP and k.upper() not in PRIVATE}
+    out = {k: v for k, v in env.items() if k.upper() not in (*CLAUDE_STRIP, *PRIVATE, CACHE_TTL)}
+    out[CACHE_TTL] = "5m"
     if isinstance(key, str) and key.strip():
         out["ANTHROPIC_API_KEY"] = key.strip()
     return out
@@ -95,6 +100,11 @@ def listing(conn) -> dict[str, list[dict]]:
         out[provider] += [{"id": str(r[0]), "kind": "api_key", "label": r[2], "hint": r[3], "active": r[4]}
                           for r in mine]
     return out
+
+
+def keyed(conn) -> frozenset:
+    """The providers that run on an API key the owner chose: their own sign-in and its limit are not used."""
+    return frozenset(p for p, rows in listing(conn).items() if any(r["active"] and r["id"] != SYSTEM for r in rows))
 
 
 def _provider(provider) -> str:
