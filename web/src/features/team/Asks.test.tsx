@@ -3,9 +3,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import common from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import { chooseValue } from "../../test/select";
 import { AskForm, MyAsks, TeamAsks } from "./Asks";
 import ru from "./i18n/ru.json";
 
@@ -134,6 +136,27 @@ test("«Подключить» refused for a known id: «Заявка ждёт �
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
 });
 
+test("«Подключить» after the key changed: the row is over, and the line says to ask again (read-28)", async () => {
+  let state = "yes";
+  server.use(
+    http.get("/api/v1/asks", () =>
+      HttpResponse.json({ asks: [asked("0193b7c2-0000-7000-8000-00000000f003", state)] }),
+    ),
+    http.post("/api/v1/asks/:aid/connect", () => {
+      state = "closed";
+      return HttpResponse.json(
+        { type: "about:blank", title: "t", status: 400, code: "proof_invalid", reason: "other_id" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(<MyAsks />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText(ru.team.error.proof_other)).toBeInTheDocument();
+  expect(await screen.findByText("Кухня · заявка закрыта")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
+});
+
 test("«Заявки: 1»: who and by which link; «Принять» sends the role", async () => {
   const answered: unknown[] = [];
   server.use(
@@ -191,6 +214,7 @@ test("a refused join of a known id: «по приглашению от …», «
           row("0193b7c2-0000-7000-8000-00000000f00b", {
             name: "Ольга",
             known: "removed",
+            role: "reader",
             records: 3,
             removed_at: "2026-12-03T10:00:00Z",
           }),
@@ -226,4 +250,107 @@ test("a refused join of a known id: «по приглашению от …», «
       ["0193b7c2-0000-7000-8000-00000000f00b", { accept: true, role: "reader", as: "readmit" }],
     ]),
   );
+});
+
+test("a signed request: «Анна · автор 128 записей» is accepted at once with the chosen role; a removed one — in the window", async () => {
+  const answered: unknown[] = [];
+  const row = {
+    note: null,
+    created_at: "2026-12-26T10:00:00Z",
+    link: "для лаборатории",
+    no_address: false,
+    invited_at: null,
+    uid: "0193b7c2-0000-7000-8000-00000000a0a0",
+    proven: true,
+  };
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/team/asks`, () =>
+      HttpResponse.json({
+        asks: [
+          {
+            ...row,
+            id: "0193b7c2-0000-7000-8000-00000000f00c",
+            name: "Анна",
+            known: "author",
+            records: 128,
+            removed_at: null,
+          },
+          {
+            ...row,
+            id: "0193b7c2-0000-7000-8000-00000000f00d",
+            name: "Ольга",
+            known: "removed",
+            records: 3,
+            removed_at: "2026-12-03T10:00:00Z",
+          },
+        ],
+      }),
+    ),
+    http.post(`/api/v1/crystals/${TEAM}/team/asks/:aid`, async ({ request, params }) => {
+      answered.push([params.aid, await request.json()]);
+      return HttpResponse.json({ id: String(params.aid), state: "yes", role: "reader" });
+    }),
+  );
+  connectTeam({ role: "admin" });
+  await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
+  const author = (await screen.findByText("Анна · автор 128 записей")).closest("li") as HTMLElement;
+  const removed = screen.getByText("Ольга · доступ закрыт 3 декабря").closest("li") as HTMLElement;
+  expect(screen.queryByText(/Называет себя/)).not.toBeInTheDocument();
+  const user = userEvent.setup();
+  await chooseValue(user, "Роль: читатель", "member", author);
+  await user.click(within(author).getByRole("button", { name: S.accept }));
+  await waitFor(() =>
+    expect(answered).toEqual([
+      ["0193b7c2-0000-7000-8000-00000000f00c", { accept: true, role: "member", as: "author", proven: true }],
+    ]),
+  );
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  await user.click(within(removed).getByRole("button", { name: S.readmit }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText("Ольга · доступ закрыт 3 декабря · читатель")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: S.readmit }));
+  await waitFor(() => expect(answered).toHaveLength(2));
+  expect(answered[1]).toEqual([
+    "0193b7c2-0000-7000-8000-00000000f00d",
+    { accept: true, role: "reader", as: "readmit", proven: true },
+  ]);
+});
+
+test("the id of a signed request was declined meanwhile: «Этот id здесь отклонён», and the row is a claim", async () => {
+  let proven = true;
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/team/asks`, () =>
+      HttpResponse.json({
+        asks: [
+          {
+            id: "0193b7c2-0000-7000-8000-00000000f00e",
+            name: "Анна",
+            note: null,
+            created_at: "2026-12-26T10:00:00Z",
+            link: "для лаборатории",
+            no_address: false,
+            invited_at: null,
+            uid: "0193b7c2-0000-7000-8000-00000000a0a0",
+            known: "author",
+            records: 128,
+            removed_at: null,
+            proven,
+          },
+        ],
+      }),
+    ),
+    http.post(`/api/v1/crystals/${TEAM}/team/asks/:aid`, () => {
+      proven = false;
+      return HttpResponse.json(
+        { type: "about:blank", title: "t", status: 409, code: "barred", detail: "not accepted here" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  connectTeam({ role: "admin" });
+  await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
+  await userEvent.click(await screen.findByRole("button", { name: S.accept }));
+  expect(await screen.findByText(common.error.code.barred)).toBeInTheDocument();
+  expect(await screen.findByText("Называет себя автором 128 записей")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: S.is_author })).toBeInTheDocument();
 });

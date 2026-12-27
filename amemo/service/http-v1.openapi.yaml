@@ -5148,7 +5148,7 @@ paths:
                 code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>). Without it and with proof — the login by key (net-10)" }
                 proof:
                   type: object
-                  description: "The login by key without a code (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked"
+                  description: "Without a code — the login by key (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked. Beside the code of an ordinary invitation whose preview names key_sets: the claim carries code (the hash «sha256:…» of the code) instead of the nonce, and at is not checked. Signed by an id accepted here for this uid (bound or replaced, not from a bundle), an author joins as themselves, and a removed member comes back by an invitation an administrator made after the removal; any other id — as without a proof. An invitation made by accepting a signed request needs a proof by the same id (else 400 proof_invalid, reason other_id). 400 proof_invalid leaves the code unspent; a device invitation does not read it"
                   properties:
                     join: { type: object }
                     keys: { type: array, items: { type: object } }
@@ -5356,7 +5356,7 @@ paths:
       tags: [team]
       operationId: postAsk
       security: [{}]
-      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
+      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 409 member — signed by the accepted id of a member; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
       requestBody:
         required: true
         content:
@@ -5369,6 +5369,13 @@ paths:
                 name: { type: string, maxLength: 200 }
                 note: { type: string, maxLength: 300 }
                 via: { type: string }
+                proof:
+                  type: object
+                  description: "To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); any other id — as without a proof"
+                  properties:
+                    join: { type: object }
+                    keys: { type: array, items: { type: object } }
+                    public: { type: object, additionalProperties: { type: string } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/Asked" }, { type: object, required: [state], properties: { state: { type: string } } }] } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5440,11 +5447,11 @@ paths:
     post:
       tags: [team]
       operationId: answerAsk
-      summary: "«Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person"
+      summary: "«Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join or a signed request) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" } } } } }
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" }, proven: { type: boolean, description: "The row stood as signed (proven). When its id is not accepted any more: 409 barred, nothing is accepted" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5469,7 +5476,7 @@ paths:
         - { name: aid, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" } } } } }
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" }, proven: { type: boolean, description: "The row stood as signed (proven). When its id is not accepted any more: 409 barred, nothing is accepted" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -8887,12 +8894,12 @@ components:
               link: { type: [string, "null"], description: "The label of the crystal link it came by" }
               no_address: { type: boolean, description: "The server saw no address (a private one)" }
               invited_at: { type: [string, "null"], format: date-time, description: "A refused join waits as a request: when its invitation was made" }
-              uid: { type: string, format: uuid, description: "A known uid the request names (a refused join)" }
+              uid: { type: string, format: uuid, description: "A known uid the request names (a refused join or a signed request)" }
               known: { type: string, enum: [author, removed], description: "What the server knows of that uid" }
-              role: { type: string, enum: [reader, member, admin], description: "With a known uid: the role accepting it gives" }
+              role: { type: string, enum: [reader, member, admin], description: "With a known uid and a held invitation: the role accepting it gives; absent — the administrator chooses it" }
               records: { type: integer, minimum: 0, description: "Records of that uid" }
               removed_at: { type: [string, "null"], format: date-time }
-              proven: { type: boolean, description: "The request is signed by the accepted id of that uid; false — the uid is only named" }
+              proven: { type: boolean, description: "The request is signed by an id of that uid that is accepted here now; false — the uid is only named" }
 
     MovedStatement:
       type: object
@@ -8937,7 +8944,7 @@ components:
         records: { type: integer }
         moved: { type: ["object", "null"] }
         features: { type: array, items: { type: string } }
-        key_sets: { type: array, items: { type: string } }
+        key_sets: { type: array, items: { type: string }, description: "Signature sets the server reads in proof (POST /join, POST /asks); absent or empty — the field is left out" }
         url: { type: string }
         link: { type: string }
 
@@ -10026,6 +10033,7 @@ components:
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
         records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
         people: { type: boolean, description: "The server keeps business cards: «Show business card» in the connect dialog" }
+        key_sets: { type: array, items: { type: string }, description: "Signature sets the server reads in proof (POST /join, POST /asks); absent or empty — the field is left out. Only of an ordinary invitation" }
         repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
         you:
           type: object

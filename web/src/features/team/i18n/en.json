@@ -237,6 +237,7 @@
       "used": "This invitation is already used.",
       "hidden_character": "Remove the hidden character.",
       "proof_invalid": "The signature was not accepted, update amemo.",
+      "proof_other": "Another key signed the request. Ask again.",
       "clock": "Check the computer clock.",
       "key_refused": "A link from the administrator is needed.",
       "restored": "The server was restored and waits for the administrator.",

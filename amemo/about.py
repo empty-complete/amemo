@@ -167,10 +167,10 @@ def _round2(n: int) -> int:
 
 
 def _public(conn, crystal, name: str, row: dict, counted: dict | None) -> dict:
-    from . import sync_docs
+    from . import key_join, sync_docs
     return {"crystal": {"id": str(crystal), "name": name}, "about": row["about"], "topics": list(row["topics"]),
             "records": _round2((counted or {}).get("records") or 0), "moved": moved_get(conn),
-            "features": list(sync_docs.FEATURES), "key_sets": []}
+            "features": list(sync_docs.FEATURES), "key_sets": key_join.key_sets()}
 
 
 def _hash(code: str) -> str:

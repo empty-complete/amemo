@@ -5069,7 +5069,7 @@ export interface paths {
         /** Own amemo: the own requests; a waiting one whose time came is asked once (POST /asks/look of its server). Only a person. Off on a team server */
         get: operations["listAsked"];
         put?: never;
-        /** On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person */
+        /** On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 409 member — signed by the accepted id of a member; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person */
         post: operations["postAsk"];
         delete?: never;
         options?: never;
@@ -5171,7 +5171,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person */
+        /** «Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join or a signed request) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person */
         post: operations["answerAsk"];
         delete?: never;
         options?: never;
@@ -8419,7 +8419,7 @@ export interface components {
                 invited_at?: string | null;
                 /**
                  * Format: uuid
-                 * @description A known uid the request names (a refused join)
+                 * @description A known uid the request names (a refused join or a signed request)
                  */
                 uid?: string;
                 /**
@@ -8428,7 +8428,7 @@ export interface components {
                  */
                 known?: "author" | "removed";
                 /**
-                 * @description With a known uid: the role accepting it gives
+                 * @description With a known uid and a held invitation: the role accepting it gives; absent — the administrator chooses it
                  * @enum {string}
                  */
                 role?: "reader" | "member" | "admin";
@@ -8436,7 +8436,7 @@ export interface components {
                 records?: number;
                 /** Format: date-time */
                 removed_at?: string | null;
-                /** @description The request is signed by the accepted id of that uid; false — the uid is only named */
+                /** @description The request is signed by an id of that uid that is accepted here now; false — the uid is only named */
                 proven?: boolean;
             }[];
         };
@@ -8492,6 +8492,7 @@ export interface components {
             records: number;
             moved?: Record<string, never> | null;
             features?: string[];
+            /** @description Signature sets the server reads in proof (POST /join, POST /asks); absent or empty — the field is left out */
             key_sets?: string[];
             url?: string;
             link?: string;
@@ -9671,6 +9672,8 @@ export interface components {
             records?: string[];
             /** @description The server keeps business cards: «Show business card» in the connect dialog */
             people?: boolean;
+            /** @description Signature sets the server reads in proof (POST /join, POST /asks); absent or empty — the field is left out. Only of an ordinary invitation */
+            key_sets?: string[];
             /** @description The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token */
             repeat?: boolean;
             /** @description Only when this code admits the uid sent under itself (an invitation for that author): «Вы автор N записей». Absent otherwise, so the holder of a code learns nothing about other uids */
@@ -22177,7 +22180,7 @@ export interface operations {
                 "application/json": {
                     /** @description The invitation code (the fragment of the link https://<address>/join#<code>). Without it and with proof — the login by key (net-10) */
                     code?: string;
-                    /** @description The login by key without a code (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked */
+                    /** @description Without a code — the login by key (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked. Beside the code of an ordinary invitation whose preview names key_sets: the claim carries code (the hash «sha256:…» of the code) instead of the nonce, and at is not checked. Signed by an id accepted here for this uid (bound or replaced, not from a bundle), an author joins as themselves, and a removed member comes back by an invitation an administrator made after the removal; any other id — as without a proof. An invitation made by accepting a signed request needs a proof by the same id (else 400 proof_invalid, reason other_id). 400 proof_invalid leaves the code unspent; a device invitation does not read it */
                     proof?: {
                         join?: Record<string, never>;
                         keys?: Record<string, never>[];
@@ -22640,6 +22643,14 @@ export interface operations {
                     name?: string;
                     note?: string;
                     via?: string;
+                    /** @description To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); any other id — as without a proof */
+                    proof?: {
+                        join?: Record<string, never>;
+                        keys?: Record<string, never>[];
+                        public?: {
+                            [key: string]: string;
+                        };
+                    };
                 };
             };
         };
@@ -22809,6 +22820,8 @@ export interface operations {
                      * @enum {string}
                      */
                     as?: "author" | "readmit";
+                    /** @description The row stood as signed (proven). When its id is not accepted any more: 409 barred, nothing is accepted */
+                    proven?: boolean;
                 };
             };
         };
@@ -22872,6 +22885,8 @@ export interface operations {
                      * @enum {string}
                      */
                     as?: "author" | "readmit";
+                    /** @description The row stood as signed (proven). When its id is not accepted any more: 409 barred, nothing is accepted */
+                    proven?: boolean;
                 };
             };
         };

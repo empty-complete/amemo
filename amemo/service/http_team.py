@@ -100,7 +100,8 @@ async def join(request: Request) -> Response:
     try:
         made = await _call(request, lambda conn: team.join(
             conn, body.get("code"), name=body.get("name"), uid=body.get("uid"), device=body.get("device"),
-            address=_address(request), reserved=reserved, log_refused=False))
+            address=_address(request), reserved=reserved, log_refused=False, proof=body.get("proof"),
+            server=request.app.state.settings.public_url))
     except team.TeamError as e:
         return await _refused(request, e, started)
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})

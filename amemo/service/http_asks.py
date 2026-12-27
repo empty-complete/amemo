@@ -38,7 +38,8 @@ async def post_ask(request: Request) -> JSONResponse:
     body = await _body(request)
     if request.app.state.team:
         _counted(request)
-        out = await _call(request, lambda conn: asks.ask(conn, body, address=_address(request)))
+        server = request.app.state.settings.public_url
+        out = await _call(request, lambda conn: asks.ask(conn, body, address=_address(request), server=server))
         return JSONResponse(out, status_code=201, headers=NO_STORE)
     session.person_only(request, PERSON)
     agent = request.state.agent

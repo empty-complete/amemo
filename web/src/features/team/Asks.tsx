@@ -177,6 +177,9 @@ function useAskActions() {
                 : "team.error.identity_taken",
           ),
         );
+      // the key changed since the request: its code admits nobody else, and the row says «заявка закрыта»
+      else if (code === "proof_invalid" && e instanceof ApiError && e.extra.reason === "other_id")
+        setFailure(t("team.error.proof_other"));
       else setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     } finally {
       // after a refusal too: the row may have gone back to waiting
@@ -302,28 +305,34 @@ export function NeighbourAsk({
 
 const ROLES = ["reader", "member", "admin"] as const;
 
-type As = "author" | "readmit";
+/** The answer about a known uid; `proven` — the row stood as signed: the server refuses when it is so no more. */
+type Known = { as: "author" | "readmit"; proven?: true };
+
+const knownAs = (ask: TeamAsk): Known => ({
+  as: ask.known === "removed" ? "readmit" : "author",
+  ...(ask.proven ? { proven: true } : {}),
+});
 
 function asksApi(place: TeamPlace) {
   if (place.kind === "server")
     return {
       list: async () => data(await api.GET("/team/asks")).asks,
-      answer: async (aid: string, accept: boolean, role: string, as?: As) =>
+      answer: async (aid: string, accept: boolean, role: string, as?: Known) =>
         data(
           await api.POST("/team/asks/{aid}", {
             params: { path: { aid } },
-            body: { accept, role: role as never, ...(as ? { as } : {}) },
+            body: { accept, role: role as never, ...as },
           }),
         ),
     };
   const id = place.crystal;
   return {
     list: async () => data(await api.GET("/crystals/{id}/team/asks", { params: { path: { id } } })).asks,
-    answer: async (aid: string, accept: boolean, role: string, as?: As) =>
+    answer: async (aid: string, accept: boolean, role: string, as?: Known) =>
       data(
         await api.POST("/crystals/{id}/team/asks/{aid}", {
           params: { path: { id, aid } },
-          body: { accept, role: role as never, ...(as ? { as } : {}) },
+          body: { accept, role: role as never, ...as },
         }),
       ),
   };
@@ -352,13 +361,19 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       : ask.known === "author" && ask.proven
         ? t("team.asks.author", { name: ask.name, count: ask.records ?? 0 })
         : t("team.asks.calls", { name: ask.name });
-  const answer = async (aid: string, accept: boolean, as?: As) => {
+  // the role chosen in the row; a held invitation keeps its own one, which the server names (ask.role)
+  const chosen = (ask: TeamAsk) => roles[ask.id] ?? "reader";
+  // an author proven by the signature is accepted at once; a claimed one and a removed one — in the window
+  const direct = (ask: TeamAsk) => !ask.known || (ask.known === "author" && ask.proven && !ask.role);
+  const answer = async (ask: TeamAsk, accept: boolean) => {
     setFailure("");
     try {
-      await a.answer(aid, accept, roles[aid] ?? "reader", as);
-      void qc.invalidateQueries({ queryKey: ["team"] });
+      await a.answer(ask.id, accept, chosen(ask), accept && ask.known ? knownAs(ask) : undefined);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      // after a refusal too: the row may stand differently now
+      void qc.invalidateQueries({ queryKey: ["team"] });
     }
   };
   const asWord = (ask: TeamAsk) =>
@@ -386,30 +401,24 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
                 {ask.note && <span className="teamrow__meta">{ask.note}</span>}
               </span>
               <span className="cryrow__acts">
-                {ask.known ? (
-                  <Button size="sm" onPress={() => setSure(ask)}>
-                    {asWord(ask)}
-                  </Button>
-                ) : (
-                  <>
-                    <Select
-                      look="pill"
-                      label={t("team.asks.role", { role: roleName(t, roles[ask.id] ?? "reader") })}
-                      value={roles[ask.id] ?? "reader"}
-                      onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
-                    >
-                      {ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {roleName(t, r)}
-                        </option>
-                      ))}
-                    </Select>
-                    <Button size="sm" onPress={() => void answer(ask.id, true)}>
-                      {t("team.asks.accept")}
-                    </Button>
-                  </>
+                {!ask.role && (
+                  <Select
+                    look="pill"
+                    label={t("team.asks.role", { role: roleName(t, chosen(ask)) })}
+                    value={chosen(ask)}
+                    onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {roleName(t, r)}
+                      </option>
+                    ))}
+                  </Select>
                 )}
-                <Button size="sm" variant="ghost" onPress={() => void answer(ask.id, false)}>
+                <Button size="sm" onPress={() => (direct(ask) ? void answer(ask, true) : setSure(ask))}>
+                  {direct(ask) ? t("team.asks.accept") : asWord(ask)}
+                </Button>
+                <Button size="sm" variant="ghost" onPress={() => void answer(ask, false)}>
                   {t("team.asks.decline")}
                 </Button>
               </span>
@@ -425,12 +434,15 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       {sure && (
         <Confirm
           title={asWord(sure)}
-          text={`${who(sure)} · ${roleName(t, sure.role ?? "reader")}`}
+          text={`${who(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
           action={asWord(sure)}
           onClose={() => setSure(null)}
           run={async () => {
-            await a.answer(sure.id, true, "reader", sure.known === "removed" ? "readmit" : "author");
-            void qc.invalidateQueries({ queryKey: ["team"] });
+            try {
+              await a.answer(sure.id, true, chosen(sure), knownAs(sure));
+            } finally {
+              void qc.invalidateQueries({ queryKey: ["team"] });
+            }
           }}
         >
           <p className="teamdlg__note teamdlg__id">{t("team.asks.uid", { id: sure.uid ?? "" })}</p>

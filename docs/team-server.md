@@ -196,6 +196,13 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   Removed (Исключённые) in the member list. When they join with it the removal is lifted, the role is set, the name
   they send replaces the old one and the access log has a new `join_device` row that says so. Their old tokens stay
   revoked.
+- **A signed join needs no invitation made for the id.** The amemo of a person signs the join with their own key. When
+  the id of that key is accepted on this server for the same person id (`bound` or `replaced`), and the computer is
+  neither revoked nor closed, any ordinary invitation lets the author in under their id, and an ordinary invitation an
+  administrator (or `amemo team invite`) made **after** the removal brings a removed member back with its role; the
+  row in the access log carries the id. An id that waits for «Принять» or came with a bundle proves nothing: the join
+  is refused as above and waits in «Заявки». The signature holds for this server (`AMEMO_PUBLIC_URL`), this crystal and
+  this code only.
 - If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
   again with the same code from the same device within 15 minutes (`amemo remote add`, Connect a crystal in Settings
   or the browser page) gives a new token, as long as the first one was never used. amemo asks again by itself after
@@ -620,6 +627,12 @@ and answers «Принять» with a role (reader by default) or «Отклон
 the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
 withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests.
+
+The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
+five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
+себя» (Calls themselves): «Анна · автор 128 записей» with «Принять», or «Анна · доступ закрыт 3 декабря» with
+«Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
+the same id. Any other request is «Называет себя: Анна».
 
 Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
 100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or

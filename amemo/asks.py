@@ -6,6 +6,10 @@ hash into an ordinary invitation (30 days, invitation.ask); «Подключит
 asker keeps. POST /asks/look {code_hash} says how it stands; POST /asks/withdraw closes it. A wrong or closed link,
 a hash that is not one and an unknown hash answer alike (404 not_found).
 
+A request may carry a proof (key_join.by_code): signed by the computer of the asker for this server, crystal, code and
+link, within five minutes. When its id is accepted here for that uid, the row names the person as proven; any other
+signature leaves the request as one without it. The administrator answers in both cases.
+
 Own amemo: the row `asked` holds the code (like remote.token; not in a copy). The answer is asked by
 POST /asks/look at most once in five minutes for the first day, then once an hour, and only for asks that wait.
 """
@@ -50,8 +54,10 @@ def _text(value, field: str, most: int, *, required: bool) -> str | None:
 
 # --- the team server ---
 
-def ask(conn: psycopg.Connection, body, *, address: str | None = None) -> dict:
-    """A request by a crystal link. The same hash a second time changes nothing and answers the same."""
+def ask(conn: psycopg.Connection, body, *, address: str | None = None, server: str | None = None) -> dict:
+    """A request by a crystal link. The same hash a second time changes nothing and answers the same. server — the
+    public_url a proof must be signed for. Signed by the accepted id of a member: 409 member, they are here already."""
+    from . import key_join
     body = body if isinstance(body, dict) else {}
     code_hash = body.get("code_hash")
     found = about.link(conn, body.get("link") if isinstance(body.get("link"), str) else "-" * 32)
@@ -78,15 +84,22 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None) -> dict:
         if conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting' AND expires_at > now()"
                         ).fetchone()[0] >= limits.ASKS:
             raise AskError("requests are not accepted now", code="asks_off", status=429)
+        signed = key_join.by_code(conn, body.get("proof"), server=server, code_hash=code_hash,
+                                  link_hash=team.digest(body["link"]))
+        uid = person_id = kept = None
+        if signed is not None and signed["accepted"]:         # another id proves nothing: the request stays unsigned
+            uid, person_id, kept = signed["uid"], signed["id"], signed["join"]
+            if team.uid_state(conn, uid) == "member":
+                raise AskError("you are a member of this crystal already", code="member", status=409)
         lid = found[0]
         waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
                                "AND expires_at > now() ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
         if len(waiting) >= limits.ASKS_BY_LINK:              # the oldest without an accepted id gives way: its look
             conn.execute("DELETE FROM access_ask WHERE id = %s", (waiting[0][0],))    # gets 404, shown as closed
         aid = uuid7()
-        conn.execute("INSERT INTO access_ask (id, code_hash, link, name, note, address, expires_at) "
-                     "VALUES (%s, %s, %s, %s, %s, %s, now() + %s)",
-                     (aid, code_hash, lid, name, note, key, timedelta(days=DAYS)))
+        conn.execute("INSERT INTO access_ask (id, code_hash, link, name, note, address, uid, person_id, proof, "
+                     "expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now() + %s)",
+                     (aid, code_hash, lid, name, note, key, uid, person_id, kept, timedelta(days=DAYS)))
         # no row in access_log: rows of a request without a sign-in could never be pruned (the trigger of 0034)
     return {"state": "waiting"}
 
@@ -128,21 +141,26 @@ def withdraw(conn: psycopg.Connection, code_hash) -> None:
 def listing(conn: psycopg.Connection) -> dict:
     """«Заявки» of an administrator: the waiting ones, oldest first, with the label of their link or the date of the
     invitation a refused join came with. A request that names a uid the server knows says what the server knows of it:
-    known author (with the number of records) or removed (with the date); nothing of it is proved by the request.
-    An accepted request by a link holds an invitation too: its role is named, its date is not (read-13 people-0)."""
+    known author (with the number of records) or removed (with the date); proven — the request is signed by an id that
+    is accepted here now, else nothing of it is proved. An accepted request by a link holds an invitation too: its
+    role is named, its date is not (read-13 people-0)."""
+    from . import key_join
     rows = conn.execute(
         "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, "
         "CASE WHEN a.link IS NULL THEN i.created_at END, i.role, "
-        "i.created_by, i.member FROM access_ask a "
+        "i.created_by, i.member, i.id IS NOT NULL, a.person_id, a.proof FROM access_ask a "
         "LEFT JOIN about_link l ON l.id = a.link LEFT JOIN invitation i ON i.hash = a.code_hash "
         "WHERE a.state = 'waiting' AND a.expires_at > now() ORDER BY a.created_at, a.id").fetchall()
     out = []
-    for i, n, note, at, label, hidden, uid, invited, held, maker, device in rows:
+    for i, n, note, at, label, hidden, uid, invited, held, maker, device, has_invitation, person_id, proof in rows:
         item = {"id": str(i), "name": n, "note": note, "created_at": at.isoformat(), "link": label,
                 "no_address": hidden, "invited_at": invited.isoformat() if invited else None}
         if uid is not None:
-            # the role «Это автор» and «Вернуть» give: the window names it before the click
-            item.update(_known(conn, uid), role=_held_role(conn, held, maker, device) or "reader")
+            item.update(_known(conn, uid), proven=key_join.still_accepted(conn, uid, person_id, proof))
+            if has_invitation:
+                # the role «Это автор» and «Вернуть» give: the window names it before the click. A signed request by
+                # a link holds no invitation yet: the administrator chooses the role
+                item["role"] = _held_role(conn, held, maker, device) or "reader"
         out.append(item)
     return {"asks": out}
 
@@ -158,14 +176,16 @@ def _known(conn, uid) -> dict:
     removed = conn.execute("SELECT removed_at FROM member WHERE person = %s AND removed_at IS NOT NULL", (uid,)
                            ).fetchone()
     return {"uid": str(uid), "known": "removed" if removed else "author", "records": team._authored(conn, uid),
-            "removed_at": removed[0].isoformat() if removed else None, "proven": False}
+            "removed_at": removed[0].isoformat() if removed else None}
 
 
-def from_refusal(conn: psycopg.Connection, code_hash: str, uid, name) -> bool:
+def from_refusal(conn: psycopg.Connection, code_hash: str, uid, name, signed: dict | None = None) -> bool:
     """A join refused for a uid the server knows (an author, a removed member) waits as a request: the link is empty,
     the hash is the one of the invitation, whose code the asker keeps (spec «Доступ», «Заявки», the second road). An
     accepted request without a uid comes back to waiting with it. A declined or closed one stays so: False, and the
-    refusal keeps its old line."""
+    refusal keeps its old line. signed — the join was signed by the id accepted here for this uid (team._signed): the
+    row says so, and a later try without a signature does not take it back."""
+    person_id, proof = (signed["id"], signed["join"]) if signed is not None else (None, None)
     try:
         name = _text(name, "name", NAME_MAX, required=True)
     except AskError:
@@ -175,24 +195,32 @@ def from_refusal(conn: psycopg.Connection, code_hash: str, uid, name) -> bool:
         row = conn.execute("SELECT state, uid FROM access_ask WHERE code_hash = %s FOR UPDATE", (code_hash,)).fetchone()
         if row is not None:
             if row[0] == "waiting":
+                if row[1] == uid and person_id is not None:
+                    conn.execute("UPDATE access_ask SET name = %s, person_id = %s, proof = %s WHERE code_hash = %s",
+                                 (name, person_id, proof, code_hash))
                 return row[1] is None or row[1] == uid
             if row[0] == "yes" and row[1] is None:
-                conn.execute("UPDATE access_ask SET state = 'waiting', uid = %s, answered_at = NULL, answered_by = NULL, "
-                             "expires_at = greatest(expires_at, now() + %s) WHERE code_hash = %s",
-                             (uid, timedelta(days=DAYS), code_hash))
+                conn.execute("UPDATE access_ask SET state = 'waiting', uid = %s, person_id = %s, proof = %s, "
+                             "answered_at = NULL, answered_by = NULL, expires_at = greatest(expires_at, now() + %s) "
+                             "WHERE code_hash = %s", (uid, person_id, proof, timedelta(days=DAYS), code_hash))
                 return True
             return False
         if waiting_count(conn) >= limits.ASKS:
             return False
-        conn.execute("INSERT INTO access_ask (id, code_hash, link, name, uid, expires_at) VALUES (%s, %s, NULL, %s, %s, "
-                     "now() + %s)", (uuid7(), code_hash, name, uid, timedelta(days=DAYS)))
+        conn.execute("INSERT INTO access_ask (id, code_hash, link, name, uid, person_id, proof, expires_at) "
+                     "VALUES (%s, %s, NULL, %s, %s, %s, %s, now() + %s)",
+                     (uuid7(), code_hash, name, uid, person_id, proof, timedelta(days=DAYS)))
     return True
 
 
 def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> dict:
     """«Принять» (with a role, reader by default) or «Отклонить». Accepting writes an invitation with the hash of the
     request for 30 days; the asker's own amemo then joins with its code. A request that names a known uid is accepted
-    only as {as: author} («Это автор») or {as: readmit} («Вернуть»): the invitation is then for that uid alone."""
+    only as {as: author} («Это автор», «Принять» of a proven author) or {as: readmit} («Вернуть»): the invitation is
+    then for that uid alone, and after a signed request for the id that signed it (team._join_new). {proven: true}:
+    the row stood as signed when the button was pressed; its id is not accepted any more — 409 barred, nothing is
+    accepted, and the list read again shows the claim."""
+    from . import key_join
     body = body if isinstance(body, dict) else {}
     try:
         aid = uuid.UUID(str(ask_id))
@@ -209,11 +237,15 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
         raise AskError("as: author or readmit", code="bad_request")
     with conn.transaction():
         team._lock(conn)
-        row = conn.execute("SELECT code_hash, uid FROM access_ask WHERE id = %s AND state = 'waiting' "
-                           "AND expires_at > now() FOR UPDATE", (aid,)).fetchone()
+        row = conn.execute("SELECT code_hash, uid, person_id, proof FROM access_ask WHERE id = %s "
+                           "AND state = 'waiting' AND expires_at > now() FOR UPDATE", (aid,)).fetchone()
         if row is None:
             raise _gone()
-        code_hash, uid = row
+        code_hash, uid, person_id, proof = row
+        if not key_join.still_accepted(conn, uid, person_id, proof):
+            if accept and body.get("proven") is True:
+                raise AskError("the id of this request is not accepted here any more", code="barred", status=409)
+            person_id = None                          # the row showed a claim, and the administrator checked it
         if accept and (uid is None) != (as_ is None):
             raise AskError("a request of a known id is answered with as: author or readmit; another one without it",
                            code="bad_request")
@@ -236,8 +268,8 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
                              "VALUES (%s, %s, %s, %s, now() + %s, %s, %s)",
                              (invitation, code_hash, role, actor, timedelta(days=DAYS), aid, uid))
         conn.execute("UPDATE access_ask SET state = %s, role = %s, answered_at = now(), answered_by = %s, "
-                     "invitation = %s, proof = NULL WHERE id = %s",
-                     ("yes" if accept else "no", role if accept else None, actor, invitation, aid))
+                     "invitation = %s, person_id = %s, proof = NULL WHERE id = %s",
+                     ("yes" if accept else "no", role if accept else None, actor, invitation, person_id, aid))
         team._log(conn, "ask_answer", actor=actor, address=address,
                   detail={"ask": str(aid), "accept": accept, **({"role": role} if accept else {}),
                           **({"as": as_} if accept and as_ else {})})
@@ -295,8 +327,9 @@ COLUMNS = "id, url, crystal, name, link, state, role, created_at, checked_at"
 
 def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None, via=None) -> dict:
     """«Попросить»: the page behind the link says whether the server takes requests; the code is made here and only
-    its hash leaves. The crystal is connected here already — «Вы уже здесь» (409 member)."""
-    from . import api, identity, remote, sync
+    its hash leaves. The crystal is connected here already — «Вы уже здесь» (409 member). To a server that names our
+    signature set (key_sets) the request goes signed by the own id; it refused the signature — once more without it."""
+    from . import api, identity, key_join, remote, sync
     base, secret = api._about_link(link)
     page = remote.outside("POST", f"{base}/api/v1/about/look", {"link": secret})
     if not isinstance(page, dict) or not isinstance(page.get("crystal"), dict):
@@ -322,15 +355,31 @@ def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None
                      "(%s, %s, %s, %s, %s, %s, %s, now() + interval '5 minutes')",
                      (aid, base, crystal, page["crystal"].get("name"), link, code,
                       uuid.UUID(str(via)) if via else None))
+    body = {"link": secret, "code_hash": team.digest(code), "name": who,
+            **({"note": note} if isinstance(note, str) and note else {})}
+    proof = key_join.proof_by_code(conn, agent, server=base, crystal=crystal, code=code, link=secret) \
+        if key_join.reads(page) else None
     try:
-        remote.outside("POST", f"{base}/api/v1/asks", {"link": secret, "code_hash": team.digest(code), "name": who,
-                                                       **({"note": note} if isinstance(note, str) and note else {})})
+        _send_ask(f"{base}/api/v1/asks", body, proof)
     except remote.RemoteError as e:
         # a clear refusal: the server holds nothing of a new request. No answer: the row stays, its look says
         if kept is None and e.code not in ("unreachable", "bad_answer") and e.status < 500:
             conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
         raise
     return _view(conn.execute(f"SELECT {COLUMNS} FROM asked WHERE id = %s", (aid,)).fetchone())
+
+
+def _send_ask(url: str, body: dict, proof: dict | None) -> None:
+    """The request with the proof; a server that did not take the proof itself gets it once more without."""
+    from . import key_join, remote
+    if proof is not None:
+        try:
+            remote.outside("POST", url, {**body, "proof": proof})
+            return
+        except remote.RemoteError as e:
+            if e.code not in key_join.UNREAD:
+                raise
+    remote.outside("POST", url, body)
 
 
 def mine_refused(conn: psycopg.Connection, *, url: str, crystal, name, code: str) -> None:
@@ -417,6 +466,13 @@ def mine_connect(conn: psycopg.Connection, ask_id, *, agent: str, connect) -> di
         state = _check(conn, aid, url, code, created, datetime.now(timezone.utc), link)
     if state != "yes":
         raise AskError("the request is not accepted", code="not_accepted", status=409)
-    made = connect(url, code)
+    try:
+        made = connect(url, code)
+    except team.TeamError as e:
+        # the id that signed the request is not the one of this computer any more («Новый ключ», declined, closed):
+        # this code admits nobody else, so the row is over and the person asks again
+        if e.extra.get("reason") == "other_id":
+            conn.execute("UPDATE asked SET state = 'closed', role = NULL WHERE id = %s", (aid,))
+        raise
     conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
     return made

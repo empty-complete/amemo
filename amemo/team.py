@@ -551,16 +551,21 @@ def crystal(conn: psycopg.Connection) -> dict:
 
 
 def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, address: str | None = None,
-         reserved: frozenset[str] = frozenset(), log_refused: bool = True) -> dict:
+         reserved: frozenset[str] = frozenset(), log_refused: bool = True, proof=None,
+         server: str | None = None) -> dict:
     """Принять приглашение: участник (новый или тот же — у приглашения устройства) и токен этого устройства.
     Токен — в ответе один раз. Неверный, неизвестный, истёкший и использованный код — один ответ invitation_invalid
     (и строка join_refused в журнале); присланный uid, который в кристалле уже есть, — identity_taken, только при
     верном коде, и код при этом не тратится. Автора записей, человека сервера и исключённого впускает только
     приглашение для этого uid (_admits, «Доступ», «Состояния uid»): записи сохраняют автора, в журнале — join с
-    detail.as_author."""
+    detail.as_author.
+
+    proof — доказательство рядом с кодом обычного приглашения (key_join.by_code; server — public_url): uid подписан
+    id, который здесь принят. Неверное — 400 proof_invalid, код цел; без него вход идёт как прежде."""
     db.require_autocommit(conn)
     wanted = digest(code)
     device = _device(device)
+    signed = None
     try:
         with conn.transaction():
             _lock(conn)
@@ -585,7 +590,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             if member is not None:
                 result = _join_device(conn, member, uid, device, name=name, readmit=_readmit_role(conn, iid))
             else:
-                result = _join_new(conn, iid, role, name, uid, device, created_by, reserved)
+                signed = _signed(conn, proof, uid, server, wanted)
+                result = _join_new(conn, iid, role, name, uid, device, created_by, reserved, signed)
             person = uuid.UUID(result["member"]["uid"])
             authored = result.pop("as_author", None)
             before = result.pop("as_author_name", None)
@@ -601,6 +607,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
                 detail["as_author_name"] = before
             if readmitted is not None:                # исключённый участник вернулся
                 detail["readmitted"] = readmitted
+            if signed is not None and (authored is not None or readmitted is not None):    # подписал этим id
+                detail["id"] = signed["id"]
             if passed_on:                             # точка «Новый участник» администратору
                 detail["passed_on"] = True
             _log(conn, "join_device" if member is not None else "join", actor=person, person=person,
@@ -610,10 +618,22 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             log_refusal(conn, "join_refused", address=address)
         if e.code == "identity_taken" and e.extra.get("reason") == "known" and e.person is not None:
             from . import asks                      # net-14: the refusal waits for the administrator as a request
-            if asks.from_refusal(conn, wanted, e.person, name):
+            if asks.from_refusal(conn, wanted, e.person, name, signed):
                 e.extra["asked"] = True
         raise
     return {**result, "crystal": crystal(conn)}
+
+
+def _signed(conn, proof, uid, server: str | None, code_hash: str) -> dict | None:
+    """Чей принятый здесь id подписал этот вход (key_join.by_code) или None. Подписан другой uid — proof_invalid."""
+    from . import key_join
+
+    signed = key_join.by_code(conn, proof, server=server, code_hash=code_hash)
+    if signed is None:
+        return None
+    if uid in (None, "") or _uid(uid) != signed["uid"]:
+        raise key_join._invalid("signed for another person")
+    return signed if signed["accepted"] else None
 
 
 def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
@@ -670,6 +690,9 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
         if person is not None and uid_state(conn, person) in ("author", "service") \
                 and _admits(conn, row[6], row[3], person):
             answer["you"] = {"author": _authored(conn, person)}
+    if member is None:                        # доказательство рядом с кодом: какие подписи сервер прочтёт
+        from . import key_join
+        answer["key_sets"] = key_join.key_sets()
     answer["people"] = True                   # визитки (net-12): окно подключения показывает «Показать визитку»
     return answer
 
@@ -783,18 +806,26 @@ def _repeatable(conn, invitation, used_by, uid, device: str | None):
     return (first[0], held) if held is not None else None
 
 
-def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, reserved: frozenset[str]) -> dict:
+def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, reserved: frozenset[str],
+              signed: dict | None = None) -> dict:
     """Обычное приглашение («Доступ», «Состояния uid»): uid не прислан (браузер) — сервер выдаёт новый; не знает —
     новый участник; автор, человек сервера, исключённый — только если приглашение его впускает (_admits): автор и
     человек сервера становятся участником под своим uid (агент — свободный, не агент службы), исключённый
-    возвращается той же строкой member с ролью приглашения; иначе и участнику — 409 identity_taken, код цел."""
+    возвращается той же строкой member с ролью приглашения; иначе и участнику — 409 identity_taken, код цел.
+    signed — вход подписан id, который здесь принят у этого uid (_signed)."""
     name = _name(name)
     # an invitation made by «Принять» on a request: the member gets the name the administrator accepted, not the one
     # the joining amemo sends (its Profile name, asks-pair-1)
-    accepted = conn.execute("SELECT a.name FROM invitation i JOIN access_ask a ON a.id = i.ask WHERE i.id = %s",
-                            (invitation,)).fetchone()
+    accepted = conn.execute("SELECT a.name, a.person_id FROM invitation i JOIN access_ask a ON a.id = i.ask "
+                            "WHERE i.id = %s", (invitation,)).fetchone()
     if accepted is not None and accepted[0]:
         name = _name(accepted[0])
+    # администратор принял подписанную заявку: кодом входит только тот, кто подпишет вход тем же id, а не всякий, кто
+    # знает код и uid
+    if accepted is not None and accepted[1] is not None and accepted[1] != (signed or {}).get("id"):
+        from . import key_join
+        raise key_join._invalid("the request was signed by an id: the join must be signed by the same one",
+                                reason="other_id")
     # приглашение для uid (author, или detail.person до 0062) берёт только этот uid: браузер без uid и чужой uid —
     # identity_mismatch, код цел; иначе его держатель вошёл бы под новым uid и сжёг приглашение автора
     bound = conn.execute("SELECT author FROM invitation WHERE id = %s", (invitation,)).fetchone()[0]
@@ -811,7 +842,8 @@ def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, r
         known = uid_state(conn, person)
     if known == "member":
         raise _taken(person, "member")
-    if known != "unknown" and not _admits(conn, invitation, invited_by, person, removed=known == "removed"):
+    if known != "unknown" and not _admits(conn, invitation, invited_by, person, removed=known == "removed",
+                                          signed=signed is not None):
         raise _taken(person, "known")
     if known == "removed":                            # «Вернуть»: та же строка member, роль приглашения
         before = conn.execute("SELECT p.name, p.agent FROM person p WHERE p.uid = %s", (person,)).fetchone()
@@ -876,16 +908,23 @@ def _taken(person, reason: str) -> TeamError:
     return e
 
 
-def _admits(conn, invitation, created_by, person: uuid.UUID, *, removed: bool = False) -> bool:
+def _admits(conn, invitation, created_by, person: uuid.UUID, *, removed: bool = False, signed: bool = False) -> bool:
     """Впускает ли обычное приглашение uid, который сервер знает: author приглашения — этот uid; для автора и
     человека сервера ещё приглашение, привязанное до 0062 (detail.person строки invite), и приглашение командной
-    строки, пока действующих участников нет (первый администратор после переноса своих записей). Исключённого —
-    только author (доказательство принятым id добавит «Личность»)."""
-    row = conn.execute("SELECT author FROM invitation WHERE id = %s", (invitation,)).fetchone()
+    строки, пока действующих участников нет (первый администратор после переноса своих записей). signed — вход
+    подписан id, который здесь принят у этого uid: автора и человека сервера впускает любое обычное приглашение,
+    исключённого — только приглашение администратора (или командной строки), сделанное после исключения. Приглашение
+    из заявки впускает известный uid, только когда администратор ответил о нём (author)."""
+    row = conn.execute("SELECT author, ask FROM invitation WHERE id = %s", (invitation,)).fetchone()
     if row and row[0] == person:
         return True
+    signed = signed and row is not None and row[1] is None
     if removed:
-        return False
+        return signed and (created_by is None or _member_role(conn, created_by) == "admin") and conn.execute(
+            "SELECT 1 FROM invitation i JOIN member m ON m.person = %s WHERE i.id = %s AND i.created_at > m.removed_at",
+            (person, invitation)).fetchone() is not None
+    if signed:
+        return True
     if created_by is None and _bound_person(conn, invitation) == person:
         return True
     return created_by is None and conn.execute(

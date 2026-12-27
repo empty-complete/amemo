@@ -788,6 +788,8 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     задал, иначе rebuilt_question до того, как код потрачен; true — remote.rebuild после входа. previewed — ответ
     предпросмотра тем же кодом (api.remote_connect), True — предпросмотр был, без ответа. adopt — the person agreed to
     take the id of a device invitation made for that id (the window showed «Вы там: …»; --this-is-me)."""
+    from . import key_join
+
     url = base_url(address)
     if name is not None and conn.execute("SELECT 1 FROM remote WHERE name = %s", (_name(name, ""),)).fetchone():
         raise RemoteError(f"the name {name!r} is taken: amemo remote list", code="exists", status=409)
@@ -830,6 +832,14 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     # person_name — имя из поля окна «Имя» (api.remote_connect): уходит при входе, Профиль меняет вызывающий
     asked = {"code": (code or "").strip(), "name": person_name or me["name"], "uid": adopting or me["uid"],
              "device": _device(device)}
+    # обычное приглашение сервера, который назвал наш набор подписи: вход подписан своим id (автор записей и
+    # исключённый доказывают себя). Прежний сервер набора не называет, и поля proof ему нет
+    there = kept_preview(url, code) or {}
+    if adopting is None and key_join.reads(there):
+        proof = key_join.proof_by_code(conn, agent, server=url, crystal=(there.get("crystal") or {}).get("id"),
+                                       code=asked["code"])
+        if proof is not None:
+            asked["proof"] = proof
     try:
         made = _join(url, asked, opener)
     except RemoteError as e:
@@ -898,7 +908,11 @@ def _broken(e: RemoteError) -> bool:
 
 def _join(url: str, asked: dict, opener) -> dict:
     """POST /join; ответ не дошёл — тот же запрос через 2 с и ещё через 5 (fix-1). Сервер узнаёт повтор по коду,
-    uid и устройству: первый вход записан — новый токен, не записан — обычный вход. Отказ — сразу наружу."""
+    uid и устройству: первый вход записан — новый токен, не записан — обычный вход. Отказ — сразу наружу; отказ о
+    самом доказательстве (сервер известен людям под другим адресом) — тот же запрос ещё раз без него, как прежде; он
+    же — на «слишком часто» (429): порог останавливает отказ, а верный код без доказательства — никогда."""
+    from . import key_join
+
     waits = list(RETRY_WAITS)
     while True:
         try:
@@ -907,6 +921,9 @@ def _join(url: str, asked: dict, opener) -> dict:
                 return made
             failed = RemoteError("the answer of the server has no token", code="unreachable", status=503)
         except RemoteError as e:
+            if "proof" in asked and e.code in (*key_join.UNREAD, "too_many_requests"):
+                asked = {k: v for k, v in asked.items() if k != "proof"}
+                continue
             if not _broken(e):
                 raise
             failed = e
