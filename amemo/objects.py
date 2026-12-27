@@ -148,6 +148,11 @@ def _clean(path: str) -> str:
     return path.strip().replace("\\", "/")
 
 
+def path_key(path: str) -> str:
+    """Путь файла папки документов, каким его держит object_path."""
+    return _nfc(posixpath.normpath(_clean(path)))
+
+
 def _is(check, path: Path | None) -> bool:
     """is_file / is_dir без исключения: слишком длинное имя или нет прав — «нет такого»."""
     try:
@@ -617,7 +622,7 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         raise ObjectError(f"{path}: no such file in the documents folder")
     if places.online_only(file):
         raise _online_only(path)
-    key = _nfc(posixpath.normpath(path))
+    key = path_key(path)
     name = _nfc(file.name)          # имя самого файла: у ссылки без расширения текст извлекался бы как у «без текста»
     try:
         with open(file, "rb") as f:
@@ -1320,7 +1325,7 @@ def require_accepted(conn, path: str) -> None:
     заставил бы сервер прочесть и выдать читателям любой файл папки документов сервера. Вне режима команды — ничего."""
     if not _team_server(conn):
         return
-    key = _nfc(posixpath.normpath(_clean(path)))
+    key = path_key(path)
     if conn.execute("SELECT 1 FROM object_path WHERE path = %s", (key,)).fetchone() is None:
         raise ObjectError(f"{path}: on a team server a document is a file uploaded to the server, and this path is "
                           "not one — upload the file, or cite an object (obj:)", code="not_found")

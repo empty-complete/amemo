@@ -679,7 +679,7 @@ def test_submit_text_and_secret_like_warning(run, kb, tmp_path):
     assert "Warning secret_like  @a: summary_plain.ru — Looks like a secret" in out
     assert "Warning private_removed  @a: summary_plain.ru" in out and key not in out and "скрыто" not in out
     stored, why = kb.execute("SELECT ar.payload, c.reason FROM atom_revision ar "
-                             "JOIN changeset c ON c.id = ar.changeset_id").fetchone()
+                             "JOIN changeset c ON c.id = ar.changeset_id WHERE ar.payload->>'kind' = 'fact'").fetchone()
     assert (stored["label"]["ru"], stored["summary_plain"]["ru"], stored["sources"][0]["quote"], why) == (
         title, summary, QUOTE, reason)
 

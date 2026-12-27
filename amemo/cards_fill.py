@@ -4,13 +4,15 @@ from_file — шаг 0, из самого файла, всегда: тип «Д�
 слабое), иначе имя файла по правилу названия; свойства как пришли — строкой card_raw формата pdf. Файлу, который
 уже держит запись (карточка, редакция, старая запись document), второй записи не делается (5.9, П5.19).
 create_all — «Создать»: карточки файлам без держателя, пачкой до limit, от имени нажавшего (П4.9: старым файлам сама
-служба их не делает); without_card — эти файлы. mark_checked — «Верно»: карточка
-становится verified; дальше машина не меняет в ней ни одного поля."""
+служба их не делает); without_card — эти файлы, по ним же идёт работа заботы (amemo/care_jobs.py). quoted — карточка
+файла папки документов, который запись впервые привела в amemo, сразу. mark_checked — «Верно»: карточка становится
+verified; дальше машина не меняет в ней ни одного поля."""
 from __future__ import annotations
 
 import json
 import logging
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from . import cards, check, document_list, objects, records, visibility
@@ -186,6 +188,31 @@ def without_card(conn, limit: int, *, after: uuid.UUID = uuid.UUID(int=0), only:
         "AND o.id > %(after)s AND (%(only)s::uuid[] IS NULL OR o.id = ANY(%(only)s)) "
         "ORDER BY o.id LIMIT %(limit)s",
         {"retired": document_list.RETIRED, "limit": limit, "after": after, "only": only}).fetchall()
+
+
+def quoted(conn, store, paths: list[str], since: datetime, *, agent: str) -> list[uuid.UUID]:
+    """Файл папки документов, который запись или отметка впервые привела в amemo (paths — пути, как их назвали; since —
+    время до этого): карточка — сразу, как у добавленного файла (П5.1), и число «без карточки» не растёт само. Старый
+    файл карточки от новой цитаты не получает (П4.9). Файл облачного кристалла — тоже: карточку делает его автор. В
+    сеть ничего не уходит; сбой пишется в журнал: запись уже принята, «Создать» сделает карточку потом."""
+    if not paths or objects.TEAM_OBJECTS.get() is not None or objects._team_server(conn):
+        return []
+    made: list[uuid.UUID] = []
+    try:
+        with conn.transaction():
+            new = [r[0] for r in conn.execute(
+                "SELECT DISTINCT o.id FROM object_path op JOIN object o ON o.id = op.object_id WHERE op.path = ANY(%s) "
+                "AND o.created_at >= %s", ([objects.path_key(p) for p in paths], since))]
+            every = [r[0] for r in conn.execute("SELECT id FROM crystal")] if new else []
+        with visibility.using(every):
+            for object_id, n, _, _ in without_card(conn, len(new), only=new) if new else ():
+                with conn.transaction():
+                    card = from_file(conn, store, object_id, n, agent=agent)
+                if card is not None:
+                    made.append(card)
+    except Exception:                                   # noqa: BLE001 — карточка необязательна, запись уже есть
+        log.warning("a quoted file got no card", exc_info=True)
+    return made
 
 
 def create_all(conn, store, *, agent: str, limit: int = CREATE_STEP) -> dict:

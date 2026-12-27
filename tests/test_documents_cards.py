@@ -5,7 +5,7 @@ import pytest
 import contract
 from amemo import cards_fill, check, document_list, objects, page_text, places, visibility
 from amemo.check import Proposal
-from test_service_write import PERSON, V1
+from test_service_write import MD, PERSON, V1, batch, fact, post_submit
 
 pytest_plugins = ["test_service_write"]
 
@@ -63,6 +63,21 @@ def test_p4_9_the_service_makes_no_card_for_old_files_and_create_makes_them_all(
     page = rows(kb, store)
     assert cards_count(kb) == 3 and page["no_card"] == 0
     assert sorted(r["label"] for r in page["items"]) == ["old0", "old1", "old2"]
+
+
+def test_a_file_an_agent_quotes_has_a_card_at_once_and_an_old_one_still_waits(start, kb, store, docs):
+    """«Без карточки» grew with every quoted file of the documents folder; also when the check rejects the batch."""
+    old = "старый.md"
+    (docs / old).write_text("# Старый\n\nАнкер ставят в бетон.\n", encoding="utf-8")
+    objects.ingest(kb, store, docs, old, agent=PERSON)
+    agent = start()
+    false = {"path": MD, "selectors": [{"type": "heading", "value": "Кронштейн"}], "quote": "Этой фразы нет нигде"}
+    assert post_submit(agent, batch(fact(sources=[false]))).status_code == 422
+    assert cards_count(kb) == 1 and rows(kb, store)["no_card"] == 1             # the file is in amemo already
+    assert post_submit(agent, batch(fact())).status_code == 200
+    first = {"path": old, "selectors": [{"type": "heading", "value": "Старый"}], "quote": "Анкер ставят в бетон."}
+    assert post_submit(agent, batch(fact("@b", label="Анкер ставят в бетон", sources=[first]))).status_code == 200
+    assert cards_count(kb) == 1 and rows(kb, store)["no_card"] == 1             # an old file waits for «Создать» (П4.9)
 
 
 def test_the_filter_not_found_gives_the_files_the_list_marks_so(kb, store, docs, tmp_path, monkeypatch):
