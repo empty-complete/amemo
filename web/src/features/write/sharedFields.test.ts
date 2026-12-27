@@ -93,6 +93,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
   function form(typed: Partial<Draft> = {}, stored: Body = NOTE, by = T("note"), there = stored) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const sent: Body[] = [];
+    const answer = { ms: 0 }; // how long the answer to a set is on its way
     const text = new SharedText({
       crystal: "c",
       record: "r",
@@ -103,6 +104,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
       from: () => stored,
       post: async (body) => {
         sent.push(body);
+        if (body.type === "room.set" && answer.ms) await new Promise((done) => setTimeout(done, answer.ms));
         return { ok: true, status: 200, json: null };
       },
     });
@@ -141,7 +143,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
     const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     const sets = () => sent.filter((b) => b.type === "room.set").map((b) => [b.key, b.value]);
     const holds = () => sent.filter((b) => b.type === "room.at").map((b) => b.hold);
-    return { ...hook, text, latest, chosen, room, type, wait, sets, holds };
+    return { ...hook, text, latest, chosen, room, type, wait, sets, holds, answer };
   }
   const boris = { key: "label", value: { ru: "Борино" }, version: 2, from: 2 };
 
@@ -234,6 +236,48 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(latest.current.values.tags).toEqual(["ветер", "снег"]);
     await wait(2000);
     expect(sets()).toEqual([]);
+  });
+
+  it("the own set comes back before its answer: a tag taken out meanwhile stays out (read-26)", async () => {
+    const { latest, room, type, wait, sets, answer } = form();
+    const tags = (...value: string[]) => type({ values: { ...latest.current.values, tags: value } });
+    answer.ms = 100;
+    tags("ветер", "иней", "снег");
+    await wait(850);
+    expect(sets()).toHaveLength(1);
+    tags("ветер", "снег");
+    room("room.set", { key: "tags", value: ["ветер", "иней", "снег"], version: 2, from: 1 });
+    await wait(2000);
+    expect(latest.current.values.tags).toEqual(["ветер", "снег"]);
+    expect(sets().slice(1)).toEqual([["tags", ["ветер", "снег"]]]);
+  });
+
+  it("the same with a property of several values: the typed one stays in the text (read-26)", async () => {
+    const field = (key: string) => ({ key, path: `qualifiers[property=${key}]`, type: "text" });
+    const by = { ...T("note"), form: ["status", "owner"].map(field) } as unknown as Template;
+    const record = (status: string, ...owners: string[]) => ({
+      ...NOTE,
+      qualifiers: [
+        { property: "status", value_text: status },
+        ...owners.map((value_text) => ({ property: "owner", value_text })),
+      ],
+    });
+    const typed = { values: { status: "новая", owner: "Вера" } };
+    const there = record("готово", "Анна", "Пётр");
+    const { text, room, wait, sets, answer } = form(typed, record("новая", "Анна", "Пётр"), by, there);
+    answer.ms = 100;
+    await wait(50);
+    const all = { status: "готово", owners: ["Вера", "Пётр"] };
+    const now = (value: unknown) => {
+      const list = value as { property: string; value_text: string }[];
+      const of = (key: string) => list.filter((x) => x.property === key).map((x) => x.value_text);
+      return { status: of("status")[0], owners: of("owner").sort() };
+    };
+    expect(sets().map(([, value]) => now(value))).toEqual([all]);
+    room("room.set", { key: "qualifiers", value: sets()[0]?.[1], version: 2, from: 1 });
+    await wait(3000);
+    expect(sets()).toHaveLength(1);
+    expect(now(text.fields.qualifiers)).toEqual(all);
   });
 
   it("an emptied field takes one value out, never the next one the form did not show (read-25)", async () => {

@@ -755,6 +755,17 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.fields.label).toEqual({ ru: "Борино" });
   });
 
+  it("the own value and a later one of another come before the answer: the later one stays (read-26)", async () => {
+    const { e } = withBoris({}, (body, e) => {
+      if (body.type !== "room.set") return undefined;
+      e.receive("room.set", { room: "R", key: "label", value: own.label, version: 2, from: 1 });
+      e.receive("room.set", { room: "R", key: "label", value: { ru: "Борино" }, version: 3, from: 2 });
+      return undefined;
+    });
+    expect(await e.putFields(own)).toBe("together");
+    expect([e.fields.label, e.wrote]).toEqual([{ ru: "Борино" }, true]);
+  });
+
   it("a value both changed: the other's stays, the own one goes in by a press alone", async () => {
     const { e, sets } = withBoris();
     boris(e);

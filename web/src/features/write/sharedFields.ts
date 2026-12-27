@@ -178,6 +178,7 @@ export function useSharedFields(
       ...text.taken.keys(),
     ])) {
       if (key === "body") continue; // not in the form
+      if (text.going.has(key)) continue; // an own set waits for its answer: push() looks again after it
       const there = text.fields[key];
       if (text.taken.has(key)) {
         const mine = late[key];

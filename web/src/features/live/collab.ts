@@ -196,6 +196,9 @@ export class SharedText {
   private counts = new WeakMap<Fields, number>();
   /** Own values the server took whose event has not come back: an event of before them does not take them away. */
   private ahead = new Map<string, unknown>();
+  /** Fields an own set of which waits for its answer. Its event may be here first; what the form is counted from comes
+   * with the answer, so the form is not changed in between. */
+  readonly going = new Set<string>();
   /** What a save alone laid over the room of the fields a room never takes; was: the value the room had. */
   private over = new Map<string, { was: unknown; value: unknown }>();
   /** What the room had when an own value gave way to it. */
@@ -822,8 +825,11 @@ export class SharedText {
       return a.code === "field_moved" ? "moved" : "no";
     }
     if (!same(value, this.fields[key])) this.wrote = true;
-    this.keep(key, value);
-    if (this.echo.get(key)) this.ahead.set(key, value);
+    // no echo due: its event was here before the answer, and what stands in the field came with it or later
+    if (this.echo.get(key)) {
+      this.keep(key, value);
+      this.ahead.set(key, value);
+    }
     this.left = this.left.filter((p) => p.field !== key);
     this.stamp += 1;
     return "set";
@@ -846,6 +852,16 @@ export class SharedText {
   /** One field of the form into the room. The plan is made again right before each set, over what the room has then:
    * another may have set the field after the first look at it. A value both changed is left to the caller. */
   private async put(key: string, own: Fields, start: Fields): Promise<boolean> {
+    this.going.add(key);
+    try {
+      return await this.putNow(key, own, start);
+    } finally {
+      this.going.delete(key);
+      this.stamp += 1;
+    }
+  }
+
+  private async putNow(key: string, own: Fields, start: Fields): Promise<boolean> {
     for (let tries = 0; tries < 5; tries++) {
       const plan = fieldPlan(own, this.since(start), this.fields);
       if (!(key in plan.set)) return true;
