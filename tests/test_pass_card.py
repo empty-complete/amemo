@@ -197,6 +197,17 @@ def test_site_and_link_stay_when_the_window_of_an_older_build_edits_the_card(kb,
     assert (draft["about"], draft["link"], draft["where"]) == ("два", "@anna", [])
 
 
+def test_the_draft_holds_only_what_is_not_on_the_card(kb, me):
+    """Подписанный текст уходит из черновика: иначе версия с другого своего компьютера ждала бы под ним, и следующая
+    подпись вернула бы старые слова. «Убрать» набранного не заменяет."""
+    remote = _remote(kb)
+    people.save_draft(kb, me, {"about": "раз", "site": "lab.example.org", "where": [remote]})
+    assert people.show(kb, None, me, "Анна", OPEN, today=TODAY)["draft"] == {"where": [remote], "was": []}
+    people.save_draft(kb, me, {"about": "набрано", "where": []})
+    draft = people.remove_own(kb, None, me, "Анна", today=TODAY)["draft"]
+    assert (draft["about"], draft["site"]) == ("набрано", "lab.example.org")
+
+
 @pytest.mark.parametrize("field,limit", [("about", 2000), ("site", 320), ("link", 320)])
 def test_a_text_far_over_the_limit_is_refused_by_its_word(kb, field, limit):
     with pytest.raises(people.PeopleError) as refused:

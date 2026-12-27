@@ -1205,14 +1205,22 @@ def _draft_text(conn, kid: str | None, draft: dict) -> dict:
     return {f: draft[f] if isinstance(draft.get(f), str) else card.get(f) or "" for f in ("about", *MORE)}
 
 
+def _spent(conn, uid: str, text: dict) -> None:
+    """Текст подписан и стоит на визитке: из черновика он уходит, набранное за это время остаётся. Останься он и здесь,
+    версия с другого своего компьютера ждала бы под ним, и следующая подпись вернула бы старые слова."""
+    draft = _draft(conn, uid)
+    waits = {k: v for k, v in draft.items() if k not in text or v != text[k]}
+    if waits != draft:
+        conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(waits), uid))
+
+
 def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
-    """PUT /people/me: черновик {about, site, link, where, was}; не подписывает и не шлёт. Тело без was, site или link
-    (окно прежней сборки) оставляет то, что было."""
-    about = body.get("about", "")
+    """PUT /people/me: черновик {about, site, link, where, was}; не подписывает и не шлёт. Тело без about, site,
+    link или was оставляет то, что было."""
     where = body.get("where", [])
     kept = _draft(conn, uid)
     was = body["was"] if "was" in body else kept.get("was") if isinstance(kept.get("was"), list) else []
-    texts = {"about": about, **{f: body.get(f, kept.get(f)) for f in MORE if f in body or f in kept}}
+    texts = {f: body.get(f, kept.get(f)) for f in ("about", *MORE) if f in body or f in kept}
     for field, text in texts.items():
         if not isinstance(text, str):
             raise PeopleError(f"{field}: a text")
@@ -1405,6 +1413,7 @@ def sign(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
             _keep_leaving(conn, fields["id"])
             keep_card(conn, envelope, pair.public(), fields)
             _gone_ready(conn, pair, fields["id"], fields["n"])
+    _spent(conn, uid, text)
     return mine(conn, uid, name)
 
 
@@ -1454,6 +1463,7 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
         conn.execute("UPDATE people_there t SET n = NULL, result = NULL FROM people_card c WHERE c.id = t.id "
                      "AND (c.now_id = %s OR c.id = ANY(%s::text[])) AND t.remote::text = ANY(%s)",
                      (kid, _own_former(conn, kid), where))
+        _spent(conn, uid, text)
     return mine(conn, uid, name)
 
 
@@ -1516,11 +1526,11 @@ def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = No
 
 def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, today: date | None = None,
                opener: dict | None = None) -> dict:
-    """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека: подписанный сейчас, если
-    секрет открыт или введён (opener), иначе подписанный вместе с визиткой (_gone_ready). Нет и его — здесь остаётся
-    порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки сняты. Повтор, пока сервер не ответил, шлёт
-    тот же отзыв. Старые визитки прежних id уходят этим же нажатием. repairs-net-4: a server that kept the card
-    (`held`) gets the removal again, now with a revocation."""
+    """«Убрать» свою визитку, без пароля: её текст — в черновик, а набранный там остаётся; отзыв ключом человека:
+    подписанный сейчас, если секрет открыт или введён (opener), иначе подписанный вместе с визиткой (_gone_ready). Нет и
+    его — здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки сняты. Повтор, пока сервер
+    не ответил, шлёт тот же отзыв. Старые визитки прежних id уходят этим же нажатием. repairs-net-4: a server
+    that kept the card (`held`) gets the removal again, now with a revocation."""
     from . import keyfile, keys
 
     today = today or _utc_today()
@@ -1534,10 +1544,10 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
     with conn.transaction():
         _former_leave(conn, kid)
         draft = _draft(conn, uid)
-        rest = {field: text for field, text in more(row[4]).items() if text}
+        rest = {f: draft.get(f) or text for f, text in {"about": row[1], **more(row[4])}.items() if text}
         conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
         conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(
-            {**draft, "about": row[1] or draft.get("about", ""), **rest, "where": []}), uid))
+            {**draft, **rest, "where": []}), uid))
         person = (keyfile.read(state) or {}).get("person") or {}
         can_sign, revoked, held = person.get("state") == "open" or opener is not None, row[2], row[3]
         if revoked and not (can_sign and held):

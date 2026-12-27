@@ -2162,7 +2162,7 @@ paths:
     put:
       tags: [session]
       operationId: keepCardDraft
-      summary: "The draft of the own card {about, site, link, where, was}: nothing is signed or sent; site, link and was stay when the body does not carry them. Only the person of the app; off on a team server"
+      summary: "The draft of the own card {about, site, link, where, was}: nothing is signed or sent; about, site, link and was stay when the body does not carry them. What a signature put on the card leaves the draft. Only the person of the app; off on a team server"
       requestBody:
         required: true
         content:
@@ -10013,7 +10013,7 @@ components:
     CardDraft:
       type: object
       properties:
-        about: { type: string }
+        about: { type: string, description: "Not there — the one of the card stays" }
         site: { type: string, description: "Not there — the one of the card stays" }
         link: { type: string, description: "Not there — the one of the card stays" }
         where: { type: array, items: { type: string } }
