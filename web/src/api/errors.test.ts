@@ -56,6 +56,20 @@ test("заголовок по коду точнее статуса: 503 timeout,
   expect(e.title).toBe("Служба не дождалась запроса");
 });
 
+test("proof_invalid с reason clock — слова о часах, без него — о подписи", async () => {
+  const said = async (extra: object) =>
+    problemText(
+      await problemFromResponse(
+        new Response(JSON.stringify({ title: "x", status: 400, code: "proof_invalid", ...extra }), {
+          status: 400,
+          headers: { "content-type": "application/problem+json" },
+        }),
+      ),
+    );
+  expect(await said({ reason: "clock" })).toBe("Проверьте часы компьютера.");
+  expect(await said({})).toBe("Подпись не принята, обновите amemo.");
+});
+
 test("заголовок — по коду на языке интерфейса; английская подробность идёт следом, русская — одна", async () => {
   const problem = (body: object, status: number) =>
     problemFromResponse(

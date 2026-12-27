@@ -26,6 +26,15 @@ import { CrystalSummary } from "../versions/lazy";
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
 export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
 
+/** The next step after this refusal of the login by key is a link from the administrator: the key is not taken there, or
+ * the server is another one than the key signed for (made again from a bundle, it has a new crystal id). A wrong clock
+ * is said in a line: a link does not set it. */
+const wantsLink = (e: unknown) =>
+  e instanceof ApiError &&
+  (e.code === "proof_invalid"
+    ? e.extra.reason !== "clock"
+    : ["key_refused", "address_unknown", "no_key"].includes(e.code ?? ""));
+
 export function RemoteRow({
   crystal,
   crystals,
@@ -49,7 +58,8 @@ export function RemoteRow({
   const asked = useSettingsWindow() === teamOf(crystal.id);
   const [open, setOpen] = useState(asked);
   const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
-  const [reconnecting, setReconnecting] = useState(false);
+  // the connect window: opened from the row or the menu, or by a refusal of the key («Попросите новую ссылку»)
+  const [reconnecting, setReconnecting] = useState<"asked" | "refused" | null>(null);
   // «Перейти» (net-17): the connect window on the address of the owner's checked statement
   const [going, setGoing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,8 +79,7 @@ export function RemoteRow({
       await remoteApi.key(crystal.id);
       onStatus(t("team.synced"));
     } catch (e) {
-      const code = e instanceof ApiError ? e.code : undefined;
-      if (code === "key_refused" || code === "address_unknown" || code === "no_key") setReconnecting(true);
+      if (wantsLink(e)) setReconnecting("refused");
       else setFailure(errorText(e, t("region.offline")));
     } finally {
       setBusy(false);
@@ -94,8 +103,7 @@ export function RemoteRow({
         e.status === 0 ||
         e.status >= 500 ||
         ["unreachable", "bad_answer", "connect_unfinished", "server_old"].includes(code ?? "");
-      if (offline || !["key_refused", "address_unknown", "no_key"].includes(code ?? ""))
-        setFailure(errorText(e, t("region.offline")));
+      if (offline || !wantsLink(e)) setFailure(errorText(e, t("region.offline")));
       if (!offline) setGoing(url);
     } finally {
       setBusy(false);
@@ -224,7 +232,7 @@ export function RemoteRow({
                       if (remote.sync) setLeaving("disable");
                       else void run({ action: "enable" }, t("team.synced"));
                     }
-                    if (key === "reconnect") setReconnecting(true);
+                    if (key === "reconnect") setReconnecting("asked");
                     if (key === "disconnect") setLeaving("disconnect");
                     if (key === "rename") onRename?.(menu.current);
                   }}
@@ -317,7 +325,7 @@ export function RemoteRow({
             </Button>
           )}
           {person && !keyed && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
-            <Button size="sm" variant="ghost" onPress={() => setReconnecting(true)}>
+            <Button size="sm" variant="ghost" onPress={() => setReconnecting("asked")}>
               <Icon name="link" />
               {t("team.reconnect")}
             </Button>
@@ -383,8 +391,9 @@ export function RemoteRow({
         )}
         {reconnecting && (
           <ConnectDialog
+            refused={reconnecting === "refused"}
             onClose={(text) => {
-              setReconnecting(false);
+              setReconnecting(null);
               if (text) onStatus(text);
             }}
           />

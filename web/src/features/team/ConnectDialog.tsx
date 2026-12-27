@@ -148,6 +148,7 @@ export function ConnectDialog({
   onClose,
   offered,
   moved = false,
+  refused = false,
   brief = false,
 }: {
   onClose: (status?: string) => void;
@@ -155,6 +156,8 @@ export function ConnectDialog({
   offered?: string;
   /** «Перейти» (net-17): the same crystal at the address of the owner's checked statement */
   moved?: boolean;
+  /** «Подключить» by the key was refused: a new link is the next step, and the window says so */
+  refused?: boolean;
   /** the crystal is kept in brief here: «Хранить» stands on the same choice */
   brief?: boolean;
 }) {
@@ -507,7 +510,9 @@ export function ConnectDialog({
                   />
                 </label>
               )}
-              {moved && bare && !code.trim() && <p className="teamdlg__note">{t("team.ask_invite")}</p>}
+              {(moved || refused) && (bare || !text.trim()) && !code.trim() && (
+                <p className="teamdlg__note">{t("team.ask_invite")}</p>
+              )}
               {pairing && !paired && (
                 <p className="teamdlg__seen">
                   {t("team.pair.found", { name: pairing.name, count: pairing.crystals })}

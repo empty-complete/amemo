@@ -3,6 +3,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { ApiError } from "../../../api/errors";
 import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
 import { keyMock, SAMPLE_IDS, SAMPLE_PASSWORD, SAMPLE_WORDS, sampleKeyFile } from "../../../mocks/keys";
@@ -10,6 +11,7 @@ import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
 import { SettingsView } from "../SettingsView";
 import { shownId } from "./api";
+import { outcomeOf } from "./EnterKey";
 
 const asLocal = () =>
   server.use(
@@ -412,6 +414,13 @@ test("the crystals of the key file: «Подключить» each at the address
   ]);
   await user.click(within(dialog).getByRole("button", { name: "Готово" }));
   expect(await within(region).findByText(shownId(SAMPLE_IDS.file))).toBeInTheDocument();
+});
+
+test("«Подключить» of the key file: a wrong clock is not a closed access", () => {
+  const e = (extra: Record<string, unknown>) =>
+    new ApiError(400, "x", undefined, "proof_invalid", undefined, extra);
+  expect(outcomeOf(e({ reason: "clock" }))).toBe("clock");
+  expect(outcomeOf(e({}))).toBe("closed");
 });
 
 test("a key file without a name: the line leaves the name out", async () => {
