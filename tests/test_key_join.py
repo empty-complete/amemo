@@ -254,7 +254,7 @@ def test_go_to_a_moved_crystal_logs_in_by_key_only_at_the_checked_address(monkey
                                                            "n": 2, "from": "server"})
     monkeypatch.setattr(key_join, "note", lambda conn, c, outcome: notes.append(outcome))
 
-    def refused(conn, url, c, *, agent, moved=False):
+    def refused(conn, url, c, *, agent, moved=False, brief=False):
         went.append((url, c, moved))
         raise remote.RemoteError("refused", code="key_refused", status=403)
     monkeypatch.setattr(key_join, "connect", refused)

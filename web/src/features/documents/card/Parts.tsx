@@ -106,6 +106,8 @@ export function Parts({ o }: { o: ObjectView }) {
       setFind("");
       refresh();
       void client.invalidateQueries({ queryKey: ["document-card", id(whole?.id ?? "")] });
+      // the card got a new revision: the next edit starts from it
+      void client.invalidateQueries({ queryKey: ["record", whole?.id] });
     },
   });
   const found = useQuery({

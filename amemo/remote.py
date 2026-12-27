@@ -923,8 +923,9 @@ def _lost(e: Exception) -> RemoteError:
 
 
 def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, moved: bool = False, *,
-           agent: str | None = None) -> dict:
-    """Запомнить подключение после входа (код уже потрачен): новая строка или копия того же кристалла снова."""
+           agent: str | None = None, brief: bool = False) -> dict:
+    """Запомнить подключение после входа (код уже потрачен): новая строка или копия того же кристалла снова. brief —
+    строка кристалла «кратко»: обмен с первого мгновения не включается."""
     crystal = made.get("crystal") or {}
     _refuse_taken(conn, url, crystal.get("id"), moved)  # сервер назвал при входе не тот кристалл, что в предпросмотре
     if crystal.get("id"):
@@ -950,11 +951,11 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
                 conn.execute("UPDATE crystal SET retired_at = NULL, merged_into = NULL, name = %s WHERE id = %s",
                              (free_label(conn, gone[0]), crystal["id"]))
             conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
-                         "member = %s, checked_at = now(), state = 'connected', sync = true, cursor = 0, "
+                         "member = %s, checked_at = now(), state = 'connected', sync = %s, cursor = 0, "
                          "cursor_mark = NULL, sync_state = NULL, sync_error = NULL, retry = false, complete = false, "
                          "journal_end = NULL WHERE name = %s",
                          (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
-                          member.get("uid"), old[0]))
+                          member.get("uid"), not brief, old[0]))
             # всё, что копия помнила о прежнем журнале (номера позиций по записям, отложенные документы, паузы
             # скачивания), — из журнала, который сервер мог потерять: после восстановления номера начинаются ниже, и
             # прежние позиции молча пропускали бы новые изменения. Копия забывает их; полный обмен с нуля восстановит

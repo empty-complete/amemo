@@ -323,10 +323,11 @@ def _server_can(conn, url: str, crystal, opener) -> bool:
 
 
 def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: str | None = None,
-            opener=None, moved: bool = False) -> dict:
+            opener=None, moved: bool = False, brief: bool = False) -> dict:
     """Войти по ключу на url в crystal и запомнить подключение (remote._store: копия того же кристалла подключается
     снова). url уже проверен вызывающим (address_of, checked_address или проверенное утверждение переезда — тогда
-    moved: копия прежнего адреса переходит на новый, remote.taken сверяет адрес с утверждением ещё раз)."""
+    moved: копия прежнего адреса переходит на новый, remote.taken сверяет адрес с утверждением ещё раз). brief —
+    кристалл хранится «кратко» и таким остаётся."""
     from . import identity, keyfile, person_keys, remote
 
     state = person_keys.HOME[0]
@@ -360,7 +361,7 @@ def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: 
         if named != str(crystal) or (said is not None and str(said) != str(uid)):
             raise remote.RemoteError("the server answered for another crystal or person", code="bad_answer",
                                      status=502)
-        stored = remote._store(conn, url, made, None, moved, agent=agent)
+        stored = remote._store(conn, url, made, None, moved, agent=agent, brief=brief)
     except Exception:
         if not conn.autocommit:
             conn.rollback()

@@ -299,3 +299,6 @@ def test_go_there_by_key_takes_the_checked_address_and_asks_the_new_server_itsel
     assert api.remote_key(kb, str(lab), agent=PERSON, moved=True)["keep"] == keep
     assert kb.execute("SELECT id, url, token, sync FROM remote WHERE crystal = %s", (lab,)).fetchone() == \
         (rid, "https://new.example.org", "new", keep == "full")
+    # «Подключить» by key at the same address, after the access was closed there: the choice stays as well
+    assert api.remote_key(kb, str(lab), agent=PERSON)["keep"] == keep
+    assert kb.execute("SELECT sync FROM remote WHERE crystal = %s", (lab,)).fetchone()[0] is (keep == "full")

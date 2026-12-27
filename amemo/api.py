@@ -2225,17 +2225,16 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
 def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str, moved: bool = False) -> dict:
     from . import far, key_join, remote, sync
 
-    # «Перейти» changes the address, not the choice «Хранить: кратко» (net-9): no copy starts by itself
-    brief = moved and conn.execute(f"SELECT 1 FROM remote r WHERE r.crystal = %s AND {far.BRIEF}",
-                                   (crystal,)).fetchone() is not None
+    # «Перейти» and «Подключить» by key change the address or the token, not the choice «Хранить: кратко» (net-9): no
+    # copy starts by itself
+    brief = conn.execute(f"SELECT 1 FROM remote r WHERE r.crystal = %s AND {far.BRIEF}",
+                         (crystal,)).fetchone() is not None
     try:
-        made = key_join.connect(conn, url, crystal, agent=agent, moved=moved)
+        made = key_join.connect(conn, url, crystal, agent=agent, moved=moved, brief=brief)
     except remote.RemoteError as e:
         if e.code in ("restored", "key_refused") and not moved:
             key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
         raise
-    if brief:
-        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
     try:
         if conn.execute("SELECT base IS NULL FROM remote WHERE name = %s", (made["name"],)).fetchone()[0]:
             # a crystal new here takes a free name, as «Подключить кристалл» does

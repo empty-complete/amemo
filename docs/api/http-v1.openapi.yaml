@@ -1875,7 +1875,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [window, yes]
+              required: [window, "yes"]
               properties:
                 window: { type: string, description: "The one-time value of POST /identity/window" }
                 "yes": { type: boolean }
