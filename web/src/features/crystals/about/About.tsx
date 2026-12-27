@@ -17,6 +17,7 @@ import { RegionState } from "../../../ui/RegionState";
 import { NeighbourAsk } from "../../team/Asks";
 import { roleName } from "../../team/words";
 import { FarRecent, FarTopic } from "../far/FarTopic";
+import { Handover } from "./Handover";
 import { MovedSign } from "./Moved";
 import "./i18n/load";
 import "./about.css";
@@ -45,11 +46,12 @@ export function About({ crystal }: { crystal: string }) {
     );
   const admin = page.role === "admin";
   const date = page.fetched_at ? dayText(page.fetched_at, i18n.language) : null;
+  const reread = () => qc.invalidateQueries({ queryKey: ["crystal-about", crystal] });
   const refresh = async () => {
     setBusy(true);
     try {
       setFresh(await aboutApi.fresh(crystal));
-      await qc.invalidateQueries({ queryKey: ["crystal-about", crystal] });
+      await reread();
     } finally {
       setBusy(false);
     }
@@ -76,6 +78,17 @@ export function About({ crystal }: { crystal: string }) {
       )}
       <p>{t("about.records", { count: page.records })}</p>
       {page.owner && <p>{t("about.owner", { name: page.owner.name ?? "" })}</p>}
+      {admin && page.owner && page.handover && (
+        <Handover
+          crystal={crystal}
+          owner={page.owner.uid}
+          change={page.handover}
+          onDone={(signed) => {
+            setFresh(signed);
+            void reread();
+          }}
+        />
+      )}
       {page.topics.length > 0 && (
         <div>
           <h2>{t("about.topics")}</h2>
@@ -125,7 +138,8 @@ export function About({ crystal }: { crystal: string }) {
         ) : (
           <Links crystal={crystal} base={page.url} />
         ))}
-      {/* the members' amemo accepts a new address only from the owner's id it remembered: a later owner cannot sign */}
+      {/* the members' amemo takes a new address only from the owner's id it remembers: a later owner signs one
+       * after the former owner signed the change (Handover) */}
       {admin && page.owner?.id === kept.data?.owner_id && (
         <MovedSign crystal={crystal} owner={page.owner?.id} />
       )}

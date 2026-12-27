@@ -14,7 +14,17 @@ export const MIN_PASSWORD = 12;
 
 export const IDENTITY = ["identity"] as const;
 
-export type Purpose = "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved" | "link" | "card";
+export type Purpose =
+  | "save"
+  | "words"
+  | "enter"
+  | "new"
+  | "revoke"
+  | "mine"
+  | "moved"
+  | "link"
+  | "card"
+  | "owner";
 
 export async function keyWindow(purpose: Purpose): Promise<string> {
   return data(await api.POST("/identity/window", { body: { for: purpose } })).window;

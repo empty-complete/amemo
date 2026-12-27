@@ -152,6 +152,19 @@ export const aboutApi = {
     ),
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
+  /** a20: the id the change of the owner is signed for here, or null — it goes without a signature */
+  ownerTo: async (crystal: string, uid: string) =>
+    data(
+      await api.GET("/crystals/{id}/about/owner", { params: { path: { id: crystal }, query: { uid } } }),
+    ).to,
+  /** a20: the change of the owner with its signature; to — the id the person saw */
+  signOwner: async (crystal: string, uid: string, to: string, window: string, password?: string) =>
+    data(
+      await api.POST("/crystals/{id}/about/owner", {
+        ...path(crystal),
+        body: password ? { uid, to, window, opener: { password } } : { uid, to, window },
+      }),
+    ),
   look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),
   /** net-17: the statement at an address the person pasted, or the pasted statement itself («Заявление» of the owner,
    * which asks nobody), checked by the remembered owner id */

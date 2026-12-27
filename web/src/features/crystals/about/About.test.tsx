@@ -5,6 +5,7 @@ import { SAMPLE_IDS } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
 import { connectTeam, TEAM } from "../../../mocks/team";
 import { renderWithApp } from "../../../test/render";
+import { shownId } from "../../settings/identity/api";
 import team from "../../team/i18n/ru.json";
 import { About } from "./About";
 import ru from "./i18n/ru.json";
@@ -24,6 +25,18 @@ const page = (role: string) => ({
   kept: true,
   fetched_at: "2026-12-21T10:00:00Z",
 });
+
+const key = (state: string) =>
+  http.get("/api/v1/identity", () =>
+    HttpResponse.json({
+      uid: ID,
+      name: "Анна",
+      agent: "person:anna",
+      id: SAMPLE_IDS.made,
+      key: { state, saved: null },
+    }),
+  );
+const noLinks = http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([]));
 
 test("a reader sees what it is about, topics, the number and the owner; no editing", async () => {
   server.use(http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("reader"))));
@@ -76,15 +89,7 @@ test("«Новый адрес» stands only for the owner whose id this amemo re
   const id = SAMPLE_IDS.made;
   let remembered: string = id;
   server.use(
-    http.get("/api/v1/identity", () =>
-      HttpResponse.json({
-        uid: ID,
-        name: "Анна",
-        agent: "person:anna",
-        id,
-        key: { state: "open", saved: null },
-      }),
-    ),
+    key("open"),
     http.get(`/api/v1/crystals/${ID}/about`, () =>
       HttpResponse.json({
         ...page("admin"),
@@ -92,17 +97,70 @@ test("«Новый адрес» stands only for the owner whose id this amemo re
         owner_id: remembered,
       }),
     ),
-    http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])),
+    noLinks,
   );
   const { unmount } = await renderWithApp(<About crystal={ID} />);
   expect(await screen.findByRole("button", { name: A.new_address })).toBeInTheDocument();
   unmount();
-  // named the owner later: the members' amemo knows the first one, a statement of this one would not count there
+  // named the owner without a signature: the members' amemo knows the first one, a statement of this one would not
+  // count there
   remembered = SAMPLE_IDS.file;
   await renderWithApp(<About crystal={ID} />);
   expect(await screen.findByText("Владелец: Анна")).toBeInTheDocument();
   await screen.findByRole("button", { name: A.make });
   expect(screen.queryByRole("button", { name: A.new_address })).toBeNull();
+  // the former owner signed the change: every amemo follows to this one
+  remembered = id;
+  await userEvent.click(screen.getByRole("button", { name: A.refresh }));
+  expect(await screen.findByRole("button", { name: A.new_address })).toBeInTheDocument();
+});
+
+test.each([
+  { change: { able: true, mine: true }, line: A.handover_own },
+  { change: { able: true, mine: false }, line: "Передачу подписывает Вера в своём amemo." },
+  { change: { able: false, mine: false }, line: A.handover_nobody },
+])("a change of the owner nobody signed: «$line»", async ({ change, line }) => {
+  let role = "admin";
+  server.use(
+    key("open"),
+    http.get(`/api/v1/crystals/${ID}/about`, () =>
+      HttpResponse.json({ ...page(role), handover: { uid: "v", name: "Вера", to: null, ...change } }),
+    ),
+    noLinks,
+  );
+  const { unmount } = await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByText(line)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: A.sign })).toBeNull();
+  unmount();
+  role = "reader"; // it is the business of the administrators
+  await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByText("Владелец: Анна")).toBeInTheDocument();
+  expect(screen.queryByText(line)).toBeNull();
+});
+
+test("the former owner signs later: the id stands there, a locked key asks for the password", async () => {
+  const sent: unknown[] = [];
+  const to = SAMPLE_IDS.file;
+  const waits = { uid: "v", name: "Вера", able: true, mine: true, to };
+  server.use(
+    key("locked"),
+    http.get(`/api/v1/crystals/${ID}/about`, () =>
+      HttpResponse.json({ ...page("admin"), ...(sent.length ? {} : { handover: waits }) }),
+    ),
+    http.post(`/api/v1/crystals/${ID}/about/owner`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(page("admin"));
+    }),
+    noLinks,
+  );
+  await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByRole("heading", { name: A.handover })).toBeInTheDocument();
+  expect(screen.getByText(new RegExp(shownId(to)))).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: A.sign })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Пароль"), "липа-Кедр-47");
+  await userEvent.click(screen.getByRole("button", { name: A.sign }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: A.handover })).toBeNull());
+  expect(sent).toEqual([{ uid: "u", to, window: expect.any(String), opener: { password: "липа-Кедр-47" } }]);
 });
 
 test("«Закрыть» takes the link off the screen: the answer 204 has no body", async () => {

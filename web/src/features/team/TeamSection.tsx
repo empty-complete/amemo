@@ -21,6 +21,7 @@ import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
+import { MakeOwner, signOwner, unsignedLine } from "../crystals/about/Handover";
 import { usePeopleOn } from "../people/store";
 import { Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
@@ -153,7 +154,8 @@ function Failure({ error, retry }: { error: unknown; retry: () => void }) {
 }
 
 /** The owner of the crystal (net-8, «Назначить владельцем»): read from the crystal page. `known` is false when the
- * server has no page (an older server, or a kept page built from the copy): then there is no button. */
+ * server has no page (an older server, or a kept page built from the copy): then there is no button. `sign` — the id
+ * of the new owner the change is signed for (a20): only in the own amemo, where the key of the owner is. */
 function useOwner(place: TeamPlace) {
   const qc = useQueryClient();
   const page = useQuery({
@@ -165,10 +167,12 @@ function useOwner(place: TeamPlace) {
     retry: false,
   });
   const set = useMutation({
-    mutationFn: async (uid: string) =>
-      place.kind === "server"
-        ? data(await http.PUT("/about/owner", { body: { uid } }))
-        : aboutApi.owner(place.crystal, uid),
+    mutationFn: async ({ uid, sign }: { uid: string; sign?: { to: string; password?: string } }) => {
+      if (place.kind === "server") return data(await http.PUT("/about/owner", { body: { uid } }));
+      return sign
+        ? signOwner(place.crystal, uid, sign.to, sign.password)
+        : aboutApi.owner(place.crystal, uid);
+    },
     onSuccess: (fresh) => {
       qc.setQueryData(key(place, "about"), (old: object | undefined) => ({ ...old, ...fresh }));
       if (place.kind === "remote") void qc.invalidateQueries({ queryKey: ["crystal-about", place.crystal] });
@@ -208,19 +212,25 @@ function Members({
   const peopleOn = usePeopleOn();
   const owner = useOwner(place);
   const [newOwner, setNewOwner] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [naming, setNaming] = useState<{ member: TeamMember; to: string } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
+  const change = async (m: TeamMember, sign?: { to: string; password?: string }) => {
+    const unsigned = (await owner.set.mutateAsync({ uid: m.uid, sign })).handover;
+    const done = t("about.new_owner", { name: m.name ?? m.agent, date: dayText(new Date(), i18n.language) });
+    setNewOwner(unsigned ? `${done} · ${unsignedLine(unsigned, unsigned.uid === me, t)}` : done);
+  };
   const makeOwner = async (m: TeamMember) => {
     setFailure("");
+    setAsking(true);
     try {
-      await owner.set.mutateAsync(m.uid);
-      setNewOwner(
-        t("about.new_owner", {
-          name: m.name ?? m.agent,
-          date: dayText(new Date(), i18n.language),
-        }),
-      );
+      const to = place.kind === "server" ? null : await aboutApi.ownerTo(place.crystal, m.uid);
+      if (to) setNaming({ member: m, to });
+      else await change(m);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      setAsking(false);
     }
   };
   if (members.isPending) return <RegionState state="loading" />;
@@ -297,7 +307,7 @@ function Members({
                     <IconButton
                       icon="shield"
                       label={t("about.make_owner")}
-                      isDisabled={owner.set.isPending}
+                      isDisabled={asking || owner.set.isPending}
                       onPress={() => void makeOwner(m)}
                     />
                   )}
@@ -340,6 +350,14 @@ function Members({
         </p>
       )}
       <Removed api={api} gone={members.data.members.filter((m) => m.removed_at)} onMade={refresh} />
+      {naming && (
+        <MakeOwner
+          name={naming.member.name ?? naming.member.agent}
+          to={naming.to}
+          onClose={() => setNaming(null)}
+          run={(sign, password) => change(naming.member, sign ? { to: naming.to, password } : undefined)}
+        />
+      )}
       {removing && (
         <RemoveMember
           api={invites.api}

@@ -69,8 +69,9 @@ export function readDoor(): Promise<string | null> {
   return door;
 }
 
-/** The addresses that want the door: the private key, the own card, a crystal that moved (_person in the service). */
-const DOORS = /\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/moved$)/;
+/** The addresses that want the door: the private key, the own card, what the owner of a crystal signs (_person in the
+ * service). */
+const DOORS = /\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/(moved|owner)$)/;
 
 const keyDoor: Middleware = {
   async onRequest({ request }) {
