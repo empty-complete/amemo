@@ -28,7 +28,8 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 - A VPS with a public IPv4 or IPv6 address, 1 GB of RAM and 20 GB of disk to start with ("Size of the server" below
   has the measured numbers).
 - Docker Engine with the Compose plugin and git, for example on Debian or Ubuntu:
-  `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`.
+  `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`. If you are not root, then run
+  `sudo usermod -aG docker "$USER"` and sign in again: the `docker` commands below are written without `sudo`.
 - A domain name whose A/AAAA record points at the server. Check it before the first start: `dig +short
   team.example.org` (or `getent hosts team.example.org`) must print the address of the server; Caddy cannot get a
   certificate until it does.
@@ -814,6 +815,9 @@ These are known and accepted for now. Plan around them.
   	reverse_proxy amemo:8767 {
   		header_up -Forwarded
   		header_up -X-Real-IP
+  		transport http {
+  			keepalive 2s
+  		}
   	}
   }
   ```
