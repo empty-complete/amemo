@@ -8972,7 +8972,7 @@ export interface components {
             ru?: string;
             en?: string;
         };
-        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
+        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
         Problem: {
             type: string;
             title: string;

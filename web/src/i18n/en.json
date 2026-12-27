@@ -1690,6 +1690,7 @@
       "check_rejected": "Rejected by the check.",
       "review_closed": "Already resolved.",
       "review_forbidden": "This item is not yours to resolve.",
+      "review_claimed": "Someone else is on this item now.",
       "review_bad": "The decision is not accepted. Open the record again.",
       "folder_exists": "The folder already exists.",
       "folder_not_empty": "The folder is not empty.",

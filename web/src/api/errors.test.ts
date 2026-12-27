@@ -156,3 +156,14 @@ test.each([
   expect(problemText(err)).toBe(words);
   expect(versionError(err, i18n.t)).toBe(words);
 });
+
+test.each([
+  ["ru", "Этот пункт сейчас разбирает другой.", "Этот пункт решаете не вы."],
+  ["en", "Someone else is on this item now.", "This item is not yours to resolve."],
+] as const)("занятый пункт (%s) — не чужой: его можно решить позже", async (lang, claimed, other) => {
+  await changeLocale(lang);
+  const refused = async (review: string) =>
+    problemText(await problem({ status: 403, code: "review_forbidden", detail: "claimed by", review }, 403));
+  expect(await refused("claimed")).toBe(claimed);
+  expect(await refused("forbidden")).toBe(other);
+});

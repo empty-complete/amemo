@@ -17,14 +17,14 @@ export function problemTitle(code: string | undefined, status: number, fallback?
 /** Почему нельзя человеку: reason отказа forbidden → код, чьи слова это говорят. */
 const FORBIDDEN: Record<string, string> = { role: "role_forbidden", access: "access_revoked" };
 
-/** Код, по которому отказ берёт слова: за forbidden стоит несколько разных причин. Сервер прежней
+/** Код, по которому отказ берёт слова: forbidden и review_forbidden — это несколько разных причин. Сервер прежней
  * версии reason не присылает: своё amemo помечает его отказ (server), и там причина — роль. */
 function wordsCode(code: string | undefined, extra: Record<string, unknown>): string | undefined {
   if (code === "forbidden") {
     const reason = extra.reason ?? (typeof extra.server === "string" ? "role" : "");
     return FORBIDDEN[String(reason)] ?? code;
   }
-  return code;
+  return code === "review_forbidden" && extra.review === "claimed" ? "review_claimed" : code;
 }
 
 /** Ошибка службы в формате problem+json (RFC 9457), разобранная для экрана. */
