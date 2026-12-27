@@ -167,39 +167,16 @@
   padding: 0;
   list-style: none;
 }
-/* a field of «Не вошло»: its name, then the values side by side, each a press */
+/* a field of «Не вошло»: the question, then its values as rows */
 .together-left li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--s-2xs) var(--s-xs);
+  display: grid;
+  gap: var(--s-2xs);
 }
-.together-left li > span:first-child {
-  flex: 1 0 100%;
+.together-left .uiradios {
+  background: var(--surface);
 }
 .together-value {
-  display: grid;
-  gap: var(--s-3xs);
-  max-width: 100%;
-  padding: var(--s-2xs) var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--foreground);
-  font: inherit;
-  text-align: start;
   white-space: pre-line;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.together-value:hover:enabled {
-  border-color: var(--focus);
-}
-.together-value:focus-visible {
-  outline: 2px solid var(--focus);
-}
-.together-value:disabled {
-  cursor: default;
 }
 .recsync__line {
   display: flex;

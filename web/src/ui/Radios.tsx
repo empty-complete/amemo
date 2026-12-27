@@ -22,6 +22,7 @@ export function Radios<T extends string>({
   labelledBy,
   label,
   row,
+  atOnce = false,
 }: {
   /** null: nothing is chosen yet. */
   value: T | null;
@@ -32,11 +33,14 @@ export function Radios<T extends string>({
   label?: string;
   /** In one line (short choices of a form), not one under another. */
   row?: boolean;
+  /** A press is the deed itself, not a choice before a button: the chosen row can be pressed too, and the arrows only
+   * walk over the rows. */
+  atOnce?: boolean;
 }) {
   return (
     <RadioGroup
       value={value}
-      onChange={(v) => onChange(v as T)}
+      onChange={atOnce ? undefined : (v) => onChange(v as T)}
       aria-labelledby={labelledBy}
       aria-label={label}
       className={row ? "uiradios--row" : "uiradios"}
@@ -46,6 +50,8 @@ export function Radios<T extends string>({
           key={o.value}
           value={o.value}
           isDisabled={o.disabled}
+          // Space comes twice: as a key and as the click the browser makes of it
+          onPress={atOnce ? (e) => e.pointerType !== "keyboard" && onChange(o.value) : undefined}
           className={row ? "uicheck" : "uicheck uiradio"}
           style={o.depth ? { paddingInlineStart: `calc(${o.depth} * 1rem + var(--s-sm))` } : undefined}
         >

@@ -3832,7 +3832,7 @@ const scenes = {
     const { strip } = await sharedRoom(page);
     await shot(page, "113-together", { strip: await box(strip) });
   },
-  // 114. «Не вошло: 1» · «Показать»: the value in the room and the one of a revision saved outside it, side by side
+  // 114. «Не вошло: 1» · «Показать»: the value in the room, marked, and under it the one of a revision saved outside
   async "114-left-out"(page) {
     const value = { ru: "Проверить растяжки мачты" };
     const { strip } = await sharedRoom(page, {

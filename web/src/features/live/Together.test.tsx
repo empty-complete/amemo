@@ -134,7 +134,7 @@ describe("TogetherBar", () => {
     expect(await screen.findByText("Заголовок")).toBeTruthy();
   });
 
-  it("«Не вошло»: the value now and the one of the author side by side, a press sets it (spec-28 live-2)", async () => {
+  it("«Не вошло»: the value now is marked, a press on a row acts at once (spec-28 live-2)", async () => {
     const shared = room({
       fields: { label: { ru: "Общее" } },
       left: [{ field: "label", revision: 6, by: "b", name: "Борис", value: { ru: "Борино" } }],
@@ -143,27 +143,31 @@ describe("TogetherBar", () => {
     const show = await screen.findByRole("button", { name: "Показать" });
     expect(screen.queryByText("Борино")).toBeNull();
     fireEvent.click(show);
-    expect(screen.getByText("Заголовок")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Борис Борино" }));
+    expect(screen.getByRole("radiogroup", { name: "Выберите: заголовок" })).toBeTruthy();
+    expect(screen.getByRole("radio", { checked: true })).toBe(screen.getByRole("radio", { name: /Общее/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Борино\s*Борис$/ }));
     expect(shared.choose).toHaveBeenLastCalledWith("label", { ru: "Борино" });
-    fireEvent.click(screen.getByRole("button", { name: "Сейчас Общее" }));
+    // the marked one can be pressed too: the value stays, and the field leaves the list
+    fireEvent.click(screen.getByRole("radio", { name: /^Общее\s*Сейчас$/ }));
     expect(shared.choose).toHaveBeenLastCalledWith("label", { ru: "Общее" });
+    expect(shared.choose).toHaveBeenCalledTimes(2);
   });
 
-  it("an own value that gave way is shown at once, as «Ваше» (spec-28 live-2)", async () => {
+  it("an own value that gave way is shown at once, as «Моё» (spec-28 live-2)", async () => {
     const shared = room({ fields: { label: { ru: "Борино" } }, aside: { label: { ru: "Аннино" } } });
     await renderWithApp(<TogetherBar together={together({ shared })} />);
     expect(await screen.findByText("Не вошло: 1")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Сейчас Борино" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Ваше Аннино" }));
+    expect(screen.getByRole("radio", { name: /^Борино\s*Сейчас$/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /^Аннино\s*Моё$/ }));
     expect(shared.choose).toHaveBeenCalledWith("label", { ru: "Аннино" });
   });
 
   it("«Не вошло» out of the room: the values are there to read, none can be pressed", async () => {
     const shared = room({ state: "offline", fields: {}, aside: { label: { ru: "Аннино" } } });
     await renderWithApp(<TogetherBar together={together({ shared })} />);
-    expect(await screen.findByRole("button", { name: "Сейчас —" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Ваше Аннино" })).toBeDisabled();
+    expect(await screen.findByRole("radio", { name: /^—\s*Сейчас$/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /^Аннино\s*Моё$/ })).toBeDisabled();
+    expect(screen.queryByText(/^Выберите/)).toBeNull(); // there is nothing to press
   });
 
   it("a server that names the field alone: the version it stands in, no values", async () => {
@@ -171,7 +175,7 @@ describe("TogetherBar", () => {
     await renderWithApp(<TogetherBar together={together({ shared })} />);
     fireEvent.click(await screen.findByRole("button", { name: "Показать" }));
     expect(screen.getByText(/^Заголовок · /)).toHaveTextContent("6");
-    expect(screen.queryByRole("button", { name: /^Сейчас/ })).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
   });
 
   it("says whose edit came from outside, and that the text was put together anew (spec-28 live-2)", async () => {
