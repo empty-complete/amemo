@@ -3,8 +3,8 @@
 //! cargo feature `probe`, which no shipped build has, and stays silent without AMEMO_PROBE_PORT.
 //!
 //! One line in, one line of JSON back, over 127.0.0.1: `{"ok": …}` or `{"error": "…"}`.
-//! - `make` — the window, hidden: `{"hwnd"}`;
-//! - `show`, `hide` — the keyboard goes to it and back to the window that had it (SetForegroundWindow);
+//! - `make` — the window, hidden: `{"hwnd"}`; `make twin` — the same one again, but with the keys of the browser on;
+//! - `show`, `hide` — the keyboard goes to it and back to the window that had it (SetForegroundWindow); `show twin`;
 //! - `region L T R B` — only this rectangle stays of the window (physical pixels), `region` alone — all of it again;
 //! - `through on|off` — set_ignore_cursor_events;
 //! - `keys ctrl+shift+w …` — register each on its own; `opens on|off` — a press also shows the window;
@@ -30,6 +30,8 @@ use windows_sys::Win32::{
 };
 
 const LABEL: &str = "probe";
+/// differs from the first one in browser_accelerator_keys alone, so a difference in the answers is of that setting
+const TWIN: &str = "probe-twin";
 
 /// the window that had the keyboard before ours
 static FORMER: AtomicUsize = AtomicUsize::new(0);
@@ -45,8 +47,8 @@ fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
-fn window(app: &AppHandle) -> Result<WebviewWindow, String> {
-    app.get_webview_window(LABEL).ok_or_else(|| "there is no second window".into())
+fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    app.get_webview_window(label).ok_or_else(|| "there is no second window".into())
 }
 
 fn hwnd(window: &WebviewWindow) -> Result<HWND, String> {
@@ -54,11 +56,11 @@ fn hwnd(window: &WebviewWindow) -> Result<HWND, String> {
 }
 
 /// As the design has it (a20 «quick»): no frame, no shadow, over everything, no keys of the browser.
-fn make(app: &AppHandle) -> Result<Value, String> {
+fn make(app: &AppHandle, label: &str) -> Result<Value, String> {
     // windows of one profile must have the same browser arguments; main.rs put them into the config
     let args = app.config().app.windows.first().and_then(|w| w.additional_browser_args.clone());
     let blank: tauri::Url = "about:blank".parse().map_err(text)?;
-    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(blank))
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
         .title("amemo probe")
         .inner_size(480.0, 360.0)
         .position(200.0, 200.0)
@@ -71,7 +73,7 @@ fn make(app: &AppHandle) -> Result<Value, String> {
         .resizable(false)
         .visible(false)
         .focused(false)
-        .browser_accelerator_keys(false);
+        .browser_accelerator_keys(label == TWIN);
     if let Some(args) = &args {
         builder = builder.additional_browser_args(args);
     }
@@ -79,8 +81,8 @@ fn make(app: &AppHandle) -> Result<Value, String> {
     Ok(json!({ "hwnd": hwnd(&window)? as usize }))
 }
 
-fn show(app: &AppHandle) -> Result<Value, String> {
-    let window = window(app)?;
+fn show(app: &AppHandle, label: &str) -> Result<Value, String> {
+    let window = window(app, label)?;
     let front = unsafe { GetForegroundWindow() };
     if front != hwnd(&window)? {
         FORMER.store(front as usize, SeqCst);
@@ -92,7 +94,7 @@ fn show(app: &AppHandle) -> Result<Value, String> {
 }
 
 fn hide(app: &AppHandle) -> Result<Value, String> {
-    window(app)?.hide().map_err(text)?;
+    window(app, LABEL)?.hide().map_err(text)?;
     // whom Windows itself put in front, before we ask for the former window
     let left = unsafe { GetForegroundWindow() } as usize;
     let former = FORMER.swap(0, SeqCst) as HWND;
@@ -106,14 +108,14 @@ fn region(app: &AppHandle, sides: &[i32]) -> Result<Value, String> {
         _ => ptr::null_mut(),
     };
     // Windows owns the shape from here on
-    if unsafe { SetWindowRgn(hwnd(&window(app)?)?, shape, 1) } == 0 {
+    if unsafe { SetWindowRgn(hwnd(&window(app, LABEL)?)?, shape, 1) } == 0 {
         return Err("SetWindowRgn refused".into());
     }
     Ok(json!(true))
 }
 
 fn through(app: &AppHandle, on: bool) -> Result<Value, String> {
-    window(app)?.set_ignore_cursor_events(on).map_err(text)?;
+    window(app, LABEL)?.set_ignore_cursor_events(on).map_err(text)?;
     Ok(json!(true))
 }
 
@@ -130,7 +132,7 @@ fn register(app: &AppHandle, keys: &str) -> Result<(), String> {
                 pressed.push(json!({ "keys": name, "at": now(), "front": front }));
             }
             if OPENS.load(SeqCst) {
-                let _ = show(app);
+                let _ = show(app, LABEL);
             }
         })
         .map_err(text)
@@ -162,10 +164,11 @@ fn run(app: &AppHandle, line: &str) -> Result<Value, String> {
     let command = words.next().unwrap_or_default();
     let rest: Vec<String> = words.map(str::to_owned).collect();
     let on = rest.first().is_some_and(|word| word == "on");
+    let label = if rest.first().is_some_and(|word| word == "twin") { TWIN } else { LABEL };
     match command {
         // from this thread: a WebView2 asked for inside a handler of the main thread waits for itself
-        "make" => make(app),
-        "show" => on_main(app, show),
+        "make" => make(app, label),
+        "show" => on_main(app, move |app| show(app, label)),
         "hide" => on_main(app, hide),
         "region" => {
             let sides: Vec<i32> = rest.iter().filter_map(|word| word.parse().ok()).collect();

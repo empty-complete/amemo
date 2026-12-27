@@ -264,9 +264,9 @@ async function memory() {
   return hands.ask("memory");
 }
 
-async function makeSecond(now) {
-  now.memory = { before: await memory() };
-  const { hwnd } = await (await helper()).ask("make");
+/** A window the helper makes, still hidden, with the stage on its page. */
+async function made(now, ...words) {
+  const { hwnd } = await (await helper()).ask("make", ...words);
   known.add(hwnd);
   // a connection of its own sees every page that is there; the first one may not have heard of the new page
   const browser = await chromium.connectOverCDP(now.cdp);
@@ -277,7 +277,12 @@ async function makeSecond(now) {
     if (!page) await sleep(500);
   }
   if (!page) throw new Error("the page of the second window is not on the debug port");
-  const target = await aim(page, hwnd, SECOND);
+  return aim(page, hwnd, SECOND);
+}
+
+async function makeSecond(now) {
+  now.memory = { before: await memory() };
+  const target = await made(now);
   now.memory.empty = await memory();
   return target;
 }
@@ -676,35 +681,52 @@ async function keyboardComesBack() {
 
 // ------------------------------------------------------------------------------------ browserAcceleratorKeys
 
-/** The product is only read; the window of the helper is made with the setting off and gets the same keys. */
+/** Every key once, left alone: what came, or why it was not asked. */
+async function everyKey(target) {
+  const found = {};
+  for (const name of KEYS) {
+    try {
+      if (Date.now() > DEADLINE) throw new Error("no time was left");
+      found[name] = await once(target, name, () => chord(name), false);
+    } catch (error) {
+      found[name] = { missed: reason(error) };
+    }
+  }
+  return found;
+}
+
+/** The product is only read. The helper makes one window twice, with the setting off and with it on, and both
+ *  get the same keys: nothing else differs between them. */
 async function acceleratorSetting() {
   const config = JSON.parse(await readFile(join(tauri, "tauri.conf.json"), "utf8"));
-  const set = config.app.windows[0].browserAcceleratorKeys;
-  const target = await second();
+  const set = config.app.windows[0].browserAcceleratorKeys ?? null;
+  const first = await second();
   const own = await helper();
   await own.ask("region");
   await own.ask("through", "off");
   await own.ask("show");
+  const off = await everyKey(first);
+  await own.ask("hide").catch(() => {});
+  // a key may have broken the program: the twin then stands in a new one, with a helper of its own
+  const twin = await made(await program(), "twin");
+  await (await helper()).ask("show", "twin");
+  const on = await everyKey(twin);
   const plain = (one) => `${one.reached} ${one.seen}`.replace(/\d+/g, "0");
+  const say = (one) => `${one.seen}${one.reached ? "" : ", does NOT reach the page"}`;
   const differ = [];
   const missed = [];
   let same = 0;
   for (const name of KEYS) {
-    const usual = rows.find((row) => row.question === name)?.alone;
-    if (!usual) continue;
-    try {
-      const other = await once(target, name, () => chord(name), false);
-      if (plain(other) === plain(usual)) same++;
-      else differ.push(`${name} → ${other.seen}${other.reached ? "" : ", does NOT reach the page"}`);
-    } catch (error) {
-      missed.push(`${name} (${reason(error)})`);
-    }
+    const why = on[name].missed ?? off[name].missed;
+    if (why !== undefined) missed.push(`${name} (${why})`);
+    else if (plain(on[name]) === plain(off[name])) same++;
+    else differ.push(`${name}: on ${say(on[name])}, off ${say(off[name])}`);
   }
-  if (!same && !differ.length) throw new Error(missed[0] ?? "the keys were not asked in the main window");
-  let answer = `today ${set ?? "not set, so on"}; off: ${same} keys the same`;
+  if (!same && !differ.length) throw new Error(missed[0]);
+  let answer = `today ${set ?? "not set, so on"}; one window with it on and off: ${same} keys the same`;
   answer += differ.length ? `, other: ${differ.join("; ")}` : ", none other";
   if (missed.length) answer += `; not asked: ${missed.join(", ")}`;
-  return { answer, set: set ?? null, same, differ, missed };
+  return { answer, set, same, differ, missed, on, off };
 }
 
 // ----------------------------------------------------------------------------------------------- the table
