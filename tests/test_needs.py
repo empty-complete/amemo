@@ -673,6 +673,7 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     assert kb.execute("SELECT retired_at IS NOT NULL FROM link WHERE rel = 'refines'").fetchall() == [(True,)]
     assert head(kb, gone)[3] == "auto_verified"
     assert head(kb, note)[2]["body"] == {"ru": "Я бы бы хотел записать."}
+    my_edit(kb, note, {"body": {"ru": "Записал сам."}})       # what was taken back does not come back with an edit
     assert [g["group"] for g in done.view(kb)["days"][0]["groups"]] == ["no_proof"]
 
 

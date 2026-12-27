@@ -43,9 +43,11 @@ _MERGES = (
 _TYPOS = (
     "SELECT 'typos', p.id, p.decided_at, a.id FROM enrich_proposal p JOIN atom a ON a.id = p.atoms[1] "
     "WHERE p.op = 'clarify' AND p.state = 'applied' AND p.body->>'field' IS DISTINCT FROM 'label' "
-    f"AND p.decided_at >= %(since)s AND {_OWN} AND NOT EXISTS (SELECT 1 FROM atom_current c JOIN atom_revision was "
+    # taken back: the words from before it stood again after it, whatever was written since
+    f"AND p.decided_at >= %(since)s AND {_OWN} AND NOT EXISTS (SELECT 1 FROM atom_revision c JOIN atom_revision was "
     "ON was.atom_id = c.atom_id AND was.n = (p.inputs->0->>'revision')::int WHERE c.atom_id = a.id "
-    "AND c.n > (p.result->>'revision')::int AND c.payload->'body' = was.payload->'body')")
+    "AND c.n > (p.result->>'revision')::int AND c.review_state IN ('none', 'accepted') "
+    "AND c.payload->'body' = was.payload->'body')")
 _ALL = (f"SELECT grp, id, at, record FROM ({_VERDICTS} UNION ALL {_LINKS} UNION ALL {_MERGES} UNION ALL {_TYPOS}) t "
         "WHERE (%(until)s::timestamptz IS NULL OR at < %(until)s) AND (%(group)s::text IS NULL OR grp = %(group)s) "
         "AND (%(id)s::uuid IS NULL OR id = %(id)s) ORDER BY at DESC, id DESC")
