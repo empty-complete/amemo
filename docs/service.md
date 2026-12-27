@@ -107,6 +107,10 @@ uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` p
 records go to the documents folder and are not deleted; PDFs and other documents are not copied. The query log is
 `AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to stderr.
 
+Catalyst keeps original documents, including private passages, in `AMEMO_STATE/chat-files/<base_id>/` until the
+conversation is deleted. Pictures expire after the exchange. A sweep removes unused uploads after 24 hours.
+Backups omit these files.
+
 A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A text you
 did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it.
 
