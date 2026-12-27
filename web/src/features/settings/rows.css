@@ -1,0 +1,262 @@
+/* The one grid of the settings: a row is «label — control». The control cell, the buttons and the heights are the
+   same in every row, so nothing floats from one row to the next. The file belongs to Row.tsx, not to settings.css:
+   the connection wizard draws rows too, without the settings around them. */
+:root {
+  /* one button */
+  --set-btn: 10rem;
+  /* the control cell: two buttons and the gap between them */
+  --set-ctl: 20.5rem;
+  /* a field, a select, a button */
+  --set-h: 2rem;
+  /* the least height of a row */
+  --set-row: 3.5rem;
+}
+@media (max-width: 40rem) {
+  :root {
+    --set-h: 2.5rem;
+  }
+}
+
+.settings__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--set-ctl));
+  gap: var(--s-2xs) var(--s-md);
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--set-row);
+  padding: var(--s-xs) 0;
+  font-size: var(--t-label);
+}
+.settings__row > span:first-child {
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings__row .settings__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+.settings__ctl {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  text-align: end;
+}
+/* a field, a select and a bar take the whole cell; an icon button beside them keeps its place */
+.settings__ctl > .fld,
+.settings__ctl > .uisel,
+.settings__ctl > .agentsel,
+.settings__ctl > .docset__progress,
+.settings__ctl > .settings__name,
+.settings__ctl > .react-aria-ComboBox {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+}
+/* a path takes the line: a word about it goes under it */
+.settings__ctl > .projbind__path {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.settings__ctl > :is(.uisel, .agentsel, .settings__name, .react-aria-ComboBox) .fld {
+  width: 100%;
+}
+.settings__ctl .fld {
+  height: var(--set-h);
+}
+.settings__ctl .fielderr {
+  flex-basis: 100%;
+}
+/* two widths of a button and no other: one cell, or the whole control for a long word */
+.settings__ctl > .button {
+  height: var(--set-h);
+}
+.settings__ctl > .button--icon-only {
+  width: var(--set-h);
+  max-width: var(--set-h);
+}
+.settings__ctl > .button:not(.button--icon-only) {
+  min-width: var(--set-btn);
+  max-width: 100%;
+}
+.settings__ctl > .button.setbtn--wide {
+  width: 100%;
+}
+.setvalue {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* a long value (a path, a list): on a line of its own under the label */
+.settings__row--long {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* a row that opens a page: the whole row is the button, its value and «›» stand at the right edge */
+.settings__row--page {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.settings__row--page .settings__ctl {
+  flex-wrap: nowrap;
+}
+.settings__row--page svg {
+  flex: none;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .settings__row--page:hover > span:first-child {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+.settings__row--page:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* a group of rows: one line between two rows, none after the last */
+.setgroup {
+  min-width: 0;
+  margin-top: var(--s-lg);
+}
+.setgroup:has(> .setgroup__rows:empty) {
+  display: none;
+}
+.setgroup__title {
+  margin: 0 0 var(--s-2xs);
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 500;
+}
+.setgroup__rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a block of an own look inside the group (a list, a form) */
+.setblock {
+  min-width: 0;
+  padding: var(--s-sm) 0;
+}
+/* rows bring their own height */
+.setblock:has(> .settings__row) {
+  padding-top: 0;
+}
+.setblock:empty {
+  display: none;
+}
+.setgroup__rows > :is(.settings__row, .setblock, .setlist) ~ :is(.settings__row, .setblock, .setlist),
+.setblock > .settings__row ~ .settings__row,
+.setlist > li + li {
+  border-top: 1px solid var(--separator);
+}
+
+/* a list: mark | name and one line of state | one button | «…» or «›». The last cell is always there, so a button
+   never moves when the row next to it has no menu */
+.setlist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setitem {
+  display: grid;
+  grid-template-areas: "text act menu";
+  grid-template-columns: minmax(0, 1fr) var(--set-btn) 2rem;
+  gap: var(--s-2xs) var(--s-sm);
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--set-row);
+  padding: var(--s-xs) 0;
+  font-size: var(--t-label);
+}
+.setitem:has(> .setitem__mark) {
+  grid-template-areas: "mark text act menu";
+  grid-template-columns: 2rem minmax(0, 1fr) var(--set-btn) 2rem;
+}
+.setitem__mark {
+  grid-area: mark;
+  display: grid;
+  place-items: center;
+}
+.setitem__text {
+  grid-area: text;
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+.setitem__name {
+  overflow-wrap: anywhere;
+}
+.setitem__act {
+  grid-area: act;
+  min-width: 0;
+  color: var(--muted);
+  text-align: end;
+}
+.setitem__act > .button {
+  width: 100%;
+  height: var(--set-h);
+}
+.setitem__menu {
+  grid-area: menu;
+  display: grid;
+  justify-items: end;
+}
+.setitem__more {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* narrow by the container, not by the screen: a phone, a side panel, a small window */
+@container settings (max-width: 36rem) {
+  .settings__row:not(.settings__row--long) {
+    grid-template-columns: minmax(min(8rem, 40%), 1fr) minmax(0, auto);
+  }
+  /* a field, a bar and two buttons go under the label at full width; a switch and one button stay at the right */
+  .settings__row:has(> .settings__ctl > .fld),
+  .settings__row:has(> .settings__ctl > .uisel),
+  .settings__row:has(> .settings__ctl > .agentsel),
+  .settings__row:has(> .settings__ctl > .docset__progress),
+  .settings__row:has(> .settings__ctl > .settings__name),
+  .settings__row:has(> .settings__ctl > .projbind__path),
+  .settings__row:has(> .settings__ctl > .react-aria-ComboBox),
+  .settings__row:has(> .settings__ctl > .button:not(.button--icon-only) ~ .button:not(.button--icon-only)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings__ctl:has(> .button:not(.button--icon-only) ~ .button:not(.button--icon-only)) > .button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .setitem {
+    grid-template-areas: "text menu" "act menu";
+    grid-template-columns: minmax(0, 1fr) 2rem;
+  }
+  .setitem:has(> .setitem__mark) {
+    grid-template-areas: "mark text menu" ". act menu";
+    grid-template-columns: 2rem minmax(0, 1fr) 2rem;
+  }
+  .setitem__act {
+    text-align: start;
+  }
+  .setitem__act:empty {
+    display: none;
+  }
+}

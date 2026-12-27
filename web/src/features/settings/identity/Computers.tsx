@@ -108,11 +108,11 @@ export function Computers({
     }
   };
   return (
-    <div className="settings__row settings__row--flush settings__row--computers">
+    <div className="settings__row settings__row--long">
       <span>
         <span className="settings__label">{t("identity.computers")}</span>
       </span>
-      <ul className="settings__ctl keycomp" aria-label={t("identity.computers")}>
+      <ul className="keycomp" aria-label={t("identity.computers")}>
         {rows.map((c) => (
           <li key={c.key} className="keycomp__row" data-state={c.state}>
             <span className="keycomp__name">{line(c)}</span>

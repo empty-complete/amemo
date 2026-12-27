@@ -1,11 +1,12 @@
 /* «Мой id», «Личный ключ» and their windows (net-5) */
-/* state, buttons and «…» in one line: the row selector, or .settings__row > span (a grid) wins */
-.settings__row > .settings__key {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+/* the id is one long word: it wraps beside its button, and the button keeps the right edge */
+.settings__ctl.settings__id {
+  flex-wrap: nowrap;
+}
+.settings__id code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--t-meta);
 }
 /* what was done with the id or the key: between their rows and «Компьютеры» */
 .settings__note[role="status"]:not(:empty) {
@@ -79,13 +80,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-/* on a phone the list stands under its label, from the left edge of the row */
-@media (max-width: 40rem) {
-  .settings__row > .keycomp {
-    align-items: flex-start;
-    flex-basis: 100%;
-  }
 }
 .keycomp__row {
   display: flex;

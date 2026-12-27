@@ -42,14 +42,14 @@
   padding: 0;
   border: 0;
 }
-/* a row of the settings keeps its own layout here: the label at the left, its switch at the right edge */
+/* a row of the settings keeps its own grid here (settings/rows.css), and its switch its own size */
 .cat-ui .settings__row {
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  gap: var(--s-md);
+  display: grid;
+  gap: var(--s-2xs) var(--s-md);
 }
-.cat-ui .settings__row > span {
-  flex: 0 1 auto;
+.cat-ui .settings__ctl > .settings__switch {
+  display: inline-flex;
+  flex: none;
 }
 .cat-ui.cat-card {
   padding: var(--s-sm) var(--s-md);

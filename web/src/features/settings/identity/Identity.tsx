@@ -154,7 +154,7 @@ export function Identity() {
         </span>
       )}
       {shown && (
-        <div className="settings__row settings__row--flush settings__row--id">
+        <div className="settings__row">
           <span>
             <span className="settings__label">{t("identity.my_id")}</span>
           </span>
@@ -173,14 +173,14 @@ export function Identity() {
           {t("identity.before", { id: was.map((w) => w.shown.slice(0, 4)).join(", ") })}
         </span>
       )}
-      <div className="settings__row settings__row--flush settings__row--id">
+      <div className="settings__row">
         <span>
           <span className="settings__label">
             {t("identity.key")}
             {state === "open" && <InfoTip>{t("identity.only_you")}</InfoTip>}
           </span>
         </span>
-        <span className="settings__ctl settings__key">
+        <span className="settings__ctl">
           <span className="settings__key-state" data-state={state}>
             {words[state]}
           </span>
