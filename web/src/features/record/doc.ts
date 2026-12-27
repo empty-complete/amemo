@@ -76,8 +76,9 @@ export function recordToDocument(
 }
 
 /** summary — the document was written with a plain sentence of its own; without one its first paragraph is the start
- * of the text and stays there. */
-export function documentToRecord(doc: string, summary = true): DocRecord {
+ * of the text and stays there. sourced — it has a source: without one «Цитата» is a heading of the text as any other,
+ * for no quote could hold its words. */
+export function documentToRecord(doc: string, summary = true, sourced = true): DocRecord {
   const m = doc.match(/^---\n([\s\S]*?)\n?---\n([\s\S]*)$/);
   const rawHead = (m?.[1] ?? "").replace(
     /^(\w+): (\[\[.*\]\])\s*$/gm,
@@ -88,7 +89,7 @@ export function documentToRecord(doc: string, summary = true): DocRecord {
   const label = (lines[0] ?? "").replace(/^#\s+/, "").trim();
   let rest = lines.slice(1).join("\n").trim();
   let quote: string | undefined;
-  const qm = rest.match(/(?:^|\n)##\s*Цитата\s*\n((?:>.*(?:\n|$))+)/);
+  const qm = sourced && rest.match(/(?:^|\n)##\s*Цитата\s*\n((?:>.*(?:\n|$))+)/);
   if (qm) {
     quote = (qm[1] ?? "").replace(/^>\s?/gm, "").replace(/\n/g, " ").trim();
     rest = rest.replace(qm[0], "\n").trim();

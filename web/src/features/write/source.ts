@@ -10,14 +10,14 @@ const inSource = (extra: Draft["extra"]) => {
   return extra.filter((x) => x.value.trim() && !KNOWN.has(x.property) && alone(x.property));
 };
 
-/** Without «О чём»: it is chosen in the form, and is as it was after the source. */
+/** Without the rows nobody reads back: «О чём», the file of the source with its page, the basis. They are after the
+ * source as they were before it. */
 export function sourceOf(d: Draft, lang: string): string {
   return recordToDocument(
     {
       kind: d.kind,
       label: langString(d.label, lang),
       tags: (d.values.tags as string[]) ?? [],
-      basis: d.basis,
       qualifiers: inSource(d.extra).map((x) => ({
         property: x.property,
         label: langString(x.label, lang),
@@ -25,7 +25,7 @@ export function sourceOf(d: Draft, lang: string): string {
       })),
     },
     null,
-    d.sources as never,
+    d.sources.map(({ quote }) => ({ quote })),
     lang,
     d,
   );
@@ -33,7 +33,7 @@ export function sourceOf(d: Draft, lang: string): string {
 
 /** The draft with what is written in its source; throws when the head cannot be read. */
 export function withSource(d: Draft, text: string): Draft {
-  const r = documentToRecord(text, !!d.summary.trim());
+  const r = documentToRecord(text, !!d.summary.trim(), d.sources.length > 0);
   // a property the source does not show stays as it is: its absence there says nothing
   const shown = inSource(d.extra);
   const gone = shown.filter((x) => !(x.property in r.qualifiers));

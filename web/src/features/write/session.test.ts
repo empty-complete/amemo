@@ -118,12 +118,22 @@ test("only a change is news: not a space at the end, a line end or a letter type
   expect(news(inSource(BAD.source))).toBe(true);
 });
 
-test("«Исходник» of an editor has no row «О чём», which it cannot read back", () => {
-  const d = { ...opened(), values: { ...opened().values, about: [A3] } };
+test("«Исходник» of an editor has no row it cannot read back, and what they said stays", () => {
+  const page = { type: "page", value: "12" };
+  const passport = { object: "0193", object_version: 1, object_name: "Паспорт мачты", selectors: [page] };
+  const sources = [{ ...passport, quote: "Отвес не больше 2°" }];
+  const d: Draft = { ...opened(), values: { ...opened().values, about: [A3] }, sources, basis: "default" };
   const source = sourceOf(d, "ru");
   expect(source).toMatch(/^kind: note$/m);
-  expect(source).not.toMatch(/^about/m);
-  expect(withSource(d, source).values.about).toEqual([A3]);
+  expect(source).not.toMatch(/^(about|source|page|basis):/m);
+  const read = withSource(d, source.replace("не больше 2°", "до 2°"));
+  expect(read).toMatchObject({ values: { about: [A3] }, basis: "default" });
+  expect(read.sources).toEqual([{ ...passport, quote: "Отвес до 2°" }]);
+});
+
+test("a heading «Цитата» in a record without a source stays in its text", () => {
+  const d = { ...opened(), body: "Было так.\n\n## Цитата\n> Мачта стоит." };
+  expect(withSource(d, sourceOf(d, "ru"))).toMatchObject({ body: d.body, sources: [] });
 });
 
 test("a text put aside is not lost, and never comes back over a newer one", () => {
