@@ -1,8 +1,10 @@
 // The one picker of the lists: kinds, tags, projects, authors, statuses, crystals and the period in one field
 // of chips. It gives plain lists back; the screen decides what to do with them (its address, a request).
 import { useEffect, useRef, useState } from "react";
+import { ListBox, ListBoxItem } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ChipField } from "../../ui/ChipField";
+import { Icon } from "../../ui/icons";
 import { sentence } from "../kinds/shown";
 import { type KindGroup, kindGroupOf } from "./kindGroups";
 import {
@@ -132,5 +134,64 @@ export function FilterField({
         />
       )}
     </div>
+  );
+}
+
+/** A short list of counted choices, with its own search only for long lists. */
+export function FilterValues({
+  label,
+  options,
+  onPick,
+}: {
+  label: string;
+  options: { id: string; text: string; count?: number; selected: boolean }[];
+  onPick: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current?.focus();
+  }, []);
+  const found = options.filter((o) => o.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  return (
+    <>
+      {(options.length > 20 || query) && (
+        <input
+          className="fld"
+          aria-label={t("recordList.find")}
+          placeholder={t("recordList.find")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+        />
+      )}
+      <ListBox
+        className="palette__list"
+        aria-label={label}
+        ref={list}
+        onAction={(key) => onPick(String(key))}
+        items={found}
+        renderEmptyState={() => <span className="muted">{t("recordList.nothing")}</span>}
+      >
+        {(o) => (
+          <ListBoxItem
+            aria-label={o.selected ? `${o.text} ✓` : o.text}
+            textValue={o.text}
+            className="palette__opt"
+          >
+            <span className="palette__label">{o.text}</span>
+            <span>{o.count}</span>
+            <span className="record-filter__check">{o.selected && <Icon name="tick" />}</span>
+          </ListBoxItem>
+        )}
+      </ListBox>
+    </>
   );
 }

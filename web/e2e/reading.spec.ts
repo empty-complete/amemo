@@ -148,3 +148,21 @@ test("a tag on the record leads to the records with this tag", async ({ page }) 
   await expect(main.getByRole("link", { name: /Погрешность влажности В-2/ }).first()).toBeVisible();
   await expect(main.getByRole("link", { name: "Мачта М-2", exact: true })).toHaveCount(0);
 });
+
+test("record rows have one Tab stop and a layout set by the width of the page", async ({ page }) => {
+  await page.goto("./records");
+  const list = page.locator(".record-list .rowgrid");
+  const row = list.locator(".rowgrid__open").first();
+  await expect(row).toBeVisible();
+  await expect(list.locator('a[tabindex="0"]')).toHaveCount(1);
+  await row.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(list.locator(".rowgrid__open").nth(1)).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("toolbar", { name: "Выбранные записи" })).toContainText("Выбрано 1");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".record-list__choose")).toBeFocused();
+  const width = await page.locator(".record-list").evaluate((el) => el.clientWidth);
+  await expect(row).toHaveCSS("min-height", width < 640 ? "56px" : "40px");
+  await expect(list.locator(".rowgrid__about").first()).toHaveCSS("display", width < 944 ? "none" : "block");
+});

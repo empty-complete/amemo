@@ -4,7 +4,7 @@
 import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { q } from "../../api/queries";
+import { LIVE, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import type { ChipGroup, ChipOption } from "../../ui/ChipField";
 import { langOf } from "../../ui/lang";
@@ -61,6 +61,11 @@ export function periodStart(period: string, now = new Date()): Date | null {
   return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : null;
 }
 
+/** The list offers this calendar year. The shared picker keeps its rolling year. */
+export function listStart(period: string, now = new Date()) {
+  return period === "year" ? new Date(now.getFullYear(), 0, 1) : periodStart(period, now);
+}
+
 /** Every tag with its number of records; without a crystal the same answer as q.tagsAll(). */
 const tagsOf = (crystal: string | null) => {
   const query = { all: true, ...(crystal ? { crystal } : {}) };
@@ -84,6 +89,7 @@ const projectsOf = (crystal: string | null) =>
             params: {
               query: {
                 kind: ["project"],
+                status: LIVE,
                 limit: 200,
                 ...(crystal ? { crystal } : {}),
                 ...(cursor ? { cursor } : {}),

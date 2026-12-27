@@ -70,7 +70,7 @@ test("also in another crystal: a line per crystal, «Текст другой» w
 
 const CAN = { update: false, merge: false, keep: false, send: false, own: false, compare: true };
 
-test("a row of the list names the other crystal of the record; a dot — the person joined the two", async () => {
+test("another text in a crystal alone does not call for a decision on the list", async () => {
   const row = (n: number, label: string, state: "also" | "other_text") => ({
     ref: `atm:0193b7c2-5e1a-7d40-9f2e-0000000000b${n}`,
     target: "atom",
@@ -89,9 +89,10 @@ test("a row of the list names the other crystal of the record; a dot — the per
     ),
   );
   await renderWithApp(<RecordList folder={null} title="Все записи" />);
-  const also = await screen.findByRole("img", { name: "Есть и в кристалле «Склад»" });
-  expect(also).not.toHaveAttribute("data-dot");
-  expect(screen.getByRole("img", { name: "В кристалле «Склад» другой текст" })).toHaveAttribute("data-dot");
+  expect(await screen.findByText("Насос")).toBeInTheDocument();
+  expect(screen.getByText("Клапан")).toBeInTheDocument();
+  expect(screen.queryByText("Есть правка")).toBeNull();
+  expect(screen.queryByRole("img", { name: /Склад/ })).toBeNull();
 });
 
 test("the map card says that another crystal holds the record with another text", async () => {

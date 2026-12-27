@@ -1,21 +1,22 @@
-// Строка фильтров над списком записей: теги (все сразу), вид, статус, объект. Значения — в адресе страницы.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { q, type RecordFilter, VERSIONS_ROWS, type VersionsRow } from "../../api/queries";
-import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
-import { FirstLine, twins } from "../../ui/FirstLine";
+import { q, type RecordFilter, VERSIONS_ROWS } from "../../api/queries";
+import { FilterChip } from "../../ui/FilterPill";
+import { agentName, creditName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
-import { Select } from "../../ui/Select";
-import { useCrystal } from "../crystals/choice";
-import { useDebounced, useSuggest } from "../write/Suggest";
-import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
-import { kindChoice, kindCode } from "./kindChoice";
-import "../palette/palette.css";
+import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
-import { STATUSES, type Status } from "./useFilterOptions";
+import { useDebounced, useSuggest } from "../write/Suggest";
+import { say } from "../write/submitQueue";
+import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
+import { FilterValues } from "./FilterField";
+import { kindGroupOf, kindGroups } from "./kindGroups";
+import { matches, places, subjects, useListRows, writer } from "./listRows";
+import { listStart, PERIODS } from "./useFilterOptions";
+import "../palette/palette.css";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
 const oneAuthor = (f: RecordFilter) =>
@@ -26,7 +27,18 @@ const oneAuthor = (f: RecordFilter) =>
       : undefined;
 
 export const hasFilter = (f: RecordFilter) =>
-  !!(f.tag?.length || f.kind?.length || f.status?.length || f.about || oneAuthor(f));
+  !!(
+    f.tag?.length ||
+    f.kind?.length ||
+    f.status?.length ||
+    subjects(f).length ||
+    f.writers?.length ||
+    f.period ||
+    f.versions ||
+    f.away ||
+    f.words ||
+    oneAuthor(f)
+  );
 
 /** Tags, all at once: typed with or without #, picked from the pool. A tag keeps its spelling: the filter is exact. */
 export function TagFilter({
@@ -128,185 +140,270 @@ export function TagFilter({
   );
 }
 
-function ObjectFilter({ value, onChange }: { value?: string; onChange: (v?: string) => void }) {
-  const { t, i18n } = useTranslation();
-  const [text, setText] = useState("");
-  const query = useDebounced(text);
-  const hits = useQuery({ ...q.pick("atom", query), enabled: !value });
-  const chosen = useQuery({ ...q.record(value ?? ""), enabled: !!value });
-  if (value) {
-    const label =
-      pickText((chosen.data?.payload as { label?: never } | undefined)?.label, i18n.language) || value;
-    return (
-      <span className="pill obj" title={label}>
-        <span className="pill__t">{label}</span>
-        <button
-          type="button"
-          aria-label={t("edit.remove", { what: label })}
-          onClick={() => onChange(undefined)}
-        >
-          <Icon name="cross" size={12} />
-        </button>
-      </span>
-    );
-  }
-  const found = hits.data?.items ?? [];
-  const same = twins(found.map((h) => h.label ?? h.ref));
-  const items = found.map((h) => {
-    const label = h.label ?? h.ref;
-    return { ref: h.ref, label, line: same.has(label) };
-  });
-  return (
-    <ComboBox
-      aria-label={t("filters.object")}
-      inputValue={text}
-      onInputChange={setText}
-      items={items}
-      menuTrigger="focus"
-      allowsEmptyCollection
-      onSelectionChange={(k) => {
-        if (k == null) return;
-        onChange(String(k));
-        setText("");
-      }}
-      className="refs__box"
-    >
-      <Input className="fld fld--inline" placeholder={t("filters.object_ph")} />
-      <Popover className="palette" placement="bottom start">
-        <ListBox className="palette__list">
-          {(h: (typeof items)[number]) => (
-            <ListBoxItem id={h.ref} textValue={h.label} className="palette__opt">
-              <span className="palette__label">{h.label}</span>
-              {h.line && <FirstLine recordRef={h.ref} />}
-            </ListBoxItem>
-          )}
-        </ListBox>
-      </Popover>
-    </ComboBox>
-  );
-}
+const names = ["crystal", "kind", "writers", "tag", "about", "period", "versions"] as const;
+type Field = (typeof names)[number];
+type Option = { id: string; text: string; count?: number; selected: boolean };
 
-/** The chosen object as a chip beside the filter pill: its label, read like ObjectFilter's. */
-function ObjectChip({ value, onRemove }: { value: string; onRemove: () => void }) {
-  const { i18n } = useTranslation();
-  const chosen = useQuery(q.record(value));
-  const label =
-    pickText((chosen.data?.payload as { label?: never } | undefined)?.label, i18n.language) || value;
-  return <FilterChip onRemove={onRemove}>{label}</FilterChip>;
-}
-
-/** Фильтры складываются (И): the crystal, one «Фильтры» pill with tag, kind, status and object inside, then every
- * chosen filter as a chip with a cross. */
 export function RecordFilters({
   value,
+  folder = null,
   onChange,
-  lead,
 }: {
   value: RecordFilter;
+  folder?: string | null;
   onChange: (f: RecordFilter) => void;
-  /** A control before the filters (the crystal switcher). */
-  lead?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const kinds = useKindVocab(value.crystal ?? null);
-  const set = (patch: Partial<RecordFilter>) => onChange({ ...value, ...patch });
-  const kind = kindCode(kinds.data, value.kind?.[0] ?? "");
-  const status = value.status?.[0] ?? "";
-  const tags = value.tag ?? [];
-  const versions = value.versions ?? "";
-  const author = oneAuthor(value);
-  // the filter «Версии» belongs to one cloud crystal: offered only while a cloud crystal is chosen, and dropped
-  // when the person switches to a personal crystal or to all of them (the service needs the cloud crystal)
-  const chosen = useCrystal().id;
-  const cloud = useQuery({
-    ...q.crystals(),
-    select: (c) => (chosen ? !!c.crystals.find((x) => x.id === chosen)?.remote : false),
-  });
-  const withVersions = !!cloud.data;
+  const [open, show] = useState(false);
+  const [field, enter] = useState<Field | null>(null);
+  const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (versions && cloud.isSuccess && !cloud.data) onChange({ ...value, versions: undefined });
-  }, [versions, cloud.isSuccess, cloud.data, onChange, value]);
-  const count = tags.length + (kind ? 1 : 0) + (status ? 1 : 0) + (value.about ? 1 : 0) + (versions ? 1 : 0);
+    if (open && !field) menu.current?.focus();
+  }, [open, field]);
+  const { id, crystals, ready } = useCrystal();
+  const cloud = crystals.find((c) => c.id === (value.crystal ?? id))?.remote;
+  const { versions } = value;
+  useEffect(() => {
+    if (versions && ready && !cloud) onChange({ ...value, versions: undefined });
+  }, [versions, ready, cloud, onChange, value]);
+  const vocab = useKindVocab(value.crystal ?? null);
+  const kinds = kindGroups(vocab.data, i18n.language);
+  const kind = (code: string) => kindGroupOf(kinds, code);
+  const group = (code: string) => kind(code)?.codes[0] ?? code;
+  const picked: Record<Field, string[]> = {
+    crystal: places(value),
+    kind: [...new Set(value.kind?.map(group))],
+    writers: value.writers ?? [],
+    tag: value.tag ?? [],
+    about: subjects(value),
+    period: value.period ? [value.period] : [],
+    versions: versions ? [versions] : [],
+  };
+  const scope = {
+    author: value.author,
+    away: value.away,
+    status: value.status,
+    versions,
+    crystal: versions ? value.crystal : undefined,
+  };
+  const all = useListRows(folder, scope, Infinity, open || !!value.writers?.length);
+  const gone = useListRows(folder, { ...value, away: true, status: undefined }, 0, open && !versions);
+  const about = useQueries({ queries: picked.about.map((ref) => q.record(ref)) });
+  const title = (name: Field) => t(name === "versions" ? "version.filter" : `recordList.${name}`);
+  const options = new Map<string, Option>();
+  const authors = new Map<string, string>();
+  const objects = new Map<string, string>();
+  const add = (name: Field, id: string, text: string) => {
+    if (field !== name || !text) return;
+    const prev = options.get(id);
+    options.set(id, { id, text, count: (prev?.count ?? 0) + 1, selected: picked[name].includes(id) });
+  };
+  // Each number keeps the other filters. A second tag narrows the first one.
+  const test = matches({
+    ...value,
+    writers: field === "writers" ? [] : picked.writers,
+    subjects: field === "about" ? [] : picked.about,
+    crystals: field === "crystal" ? [] : picked.crystal,
+    period: field === "period" ? undefined : value.period,
+  });
+  const starts = PERIODS.map((p) => ({ p, start: listStart(p) }));
+  for (const r of open || value.writers?.length ? all.items : []) {
+    const who = r.credit ? creditName(r.credit, t) : agentName(r.agent, i18n.language, r.person);
+    authors.set(writer(r), who);
+    for (const a of r.about ?? []) objects.set(a.ref, a.label);
+    if (!field || !test(r)) continue;
+    if (field !== "kind" && picked.kind.length && !picked.kind.includes(group(r.kind_or_class))) continue;
+    if (!picked.tag.every((tag) => r.tags?.includes(tag))) continue;
+    if (r.crystal) add("crystal", r.crystal.id, r.crystal.name);
+    add("kind", group(r.kind_or_class), kind(r.kind_or_class)?.label ?? r.kind_or_class);
+    add("writers", writer(r), who);
+    for (const tag of r.tags ?? []) add("tag", tag, tag);
+    for (const a of r.about ?? []) add("about", a.ref, a.label);
+    for (const { p, start } of starts)
+      if (start && new Date(r.recorded_at) >= start) add("period", p, t(`recordList.${p}`));
+  }
+  const values =
+    field === "versions"
+      ? VERSIONS_ROWS.map((id) => ({ id, text: t(`version.row.${id}`), selected: versions === id }))
+      : [...options.values()];
+  const order = (v: Option) => starts.findIndex((x) => x.p === v.id);
+  if (field === "period") values.sort((a, b) => order(a) - order(b));
+  else if (field !== "versions") values.sort((a, b) => a.text.localeCompare(b.text, i18n.language));
+  const live = useRef({ value, onChange });
+  live.current = { value, onChange };
+  useEffect(
+    () => () => {
+      live.current = { value: {}, onChange: () => {} };
+    },
+    [],
+  );
+  const apply = (patch: RecordFilter, remove = false) => {
+    const before = Object.fromEntries(
+      Object.keys(patch).map((key) => [key, value[key as keyof RecordFilter]]),
+    );
+    if ("crystal" in patch) rememberCrystal(patch.crystal ?? null);
+    onChange({ ...value, ...patch });
+    if (remove) {
+      say("", t("recordList.removed"), t("write.undo"), () => {
+        live.current.onChange({ ...live.current.value, ...before });
+      });
+    }
+  };
+  const update = (name: Field, keys: string[], remove = false) => {
+    const only = keys.length === 1 ? keys[0] : undefined;
+    const many = keys.length > 1 ? keys : undefined;
+    if (name === "crystal") apply({ crystal: only, crystals: many, versions: undefined }, remove);
+    else if (name === "about") apply({ about: only, subjects: many }, remove);
+    else if (name === "period") apply({ period: keys.at(-1) }, remove);
+    else if (name === "versions") apply({ versions: VERSIONS_ROWS.find((r) => r === keys.at(-1)) }, remove);
+    else if (name === "kind") {
+      const kept = value.kind?.filter((k) => keys.includes(group(k))) ?? [];
+      const fresh = keys.filter((k) => !picked.kind.includes(k)).flatMap((k) => kind(k)?.codes ?? [k]);
+      apply({ kind: [...kept, ...fresh], target: keys.length ? value.target : undefined }, remove);
+    } else apply({ [name]: keys }, remove);
+  };
+  const label = (name: Field, key: string, index: number) => {
+    switch (name) {
+      case "crystal":
+        return crystals.find((c) => c.id === key)?.name ?? "…";
+      case "about":
+        return objects.get(key) ?? (pickText(about[index]?.data?.payload.label, i18n.language) || "…");
+      case "writers":
+        return authors.get(key) ?? "…";
+      case "period":
+        return t(`recordList.${key}`);
+      case "versions":
+        return t(`version.row.${key}`);
+      case "kind":
+        return kind(key)?.label ?? key;
+      case "tag":
+        return `#${key}`;
+    }
+  };
+  const author = oneAuthor(value);
   return (
-    // biome-ignore lint/a11y/useSemanticElements: строка фильтров списка, не поля формы
-    <div className="filters recfilters" role="group" aria-label={t("filters.title")}>
-      {lead}
-      <FilterPill count={count} onReset={() => onChange({})}>
-        {/* the service lists the records of a versions row on their own: other filters are not offered with it */}
-        {!versions && (
-          <>
-            <FilterRow label={t("filters.tag")}>
-              <TagFilter value={tags} onChange={(tag) => set({ tag })} chips={false} />
-            </FilterRow>
-            <FilterRow label={t("filters.kind")}>
-              <Select label={t("filters.kind")} value={kind} onChange={(v) => set({ kind: v ? [v] : [] })}>
-                <option value="">{t("filters.kind_any")}</option>
-                <optgroup label={t("filters.kinds")}>
-                  {kinds.data?.map((k) => (
-                    <option key={k.code} value={k.code}>
-                      {kindChoice(kinds.data, k.code, i18n.language)}
-                    </option>
-                  ))}
-                </optgroup>
-              </Select>
-            </FilterRow>
-            <FilterRow label={t("filters.status")}>
-              <Select
-                label={t("filters.status")}
-                value={status}
-                onChange={(v) => set({ status: v ? [v as Status] : [] })}
+    <>
+      <DialogTrigger
+        isOpen={open}
+        onOpenChange={(next) => {
+          if (next) enter(null);
+          show(next);
+        }}
+      >
+        <Button className="crysel__btn record-filter">
+          <Icon name="filter" />
+          {t("filters.title")}
+        </Button>
+        <Popover className="palette record-filter__menu" placement="bottom end" offset={4}>
+          <Dialog className="record-filter__inside" aria-label={t("filters.title")}>
+            {field ? (
+              <>
+                <Button
+                  className="record-filter__back"
+                  aria-label={t("recordList.back")}
+                  onPress={() => enter(null)}
+                >
+                  <Icon name="back" />
+                  {title(field)}
+                </Button>
+                {all.isError ? (
+                  <Button onPress={() => void all.refetch()}>{t("region.retry")}</Button>
+                ) : all.waiting ? (
+                  <span className="muted">{t("records.loading_more")}</span>
+                ) : (
+                  <FilterValues
+                    key={field}
+                    label={title(field)}
+                    options={values}
+                    onPick={(key) => {
+                      const list = picked[field];
+                      update(field, list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+                    }}
+                  />
+                )}
+              </>
+            ) : (
+              <ListBox
+                className="palette__list"
+                aria-label={t("filters.title")}
+                ref={menu}
+                onAction={(key) => {
+                  if (key === "away") {
+                    apply({ away: !value.away, status: undefined });
+                    show(false);
+                  } else enter(key as Field);
+                }}
               >
-                <option value="">{t("filters.status_any")}</option>
-                {STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {t(`status.${st}`)}
-                  </option>
+                {names.filter((n) => n !== "versions" || cloud).map((n) => (
+                  <ListBoxItem className="palette__opt" key={n} id={n} textValue={title(n)}>
+                    <span className="palette__label">{title(n)}</span>
+                    <Icon name="chev" />
+                  </ListBoxItem>
                 ))}
-              </Select>
-            </FilterRow>
-            <FilterRow label={t("filters.object")}>
-              <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
-            </FilterRow>
-          </>
+                {!versions && (!!gone.total || value.away) ? (
+                  <ListBoxItem
+                    className="palette__opt record-filter__away"
+                    id="away"
+                    textValue={t("recordList.away")}
+                  >
+                    <span className="palette__label">{t("recordList.away")}</span>
+                    <span>{gone.total}</span>
+                    {value.away && <Icon name="tick" />}
+                  </ListBoxItem>
+                ) : null}
+              </ListBox>
+            )}
+          </Dialog>
+        </Popover>
+      </DialogTrigger>
+      <div className="recfilters">
+        {author && (
+          <FilterChip onRemove={() => apply({ author: undefined }, true)}>
+            {t(`search.scope_${author}`)}
+          </FilterChip>
         )}
-        {withVersions && (
-          <FilterRow label={t("version.filter")}>
-            <Select
-              label={t("version.filter")}
-              value={versions}
-              onChange={(v) =>
-                onChange(v ? { versions: v as VersionsRow } : { ...value, versions: undefined })
-              }
-            >
-              <option value="">{t("version.filter_any")}</option>
-              {VERSIONS_ROWS.map((row) => (
-                <option key={row} value={row}>
-                  {t(`version.row.${row}`)}
-                </option>
-              ))}
-            </Select>
-          </FilterRow>
+        {value.words && (
+          <FilterChip onRemove={() => apply({ words: undefined }, true)}>{value.words}</FilterChip>
         )}
-      </FilterPill>
-      {/* chosen in the library, not in the panel: the list says whose records it holds */}
-      {author && (
-        <FilterChip onRemove={() => set({ author: undefined })}>{t(`search.scope_${author}`)}</FilterChip>
-      )}
-      {tags.map((tag) => (
-        <FilterChip key={`t:${tag}`} onRemove={() => set({ tag: tags.filter((x) => x !== tag) })}>
-          {`#${tag}`}
-        </FilterChip>
-      ))}
-      {kind && (
-        <FilterChip onRemove={() => set({ kind: [] })}>
-          {kindChoice(kinds.data, kind, i18n.language)}
-        </FilterChip>
-      )}
-      {status && <FilterChip onRemove={() => set({ status: [] })}>{t(`status.${status}`)}</FilterChip>}
-      {versions && (
-        <FilterChip onRemove={() => set({ versions: undefined })}>{t(`version.row.${versions}`)}</FilterChip>
-      )}
-      {value.about && <ObjectChip value={value.about} onRemove={() => set({ about: undefined })} />}
-    </div>
+        {value.status?.map((status) => (
+          <FilterChip
+            key={status}
+            onRemove={() => apply({ status: value.status?.filter((st) => st !== status) }, true)}
+          >
+            {t(`status.${status}`)}
+          </FilterChip>
+        ))}
+        {names.map((n) => {
+          if (!picked[n].length) return null;
+          const words = picked[n].map((k, i) => label(n, k, i)).join(", ");
+          const text = n === "tag" ? words : `${title(n)}: ${words}`;
+          return (
+            <span className="uifilter__chip" key={n}>
+              <button
+                type="button"
+                className="record-filter__edit"
+                title={text}
+                onClick={() => {
+                  enter(n);
+                  show(true);
+                }}
+              >
+                {text}
+              </button>
+              <button
+                type="button"
+                aria-label={t("filters.remove", { name: text })}
+                onClick={() => update(n, [], true)}
+              >
+                <Icon name="cross" size={12} />
+              </button>
+            </span>
+          );
+        })}
+        {value.away && (
+          <FilterChip onRemove={() => apply({ away: undefined }, true)}>{t("recordList.away")}</FilterChip>
+        )}
+      </div>
+    </>
   );
 }

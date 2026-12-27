@@ -1,5 +1,5 @@
 // The filter «Версии» belongs to one cloud crystal (the service answers 400 or not_cloud otherwise).
-import { waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { MAIN_CRYSTAL } from "../../mocks/db";
 import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
@@ -22,6 +22,6 @@ test("a cloud crystal keeps the versions filter", async () => {
     <RecordFilters value={{ versions: "look" }} onChange={onChange} />,
     `/records?crystal=${TEAM}`,
   );
-  await new Promise((r) => setTimeout(r, 300));
+  await screen.findByRole("button", { name: /^Версии:/ });
   expect(onChange).not.toHaveBeenCalledWith({ versions: undefined });
 });

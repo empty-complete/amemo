@@ -1,4 +1,5 @@
 import { delay, HttpResponse, http } from "msw";
+import type { components } from "../api/schema";
 import { accessHandlers } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree, MAIN_CRYSTAL } from "./db";
@@ -200,6 +201,47 @@ export const handlers = [
       .map(({ ref, title, recorded_at }) => ({ ref, title, recorded_at, crystal: crystalOf(ref) }));
     return HttpResponse.json(rows);
   }),
+  ...(["away", "back"] as const).map((action) =>
+    http.post(`/api/v1/records/${action}`, async ({ request }) => {
+      if (!db.session.local) return problem(403, "forbidden");
+      const { refs } = (await request.json()) as { refs: string[] };
+      if (!Array.isArray(refs) || !refs.length || refs.length > 2000) return problem(400, "bad_request");
+      const result: components["schemas"]["RecordsAway"] = { done: [], skipped: [] };
+      for (const ref of refs) {
+        const row = db.records.find((r) => r.ref === ref);
+        const cloud = db.crystals.find((c) => c.id === crystalIdOf(ref))?.remote;
+        const skip = (why: (typeof result.skipped)[number]["why"]) => result.skipped.push({ ref, why });
+        if (!row) skip("missing");
+        else if (cloud) skip("cloud");
+        else if (db.busy.includes(ref)) skip("busy");
+        else if (action === "away" && row.status === "superseded") skip("joined");
+        else if ((action === "away") === ["deprecated", "superseded", "rejected"].includes(row.status))
+          skip("already");
+        else {
+          const view = db.views[ref];
+          if (action === "away") {
+            db.away[ref] = { before: row.status, at: new Date().toISOString() };
+            row.status = "deprecated";
+          } else {
+            row.status = db.away[ref]?.before ?? "verified";
+            delete db.away[ref];
+          }
+          if (view) {
+            view.status = row.status;
+            const extra = view as { away_at?: string; merge?: unknown };
+            if (action === "away") extra.away_at = db.away[ref]?.at;
+            else {
+              delete extra.away_at;
+              delete extra.merge;
+            }
+          }
+          result.done.push(ref);
+        }
+      }
+      db.save();
+      return HttpResponse.json(result);
+    }),
+  ),
   http.get("/api/v1/records", async ({ request }) => {
     await delay(120);
     const url = new URL(request.url);

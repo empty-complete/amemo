@@ -1,7 +1,7 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { type LangString, pickText } from "../ui/lang";
-import { crystalOf } from "./crystals";
+import { byCrystal, crystalOf } from "./crystals";
 import { db } from "./db";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
@@ -69,7 +69,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     const about = url.searchParams.get("about");
     if (!about) return; // дальше — обработчик части A
     await delay(80);
-    const items = filterSummaries(summaries(about), url);
+    const items = byCrystal(filterSummaries(summaries(about), url), url.searchParams.get("crystal"));
     return HttpResponse.json({ items, total: items.length, next_cursor: null });
   }),
   http.get("/api/v1/records/:ref", async ({ params, request }) => {

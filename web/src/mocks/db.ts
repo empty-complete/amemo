@@ -55,6 +55,8 @@ function folderPaths(): string[] {
 function fresh() {
   return {
     records: clone(recordsFx.items) as Summary[],
+    away: {} as Record<string, { before: string; at: string }>,
+    busy: [] as string[],
     views: clone(viewsFx) as Record<string, View>,
     card: clone(cardFx) as Card,
     objects: clone(objectsFx) as Record<string, Obj>,
@@ -148,7 +150,9 @@ export function folderTree(
   /** Folders of the tree (one crystal's tree); the parents of a kept folder stay. */
   kept: (path: string) => boolean = () => true,
 ) {
-  const records = db.records.filter(counted);
+  const records = db.records.filter(
+    (r) => counted(r) && !["superseded", "deprecated", "rejected"].includes(r.status),
+  );
   const count = (p: string) => records.filter((r) => r.folder === p || r.folder?.startsWith(`${p}/`)).length;
   type F = { path: string; name: string; count: number; children: F[] };
   const roots: F[] = [];

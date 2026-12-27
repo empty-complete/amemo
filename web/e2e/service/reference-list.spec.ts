@@ -55,9 +55,13 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
 
   // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
   await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
-  // the box of a row of the records is a plain input (RecordList), pressed itself
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
   await page.getByRole("checkbox").first().click();
-  await page.getByRole("toolbar").getByRole("button", { name: "Список литературы", exact: true }).click();
+  await page
+    .getByRole("toolbar", { name: "Выбранные записи" })
+    .getByRole("button", { name: "Ещё", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
   const dialog = await seesTheLine(page);
   const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   expect(audit.violations.map((v) => v.id)).toEqual([]);

@@ -8,7 +8,7 @@ import { useState } from "react";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { FilterField } from "./FilterField";
-import { FILTERS, type FilterValue, periodStart } from "./useFilterOptions";
+import { FILTERS, type FilterValue, listStart, periodStart } from "./useFilterOptions";
 
 const field = () => screen.getByRole("combobox", { name: "Фильтры" });
 const chips = () => [...document.querySelectorAll(".chipfield__text")].map((c) => c.textContent);
@@ -161,6 +161,7 @@ test("a period starts at the local midnight; a month before the 31st ends with i
   expect(periodStart("today", now)).toEqual(new Date(2027, 2, 31));
   expect(periodStart("week", now)).toEqual(new Date(2027, 2, 24));
   expect(periodStart("month", now)).toEqual(new Date(2027, 1, 28));
+  expect(listStart("year", now)).toEqual(new Date(2027, 0, 1));
   expect(periodStart("year", now)).toEqual(new Date(2026, 2, 31));
   expect(periodStart("2026-12-01", now)).toEqual(new Date(2026, 11, 1));
   expect(periodStart("when", now)).toBeNull();

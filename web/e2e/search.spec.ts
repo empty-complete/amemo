@@ -46,16 +46,16 @@ test("фильтр списка записей живёт в адресе: пе�
     .getByRole("main")
     .getByRole("button", { name: /^Фильтры/ })
     .click();
-  await page.getByRole("button", { name: /Статус$/ }).click();
-  await page.getByRole("option", { name: "Проверено", exact: true }).click();
+  await page.getByRole("option", { name: "Вид" }).click();
+  await page.getByRole("option", { name: "Факт", exact: true }).click();
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/status=/);
+  await expect(page).toHaveURL(/kind=/);
   await expect(count).not.toHaveText(all ?? "");
   const filtered = await count.textContent();
   await page.reload();
-  await expect(page.locator(".recfilters .uifilter__chip")).toHaveText(/Проверено/);
+  await expect(page.locator(".recfilters .uifilter__chip")).toHaveText(/Вид: Факт/);
   await expect(count).toHaveText(filtered ?? "");
-  await page.getByRole("button", { name: "Убрать фильтр «Проверено»" }).click();
+  await page.getByRole("button", { name: "Убрать фильтр «Вид: Факт»" }).click();
   await expect(count).toHaveText(all ?? "");
 });
 
@@ -68,7 +68,7 @@ async function deed(bar: Locator, name: string) {
   await bar.page().getByRole("menuitem", { name, exact: true }).click();
 }
 
-test("все отобранные — в папку одним запросом, одна строка «Отменить»; те же — в подборку", async ({
+test("все отобранные — в папку одним запросом, одна строка «Отменить»; одна запись — в файл", async ({
   page,
 }) => {
   await page.goto("./records?status=needs_review");
@@ -76,16 +76,13 @@ test("все отобранные — в папку одним запросом,
   const count = page.locator(".page-head .count");
   await expect(count).toHaveText(/^3 /);
   const n = Number((await count.textContent())?.match(/\d+/)?.[0]);
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
   await page
     .getByRole("checkbox", { name: /^Выбрать «/ })
     .first()
     .check();
   const bar = page.getByRole("toolbar", { name: "Выбранные записи" });
   if (n > 1) await deed(bar, `Все ${n}`);
-  await deed(bar, "Экспорт");
-  const dlg = page.getByRole("dialog", { name: "Выгрузить подборкой" });
-  await expect(dlg.getByText(new RegExp(`^В подборке ${n} запис`))).toBeVisible();
-  await page.keyboard.press("Escape");
   const moves: string[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/records/move")) moves.push(r.postData() ?? "");
@@ -97,5 +94,15 @@ test("все отобранные — в папку одним запросом,
   await expect(bar).toBeHidden();
   await expect.poll(() => moves.length).toBe(1);
   await page.getByRole("button", { name: "Отменить" }).click();
-  await expect(count).toHaveText(new RegExp(`^${n} `));
+  await expect(bar).toContainText(`Выбрано ${n}`);
+  await page.getByRole("button", { name: "Снять выбор" }).click();
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
+  await page.getByRole("checkbox", { name: /^Выбрать «Погрешность влажности/ }).check();
+  await page.evaluate(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
+  });
+  const file = page.waitForEvent("download");
+  await deed(bar, "Скачать");
+  expect((await file).suggestedFilename()).toBe("записи.md");
+  await expect(bar).toBeHidden();
 });

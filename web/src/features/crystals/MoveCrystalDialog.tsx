@@ -26,6 +26,7 @@ export function MoveCrystalDialog({
   refs,
   onClose,
   onMoved,
+  onUndo,
 }: {
   /** The records with their crystal when known (one record, or the loaded selected rows). */
   records: { ref: string; label: string; crystal?: Place }[];
@@ -35,6 +36,7 @@ export function MoveCrystalDialog({
   refs: string[] | (() => Promise<string[]>);
   onClose: () => void;
   onMoved?: () => void;
+  onUndo?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { crystals } = useCrystal();
@@ -78,6 +80,7 @@ export function MoveCrystalDialog({
       single || count === 1
         ? t("crystals.moved_one", { to: target.name })
         : t("crystals.moved_many", { count, to: target.name }),
+      onUndo,
     );
     onMoved?.();
     onClose();

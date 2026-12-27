@@ -95,7 +95,7 @@ const SECONDS = {
   "18-join": 4,
   "18-signin-drafts": 2,
   "30-crystal-search": 6,
-  "31-crystal-records-home": 11,
+  "31-crystal-records-home": 13,
   "32-crystal-map": 8,
   "33-crystal-record": 4,
   "34-crystal-settings": 9,

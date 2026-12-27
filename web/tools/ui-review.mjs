@@ -45,6 +45,7 @@ for (const feature of [
   "crystals/about",
   "settings",
   "review",
+  "records",
   "documents",
   "versions",
   "live",
@@ -3311,7 +3312,7 @@ const scenes = {
   async "31-crystal-records-home"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/records");
-    await crystalSwitcher(page).waitFor();
+    await page.locator(".record-filter").waitFor();
     // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
     const filterRow = await page
       .locator(".recfilters")
@@ -3331,6 +3332,17 @@ const scenes = {
       throw new Error(
         `the records filter row wraps into ${filterLines} lines: ${filterRow.below.join(", ")}`,
       );
+    await page.locator(".record-filter").click();
+    await page.getByRole("option", { name: t("recordList.kind"), exact: true }).click();
+    await page.locator(".record-filter__menu [role=option]").first().waitFor();
+    await shot(page, "31-records-filter-kinds");
+    await page.keyboard.press("Escape");
+    if (!phone) {
+      await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+      await page.getByRole("menuitem", { name: t("recordList.open") }).waitFor();
+      await shot(page, "31-records-row-menu");
+      await page.keyboard.press("Escape");
+    }
     await open(page, "/ui/");
     await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await shot(page, "31-crystal-home-all");
@@ -3364,7 +3376,7 @@ const scenes = {
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
-      switcher: await crystalSwitcher(page).textContent(),
+      switcher: await page.locator(".record-filter__edit").first().textContent(),
     });
   },
   // 32. карта памяти: переключатель рядом с фильтром автора
@@ -3437,7 +3449,8 @@ const scenes = {
     await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
     await open(page, "/ui/records");
-    const boxes = page.locator(".row__chk");
+    await page.locator(".record-list__choose").click();
+    const boxes = page.locator(".record-list .rowgrid__chk");
     await boxes.first().waitFor();
     // флажок — в середину окна: у нижнего края его закрывает строка состояния, а у неё теперь есть кнопки
     for (const i of [1, 2, 3]) {
@@ -3457,11 +3470,11 @@ const scenes = {
       await page.keyboard.press("Escape");
       await page.getByRole("menu").waitFor({ state: "hidden" });
     }
-    const deed = bar.getByRole("button", { name: t("select.crystal") });
+    const deed = bar.getByRole("button", { name: t("recordList.move") });
     if (await deed.isVisible()) await deed.click();
     else {
       await more.click();
-      await page.getByRole("menuitem", { name: t("select.crystal") }).click();
+      await page.getByRole("menuitem", { name: t("recordList.move") }).click();
     }
     await page.locator(".modal").waitFor();
     await page.locator(".uiradio").filter({ hasText: "Манипулятор" }).click();
@@ -3776,8 +3789,9 @@ const scenes = {
       teamRefs: [ref, other],
     });
     await open(page, "/ui/records");
-    await page.locator(".recmark").first().waitFor();
-    await shot(page, "43-team-records-list", { marks: await page.locator(".recmark").count() });
+    await page.locator(".record-list .rowgrid__open").first().waitFor();
+    const rows = await page.locator(".record-list .rowgrid__open").count();
+    await shot(page, "43-team-records-list", { rows });
   },
   async "44-team-publish"(page) {
     const ref = await find("Погрешность влажности В-2");

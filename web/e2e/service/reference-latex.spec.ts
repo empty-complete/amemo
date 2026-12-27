@@ -48,9 +48,13 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
 
   // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
   await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
-  // the box of a row of the records is a plain input (RecordList), pressed itself
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
   await page.getByRole("checkbox").first().click();
-  await page.getByRole("toolbar").getByRole("button", { name: "Список литературы", exact: true }).click();
+  await page
+    .getByRole("toolbar", { name: "Выбранные записи" })
+    .getByRole("button", { name: "Ещё", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/Колмогоров/)).toBeVisible();
 
@@ -123,9 +127,13 @@ test("a long list shows its count and «Стоп» stops it", async ({ page }) =
     },
   );
   await page.goto("./records");
-  // the box of a row of the records is a plain input (RecordList), pressed itself
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
   await page.getByRole("checkbox").first().click();
-  await page.getByRole("toolbar").getByRole("button", { name: "Список литературы", exact: true }).click();
+  await page
+    .getByRole("toolbar", { name: "Выбранные записи" })
+    .getByRole("button", { name: "Ещё", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/^Готово 1\s200 из 5\s000$/)).toBeVisible();
   await dialog.getByRole("button", { name: "Стоп" }).click();

@@ -73,8 +73,8 @@ test("a folder opens inline and its name opens the list, never a second panel", 
   await page.goto("./?view=map");
   const nav = column(page);
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
-  await expect(nav.getByRole("link", { name: "Станция 2024 2" })).toBeVisible();
-  await nav.getByRole("link", { name: "Архив 2", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Станция 2024 1" })).toBeVisible();
+  await nav.getByRole("link", { name: "Архив 1", exact: true }).click();
   await expect(page).toHaveURL(
     (url) => url.pathname.endsWith("/records") && url.searchParams.get("folder") === "Архив",
   );

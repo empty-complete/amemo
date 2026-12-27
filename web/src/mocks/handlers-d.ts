@@ -173,7 +173,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
       v.status = status as never;
       v.sources = sourceViews(p.payload) as never;
       const s = db.records.find((r) => r.ref === p.record_id);
-      if (s) Object.assign(s, { label, recorded_at: now, status });
+      if (s) Object.assign(s, { label, recorded_at: now, status, tags: p.payload.tags ?? [] });
       db.events.push({
         type: "revision",
         id: newId("task"),

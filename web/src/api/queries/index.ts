@@ -17,6 +17,13 @@ export interface RecordFilter {
   author?: TreeAuthor;
   /** Records with another version in a cloud crystal, by its state (the filter «Версии»). */
   versions?: VersionsRow;
+  /** Choices applied to the summaries after the service's filters. */
+  writers?: string[];
+  subjects?: string[];
+  crystals?: string[];
+  period?: string;
+  away?: boolean;
+  words?: string;
 }
 
 /** The rows of a crystal's summary of versions, also the filter «Версии» of Records. */
@@ -27,6 +34,9 @@ export const VERSIONS_ROWS: VersionsRow[] = ["newer", "mine_newer", "sets_only",
  * own notes, which stand in a node of their own, also beside its other records (library,keeper). */
 export type TreeAuthor = Scope | "library" | "memory" | "library,keeper";
 
+export const LIVE: components["schemas"]["Status"][] = ["draft", "needs_review", "auto_verified", "verified"];
+export const AWAY: components["schemas"]["Status"][] = ["deprecated", "superseded", "rejected"];
+
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {
   return {
@@ -34,28 +44,12 @@ export function recordQuery(folder: string | null, f: RecordFilter) {
     ...(f.target ? { target: f.target } : {}),
     ...(f.tag?.length ? { tag: f.tag } : {}),
     ...(f.kind?.length ? { kind: f.kind } : {}),
-    ...(f.status?.length ? { status: f.status } : {}),
+    status: f.status?.length ? f.status : f.away ? AWAY : LIVE,
     ...(f.about ? { about: f.about } : {}),
     ...(f.crystal ? { crystal: f.crystal } : {}),
     ...(f.author && f.author !== "all" ? { author: f.author } : {}),
     ...(f.versions ? { versions: f.versions } : {}),
   };
-}
-
-/** Все ссылки под фильтром — по страницам у службы («Все N» полосы выбора, а не только загруженные). */
-export async function allRecordRefs(folder: string | null, f: RecordFilter) {
-  const refs: string[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: components["schemas"]["RecordList"] = data(
-      await api.GET("/records", {
-        params: { query: { ...recordQuery(folder, f), limit: 200, ...(cursor ? { cursor } : {}) } },
-      }),
-    );
-    refs.push(...page.items.map((r) => r.ref));
-    cursor = page.next_cursor ?? null;
-  } while (cursor);
-  return refs;
 }
 
 /** Род файла в поиске объектов (параметр type у /objects). */
@@ -126,7 +120,7 @@ export const q = {
   records: (folder: string | null) =>
     queryOptions({
       queryKey: ["records", folder],
-      queryFn: async () => data(await api.GET("/records", { params: { query: folder ? { folder } : {} } })),
+      queryFn: async () => data(await api.GET("/records", { params: { query: recordQuery(folder, {}) } })),
     }),
   /** Список записей страницами по cursor (предел контракта — 200): «Все записи» и папка доходят до конца.
    * Фильтры складываются (И): теги — все сразу, виды и статусы — любой из. */
@@ -168,7 +162,7 @@ export const q = {
               query: {
                 q: p.q,
                 kind: p.kind.length ? p.kind : undefined,
-                status: p.status.length ? (p.status as never) : undefined,
+                status: p.status.length ? (p.status as never) : LIVE,
                 limit: p.limit,
                 author: p.author && p.author !== "all" ? p.author : undefined,
                 crystal: p.crystal || undefined,
@@ -185,7 +179,12 @@ export const q = {
         data(
           await api.GET("/records", {
             params: {
-              query: { author: author === "all" ? undefined : author, limit, crystal: crystal || undefined },
+              query: {
+                author: author === "all" ? undefined : author,
+                limit,
+                crystal: crystal || undefined,
+                status: LIVE,
+              },
             },
           }),
         ),
@@ -244,7 +243,7 @@ export const q = {
   about: (about: string) =>
     queryOptions({
       queryKey: ["records-about", about],
-      queryFn: async () => data(await api.GET("/records", { params: { query: { about } } })),
+      queryFn: async () => data(await api.GET("/records", { params: { query: { about, status: LIVE } } })),
     }),
   /** Свойства записи по профилю её вида (amem.card/2). */
   card: (ref: string) =>
