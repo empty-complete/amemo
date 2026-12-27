@@ -1124,6 +1124,27 @@ def _kept_gone(conn, kid: str | None) -> dict:
     return held if kid is not None and held.get("id") == kid else {}
 
 
+def _keep_leaving(conn, kid: str) -> None:
+    """«Убрать» ещё ждёт связи, а новая подпись (sign) встаёт на место отзыва: он лежит отдельно, пока обмен его не
+    отнесёт (people_net._take_off). Иначе сервер убрал бы визитку токеном, а копии у других остались бы."""
+    from . import people_net
+
+    row = conn.execute("SELECT signed, sig, public, proof FROM people_card c WHERE id = %s AND gone "
+                       "AND signed IS NOT NULL AND EXISTS (SELECT 1 FROM people_there t WHERE t.id = c.id "
+                       "AND t.result = 'remove')", (kid,)).fetchone()
+    if row is not None:
+        conn.execute("INSERT INTO meta (key, value) VALUES ('people_leaving', %s) ON CONFLICT (key) DO UPDATE "
+                     "SET value = EXCLUDED.value",
+                     (Jsonb({"id": kid, "card": people_net.envelope_of(row[0], row[1], row[2], kid, row[3])}),))
+
+
+def leaving(conn: psycopg.Connection) -> dict:
+    """{id, card} — отзыв из _keep_leaving, пока его ждёт хоть один сервер; иначе пусто."""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'people_leaving' AND EXISTS (SELECT 1 FROM people_there t "
+                       "WHERE t.id = meta.value ->> 'id' AND t.result = 'remove')").fetchone()
+    return row[0] if row else {}
+
+
 def _revocable(conn, kid: str | None) -> bool:
     """Отзыв уже стоит здесь или подписан вперёд для этой версии (_gone_ready): пароль для «Убрать» не нужен."""
     card = conn.execute("SELECT n, gone FROM people_card WHERE id = %s AND signed IS NOT NULL AND now_id IS NULL",
@@ -1353,6 +1374,7 @@ def sign(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('amemo.people_seq'))")
             not_shown(fields["id"])                   # пароль считается секунды: «Показать» могло успеть раньше
             _hide(conn, fields["id"], True)
+            _keep_leaving(conn, fields["id"])
             keep_card(conn, envelope, pair.public(), fields)
             _gone_ready(conn, pair, fields["id"], fields["n"])
     return mine(conn, uid, name)

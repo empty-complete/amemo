@@ -230,15 +230,18 @@ class _Answer:
 
 
 class _Server:
-    """Сервер с пустым списком: берёт всё и помнит, чьи визитки ему принесли."""
+    """Сервер с пустым списком: берёт всё и помнит, чьи визитки ему принесли и какие из них — отзывы."""
 
     def __init__(self):
         self.brought: list[str] = []
+        self.revoked: list[bool] = []
 
     def request(self, method, path, json_body=None):
         if method != "PUT":
             return _Answer({"cards": [], "next": 0, "more": False})
-        self.brought += [keys.parse_signed(c["signed"])["id"] for c in json_body["cards"]]
+        claims = [keys.parse_signed(c["signed"]) for c in json_body["cards"]]
+        self.brought += [c["id"] for c in claims]
+        self.revoked += [c.get("gone", False) for c in claims]
         return _Answer({"results": ["kept"] * len(json_body["cards"])})
 
 
@@ -278,6 +281,31 @@ def test_the_exchange_carries_no_card_that_was_only_signed(kb, me, monkeypatch):
     people.show(kb, None, me, "Анна")                                # the same text: no password, the same signature
     people_net.exchange(kb, remote, server, state)
     assert server.brought == [boris.id(), ID]
+
+
+def test_a_removal_that_waits_goes_as_a_revocation_also_after_a_new_signature(kb, me, monkeypatch):
+    """«Убрать» без связи, а потом новая подпись без показа: на сервер едет отзыв, хотя на его месте здесь уже новая
+    визитка. Токеном он снял бы её только у себя, а копии у других остались бы."""
+    from amemo import keyfile, people_net
+    monkeypatch.setattr(keyfile, "works", lambda: True)
+    rid, server = _remote(kb), _Server()
+    remote = type("R", (), {"id": uuid.UUID(rid), "name": "lab"})()
+    state = {"features": ["keys", "people"], "key_sets": [keys.SET], "people": 0}
+    people.save_draft(kb, me, {"about": "раз", "where": [rid]})
+    people.show(kb, None, me, "Анна", OPEN)
+    people_net.exchange(kb, remote, server, state)
+    people.remove_own(kb, None, me, "Анна")
+    for about in ("два", "три"):
+        people.save_draft(kb, me, {"about": about})
+        people.sign(kb, None, me, "Анна", OPEN)
+    for _ in range(2):                                       # второй обмен ничего не повторяет
+        people_net.exchange(kb, remote, server, state)
+    assert (server.brought, server.revoked) == ([ID, ID], [False, True])
+    assert people.mine(kb, me, "Анна")["card"]["about"] == "три" and people.hidden(kb) == [ID]
+    people.save_draft(kb, me, {"about": "три", "where": [rid]})
+    people.show(kb, None, me, "Анна")
+    people_net.exchange(kb, remote, server, state)
+    assert server.revoked == [False, True, False]
 
 
 @pytest.mark.parametrize("road", ["show", "a member brings it"])

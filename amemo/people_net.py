@@ -765,17 +765,19 @@ def _take_off(conn, remote, kid: str, transport, *, lies: bool) -> int | None:
     галочки — токеном. Токен убирает там визитки всех id участника, поэтому он раньше отзывов и новой визитки, а где
     новая уже лежит (lies), ждёт. None — сервер не ответил, иначе сколько ответов."""
     rows = conn.execute(
-        "SELECT t.id, c.signed, c.sig, c.public, c.proof FROM people_there t LEFT JOIN people_card c ON c.id = t.id "
-        "AND c.signed IS NOT NULL AND c.gone AND t.result = 'remove' WHERE t.remote = %s AND NOT t.want "
-        "AND t.result IN ('remove', 'unshow') ORDER BY t.id", (remote.id,)).fetchall()
-    signed = [r for r in rows if r[1] is not None]
+        "SELECT t.id, c.signed, c.sig, c.public, c.proof, t.result FROM people_there t LEFT JOIN people_card c "
+        "ON c.id = t.id AND c.signed IS NOT NULL AND c.gone AND t.result = 'remove' WHERE t.remote = %s "
+        "AND NOT t.want AND t.result IN ('remove', 'unshow') ORDER BY t.id", (remote.id,)).fetchall()
+    signed = {r[0]: envelope_of(r[1], r[2], r[3], r[0], r[4]) for r in rows if r[1] is not None}
+    leaving = people.leaving(conn)          # на месте отзыва уже новая подпись, которую ещё не показали
+    signed |= {r[0]: leaving["card"] for r in rows if r[1] is None and r[5] == "remove" and r[0] == leaving.get("id")}
     done = 0
     if len(signed) < len(rows) and not lies:
-        if not _delete_by_token(conn, remote, kid, transport, but=tuple(r[0] for r in signed)):
+        if not _delete_by_token(conn, remote, kid, transport, but=tuple(signed)):
             return None
         done += 1
-    for old, text, sig, public, proof in signed:
-        word = _put(transport, envelope_of(text, sig, public, old, proof), _own_ids(conn, kid))
+    for old, envelope in signed.items():
+        word = _put(transport, envelope, _own_ids(conn, kid))
         if word is None:
             return None
         if word in ("kept", "same"):
