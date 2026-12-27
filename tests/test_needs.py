@@ -312,6 +312,29 @@ def test_what_was_changed_since_the_answer_stays(own):
     assert standing(kb, [record]) == kept and page(own())["items"] == []
 
 
+def lengths(view: dict) -> list:
+    """What the edits of the length on the page propose, a group opened."""
+    return sorted(one["values"]["value"]["after"]["amount"] for row in view["items"] for one in row["items"] or [row])
+
+
+def longer(kb, record) -> None:
+    """A second edit of a record made by changed(), while the first one waits."""
+    question(kb, record, "edit", text={"content": {"values": [value("length", 190, "m")]}})
+
+
+@pytest.mark.parametrize("taken", [188, 190])
+def test_the_other_edit_of_the_record_still_waits_after_the_way_back(own, taken):
+    kb = own().conn
+    [record] = changed(kb)
+    longer(kb, record)
+    before = standing(kb, [record])
+    [row] = [r for r in page(own())["items"] if r["values"]["value"]["after"]["amount"] == taken]
+    undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
+    assert lengths(page(own())) == ([190] if taken == 188 else [])
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": []}
+    assert standing(kb, [record]) == before and lengths(page(own())) == [188, 190]
+
+
 def test_a_group_later_and_its_cancel(own):
     kb = own().conn
     for n in range(5):

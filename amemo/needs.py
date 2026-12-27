@@ -975,11 +975,14 @@ def _two(choice: str) -> bool:
 
 
 def _standing(conn, ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple]:
-    """record → (status, since when, current revision, its open items): what an answer may change."""
+    """record → (status, since when, current revision, its open items): what an answer may change. An item about a text
+    that is not the one now is over (_asked)."""
     return {r[0]: r[1:] for r in conn.execute(
-        "SELECT a.id, a.status, a.status_changed_at, c.id, ARRAY(SELECT i.id FROM review_item i "
-        "WHERE i.record_id = a.id AND i.state = ANY(%s) ORDER BY i.created_at, i.id) FROM atom a "
-        f"JOIN {records.present_sql('a.id')} c ON true WHERE a.id = ANY(%s)", (list(review.OPEN), ids)).fetchall()}
+        "SELECT a.id, a.status, a.status_changed_at, c.id, ARRAY(SELECT i.id FROM review_item i JOIN atom_revision t "
+        "ON t.id = i.atom_revision_id WHERE i.record_id = a.id AND i.state = ANY(%s) AND (t.id = c.id "
+        "OR (t.review_state = 'pending' AND (i.reason = 'divergence' OR t.n > c.n))) ORDER BY i.created_at, i.id) "
+        f"FROM atom a JOIN {records.present_sql('a.id')} c ON true WHERE a.id = ANY(%s)",
+        (list(review.OPEN), ids)).fetchall()}
 
 
 def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -> list[dict]:
@@ -1241,8 +1244,12 @@ def _records_back(call: Call, steps: list[dict]) -> bool:
 
 
 def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> None:
+    """The status and the text from before the answer, and its questions asked again. The former text comes back as a
+    new revision, and an edit that waits under it is over (review.close_stale): each of them waits anew above it, no
+    matter whether the answer closed its question or this does."""
     conn, reason = call.conn, "an answer is taken back"
     old, new = (uuid.UUID(t) for t in step["text"])
+    open_ = _standing(conn, [record])[record][3]
     if old != new:
         payload = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (old,)).fetchone()[0]
         body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old, payload))
@@ -1252,19 +1259,24 @@ def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> Non
             credits.copy(conn, made.revisions[0].revision_id, old, restored=True)
     records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at)
     review.close_stale(conn, "atom", record, at=at)      # what was asked about the text that is not there any more
-    now = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
-    changeset = None
-    for item in step["closed"]:
-        about, why, details, asked, state, verdict = conn.execute(
-            "SELECT i.atom_revision_id, i.reason, i.details, i.changeset_id, r.review_state, v.id FROM review_item i "
-            "JOIN atom_revision r ON r.id = i.atom_revision_id LEFT JOIN verification v ON v.review_item_id = i.id "
-            "WHERE i.id = %s", (uuid.UUID(item),)).fetchone()
-        if why in ("edit", "imported", "divergence") and state in ("accepted", "declined"):
+    now, n = conn.execute("SELECT id, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
+    changeset, anew = None, {}
+    for about, number, why, details, asked, state, verdict in conn.execute(
+            "SELECT r.id, r.n, i.reason, i.details, i.changeset_id, r.review_state, (SELECT v.id FROM verification v "
+            "WHERE v.review_item_id = i.id LIMIT 1) FROM review_item i JOIN atom_revision r "
+            "ON r.id = i.atom_revision_id WHERE i.id = ANY(%(closed)s::uuid[]) OR (i.id = ANY(%(open)s::uuid[]) "
+            "AND i.state = 'obsolete' AND r.review_state = 'pending') "
+            # an edit first, then the other questions about it
+            "ORDER BY r.n, i.reason NOT IN ('edit', 'imported', 'divergence'), i.created_at, i.id",
+            {"closed": step["closed"], "open": open_}).fetchall():
+        over = state == "pending" and why != "divergence" and number < n
+        if why in ("edit", "imported", "divergence") and (over or state in ("accepted", "declined")):
             changeset = changeset or records.new_changeset(conn, agent=call.agent, reason=reason, at=at)
-            review.reopen(conn, "atom", record, review._wire(conn, "atom", about), agent=call.agent, at=at,
-                          changeset_id=changeset, reason=why)
+            anew[about] = review.reopen(conn, "atom", record, review._wire(conn, "atom", about), agent=call.agent,
+                                        at=at, changeset_id=changeset, reason=why)
         else:
-            review.insert_item(conn, "atom", record, about if state == "pending" else now, why, changeset_id=asked,
+            text = anew.get(about) or (about if state == "pending" else now)
+            review.insert_item(conn, "atom", record, text, why, changeset_id=asked,
                                details={**(details or {}), **({"undo_of": str(verdict)} if verdict else {})},
                                agent=call.agent, at=at)
     records._refresh(conn, "atom", record)
