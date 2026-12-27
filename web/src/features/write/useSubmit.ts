@@ -44,7 +44,7 @@ export function useSubmit() {
         proposals: Proposal[];
         links?: LinkProposal[];
         reason?: string;
-        /** Кристалл пачки, когда он задан записью (отклонение — в кристалле «было»), а не переключателем. */
+        /** Кристалл пачки, когда он задан записью (отклонение — в кристалле «было»), а не полем записи. */
         crystal?: string;
       },
       meta: {
@@ -100,7 +100,6 @@ export function useSubmit() {
               kind: meta.kind,
               family: meta.family ?? "work",
               status: "verified",
-              pending: false,
               object: false,
               degree: meta.about.length,
               depth: 1,

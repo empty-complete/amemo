@@ -1,5 +1,5 @@
 // The app's select (ui/Select.tsx) as a person drives it: a button named «<value> <label>» opens a list of options.
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -19,3 +19,13 @@ export const selectValue = (trigger: Locator) =>
 
 /** What the hidden native select holds for the entry with the value "" (React Aria takes no empty key; ui/Select.tsx). */
 export const NO_VALUE = "__empty__";
+
+/** «Чьи записи» behind the «Фильтры» of the map (the side panel has a choice of its own). */
+export async function pickAuthor(page: Page, name: string) {
+  await page.getByRole("button", { name: /^Фильтры/ }).click();
+  const panel = page.getByRole("dialog", { name: "Фильтры" });
+  await panel.getByRole("button", { name: /Чьи записи/ }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+  await panel.press("Escape");
+  await expect(panel).toHaveCount(0);
+}

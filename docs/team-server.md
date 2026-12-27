@@ -635,9 +635,9 @@ the frequent tags are counted at most once an hour.
 
 Nobody outside sees the crystal until an administrator makes a link (`POST /api/v1/about/links`, at most 20 open). The
 link `https://<address>/about#<code>` shows only the name, «О чём», the chosen topics and the number rounded to two
-digits; the code is shown once and kept only as a hash. Its page begins with «Открыть в amemo» (Open in amemo): the
-reader's own amemo opens «Подключить кристалл» with this link and asks the server only after «Продолжить». Without a
-link, with a wrong or a closed one the server answers 404, the same way each time.
+digits; the code is shown once and kept only as a hash. At the foot of its page, lower right, stands «Открыть в amemo»
+(Open in amemo): the reader's own amemo opens «Подключить кристалл» with this link and asks the server only after
+«Продолжить». Without a link, with a wrong or a closed one the server answers 404, the same way each time.
 
 A neighbour is an introduction: the page of another crystal, added by its link (`POST /api/v1/neighbours`, at most 50).
 Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server

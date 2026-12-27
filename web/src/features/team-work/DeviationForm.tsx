@@ -255,9 +255,9 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
     enabled: isFile(v.was?.ref),
     staleTime: 0,
   });
-  // the crystal the batch of a file goes to (useSubmit: the switcher's, else «Входящие»): a live «документ» of this
+  // the crystal the batch of a file goes to (useSubmit: the page's own, else «Входящие»): a live «документ» of this
   // file there is reused, so one file stays one record
-  const { id: here, writeId, inbox, main } = useCrystal();
+  const { writeId, inbox, main } = useCrystal();
   const target = writeId ?? inbox?.id ?? main?.id ?? null;
   const fileDocs = [
     ...new Set(
@@ -282,9 +282,9 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
     wasRecord.isError || ((source.isError || sourceFile.isError) && !v.was && !v.wasText.trim());
   // «было» из кристалла, куда писать нельзя (читатель, отозванная связь): отклонение туда не запишется
   const wasGate = writeGate(useRemoteOf(wasCrystal).remote).create;
-  // «было» текстом пишется с отклонением в кристалл переключателя: туда тоже должно быть можно писать, иначе отказ
+  // «было» текстом пишется с отклонением туда же, куда новая запись: туда должно быть можно писать, иначе отказ
   // пришёл бы только после окна отмены, когда человек уже ушёл со страницы
-  const hereGate = writeGate(useRemoteOf(here).remote).create;
+  const hereGate = writeGate(useRemoteOf(target).remote).create;
   const lack = wasFailed
     ? "was_failed"
     : v.was && wasRecord.data && wasGate

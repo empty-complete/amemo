@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
-import { MAIN_CRYSTAL } from "../../mocks/db";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
@@ -10,12 +10,15 @@ import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
+import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, visible } from "../chat/context";
+import { rememberTarget } from "../crystals/choice";
 import { liveStream } from "../live/stream";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
 import { flushAll, landing, resetQueue } from "../write/submitQueue";
+import { UndoToasts } from "../write/UndoToast";
 import { OPEN_MS, RecordPage } from "./RecordPage";
 
 vi.mock("../source/PdfPage", () => ({
@@ -31,6 +34,7 @@ afterEach(async () => {
   cleanup();
   await act(async () => {});
   resetQueue();
+  rememberTarget(null);
   window.localStorage.clear();
 });
 
@@ -1104,4 +1108,72 @@ test.each([
   await user.click(screen.getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(sent.payload).toBeDefined());
   expect(sent.payload?.bib_en).toEqual(expected);
+});
+
+const SENSOR = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const INBOX = "0193b7c2-0000-7000-8000-00000000c002";
+const LAB = "0193b7c2-0000-7000-8000-00000000c003";
+
+/** A value and a question written by the properties of the sensor, a record of this crystal: what the toasts say, and
+ * the crystal each batch names. */
+async function filledIn(home: string) {
+  const own = { main: false, created_at: "2026-12-01T10:00:00Z" };
+  db.crystals.push(
+    { ...own, id: INBOX, name: "Входящие", purpose: "inbox" },
+    { ...own, id: LAB, name: "Лаборатория" },
+  );
+  db.placement[SENSOR] = home;
+  const sent: Record<string, string | undefined> = {};
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      const body = (await request.json()) as {
+        crystal?: string;
+        proposals: { payload: { kind: string } }[];
+      };
+      sent[body.proposals[0]?.payload.kind ?? ""] = body.crystal;
+      return HttpResponse.json({
+        changeset_id: "0190f0a0-0000-7000-8000-0000000000c1",
+        complete: true,
+        records: [],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <RecordPage recordRef={SENSOR} view="human" />
+      <UndoToasts />
+    </>,
+    `/atom/${SENSOR}`,
+  );
+  const fields = within(await screen.findByRole("region", { name: "Условия" }));
+  await user.click(fields.getByRole("button", { name: "Нужно" }));
+  await user.type(fields.getByRole("textbox", { name: "Рабочая температура" }), "-40{Enter}");
+  await user.click(fields.getByRole("button", { name: "Нужно" }));
+  await user.click(fields.getByRole("button", { name: "Не знаю, запишу вопрос" }));
+  const said = [...document.querySelectorAll(".undo span")].map((x) => x.textContent);
+  act(flushAll);
+  await waitFor(() => expect(Object.keys(sent)).toHaveLength(2));
+  return { said, sent };
+}
+
+test("a property is written into the crystal of its record, not where the capture field points", async () => {
+  rememberTarget(INBOX);
+  expect(await filledIn(LAB)).toEqual({
+    said: ["Записано: значение", "Записано: вопрос"],
+    sent: { parameter: LAB, question: LAB },
+  });
+});
+
+test("a cloud crystal that takes no values: the value stays here and the toast says so", async () => {
+  connectTeam();
+  // the kinds of a cloud crystal nobody has changed
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "question", "note"], team: true });
+  rememberTarget(TEAM);
+  expect(await filledIn(TEAM)).toEqual({
+    said: ["Сохранено, видно только вам", `Сохранено, увидят в «${TEAM_NAME}»`],
+    sent: { parameter: INBOX, question: TEAM },
+  });
 });

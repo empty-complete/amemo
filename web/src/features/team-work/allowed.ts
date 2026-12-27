@@ -4,7 +4,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { q } from "../../api/queries";
 import { tw } from "../../api/queries/teamWork";
-import { useCrystal } from "../crystals/choice";
+import { type Crystal, useCrystal, useTarget } from "../crystals/choice";
+import { writeGate } from "../team/state";
 
 /** Разрешённые виды кристалла, куда ляжет новая запись: выбранного для записи, при «Все кристаллы» — «Входящих»
  * (как в NewRecord), иначе главного; undefined — любые. */
@@ -40,4 +41,19 @@ export function useKindsOf(crystal: string | null | undefined): string[] | undef
   if (!kinds.data?.restricted || !kinds.data.allowed) return undefined;
   const objects = (vocab.data ?? []).filter((v) => v.family === "object").map((v) => v.code);
   return [...new Set([...kinds.data.allowed, ...objects])];
+}
+
+/** Where a new record about another one goes: into the crystal of that one when it takes the kind from this person, else
+ * among the person's own. Never into a second cloud crystal: a record there speaks only of records of its own.
+ * undefined — that crystal is not known here: the place of any new record (useSubmit). */
+export function usePlaceAbout(home: string | null | undefined): (kind: string) => Crystal | undefined {
+  const { crystal: chosen, usual, crystals } = useTarget();
+  const allowed = useKindsOf(home);
+  const own = crystals.find((c) => c.id === home);
+  const open = own?.purpose !== "catalyst" && !writeGate(own?.remote).create;
+  return (kind) => {
+    if (!own) return undefined;
+    if (open && (!allowed || allowed.includes(kind))) return own;
+    return (chosen?.remote ? usual : chosen) ?? undefined;
+  };
 }

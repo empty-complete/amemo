@@ -36,6 +36,11 @@ for (const lang of ["ru", "en"] as const) {
           path: `setup-shots/${lang}-${theme}-${STEPS.indexOf(step) + 1}-${step}.png`,
         });
         await info.attach(`${lang}-${theme}-${step}`, { body: shot, contentType: "image/png" });
+        if (step !== "orca") continue;
+        // Orca спрашивает разрешение — вид после «Подключить»
+        await page.getByRole("button", { name: lang === "en" ? "Connect" : "Подключить" }).click();
+        await expect(page.getByRole("button", { name: lang === "en" ? "Allow" : "Разрешить" })).toBeVisible();
+        await page.screenshot({ path: `setup-shots/${lang}-${theme}-6-orca-permission.png` });
       }
     });
   }
@@ -217,6 +222,14 @@ for (const lang of ["ru", "en"] as const) {
         await axe(page);
         const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-${state}.png` });
         await info.attach(`${lang}-${theme}-start-${state}`, { body: shot, contentType: "image/png" });
+        if (state !== "paused") continue;
+        // мысль, записанная, пока amemo стоит: «Сохранено на устройстве» и строка черновика под полем
+        const save = lang === "en" ? "Save on device" : "Сохранить на устройстве";
+        await page.getByRole("textbox").fill("Проверить крепление датчика на мачте\nпосле ветра");
+        await page.getByRole("button", { name: save }).click();
+        await expect(page.getByRole("listitem")).toHaveCount(1);
+        await axe(page);
+        await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-draft.png` });
       }
     });
   }

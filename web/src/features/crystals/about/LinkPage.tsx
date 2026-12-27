@@ -1,14 +1,17 @@
-// The page a stranger opens by the link of an administrator (net-8): https://<address>/about#<code> → /ui/about. No
-// sign-in: the code from the fragment goes to POST /about/look, the answer is the name, «О чём», the topics and the
-// number of records, or «Ссылка закрыта» (a wrong, a closed and no code look the same). «Открыть в amemo» stands on
-// top, as on the page of an invitation: the own amemo opens «Подключить кристалл» with this link. «Попросить здесь»
-// (net-14; spec «Доступ», «Человек в браузере»): the page makes the code itself and keeps it in localStorage, only its
-// hash goes to this server; the same link in the same browser shows the answer and «Войти».
-import { Button } from "@heroui/react";
-import { useEffect, useRef, useState } from "react";
+// The page a stranger opens by the link of an administrator (net-8): https://<address>/about#<code> →
+// /ui/about. No sign-in: the code from the fragment goes to POST /about/look, the answer is the name, «О чём»,
+// the topics and the number of records, or «Ссылка не действует» (a wrong, a closed and no code look the same).
+// «Открыть в amemo» stands lower right, as on the page of an invitation: the own amemo opens «Подключить
+// кристалл» with this link. «Попросить здесь» (net-14; spec «Доступ», «Человек в браузере»): the page makes the
+// code itself and keeps it in localStorage, only its hash goes to this server; the same link in the same browser
+// shows the answer and «Войти».
+import { Button, buttonVariants } from "@heroui/react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../../api/schema";
-import { OWN_SERVICE, takeCode } from "../../team/JoinPage";
+import { Field } from "../../../ui/Field";
+import { takeCode } from "../../team/JoinPage";
+import { LinkRefused, type LinkTrouble, LinkWait, OWN_SERVICE } from "../../team/LinkCard";
 import "../../team/i18n/load";
 import "./i18n/load";
 import "./about.css";
@@ -19,11 +22,10 @@ export function AboutLinkPage() {
   const { t } = useTranslation();
   const [code] = useState(takeCode);
   const [page, setPage] = useState<Public | null>(null);
-  const [failure, setFailure] = useState<"closed" | "no_link" | null>(code ? null : "closed");
+  const [failure, setFailure] = useState<LinkTrouble | null>(code ? null : "invalid");
 
-  useEffect(() => {
-    if (!code) return;
-    let live = true;
+  const look = useCallback(() => {
+    setFailure(null);
     fetch("/api/v1/about/look", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -31,60 +33,47 @@ export function AboutLinkPage() {
       body: JSON.stringify({ link: code }),
     })
       .then(async (res) => {
-        if (!live) return;
         if (res.ok) setPage((await res.json()) as Public);
-        else setFailure(res.status === 404 ? "closed" : "no_link");
+        else setFailure(res.status === 404 ? "invalid" : "failed");
       })
-      .catch(() => live && setFailure("no_link"));
-    return () => {
-      live = false;
-    };
+      .catch(() => setFailure("failed"));
   }, [code]);
+  useEffect(() => {
+    if (code) look();
+  }, [code, look]);
+
+  if (failure) return <LinkRefused why={failure} retry={look} />;
+  if (!page) return <LinkWait />;
 
   const link = `${window.location.origin}/about#${code}`;
+  /** quiet — another button of the box is the main one now. */
+  const openApp = (quiet = false) => (
+    <a
+      className={quiet ? buttonVariants({ size: "sm", variant: "ghost" }) : "pillbtn"}
+      href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {t("join.open_app")}
+    </a>
+  );
   return (
     <main className="signin">
-      <section className="signin__box about" aria-label={t("about.title")} aria-busy={!page && !failure}>
-        {failure && (
-          <p className="fielderr" role="alert">
-            {failure === "closed" ? t("about.link_closed") : t("about.no_link")}
-          </p>
+      <section className="signin__box" aria-label={t("about.title")}>
+        <h1 className="title">{page.crystal.name}</h1>
+        {page.about && <p className="about__text">{page.about}</p>}
+        {page.topics.length > 0 && (
+          <ul className="about__topics" aria-label={t("about.topics")}>
+            {page.topics.map((topic) => (
+              <li key={topic}>{topic}</li>
+            ))}
+          </ul>
         )}
-        {!page && !failure && <p className="muted">…</p>}
-        {page && (
-          <>
-            <div className="signin__row">
-              <a
-                className="pillbtn"
-                href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("join.open_app")}
-              </a>
-            </div>
-            <h1 className="title">{page.crystal.name}</h1>
-            {page.about && (
-              <div>
-                <h2>{t("about.what")}</h2>
-                <p className="about__text">{page.about}</p>
-              </div>
-            )}
-            {page.topics.length > 0 && (
-              <div>
-                <h2>{t("about.topics")}</h2>
-                <ul className="about__topics">
-                  {page.topics.map((topic) => (
-                    <li key={topic}>{topic}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <p>{t("about.records", { count: page.records })}</p>
-            {code && (page.features ?? []).includes("ask") && (
-              <AskHere link={code} crystal={page.crystal.name} />
-            )}
-          </>
+        <p className="muted">{t("about.records", { count: page.records })}</p>
+        {(page.features ?? []).includes("ask") ? (
+          <AskHere link={code} crystal={page.crystal.name} openApp={openApp} />
+        ) : (
+          <div className="signin__foot">{openApp()}</div>
         )}
       </section>
     </main>
@@ -144,7 +133,16 @@ const WORDS: Record<State, string> = {
   closed: "team.ask.closed",
 };
 
-function AskHere({ link, crystal }: { link: string; crystal: string }) {
+/** The foot of the box: «Открыть в amemo» and beside it the request, its form or its answer. */
+function AskHere({
+  link,
+  crystal,
+  openApp,
+}: {
+  link: string;
+  crystal: string;
+  openApp: (quiet?: boolean) => ReactNode;
+}) {
   const { t } = useTranslation();
   const [key, setKey] = useState("");
   const [code, setCode] = useState<string | null>(null);
@@ -186,33 +184,39 @@ function AskHere({ link, crystal }: { link: string; crystal: string }) {
 
   if (code && state)
     return (
-      <div className="about__ask" role="status">
-        <p>{t(WORDS[state], { crystal })}</p>
-        {state === "yes" && (
-          <a className="pillbtn" href={`/join#${encodeURIComponent(code)}`}>
-            {t("join.enter")}
-          </a>
-        )}
-        {(state === "no" || state === "closed") && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => {
-              keep(key, null);
-              setCode(null);
-              setState(null);
-            }}
-          >
-            {t("team.ask.drop")}
-          </Button>
-        )}
-      </div>
+      <>
+        <p role="status">{t(WORDS[state], { crystal })}</p>
+        <div className="signin__foot">
+          {(state === "no" || state === "closed") && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                keep(key, null);
+                setCode(null);
+                setState(null);
+              }}
+            >
+              {t("team.ask.drop")}
+            </Button>
+          )}
+          {openApp(state === "yes")}
+          {state === "yes" && (
+            <a className="pillbtn" href={`/join#${encodeURIComponent(code)}`}>
+              {t("join.enter")}
+            </a>
+          )}
+        </div>
+      </>
     );
   if (!open)
     return (
-      <Button size="sm" variant="secondary" isDisabled={!key} onPress={() => setOpen(true)}>
-        {t("team.ask.here")}
-      </Button>
+      <div className="signin__foot">
+        <Button size="sm" variant="ghost" isDisabled={!key} onPress={() => setOpen(true)}>
+          {t("team.ask.here")}
+        </Button>
+        {openApp()}
+      </div>
     );
   const send = async () => {
     setBusy(true);
@@ -255,28 +259,45 @@ function AskHere({ link, crystal }: { link: string; crystal: string }) {
   };
   return (
     <form
-      className="about__ask"
+      className="about__form"
       onSubmit={(e) => {
         e.preventDefault();
         void send();
       }}
     >
-      <label>
-        {t("team.ask.name")}
-        <input className="fld" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label>
-        {t("team.ask.note")}
-        <input className="fld" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
-      </label>
+      <Field label={t("team.ask.name")}>
+        {(field) => (
+          <input
+            {...field}
+            className="fld"
+            maxLength={200}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field label={t("team.ask.note")}>
+        {(field) => (
+          <input
+            {...field}
+            className="fld"
+            maxLength={300}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        )}
+      </Field>
       {failure && (
         <p className="fielderr" role="alert">
           {failure}
         </p>
       )}
-      <Button size="sm" type="submit" isPending={busy} isDisabled={!name.trim()}>
-        {t("team.ask.do")}
-      </Button>
+      <div className="signin__foot">
+        {openApp(true)}
+        <Button size="sm" type="submit" isPending={busy} isDisabled={!name.trim()}>
+          {t("team.ask.do")}
+        </Button>
+      </div>
     </form>
   );
 }

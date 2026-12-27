@@ -8,7 +8,7 @@ import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
-import { rememberCrystal } from "../crystals/choice";
+import { rememberTarget } from "../crystals/choice";
 import { Properties } from "../record/Properties";
 import { RecordText } from "../record/RecordText";
 import { flushAll, UNDO_MS } from "../write/submitQueue";
@@ -529,7 +529,7 @@ test("«было» текстом в кристалле, где человек �
       synced_at: "2026-12-14T09:00:00Z",
     },
   });
-  rememberCrystal(TEAM);
+  rememberTarget(TEAM);
   try {
     const user = userEvent.setup();
     await renderWithApp(<DeviationForm />, "/new");
@@ -540,7 +540,7 @@ test("«было» текстом в кристалле, где человек �
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
   } finally {
-    rememberCrystal(null);
+    rememberTarget(null);
   }
 });
 
@@ -613,7 +613,7 @@ test("«было» — файл в кристалле, где человек т�
       }),
     ),
   );
-  rememberCrystal(TEAM);
+  rememberTarget(TEAM);
   try {
     await renderWithApp(<DeviationForm was={`obj:${OBJ}`} />, "/new");
     expect(
@@ -621,7 +621,7 @@ test("«было» — файл в кристалле, где человек т�
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
   } finally {
-    rememberCrystal(null);
+    rememberTarget(null);
   }
 });
 

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { Library } from "../../app/shell/Library";
+import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
@@ -57,7 +58,17 @@ function held() {
   return deleted;
 }
 
+/** «Удалить» stands under ⋯ of the row and opens the question. */
+async function askDelete(text: string) {
+  await userEvent.click(within(await draftRow(text)).getByRole("button", { name: "Ещё" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Удалить" }));
+  return within(await screen.findByRole("dialog", { name: /^Удалить/ }));
+}
+const deleteDraft = async (text: string) =>
+  userEvent.click((await askDelete(text)).getByRole("button", { name: "Удалить" }));
+
 afterEach(() => {
+  vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -94,18 +105,23 @@ test("the list shows the first line, the time and the reason; another vault's dr
   expect(await screen.findByRole("heading", { name: "Черновики", level: 1 })).toBeVisible();
   const first = await draftRow("Сравнить с психрометром");
   expect(first.querySelector("time")).not.toBeNull();
-  expect(within(first).getByRole("button", { name: "Продолжить" })).toBeVisible();
-  expect(within(first).getByRole("button", { name: "Запомнить" })).toBeVisible();
-  expect(within(first).getByRole("button", { name: "Удалить" })).toBeVisible();
-  expect(
-    within(await draftRow("Нет ответа")).getByText("Сохранение не подтверждено: служба не ответила"),
-  ).toBeVisible();
+  // one named button; the rest stands under ⋯
+  const deeds = (row: HTMLElement) =>
+    within(row)
+      .getAllByRole("button")
+      .slice(1)
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent);
+  expect(deeds(first)).toEqual(["Запомнить", "Ещё"]);
+  // a failure starts with its word in the warning colour, and the button says what to do
+  const lost = await draftRow("Нет ответа");
+  expect(lost).toHaveTextContent("Не сохранено: служба не ответила");
+  expect(within(lost).getByText("Не сохранено")).toHaveClass("drafts__failed");
+  expect(deeds(lost)).toEqual(["Сохранить ещё раз", "Ещё"]);
+  const taken = await draftRow("Мачта после ветра");
+  expect(taken).toHaveTextContent("Не сохранено: такая запись уже есть");
   const hidden = await draftRow("Скрыто");
-  expect(within(hidden).getByText("Есть скрытый текст: хранится только в этом браузере")).toBeVisible();
-  expect(within(hidden).queryByRole("button", { name: "Запомнить" })).toBeNull();
-  expect(
-    within(await draftRow("Мачта после ветра")).getByText("Не сохранено: ключ занят другой записью"),
-  ).toBeVisible();
+  expect(within(hidden).getByText("Только в этом браузере")).not.toHaveClass("drafts__failed");
+  expect(deeds(hidden)).toEqual(["Ещё"]);
   expect(screen.queryByText("Чужой кристалл")).toBeNull();
   expect(screen.getByText("4 черновика")).toBeVisible();
 });
@@ -138,9 +154,7 @@ test("the words a crash took from the browser come back from the device", async 
   const lost = await draftRow("Последние слова перед сбоем");
   expect(within(lost).getByRole("button", { name: "Запомнить" })).toBeVisible();
   expect(screen.getByText("2 черновика")).toBeVisible();
-  await userEvent.click(
-    within(await draftRow("Мачта стоит ровно")).getByRole("button", { name: "Продолжить" }),
-  );
+  await userEvent.click(within(await draftRow("Мачта стоит ровно")).getByText("Мачта стоит ровно"));
   expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue("Мачта стоит ровно");
   expect(readQuickDrafts()).toMatchObject([{ id: behind.id, text: "Мачта стоит ровно", homeScope: scope }]);
 });
@@ -161,8 +175,7 @@ test("a deleted draft takes along the copy the device got after the list was rea
     }),
   );
   await renderWithApp(<DraftsOrHome />, "/drafts");
-  await userEvent.click(within(await draftRow("Удалить совсем")).getByRole("button", { name: "Удалить" }));
-  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await deleteDraft("Удалить совсем");
   await waitFor(() => expect(there).toBe(false));
   expect(await screen.findByText("Черновиков нет.")).toBeVisible();
 });
@@ -184,13 +197,13 @@ test("a draft of an earlier session emptied at once takes along its copy on the 
   await waitFor(() => expect(dropped).toEqual([["4".repeat(32), updated]]));
 });
 
-test("continue opens the draft in the home capture field", async () => {
+test("a press on the row opens the draft in the home capture field", async () => {
   draft("Обсудить обогрев корпуса");
   const { field } = await continueFromList("Обсудить обогрев корпуса");
   expect(field).toHaveValue("Обсудить обогрев корпуса");
 });
 
-test("continue on a held thought opens it as a new draft that recovers it", async () => {
+test("a press on a held thought opens it as a new draft that recovers it", async () => {
   held();
   const { field } = await continueFromList("Мачта после ветра");
   expect(field).toHaveValue("Мачта после ветра\nвторая строка");
@@ -250,17 +263,14 @@ test("delete asks once, then the draft and its held thought go", async () => {
   const deleted = held();
   draft("Вернуться к мачте");
   await renderWithApp(<DraftsOrHome />, "/drafts");
-  await userEvent.click(within(await draftRow("Вернуться к мачте")).getByRole("button", { name: "Удалить" }));
-  const ask = await screen.findByRole("dialog");
-  expect(within(ask).getByRole("heading")).toHaveTextContent("Удалить черновик «Вернуться к мачте»?");
-  await userEvent.click(within(ask).getByRole("button", { name: "Отмена" }));
+  const ask = await askDelete("Вернуться к мачте");
+  expect(ask.getByRole("heading")).toHaveTextContent("Удалить черновик «Вернуться к мачте»?");
+  await userEvent.click(ask.getByRole("button", { name: "Отмена" }));
   expect(readQuickDrafts()).toHaveLength(1);
-  await userEvent.click(within(await draftRow("Вернуться к мачте")).getByRole("button", { name: "Удалить" }));
-  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await deleteDraft("Вернуться к мачте");
   await waitFor(() => expect(readQuickDrafts()).toEqual([]));
   expect(screen.queryByText("Вернуться к мачте")).toBeNull();
-  await userEvent.click(within(await draftRow("Мачта после ветра")).getByRole("button", { name: "Удалить" }));
-  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await deleteDraft("Мачта после ветра");
   await waitFor(() => expect(deleted).toEqual([heldFile]));
   expect(await screen.findByText("Черновиков нет.")).toBeVisible();
 });
@@ -288,13 +298,40 @@ test("every action is reachable from the keyboard and named", async () => {
   const row = await draftRow("Клавиатура");
   within(row).getByRole("checkbox").focus();
   await userEvent.tab();
-  expect(within(row).getByRole("button", { name: "Продолжить" })).toHaveFocus();
+  expect(within(row).getByRole("button", { name: /^Клавиатура/ })).toHaveFocus();
   await userEvent.tab();
   expect(within(row).getByRole("button", { name: "Запомнить" })).toHaveFocus();
   await userEvent.tab();
-  expect(within(row).getByRole("button", { name: "Удалить" })).toHaveFocus();
+  expect(within(row).getByRole("button", { name: "Ещё" })).toHaveFocus();
   await userEvent.keyboard("{Enter}");
-  expect(await screen.findByRole("dialog")).toBeVisible();
+  expect(await screen.findByRole("menuitem", { name: "Удалить" })).toHaveFocus();
+});
+
+test("a phone has no room for the button: its deed stands under ⋯", async () => {
+  const real = window.matchMedia;
+  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    Object.assign(real(query), { matches: query === "(max-width: 40rem)" }),
+  );
+  server.use(http.post("*/api/v1/submit", () => HttpResponse.json(accepted)));
+  draft("Нет ответа", { delivery: "unconfirmed" });
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  await userEvent.click(within(await draftRow("Нет ответа")).getByRole("button", { name: "Ещё" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Сохранить ещё раз" }));
+  await waitFor(() => expect(readQuickDrafts()).toEqual([]));
+});
+
+test("the crystal the drafts go to is named once, and only when there are two", async () => {
+  draft("Первый");
+  draft("Второй");
+  const one = await renderWithApp(<DraftsOrHome />, "/drafts");
+  await draftRow("Второй");
+  expect(screen.queryByText("Куда пойдёт")).toBeNull();
+  one.unmount();
+  const created_at = "2026-12-01T10:00:00Z";
+  db.crystals.push({ id: "0193b7c2-0000-7000-8000-00000000c001", name: "Работа", main: false, created_at });
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  expect(await screen.findByText("Куда пойдёт")).toHaveTextContent("Основной");
+  expect(screen.getAllByText("Основной")).toHaveLength(1);
 });
 
 test("the empty list says so", async () => {
@@ -319,10 +356,9 @@ test("an unsaved shared text is in the list: it opens on its record and is delet
   );
   await renderWithApp(<DraftsOrHome />, "/drafts");
   const row = await draftRow("Мачта вместе");
-  expect(within(row).getByText("Общий текст не записан")).toBeVisible();
-  expect(within(row).queryByRole("button", { name: "Запомнить" })).toBeNull();
-  await userEvent.click(within(row).getByRole("button", { name: "Удалить" }));
-  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  expect(row).toHaveTextContent("Не сохранено: общий текст");
+  expect(within(row).queryByRole("button", { name: "Сохранить ещё раз" })).toBeNull();
+  await deleteDraft("Мачта вместе");
   await waitFor(() => expect(deleted).toEqual(["atm:r1"]));
   await waitFor(() => expect(screen.queryByText("Мачта вместе")).toBeNull());
 });

@@ -75,8 +75,8 @@ async function openLinkHistory(page: Page, ref: string, other: string) {
 
 async function signIn(page: Page, token: string) {
   await page.goto(`${info.token_url}/ui/`);
-  const dlg = page.getByRole("dialog", { name: "Вход в общую службу" });
-  await dlg.getByLabel("Токен").fill(token);
+  const dlg = page.getByRole("dialog", { name: "Вход", exact: true });
+  await dlg.getByLabel("Ключ доступа").fill(token);
   await dlg.getByRole("button", { name: "Войти" }).click();
   await expect(dlg).toBeHidden();
 }

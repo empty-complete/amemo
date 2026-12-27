@@ -56,8 +56,8 @@ test("ответ 401 — показать вход; ввод токена — в
   await act(async () => {
     await api.GET("/base").catch(() => {});
   });
-  const dlg = await screen.findByRole("dialog", { name: "Вход в общую службу" });
-  await userEvent.type(screen.getByLabelText("Токен"), "abc");
+  const dlg = await screen.findByRole("dialog", { name: "Вход" });
+  await userEvent.type(screen.getByLabelText("Ключ доступа"), "abc");
   await userEvent.click(screen.getByRole("button", { name: "Войти" }));
   expect(dlg).not.toBeInTheDocument();
   expect(authHeaders()).toEqual({ Authorization: "Bearer abc" });

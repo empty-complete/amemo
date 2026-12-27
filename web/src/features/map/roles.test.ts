@@ -1,7 +1,7 @@
 import type { components } from "../../api/schema";
 import roles from "../../mocks/fixtures/graph-roles.json";
 import type { MapModel, MapNode } from "./model";
-import { authorHidden, roleOf, vaultStats } from "./roles";
+import { authorHidden, roleOf } from "./roles";
 
 type Roles = components["schemas"]["GraphRoles"];
 const all = roles.all as Roles;
@@ -33,17 +33,12 @@ test("an atom outside the scope has no role", () => {
   expect(roleOf(undefined, ref("A"))).toBeNull();
 });
 
-test("vault statistics are four plain numbers", () => {
-  expect(vaultStats(all)).toEqual({ atoms: 32, pairs: 9, isolated: 24, unreviewed: 0 });
-});
-
 const node = (id: string, author: MapNode["author"], object = false): MapNode => ({
   id,
   label: id,
   kind: "fact",
   family: object ? "object" : "work",
   status: "verified",
-  pending: false,
   object,
   degree: 1,
   depth: 0,

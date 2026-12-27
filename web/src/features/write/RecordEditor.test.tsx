@@ -15,7 +15,7 @@ import { i18n } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { rememberCrystal } from "../crystals/choice";
+import { rememberTarget } from "../crystals/choice";
 import { SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
@@ -592,7 +592,7 @@ test("a restored draft of a record links to its linked record even when the link
   }
 });
 
-test("«Уже есть» ищет в кристалле переключателя — туда, куда пишется запись", async () => {
+test("«Уже есть» ищет в том кристалле, куда пишется запись", async () => {
   const LAB = "0193b7c2-0000-7000-8000-0000000000e1";
   db.crystals.push({
     id: LAB,
@@ -607,7 +607,7 @@ test("«Уже есть» ищет в кристалле переключате�
       return HttpResponse.json({ items: [] });
     }),
   );
-  rememberCrystal(LAB);
+  rememberTarget(LAB);
   try {
     await renderWithApp(
       <RecordEditor
@@ -620,7 +620,7 @@ test("«Уже есть» ищет в кристалле переключате�
     await waitFor(() => expect(asked).toContain(LAB));
     expect(asked).not.toContain(null);
   } finally {
-    rememberCrystal(null);
+    rememberTarget(null);
   }
 });
 
