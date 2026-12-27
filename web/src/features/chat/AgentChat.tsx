@@ -30,7 +30,7 @@ import type { ComposerHandle } from "./Composer";
 import { bindNewThread, draft, draftKey, ownerKey, updateDraft } from "./context";
 import { DialogueComposer } from "./DialogueComposer";
 import { DialogueHistory } from "./DialogueHistory";
-import { type Chip, useAttachments } from "./files";
+import { type ChatFiles, type Chip, useAttachments } from "./files";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
@@ -166,6 +166,7 @@ function Chips({
 }
 
 function Conversation({
+  files,
   agent,
   scope,
   thread,
@@ -175,6 +176,7 @@ function Conversation({
   stage,
   owner,
 }: {
+  files: ChatFiles;
   agent: Agent;
   scope: (string | number | undefined)[];
   thread: string | null;
@@ -192,7 +194,6 @@ function Conversation({
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   const [last, setLast] = useState<Ask | null>(null);
-  const files = useAttachments(!!agent.pictures);
   const pending = files.pending;
   const history = useQuery({
     queryKey: keyOf(thread ?? "new"),
@@ -509,6 +510,12 @@ export function AgentChat({
         : undefined;
   const current = open === undefined ? (list[0]?.id ?? null) : open;
   const automatic = open === undefined ? current : null;
+  const files = useAttachments(!!selected?.pictures, JSON.stringify([ownerId, ...scope, room, automatic]));
+  function openTalk(id: string | null) {
+    if (id === current && id !== null) return;
+    setOpen(id);
+    setRoom((n) => n + 1);
+  }
   const ready = !!selected && (open !== undefined || !threads.query.isPending);
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
   const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
@@ -544,8 +551,7 @@ export function AgentChat({
                 icon="compose"
                 label={t("chat.new")}
                 onPress={() => {
-                  setOpen(null);
-                  setRoom((n) => n + 1);
+                  openTalk(null);
                   setView("chat");
                 }}
               />
@@ -618,7 +624,7 @@ export function AgentChat({
                 claim={claim}
                 finding={{ report, topic }}
                 onStart={(id) => {
-                  setOpen(id);
+                  openTalk(id);
                   setView("chat");
                   void qc.invalidateQueries({ queryKey: threads.key });
                 }}
@@ -631,11 +637,11 @@ export function AgentChat({
             listKey={threads.key}
             open={current}
             onOpen={(id) => {
-              setOpen(id);
+              openTalk(id);
               setView("chat");
             }}
             onDeleted={(id) => {
-              if (id === current) setOpen(null);
+              if (id === current) openTalk(null);
             }}
           />
         </div>
@@ -643,8 +649,11 @@ export function AgentChat({
         <Conversation
           key={JSON.stringify([...scope, selected.slot, profileOf(selected), room, automatic])}
           agent={selected}
+          files={files}
           thread={current}
-          onThread={setOpen}
+          onThread={(id) => {
+            if (files.isCurrent()) setOpen(id);
+          }}
           threadsKey={threads.key}
           passBlocked={
             !!query.data?.paused ||

@@ -43,6 +43,49 @@ test("copied cells keep their text and an item-only image becomes one chip", asy
   expect(await screen.findByRole("img", { name: "Picture" })).toBeVisible();
 });
 
+test("opening Chats keeps the draft chip and lets an upload finish", async () => {
+  const user = userEvent.setup();
+  const id = crypto.randomUUID();
+  let release: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const upload = vi.spyOn(auth, "apiFetch").mockImplementation(async () => {
+    await wait;
+    return HttpResponse.json({ id, kind: "text" });
+  });
+  const posted = vi.fn();
+  server.use(
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      posted(await request.json());
+      return HttpResponse.json({
+        id: crypto.randomUUID(),
+        thread: sampleTalk().thread.id,
+        task: "ask",
+        created_at: new Date().toISOString(),
+        question: "Check this",
+        answer: "Checked",
+        sources: [],
+        followups: [],
+      });
+    }),
+  );
+  await renderWithApp(<AgentChat />);
+  await user.type(await screen.findByRole("textbox"), "Check this");
+  const file = new File(["draft"], "draft.txt");
+  await user.upload(screen.getByLabelText("Attach a file", { selector: "input" }), file);
+  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Back to the chat" }));
+  expect(await screen.findByRole("button", { name: "Remove draft.txt" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+  await user.click(screen.getByRole("button", { name: "Chats" }));
+  release();
+  await waitFor(() => expect(posted).toHaveBeenCalledWith(expect.objectContaining({ files: [id] })));
+  await user.click(screen.getByRole("button", { name: "Back to the chat" }));
+  await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue(""));
+});
+
 test("drop, pick and paste stay in the page until Send, then only ids travel with the question", async () => {
   const user = userEvent.setup();
   const ids: string[][] = [];
@@ -102,7 +145,9 @@ test("drop, pick and paste stay in the page until Send, then only ids travel wit
   await screen.findByText("Reply 1");
   expect(screen.queryByRole("button", { name: "Remove Picture" })).toBeNull();
   expect(within(screen.getByRole("log")).getByRole("img", { name: "Picture" })).toBeVisible();
-  await user.type(field, "Which side?{Enter}");
+  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Back to the chat" }));
+  await user.type(await screen.findByRole("textbox"), "Which side?{Enter}");
   await screen.findByText("Reply 2");
   expect(upload).toHaveBeenCalledTimes(2);
   expect(ids[0]).toHaveLength(1);

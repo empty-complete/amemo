@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { apiFetch, auth } from "../../api/auth";
 import { ApiError, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
@@ -110,30 +110,36 @@ type Pending = { text: string; chips: Chip[]; uploading: number };
 type Request = (ids: string[], repeated?: boolean) => Promise<unknown>;
 
 /** Bytes belong only to this mounted talk. Query keys, mutation variables and the draft store get none. */
-export function useAttachments(pictures: boolean) {
+export function useAttachments(pictures: boolean, room = "") {
   const [chips, set] = useState<Chip[]>([]);
   const [pending, setPending] = useState<Pending>();
-  const previews = useRef(new Map<string, Chip>());
-  const last = useRef<Chip[]>([]);
-  const retries = useRef(new Set<string>());
-  const live = useRef(true);
-  const sending = useRef(false);
-  useEffect(() => {
-    live.current = true;
-    const images = previews.current;
-    const waiting = retries.current;
+  const session = useMemo(
+    () => ({
+      room,
+      live: true,
+      sending: false,
+      previews: new Map<string, Chip>(),
+      retries: new Set<string>(),
+      last: [] as Chip[],
+    }),
+    [room],
+  );
+  useLayoutEffect(() => {
+    session.live = true;
+    set([]);
+    setPending(undefined);
     const identity = auth.generation();
     return () => {
-      live.current = false;
-      images.clear();
-      if (identity === auth.generation()) discard([...waiting]);
-      waiting.clear();
-      last.current = [];
+      session.live = false;
+      session.previews.clear();
+      if (identity === auth.generation()) discard([...session.retries]);
+      session.retries.clear();
+      session.last = [];
     };
-  }, []);
+  }, [session]);
 
   function add(files: File[], pasted = false) {
-    if (sending.current) return;
+    if (session.sending) return;
     const incoming = files.map((blob): Chip => ({
       blob,
       name: blob.name,
@@ -165,18 +171,18 @@ export function useAttachments(pictures: boolean) {
   }
 
   function show(files?: Receipt[]): Chip[] | undefined {
-    return files?.map((file) => previews.current.get(file.id) ?? file);
+    return files?.map((file) => session.previews.get(file.id) ?? file);
   }
 
   async function send(text: string, scoped: boolean, request: Request, repeat?: Chip[]) {
-    if (sending.current) return;
+    if (session.sending) return;
     const selected = repeat ?? chips;
     const implicit = !repeat && !selected.length && !scoped && pictures;
-    const chosen = checked(implicit ? last.current : selected);
+    const chosen = checked(implicit ? session.last : selected);
     const repeated = implicit || chosen.every((chip) => chip.repeated);
     if (!chosen.length) return request([]).catch(() => undefined);
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
-    sending.current = true;
+    session.sending = true;
     const identity = auth.generation();
     if (!repeat) set([]);
     async function attempt(batch: Chip[], recover: boolean): Promise<void> {
@@ -192,14 +198,16 @@ export function useAttachments(pictures: boolean) {
           } else if (chip.blob) {
             const meta = await upload(chip.blob, chip.pasted ? "picture" : chip.blob.name);
             staged.push(meta.id);
-            if (!live.current || identity !== auth.generation()) {
+            if (!session.live || identity !== auth.generation()) {
               if (identity === auth.generation()) discard(staged);
               return;
             }
             if (meta.kind === "image" && (scoped || !pictures)) {
               throw new ApiError(422, "", "", scoped ? "file_scoped" : "file_no_images");
             }
-            if (meta.kind === "image") previews.current.set(meta.id, { ...chip, id: meta.id, repeated });
+            if (meta.kind === "image") {
+              session.previews.set(meta.id, { ...chip, id: meta.id, repeated });
+            }
             ids.push(meta.id);
           } else {
             ids.push(chip.id);
@@ -210,31 +218,32 @@ export function useAttachments(pictures: boolean) {
         posting = true;
         if (repeated) await request(ids, true);
         else await request(ids);
-        for (const id of ids) retries.current.delete(id);
-        if (live.current && !scoped) last.current = batch.filter((c) => c.kind === "image");
+        for (const id of ids) session.retries.delete(id);
+        if (session.live && !scoped) session.last = batch.filter((c) => c.kind === "image");
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;
         const reason = code && errors.has(code) ? code : posting ? undefined : "upload_failed";
         const missing = error instanceof ApiError && code === "file_gone" ? error.extra.file_id : null;
         const gone = typeof missing === "string" ? ids.indexOf(missing) : -1;
-        for (const id of staged) previews.current.delete(id);
-        if (identity !== auth.generation()) return;
-        if (posting && recover && live.current && batch[gone]?.blob) {
+        for (const id of staged) session.previews.delete(id);
+        if (!session.live && identity === auth.generation()) discard(staged);
+        if (!session.live || identity !== auth.generation()) return;
+        if (posting && recover && batch[gone]?.blob) {
           // A refused question consumed its pictures. Restage those and any expired text before retrying once.
           const again = batch.map((chip, i) => {
             const id = ids[i];
             if (chip.kind === "image" || !id) return chip;
             if (i === gone) {
-              retries.current.delete(id);
+              session.retries.delete(id);
               return { ...chip, uploaded: undefined };
             }
-            retries.current.add(id);
+            session.retries.add(id);
             return { ...chip, uploaded: id };
           });
-          discard(staged.filter((id) => !retries.current.has(id)));
+          discard(staged.filter((id) => !session.retries.has(id)));
           return attempt(again, false);
         }
-        if (!repeat && live.current) {
+        if (!repeat) {
           const image =
             reason === "file_scoped" || reason === "file_no_images" || reason === "pictures_too_large";
           const failed = image
@@ -249,23 +258,24 @@ export function useAttachments(pictures: boolean) {
               const id = ids[i];
               if (!id || !posting || reason) return c;
               if (c.kind === "image") return { ...c, attempted: id, repeated };
-              retries.current.add(id);
+              session.retries.add(id);
               return { ...c, uploaded: id, attempted: id };
             }),
           );
         }
-        discard(staged.filter((id) => !retries.current.has(id)));
+        discard(staged.filter((id) => !session.retries.has(id)));
       }
     }
     try {
       await attempt(chosen, true);
     } finally {
-      sending.current = false;
-      setPending(undefined);
+      session.sending = false;
+      if (session.live) setPending(undefined);
     }
   }
 
   return {
+    isCurrent: () => session.live,
     chips: checked(chips),
     pictures,
     pending,
@@ -273,9 +283,9 @@ export function useAttachments(pictures: boolean) {
     send,
     show,
     remove: (id: string) => {
-      last.current = last.current.filter((c) => c.id !== id);
+      session.last = session.last.filter((c) => c.id !== id);
       const uploaded = chips.find((c) => c.id === id)?.uploaded;
-      if (uploaded && retries.current.delete(uploaded)) discard([uploaded]);
+      if (uploaded && session.retries.delete(uploaded)) discard([uploaded]);
       set((all) => all.filter((c) => c.id !== id));
     },
   };
