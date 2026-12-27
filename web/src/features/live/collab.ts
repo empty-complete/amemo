@@ -148,7 +148,7 @@ export class SharedText {
   held: Record<string, number | null> = {};
   /** «Не вошло» of the room: the values of a revision written outside it; everyone in it has the same list. */
   left: LeftOut[] = [];
-  /** Own values that gave way to the ones in the room, by field: «Не вошло» shows them here («Ваше»), and only a press
+  /** Own values that gave way to the ones in the room, by field: «Не вошло» shows them here («Моё»), and only a press
    * puts one in. No save writes one over the value of another. */
   aside: Record<string, unknown> = {};
   /** Fields the form has to take from the room, whatever stands in it, with the own value that gave way there. */

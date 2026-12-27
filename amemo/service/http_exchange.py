@@ -1,8 +1,9 @@
 """HTTP экспорта карточек (литература 8.1, lit-26).
 
-POST /references/export — {source, format, paths} → {text, name, mime, count}: «Сохранить» окна «Экспорт». source —
-одно из refs, folder, tag, keys, text, all (вся библиотека); format — bibtex, ris, csl; paths — «С путями». Чего в
-файле нет, называют необязательные missing, left и no_path (exchange.text_of) — у каждой записи файла.
+POST /references/export — {source, format, paths} → {text, name, mime, count}: «Сохранить файл» окна «Экспорт».
+source — одно из refs, folder, tag, keys, text, all (вся библиотека); format — bibtex, ris, csl; paths — «Указать, где
+лежат файлы». Чего в файле нет, называют необязательные missing, left и no_path (exchange.text_of) — у каждой записи
+файла.
 GET /references/files — запомненные файлы; POST /references/files — {ticket} окна папки приложения или {path} поля
 пути (правило раздела 6.2), с source, format, paths: файл пишется в первый раз, имя ставит amemo; DELETE
 /references/files/{id} — amemo его больше не пишет, файл на диске остаётся; POST /references/files/{id}/refresh —
