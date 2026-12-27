@@ -2,7 +2,7 @@
 через службу. Тесты идут только в CI."""
 import pymupdf
 
-from amemo import cards, check, moved
+from amemo import cards, check, moved, places
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from test_service_write import PERSON, V1
@@ -13,15 +13,16 @@ pytest_plugins = ["test_service_write"]
 TEXT = "A report on the wind load on the facade, file page {n}."
 
 
-def collection(path, pages=10, title="Proceedings of the facade conference"):
-    """The title in the properties and in large letters on page 1: step 1 takes the largest text of the first page."""
+def collection(path, pages=10, title="Proceedings of the facade conference", other=None):
+    """The title in the properties and in large letters on page 1: step 1 takes the largest text of the first page.
+    other — {page: its text} for pages that say something else."""
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = pymupdf.open()
     for n in range(1, pages + 1):
         page = doc.new_page()
         if n == 1:
             page.insert_text((72, 40), title, fontsize=16)
-        page.insert_text((72, 72), TEXT.format(n=n))
+        page.insert_text((72, 72), (other or {}).get(n, TEXT.format(n=n)))
     doc.set_metadata({"title": title})
     doc.save(path)
     doc.close()
@@ -135,10 +136,11 @@ def test_another_file_adds_a_known_file_to_the_card_once(start, tmp_path):
     assert [f["object"].removeprefix("obj:") for f in files] == [object_id.removeprefix("obj:")]
 
 
-def test_a_card_goes_on_with_its_file_changed_at_its_place(start, kb, store, docs, tmp_path):
+def test_a_card_goes_on_with_its_file_changed_at_its_place(start, kb, store, docs, tmp_path, monkeypatch):
     """The card kept the fingerprint of the file it was made from: after an edit of the PDF the list said «Не найден»
     and «Страницы» counted the pages of the old one. The file of a card is the file at its place now; only a record
     that quotes the file is asked about the change."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # the folder of the tests itself is a temporary one
     client = start(person=True)
     file = collection(tmp_path / "in" / "proc.pdf")
     first = file.read_bytes()
@@ -160,7 +162,7 @@ def test_a_card_goes_on_with_its_file_changed_at_its_place(start, kb, store, doc
         [own] = client.get(f"{V1}/documents/{card}").json()["files"]
         assert (own["version"], own["size"], own["state"]) == (row["version"], row["size"], row["state"])
         return row["version"], row["size"], row["state"]
-    collection(file, pages=12)
+    collection(file, pages=12, other={4: "The quoted page was written anew."})
     assert moved.check_all(kb, store, agent=PERSON) == {"not_found": 0, "changed": 1}
     assert shown() == (2, file.stat().st_size, "in_place")
     asked = kb.execute("SELECT r.atom_id::text FROM review_item i JOIN atom_revision r ON r.id = i.atom_revision_id "

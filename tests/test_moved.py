@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from amemo import api, copies, moved, objects
+from amemo import api, copies, moved, objects, places
 from amemo.ids import uuid7
 from amemo.service import tickets
 from samples import make_pdf
@@ -217,9 +217,10 @@ def test_find_binds_every_file_even_when_the_own_check_fails(pg, store, tmp_path
     assert objects.file_state(pg, store, a.object_id, a.n) == "in_place"
 
 
-def test_opening_a_source_notices_a_file_changed_at_its_place(serve, pg, store, tmp_path):
+def test_opening_a_source_notices_a_file_changed_at_its_place(serve, pg, store, tmp_path, monkeypatch):
     """The source of a file edited a moment ago said «Файл не найден» until «Проверить файлы»: its look reads the file
     anew. The other bytes are not served for the quote, unless the text is the same."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # amemo holds the bytes of a file in a temporary folder
     client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
     file = make_pdf(tmp_path / "away" / "отчёт.pdf", [PAGE])
