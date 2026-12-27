@@ -168,6 +168,7 @@
       "list": "Drafts on this device",
       "state": {
         "pending": "Goes to memory when amemo starts",
+        "typing": "Unfinished, stays a draft",
         "private": "Private, stays on this device",
         "unbound": "Not linked to a crystal: open it to keep it",
         "other_vault": "Belongs to another crystal",

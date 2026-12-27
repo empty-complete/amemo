@@ -3,12 +3,14 @@
 //! service delivers them to the base at its next start (`amemo/drafts.py`, the same files and format):
 //!
 //! `<AMEMO_STATE>/drafts/<id>.json` = `{"v": 1, "id": "<32 hex>", "text": "<verbatim>", "slot": "ru"|"en",
-//! "about": null|"<ref>", "updated": "<ISO-8601 UTC>"}`
+//! "about": null|"<ref>", "updated": "<ISO-8601 UTC>"[, "typing": true]}`
 //!
 //! - The text is kept as typed. `slot` is the language of the captured text.
 //! - `save` writes a temporary file, `sync_all`, renames it over the draft and (outside Windows) syncs the folder:
 //!   the start screen says "Saved on device" only after it returns.
 //! - A draft with a `<private>` tag may stay here; the service does not deliver it (held).
+//! - `typing`: the person is still typing, the service keeps the file and does not deliver it. "Save on device" is a
+//!   decision and writes the draft without the mark.
 //! - Only std and serde_json: the module builds and is tested without the Tauri toolchain.
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,9 @@ pub struct Draft {
     #[serde(default)]
     pub vault: Option<String>,
     pub updated: Option<String>,
+    /// Some(true) — still being typed, never delivered by itself; files of 0.1.0a19 have no such field
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typing: Option<bool>,
     /// held/ only: why delivery kept it ({"reason": "conflict" | "rejected" | …})
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<serde_json::Value>,
@@ -45,7 +50,7 @@ pub struct Entry {
     pub draft: Draft,
     /// `<id>.json`, `claims/…` or `held/…`
     pub file: String,
-    /// pending, private, unbound, other_vault, delivering, or the held reason
+    /// pending, typing, private, unbound, other_vault, delivering, or the held reason
     pub state: String,
 }
 
@@ -57,6 +62,8 @@ pub struct DraftIn {
     pub slot: String,
     #[serde(default)]
     pub about: Option<String>,
+    #[serde(default)]
+    pub typing: Option<bool>,
 }
 
 /// The service's state folder as `amemo/settings.py` resolves it: AMEMO_STATE (trimmed; blank is unset), else
@@ -118,8 +125,13 @@ pub fn binding(state: &Path) -> Option<String> {
 
 fn read(path: &Path) -> Option<Draft> {
     let draft: Draft = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    let input =
-        DraftIn { id: draft.id.clone(), text: draft.text.clone(), slot: draft.slot.clone(), about: draft.about.clone() };
+    let input = DraftIn {
+        id: draft.id.clone(),
+        text: draft.text.clone(),
+        slot: draft.slot.clone(),
+        about: draft.about.clone(),
+        typing: None,
+    };
     let named = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(draft.id.as_str()));
     (draft.v == VERSION && named && check(&input).is_ok()).then_some(draft)
 }
@@ -138,6 +150,7 @@ pub fn save(state: &Path, input: &DraftIn) -> Result<Draft, String> {
         about: input.about.clone(),
         vault,
         updated: Some(now_iso()),
+        typing: input.typing.filter(|typing| *typing),
         held: None,
     };
     let dir = folder(state);
@@ -212,6 +225,8 @@ fn status(draft: &Draft, bound: Option<&str>) -> &'static str {
         "unbound"
     } else if bound.is_some_and(|b| draft.vault.as_deref() != Some(b)) {
         "other_vault"
+    } else if draft.typing == Some(true) {
+        "typing"
     } else {
         "pending"
     }
@@ -284,7 +299,7 @@ mod tests {
     }
 
     fn input(id: &str, text: &str) -> DraftIn {
-        DraftIn { id: id.into(), text: text.into(), slot: "ru".into(), about: None }
+        DraftIn { id: id.into(), text: text.into(), slot: "ru".into(), about: None, typing: None }
     }
 
     #[test]
@@ -387,6 +402,28 @@ mod tests {
             list(&state).into_iter().map(|e| (e.draft.id.clone(), e.state.clone())).collect();
         assert_eq!(states[&"d".repeat(32)], "unbound");
         assert_eq!(states[&"e".repeat(32)], "other_vault");
+    }
+
+    #[test]
+    fn a_text_being_typed_keeps_its_mark_until_it_is_saved() {
+        let state = tmp("typing");
+        bind(&state, "base-a");
+        let id = "a".repeat(32);
+        let path = folder(&state).join(format!("{id}.json"));
+        let raw = |path: &Path| -> serde_json::Value {
+            let bytes = fs::read(path).unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        let states = |state: &Path| list(state).into_iter().map(|e| e.state).collect::<Vec<_>>();
+        save(&state, &DraftIn { typing: Some(true), ..input(&id, "полмысли") }).unwrap();
+        assert_eq!(raw(&path)["typing"], true);
+        assert_eq!(states(&state), ["typing"]);
+        // the button of the start screen sends no mark, and a file without it is as before
+        save(&state, &input(&id, "вся мысль")).unwrap();
+        assert!(raw(&path).get("typing").is_none());
+        assert_eq!(states(&state), ["pending"]);
+        save(&state, &DraftIn { typing: Some(false), ..input(&id, "вся мысль") }).unwrap();
+        assert!(raw(&path).get("typing").is_none());
     }
 
     #[test]

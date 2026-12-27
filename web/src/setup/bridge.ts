@@ -94,9 +94,11 @@ export interface DeviceDraft {
   /** the vault the draft belongs to; null — written before any binding (never delivered automatically) */
   vault?: string | null;
   updated: string | null;
+  /** still being typed in the app: it stays a draft; the button of the start screen saves without it */
+  typing?: boolean;
 }
 
-/** pending, private, unbound, other_vault, delivering, or why delivery held it (conflict, rejected, changed) */
+/** pending, typing, private, unbound, other_vault, delivering, or why delivery held it (conflict, rejected, changed) */
 export type DraftState = string;
 
 /** A listed draft: `file` is its place (`<id>.json`, `claims/…`, `held/…`). */
