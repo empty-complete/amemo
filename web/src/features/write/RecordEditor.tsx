@@ -18,6 +18,7 @@ import { langString, pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
+import { namedLinks, wikiTitles } from "../../ui/textMarks";
 import { ownDescription, wholePieces } from "../../ui/textOf";
 import { Window } from "../../ui/Window";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
@@ -458,14 +459,15 @@ export function RecordEditor(p: RecordEditorProps) {
   ) => {
     const out = { ...known };
     const have = new Set([...Object.values(out).map((l) => l.toLowerCase()), ...Object.keys(picked ?? {})]);
-    const want = [
-      ...new Set([...body.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].map((m) => (m[1] ?? "").trim())),
-    ].filter((l) => l && !have.has(l.toLowerCase()));
-    for (const label of want) {
-      const items = (await qc.fetchQuery(q.pick("atom", label)).catch(() => ({ items: [] }))).items ?? [];
-      const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === label.toLowerCase());
-      if (hit && hit.ref !== p.recordId) out[hit.ref] = hit.label ?? label;
-    }
+    for (const to of new Set(namedLinks(body)))
+      for (const label of wikiTitles(to)) {
+        if (have.has(label.toLowerCase())) break;
+        const items = (await qc.fetchQuery(q.pick("atom", label)).catch(() => ({ items: [] }))).items ?? [];
+        const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === label.toLowerCase());
+        if (!hit) continue;
+        if (hit.ref !== p.recordId) out[hit.ref] = hit.label ?? label;
+        break;
+      }
     return out;
   };
 
@@ -646,11 +648,12 @@ export function RecordEditor(p: RecordEditorProps) {
     }
     // the record picked for this [[label]] first (Draft.wiki), then the known labels and the lookup by name
     const picked = draft.wiki ?? {};
-    const resolve = (text: string) => {
-      const label = text.split("|")[0] ?? text;
-      return (
-        picked[wikiKey(label)] ?? Object.entries(known).find(([, l]) => wikiKey(l) === wikiKey(label))?.[0]
-      );
+    const resolve = (to: string) => {
+      const refs = wikiTitles(to).map((title) => {
+        const key = wikiKey(title);
+        return picked[key] ?? Object.entries(known).find(([, l]) => wikiKey(l) === key)?.[0];
+      });
+      return refs.find(Boolean);
     };
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
     const about = (draft.values.about as string[]) ?? [];

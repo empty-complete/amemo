@@ -1,10 +1,12 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { renderedRange } from "../chat/context";
 import { renderMarkdown } from "./markdown";
 
 export type WikiTarget =
   | { to: "/atom/$ref"; params: { ref: string } }
+  | { to: "/far/$crystal/$wire"; params: { crystal: string; wire: string } }
   | { to: "/search"; search: { q: string } };
 
 /** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером. */
@@ -14,23 +16,25 @@ export function Body({
   onSelection,
 }: {
   text: string;
-  target: (label: string) => WikiTarget;
+  target: (to: string) => WikiTarget;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const { i18n } = useTranslation();
   const targetRef = useRef(target);
   targetRef.current = target;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: слова выносок и задач — на языке страницы
   useEffect(() => {
     let live = true;
-    renderMarkdown(text, (label) => router.buildLocation(target(label) as never).href).then((frag) => {
+    renderMarkdown(text, (to) => router.buildLocation(target(to) as never).href).then((frag) => {
       if (live) ref.current?.replaceChildren(frag);
     });
     return () => {
       live = false;
     };
-  }, [text, router, target]);
+  }, [text, router, target, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;
@@ -45,10 +49,10 @@ export function Body({
     return () => document.removeEventListener("selectionchange", capture);
   }, [text, onSelection]);
   const onClick = (e: React.MouseEvent) => {
-    const a = (e.target as HTMLElement).closest("a.wiki");
-    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    const to = (e.target as HTMLElement).closest<HTMLElement>("a.wiki")?.dataset.wiki;
+    if (!to || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
-    router.navigate(targetRef.current(a.textContent ?? "") as never);
+    router.navigate(targetRef.current(to) as never);
   };
 
   // biome-ignore lint/a11y/noStaticElementInteractions: клик ловится делегированием от настоящих ссылок <a> внутри тела

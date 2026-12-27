@@ -4,7 +4,7 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { saveFile } from "../../../api/auth";
 import { ApiError, errorText } from "../../../api/errors";
@@ -12,10 +12,12 @@ import type { components } from "../../../api/schema";
 import { dayText } from "../../../ui/format";
 import { type LangString, pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
+import { wikiRef } from "../../../ui/textMarks";
 import { summaryOf } from "../../../ui/textOf";
 import { arriveOwn } from "../../record/arrival";
 import { type Content, RecordContent } from "../../record/Content";
 import { RecordText } from "../../record/RecordText";
+import { wikiTarget } from "../../record/ref";
 import { placeText } from "../../source/SourcePanel";
 import { Exposure, needsExposure } from "../../versions/Exposure";
 import { farApi } from "./api";
@@ -154,6 +156,15 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // a link by address stays in this crystal: its record is on the same server, not here
+  const target = useCallback(
+    (to: string) => {
+      const ref = wikiRef(to);
+      if (!ref) return wikiTarget(to);
+      return { to: "/far/$crystal/$wire" as const, params: { crystal, wire: ref.slice(4) } };
+    },
+    [crystal],
+  );
   const rec = shown.data;
   if (!rec)
     return shown.isError ? (
@@ -208,7 +219,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
         <>
           <h1>{body.label}</h1>
           {body.summary && <p className="far__text">{body.summary}</p>}
-          <RecordText payload={rec.page.payload} />
+          <RecordText payload={rec.page.payload} target={target} />
           <RecordContent content={body.content} />
           {body.tags.length > 0 && <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>}
           {body.sources.length > 0 && (

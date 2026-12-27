@@ -197,6 +197,16 @@ test("«Своя версия» names the chats that read the personal crystal b
   await waitFor(() => expect(sent).toEqual([{ sure: false }]));
 });
 
+test("a link of its text by address opens the record of the same crystal", async () => {
+  const note = shown("fresh");
+  const body = { ru: `Точить о [[${MINE}|камень]]` };
+  note.page = { payload: { kind: "note", label: { ru: "Нож из стекла" }, body } } as never;
+  server.use(record(note));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  const link = await screen.findByRole("link", { name: "камень" });
+  expect(link).toHaveAttribute("href", `/far/${ID}/${MINE.slice(4)}`);
+});
+
 test("an own version that exists opens with «Открыть мою»", async () => {
   server.use(record(shown("fresh", true, MINE)));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
