@@ -208,6 +208,16 @@ def older_core(version):
         return False
 
 
+def later_core(version):
+    """The schema was written for a later core: this amemo cannot read it before an update."""
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return isinstance(version, str) and Version(version) > Version(core().version)
+    except InvalidVersion:
+        return False
+
+
 def ours(lock, raw):
     """The bytes are the built-in schema of this release that the lock names."""
     pin = parse_lock(encode(lock) if isinstance(lock, dict) else lock)

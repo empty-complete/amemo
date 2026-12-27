@@ -81,6 +81,16 @@ def verify_package(conn, pkg):
             raise ValueError("ontology checksum mismatch")
 
 
+def _needs_update(pkg):
+    """A schema of the package is written for a later core: the server is newer than this amemo."""
+    try:
+        return any(
+            artifact.later_core(decode(raw.encode(), ARTIFACT_LIMIT).get("core")) for raw in pkg["artifacts"].values()
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def receive(conn, remote, pkg, *, adopt=False):
     """Take the server's schema. With offline changes it stops (state ontology_changed) unless the owner chose to
     adopt it: the changes keep their own pin and the server checks them when they are sent."""
@@ -95,6 +105,12 @@ def receive(conn, remote, pkg, *, adopt=False):
         try:
             verify_package(conn, pkg)
         except (ValueError, KeyError, TypeError) as exc:
+            if _needs_update(pkg):
+                raise SyncError(
+                    "the ontology of the server is written for a newer amemo: update amemo",
+                    state="format_newer",
+                    code="format_newer",
+                ) from exc
             raise SyncError("invalid ontology package", code="ontology_changed") from exc
         if pkg["digest"] == local["digest"] and pkg["lock"] == local["lock"]:
             return

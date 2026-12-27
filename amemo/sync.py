@@ -358,16 +358,20 @@ def by_crystal(conn: psycopg.Connection, crystal) -> Remote | None:
 def after_update(conn: psycopg.Connection) -> int:
     """Once after an update (literature 10.5): the list of what this amemo can read grew, or was never kept — every
     crystal stopped at format_newer goes back to the background exchange, which brings what it could not read
-    before; nothing to press. A server that is still newer stops it again at that exchange. Returns how many."""
+    before; nothing to press. A server that is still newer stops it again at that exchange. A later core (the schema of
+    the server) counts as one more thing it can read. Returns how many."""
+    from .ontology import artifact
+
+    can = {*CLIENT_FEATURES, f"core {artifact.core().version}"}
     row = conn.execute("SELECT value FROM meta WHERE key = %s", (FEATURES_KEY,)).fetchone()
     known = set(row[0]) if row and isinstance(row[0], list) else None
-    if known is not None and set(CLIENT_FEATURES) <= known:
+    if known is not None and can <= known:
         return 0
     with conn.transaction():
         lifted = conn.execute("UPDATE remote SET sync_state = NULL, sync_error = NULL "
                               "WHERE sync_state = 'format_newer'").rowcount
         conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
-                     "EXCLUDED.value", (FEATURES_KEY, Jsonb(sorted(set(CLIENT_FEATURES) | (known or set())))))
+                     "EXCLUDED.value", (FEATURES_KEY, Jsonb(sorted(can | (known or set())))))
     return lifted
 
 

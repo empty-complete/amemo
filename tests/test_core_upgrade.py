@@ -4,12 +4,13 @@ The active schema, its history, going back, the exchange with a server and an up
 working; a schema of a later core stops with the existing message."""
 
 import dataclasses
+from types import SimpleNamespace
 
 import pytest
 
-from amemo import crystals
+from amemo import crystals, db, ids, sync
 from amemo.ontology import artifact, exchange, registry
-from amemo.ontology.lock import encode
+from amemo.ontology.lock import ARTIFACT_LIMIT, decode, encode, make_lock
 from test_builtin_schemas import apply_builtin, person, record, submit
 
 
@@ -79,3 +80,33 @@ def test_schema_of_a_later_core_stops_with_its_message(monkeypatch):
     monkeypatch.setattr(artifact, "core", lambda: bumped)
     with pytest.raises(ValueError, match="incompatible ontology"):
         artifact.verify(encode(lock), raw)
+
+
+def test_a_server_of_a_later_core_says_update_amemo_and_the_update_brings_the_exchange_back(pg, monkeypatch):
+    """The crystal is not said to have changed its schema: there is nothing to take before the update."""
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    pkg = exchange.package(pg, home)
+    doc = {**decode(pkg["artifacts"][pkg["digest"]].encode(), ARTIFACT_LIMIT), "core": "9.0.0"}
+    raw = encode(doc)
+    lock = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+    digest = lock["ontology"]["sha256"]
+    later = {**pkg, "digest": digest, "lock": lock, "artifacts": {digest: raw.decode()}}
+    remote = SimpleNamespace(id=ids.uuid7(), crystal=home)
+    with pytest.raises(sync.SyncError) as refused:
+        exchange.receive(pg, remote, later)
+    assert (refused.value.state, refused.value.code) == ("format_newer", "format_newer")
+    with pytest.raises(sync.SyncError) as refused:
+        exchange.receive(pg, remote, {**pkg, "generation": "x"})             # damaged, and not of a later core
+    assert refused.value.code == "ontology_changed"
+    lab = ids.uuid7()
+    pg.execute("INSERT INTO crystal (id, name) VALUES (%s, 'lab')", (lab,))
+    pg.execute("INSERT INTO remote (id, name, url, token, crystal, role, state, sync_state) VALUES "
+               "(%s, 'lab', 'https://lab.example', 't', %s, 'member', 'connected', 'format_newer')", (remote.id, lab))
+    sync.after_update(pg)
+    pg.execute("UPDATE remote SET sync_state = 'format_newer'")
+    assert sync.after_update(pg) == 0                                    # the same amemo: it stays stopped
+    later_release(monkeypatch)
+    assert sync.after_update(pg) == 1 and sync.after_update(pg) == 0
+    exchange.receive(pg, remote, later)
+    assert registry.state(pg, home)["digest"] == digest
