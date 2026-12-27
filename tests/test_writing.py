@@ -255,6 +255,8 @@ def test_every_good_example_of_the_skill_passes():
 
 def test_the_good_text_of_the_skill_needs_no_tidying():
     text = re.search(r"~~~markdown\n(.*?)\n~~~", SKILL, re.S).group(1)
+    assert "[[atm:<id>|G-4]]" in SKILL and "[[@gate|G-4]]" in SKILL
+    assert r"[[atm:…\|S-3]]" in text
     assert textform.tidy(text) == text
 
 

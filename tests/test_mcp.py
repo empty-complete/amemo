@@ -71,6 +71,8 @@ def test_tools_list_matches_spec(env, kb, mode):
             "refs", "keys", "text", "style", "order", "language", "latin", "format"}
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
+        submit = next(t.description for t in tools if t.name == "amemo_submit")
+        assert "При первом упоминании" in submit and "create missing records in the same batch" in submit
         hints = {t.name: t.annotations.read_only_hint for t in tools}
         assert hints["amemo_search"] and hints["amemo_get"] and not hints["amemo_submit"] and not hints["amemo_move"]
         idempotent = {t.name for t in tools if t.annotations.idempotent_hint}

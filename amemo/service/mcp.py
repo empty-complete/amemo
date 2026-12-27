@@ -839,14 +839,15 @@ def build(runtime: Runtime) -> MCPServer:
             where=ref, lang=lang)
 
     @server.tool(annotations=WRITE, description=(
-        "Записать пакет: proposals, links, reason; проходит автопроверку, <private> вырезается. До первой записи "
-        "прочитайте skill://amemo-remember/SKILL.md. label — предмет, до 80 знаков; summary_plain — одна фраза; body — "
-        "весь текст; факты о предмете — отдельные записи с about. / Submit a batch; read the skill first: all text "
-        "goes to body, facts of a thing are records of their own."))
+        "Записать пакет с проверкой. Сначала прочитайте skill://amemo-remember/SKILL.md. Текст в body, факты "
+        "отдельно с about. При первом упоминании дайте ссылку на запись, а если её нет, создайте в этом же пакете. / "
+        "Submit a batch. Read the skill first. Text in body, facts in separate records with about. "
+        "Link each thing on first mention and create missing records in the same batch."))
     async def amemo_submit(
             proposals: Annotated[list[dict[str, Any]], Field(description=(
                 "[{target: \"atom\", payload, record_id?, base_revision?, distinct_from?}]; payload: {kind, label, "
-                "summary_plain, body, content, about, codes, sources | basis}; base_revision — номер ревизии из "
+                "summary_plain, body, content, about, codes, sources | basis}; <private> вырезается, label — предмет "
+                "до 80 знаков, summary_plain — одна фраза. base_revision — номер версии из "
                 "amemo_get, от которой начата правка; distinct_from — [{ref, reason}] only when a record with the same "
                 "name is a different thing"))],
             ctx: Context,
