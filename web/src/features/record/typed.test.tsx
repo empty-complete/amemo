@@ -17,7 +17,7 @@ import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ID, N1, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
-import { draftKey, editorUnsaved, keyInUse, loadDraft, saveDraft } from "../write/drafts";
+import { ASIDE, draftKey, editorUnsaved, keyInUse, keysOf, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
 import { type Session, touch } from "../write/session";
 import { sourceOf } from "../write/source";
@@ -349,17 +349,17 @@ const leave = (changed: Partial<Draft> = {}) =>
   });
 const HELD = { session: touch(undefined, { by: "", crystal: null, base: null }, "held") };
 
-test("where one may write no more, «Взять себе» makes an own record of the text", async () => {
+/** N1 in a crystal where the person may write no more. made: the own records asked for; ill: none is made. */
+function noAccess() {
   connectTeam({ state: "revoked" });
   typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
-  const made: unknown[] = [];
-  let ill = true;
+  const seen = { made: [] as unknown[], ill: false };
   server.use(
     http.get("/api/v1/live/drafts/:ref", () => problem(404, "нет")),
     http.post("/api/v1/live", () => new HttpResponse(null, { status: 204 })),
     http.post("/api/v1/records/:ref/versions/own", async ({ request }) => {
-      if (ill) return problem(500, "the service is ill");
-      made.push(await request.json());
+      if (seen.ill) return problem(500, "the service is ill");
+      seen.made.push(await request.json());
       return HttpResponse.json({
         ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
         created: true,
@@ -371,18 +371,27 @@ test("where one may write no more, «Взять себе» makes an own record o
       });
     }),
   );
+  return seen;
+}
+const takeOwn = async (user: User) => press(user, "Взять себе", await line("Здесь больше нельзя писать"));
+
+test("where one may write no more, «Взять себе» makes an own record of the text", async () => {
+  const seen = noAccess();
+  seen.ill = true;
   leave(HELD);
   const { user } = await openPage();
-  const own = async () => press(user, "Взять себе", await line("Здесь больше нельзя писать"));
-  await own();
+  await takeOwn(user);
   // not made: the reason is said, and the text is where it was
   await waitFor(() => expect(document.querySelector(".note__status")).not.toBeNull());
   expect(loadDraft(KEY)?.label).toBe(TYPED);
-  ill = false;
-  await own();
+  seen.ill = false;
+  await takeOwn(user);
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
-  expect(made).toEqual([{ payload: expect.objectContaining({ label: { ru: TYPED } }), base: revisionId(1) }]);
+  const payload = expect.objectContaining({ label: { ru: TYPED } });
+  expect(seen.made).toEqual([{ payload, base: revisionId(1) }]);
+  expect(keysOf(ASIDE)).toEqual([]);
 });
+
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
 function leaveSource(was: string, now: string, more: Partial<Session> = {}) {
   const text = sourceOf(fromPayload(views[N1].payload, note, "atom"), "ru").replace(was, now);
@@ -396,6 +405,18 @@ async function compared() {
   expect(within(region).getAllByText(/Крепление/, { selector: "ins" }).length).toBeGreaterThan(0);
   return region;
 }
+
+test("«Взять себе» leaves an «Исходник» that cannot be read in «Черновики»", async () => {
+  const seen = noAccess();
+  leaveSource("kind: note", BROKEN);
+  const { user } = await openPage();
+  await takeOwn(user);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.made).toHaveLength(1);
+  expect(keysOf(ASIDE).map((key) => loadDraft(key)?.session?.source)).toEqual([
+    expect.stringContaining(BROKEN),
+  ]);
+});
 
 test("a draft of 0.1.0a19 is on the page with a line; ✕ puts it away, and «Вернуть» brings it back", async () => {
   const seen = typedService();

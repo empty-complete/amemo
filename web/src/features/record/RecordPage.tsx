@@ -58,6 +58,7 @@ import { readRecord } from "../write/afterOwnSaves";
 import {
   authorOf,
   draftKey,
+  draftMark,
   dropDraft,
   editKeyOf,
   holdSignIn,
@@ -79,7 +80,7 @@ import {
 import { type Ending, RecordEditor } from "../write/RecordEditor";
 import { rest, rested, rouse, wake } from "../write/rest";
 import { namesThing } from "../write/SameNameHint";
-import { asRead, takeUp, touch, typedOver } from "../write/session";
+import { asRead, setAside, takeUp, touch, typedOver } from "../write/session";
 import { hush, landing, landSaves, packetOf, takeBack } from "../write/submitQueue";
 import { within } from "../write/within";
 import { AgentView } from "./AgentView";
@@ -429,7 +430,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         // everything typed here is in the own record: neither copy of it is offered again, nor sent by leaving
         ending.current?.("taken");
         together.dropCopy();
-        dropDraft(editKey);
+        const left = loadDraft(editKey);
+        // but not an «Исходник» that cannot be read: it is kept in «Черновики»
+        if (left && !asRead(left)) setAside(editKey, draftMark(editKey), "other");
+        else dropDraft(editKey);
       }
       navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
