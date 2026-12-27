@@ -28,6 +28,8 @@ type Rec = { ref: string; label: string };
 type Lang = Record<string, string>;
 /** The texts of the result that a person can change. */
 type Part = "label" | "aliases" | "summary" | "long" | "decided";
+/** What a person has typed into a field: in which language, and over which proposed text. */
+type Typed = { text: string; slot: string; over: string };
 /** Which value stays where the records differ, by field. */
 type Choices = Record<string, "survivor" | "retired">;
 const LIVE = ["draft", "needs_review", "auto_verified", "verified"];
@@ -44,6 +46,21 @@ function edited(value: Lang | undefined, slot: string, text: string): Lang | nul
   if (text.trim()) out[slot] = text;
   else delete out[slot];
   return Object.keys(out).length ? out : null;
+}
+
+const lines = (text: string) =>
+  text
+    .split("\n")
+    .map((a) => a.trim())
+    .filter(Boolean);
+
+/** The other names a person has edited, over the list of the other choice: what they added or took out holds there. */
+function carried(typed: Typed, proposed: string): string {
+  if (typed.over === proposed) return typed.text;
+  const was = lines(typed.over);
+  const now = lines(typed.text);
+  const kept = lines(proposed).filter((a) => now.includes(a) || !was.includes(a));
+  return [...kept, ...now.filter((a) => !was.includes(a) && !kept.includes(a))].join("\n");
 }
 
 /** The other record is to stay: a chosen value remains the chosen one, on the other side. */
@@ -147,24 +164,50 @@ export function MergeDialog({
     | { label?: Lang; aliases?: string[]; summary_plain?: Lang; body?: Lang; description?: Lang }
     | undefined;
   const slot = slotOf(body?.label, i18n.language);
-  const longSlot = slotOf(body?.body, slot);
-  // a deviation has a second text with a name of its own; in any other record its words stand in the text
-  const decidedSlot = slotOf(body?.description, slot);
-  // the proposal comes anew when another record is to stay; what a person has typed stands over it
-  const [typed, setTyped] = useState<Partial<Record<Part, string>>>({});
-  const proposed: Record<Part, string> = {
-    label: body?.label?.[slot] ?? "",
-    aliases: (body?.aliases ?? []).join("\n"),
-    summary: body?.summary_plain?.[slot] ?? "",
-    long: body?.body?.[longSlot] ?? "",
-    decided: body?.description?.[decidedSlot] ?? "",
+  // the proposal comes anew when another record is to stay; what a person has typed stands over it, in the language
+  // it was typed in: the other language keeps its proposal
+  const [typed, setTyped] = useState<Partial<Record<Part, Typed>>>({});
+  const slots: Record<Part, string> = {
+    label: typed.label?.slot ?? slot,
+    aliases: slot,
+    summary: typed.summary?.slot ?? slot,
+    long: typed.long?.slot ?? slotOf(body?.body, slot),
+    // a deviation has a second text with a name of its own; in any other record its words stand in the text
+    decided: typed.decided?.slot ?? slotOf(body?.description, slot),
   };
-  const text = { ...proposed, ...typed };
+  const label = body?.label?.[slots.label] ?? "";
+  // a name typed over the first record covers the name of the second: that one goes to the other names
+  const covered = !!typed.label && !!label && ![typed.label.over, typed.label.text.trim()].includes(label);
+  const proposed: Record<Part, string> = {
+    label,
+    aliases: [...(covered ? [label] : []), ...(body?.aliases ?? [])].join("\n"),
+    summary: body?.summary_plain?.[slots.summary] ?? "",
+    long: body?.body?.[slots.long] ?? "",
+    decided: body?.description?.[slots.decided] ?? "",
+  };
+  const text = (part: Part) => {
+    const mine = typed[part];
+    if (!mine) return proposed[part];
+    return part === "aliases" ? carried(mine, proposed.aliases) : mine.text;
+  };
   const has = (part: Part) => typed[part] !== undefined || !!proposed[part];
   const input = (part: Part) => ({
     className: "fld",
-    value: text[part],
-    onChange: (e: { target: { value: string } }) => setTyped((x) => ({ ...x, [part]: e.target.value })),
+    value: text(part),
+    // nothing is typed over a proposal that is not on the screen yet
+    readOnly: !body,
+    onChange: (e: { target: { value: string } }) => {
+      const { value } = e.target;
+      setTyped((x) => ({
+        ...x,
+        [part]: {
+          text: value,
+          slot: slots[part],
+          // a name keeps the one it was first typed over; the list of names is a new one after each choice
+          over: (part === "aliases" ? undefined : x[part]?.over) ?? proposed[part],
+        },
+      }));
+    },
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -188,14 +231,11 @@ export function MergeDialog({
       return;
     }
     const merged: MergeText = {
-      label: { ...(body.label ?? {}), [slot]: text.label.trim() },
-      aliases: text.aliases
-        .split("\n")
-        .map((a) => a.trim())
-        .filter(Boolean),
-      summary_plain: edited(body.summary_plain, slot, text.summary.trim()),
-      ...(body.body || text.long.trim() ? { body: edited(body.body, longSlot, text.long) } : {}),
-      ...(body.description ? { description: edited(body.description, decidedSlot, text.decided) } : {}),
+      label: { ...(body.label ?? {}), [slots.label]: text("label").trim() },
+      aliases: lines(text("aliases")),
+      summary_plain: edited(body.summary_plain, slots.summary, text("summary").trim()),
+      ...(body.body || text("long").trim() ? { body: edited(body.body, slots.long, text("long")) } : {}),
+      ...(body.description ? { description: edited(body.description, slots.decided, text("decided")) } : {}),
     };
     setBusy(true);
     setError(null);
@@ -325,7 +365,7 @@ export function MergeDialog({
         <Button
           size="sm"
           isDisabled={
-            !body || (!edition && !text.label.trim()) || busy || conflicts.some((c) => !choices[c.field])
+            !body || (!edition && !text("label").trim()) || busy || conflicts.some((c) => !choices[c.field])
           }
           onPress={submit}
         >

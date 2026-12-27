@@ -1,6 +1,6 @@
 // «Объединить записи»: человек правит весь текст, у отклонения — оба под их названиями, и на его языке.
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -25,21 +25,24 @@ const record = (kind: string) =>
     }),
   );
 
-/** Открывает окно с предложенным текстом; ответ — тексты, которые ушли с «Объединить». */
-async function open(kind: string, texts: Record<string, unknown>) {
+/** Открывает окно с предложенным текстом (second — предложенный, когда остаётся вторая); ответ — тексты, которые ушли
+ * с «Объединить». */
+async function open(kind: string, texts: Record<string, unknown>, second = texts, ready?: Promise<void>) {
   const sent: Record<string, unknown>[] = [];
   server.use(
     record(kind),
-    http.get("/api/v1/merges/preview", () =>
-      HttpResponse.json({
-        survivor: OLDER,
-        retired: NEWER,
+    http.get("/api/v1/merges/preview", async ({ request }) => {
+      await ready;
+      const other = new URL(request.url).searchParams.get("survivor") === NEWER;
+      return HttpResponse.json({
+        survivor: other ? NEWER : OLDER,
+        retired: other ? OLDER : NEWER,
         revision: 1,
-        body: { kind, label: { ru: "Анкер" }, ...texts },
+        body: { kind, label: { ru: "Анкер" }, ...(other ? second : texts) },
         same: ["label"],
         differs: ["body"],
-      }),
-    ),
+      });
+    }),
     http.post("/api/v1/merges", async ({ request }) => {
       sent.push(((await request.json()) as { text: Record<string, unknown> }).text);
       return HttpResponse.json(
@@ -82,6 +85,68 @@ test("a text in the other language is shown and is not lost", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Объединить" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ body: { en: "The anchor slips." } });
+});
+
+/** Chooses which record stays (0 — the older one) and waits for the text proposed for this choice. */
+async function stays(user: UserEvent, n: number) {
+  const which = await screen.findByRole("radiogroup", { name: "Какая запись останется?" });
+  await user.click(within(which).getAllByRole("radio")[n] as HTMLElement);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Объединить" })).toBeEnabled());
+}
+
+test("a typed text stays in its language when the other record is to stay", async () => {
+  const user = userEvent.setup();
+  const summary_plain = { ru: "Держит 5 кН.", en: "Holds 5 kN." };
+  const sent = await open("project", { summary_plain }, { summary_plain, label: { en: "Anchor" } });
+  const text = await screen.findByLabelText("Описание");
+  await waitFor(() => expect(text).toHaveValue("Держит 5 кН."));
+  await user.type(text, " Проверено.");
+  await stays(user, 1);
+  // the name is the one of the record that stays now, the text is still the one that was typed
+  expect(screen.getByLabelText("Название")).toHaveValue("Anchor");
+  expect(text).toHaveValue("Держит 5 кН. Проверено.");
+  await user.click(screen.getByRole("button", { name: "Объединить" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({
+    label: { en: "Anchor" },
+    summary_plain: { ru: "Держит 5 кН. Проверено.", en: "Holds 5 kN." },
+  });
+});
+
+test("an added name goes along with either choice, and no name of a record is lost", async () => {
+  const user = userEvent.setup();
+  const sent = await open(
+    "project",
+    { label: { ru: "Анкер" }, aliases: ["Дюбель"] },
+    { label: { ru: "Дюбель" }, aliases: ["Анкер"] },
+  );
+  const names = await screen.findByLabelText(/Другие названия/);
+  await user.type(names, "{Enter}Упор");
+  expect(names).toHaveValue("Дюбель\nУпор");
+  await stays(user, 1);
+  expect(screen.getByLabelText(/Другие названия/)).toHaveValue("Анкер\nУпор");
+  await stays(user, 0);
+  expect(screen.getByLabelText(/Другие названия/)).toHaveValue("Дюбель\nУпор");
+  // a typed name covers the name of the record that stays then: it is kept among the others
+  await user.type(screen.getByLabelText("Название"), " М10");
+  await stays(user, 1);
+  expect(screen.getByLabelText(/Другие названия/)).toHaveValue("Дюбель\nАнкер\nУпор");
+  await user.click(screen.getByRole("button", { name: "Объединить" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ label: { ru: "Анкер М10" }, aliases: ["Дюбель", "Анкер", "Упор"] });
+});
+
+test("nothing is typed over a proposal that has not come yet", async () => {
+  const user = userEvent.setup();
+  let answer = () => {};
+  const ready = new Promise<void>((done) => {
+    answer = done;
+  });
+  await open("project", { summary_plain: { ru: "Держит 5 кН." } }, undefined, ready);
+  const text = await screen.findByLabelText("Описание");
+  await user.type(text, "Моё");
+  answer();
+  await waitFor(() => expect(text).toHaveValue("Держит 5 кН."));
 });
 
 test("the older record stands first; the one that goes says what becomes of it, for either choice", async () => {
