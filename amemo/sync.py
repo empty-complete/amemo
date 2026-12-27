@@ -1603,6 +1603,7 @@ def _send_folders(conn: psycopg.Connection, remote: Remote, transport: Transport
     if not rows:
         return
     ids = Ids(conn, remote.id, remote.crystal)
+    ids.prime(r[0] for r in rows)
     groups: dict[tuple[str, str], list[str]] = {}
     for atom_id, folder, agent in rows:
         groups.setdefault((folder, agent), []).append(f"atm:{ids.record_wire(atom_id)}")
@@ -2138,6 +2139,7 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     links = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence FROM link "
                          "WHERE id = ANY(%s) ORDER BY id", (unit["links"],)).fetchall()
     inside = {r[0] for r in recs}
+    ids.prime(inside | {end for link in links for end in link[2:4]})
     out_records, hashes = [], {}
     # witnesses of the author (literature 10.6, lit-30a): only to a server that names files_optional
     witnessing, witnesses = server_has(conn, remote.crystal, "files_optional"), []
@@ -2553,6 +2555,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     told_recs = {str(g.get("id")) for g in named}
                     told_revs = {str(g.get("revision")) for g in named}
                     ids = Ids(conn, remote.id, remote.crystal)
+                    ids.prime(recs)
                     for kind, refs in (("atom", [r for r in recs if str(ids.record_wire(r)) in told_recs]),
                                        ("revision", [r for r in revs if str(ids.revision_wire(r)) in told_revs]),
                                        ("link", links)):
