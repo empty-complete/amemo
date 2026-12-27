@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
-import { SAMPLE_IDS, SAMPLE_PASSWORD } from "../../mocks/keys";
+import { SAMPLE_PASSWORD } from "../../mocks/keys";
 import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
