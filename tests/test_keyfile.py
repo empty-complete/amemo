@@ -683,6 +683,20 @@ def test_the_whole_way_through_the_service(start, kb):
     assert renewed["key"]["state"] == "open" and renewed["id"] != made["id"]
 
 
+def test_revoking_a_computer_has_no_choice_of_crystals(start, kb, monkeypatch):
+    """a20: доступ закрывается на каждом подключённом сервере. Тело с частью кристаллов (0.1.0a19) — отказ: ничего не
+    спрошено, и окно не потрачено."""
+    from amemo import person_keys
+
+    monkeypatch.setattr(person_keys, "revoke", lambda *a, **kw: pytest.fail("a server was asked"))
+    person = start(person=True)
+    w = window(person, "revoke")
+    problem(person.post(f"{V1}/identity/computers/{'K' * 43}/revoke",
+                        json={"window": w, "crystals": ["0193b7c2-5e1a-7d40-9f2e-000000000001"]}), 400, "bad_request",
+            "/identity/computers/{key}/revoke", "post")
+    assert w in person.app.state.key_windows.open_
+
+
 def test_enter_through_the_service_writes_only_with_yes(start, kb):
     person = start(person=True)
     words = " ".join(keyfile.to_words(bytes(range(16))))

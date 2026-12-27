@@ -16463,8 +16463,6 @@ export interface operations {
                 "application/json": {
                     /** @description The one-time value of POST /identity/window */
                     window: string;
-                    /** @description Only these crystals; none — all */
-                    crystals?: string[];
                     opener?: components["schemas"]["KeyOpener"];
                 };
             };

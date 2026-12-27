@@ -254,10 +254,12 @@ def _secret(state, opener, *, required: bool):
 
 
 async def revoke_computer(request: Request) -> JSONResponse:
-    """«Отозвать»: {window, crystals?, opener?} — доступ закрывается сразу; с секретом ещё и cancel. Тратит окно.
-    Без двери (браузер без кода) — только доступ: секрет не открывается, opener требует двери."""
+    """«Отозвать»: {window, opener?} — доступ закрывается сразу на всех подключённых серверах; с секретом ещё и
+    cancel. Тратит окно. Без двери (браузер без кода) — только доступ: секрет не открывается, opener требует двери."""
     _person(request, "revoking a computer", door=False)
     body = await _body(request)
+    if "crystals" in body:                     # выбор части был в 0.1.0a19: не закрывать молча больше, чем просили
+        raise problems.Problem(400, "bad_request", "crystals: access is closed on every connected server")
     door = _door_ok(request)
     if not door and isinstance(body.get("opener"), dict):
         _person(request, "revoking a computer")
@@ -269,7 +271,7 @@ async def revoke_computer(request: Request) -> JSONResponse:
         from .. import person_keys
         secret = _secret(state, body.get("opener"), required=False) if door else None
         try:
-            return person_keys.revoke(conn, state, uid, key, crystals=body.get("crystals"), secret=secret)
+            return person_keys.revoke(conn, state, uid, key, secret=secret)
         except person_keys.KeysRefused as e:
             raise problems.Problem(e.status, e.code, str(e)) from None
     result = await _run(request, "revoking a computer", operation, door=False)

@@ -1851,7 +1851,6 @@ paths:
               required: [window]
               properties:
                 window: { type: string, description: "The one-time value of POST /identity/window" }
-                crystals: { type: array, items: { type: string, format: uuid }, description: "Only these crystals; none — all" }
                 opener: { $ref: "#/components/schemas/KeyOpener" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }

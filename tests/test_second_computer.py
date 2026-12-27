@@ -239,6 +239,21 @@ def test_a_late_closing_leaves_the_row_under_the_new_id_as_it_is(home, monkeypat
     assert [c["state"] for c in shown if c["key"] == laptop] == ["ask"]
 
 
+def test_a_late_closing_keeps_a_crystal_added_while_the_server_answered(home, monkeypatch):
+    """a20: «Отозвать» is pressed while an exchange repeats the closing in one crystal: the other one still waits."""
+    laptop, other = keys.derive(bytes([84]) * 32, "computer").id(), uuid.uuid4()
+    conn, crystal = home.work.conn, home.work.crystal
+    conn.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s)",
+                 (home.id, laptop, home.uid, [crystal]))
+
+    def close(*_):
+        conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s", ([crystal, other], laptop))
+        return True
+    monkeypatch.setattr(person_keys, "_close_there", close)
+    person_keys.retry_closing(conn, SimpleNamespace(crystal=crystal), None)
+    assert conn.execute("SELECT closing FROM computer_key WHERE key = %s", (laptop,)).fetchone() == ([other],)
+
+
 def test_no_key_is_made_by_itself_while_another_crystal_asks(home):
     """read-21 keys-2: the server knows no id of this person yet, but another crystal asks «Это вы?»: a key made now
     would be a second id of one person on all servers."""
