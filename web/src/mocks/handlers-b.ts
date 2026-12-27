@@ -1,16 +1,17 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { type LangString, pickText } from "../ui/lang";
-import { byCrystal, crystalOf } from "./crystals";
+import { byCrystal, crystalOf, unknownCrystal } from "./crystals";
 import { db } from "./db";
+import { problem as refusal } from "./documents";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
 import links from "./fixtures/links-a3.json";
 import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
-import { filterSummaries } from "./handlers";
-import { recordVersions, versionCount } from "./versions";
+import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
+import { inVersionsRow, otherVersion, recordVersions, versionCount } from "./versions";
 
 export const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -105,20 +106,116 @@ function kindCounts(
     .sort((a, b) => b.count - a.count);
 }
 
+type Counts = components["schemas"]["RecordCounts"];
+type Summary = {
+  ref: string;
+  target: string;
+  label: string;
+  kind_or_class: string;
+  status: string;
+  agent: string;
+  recorded_at: string;
+  tags?: string[];
+  about?: { ref: string; label: string }[];
+  credit?: components["schemas"]["RevisionCredit"];
+};
+
+function writer(r: Summary) {
+  return r.credit ? (r.credit.writer ?? "unknown") : r.agent;
+}
+
+function rowsOf(url: URL) {
+  const q = url.searchParams;
+  const topics = [...q.getAll("about"), ...q.getAll("subject")].filter(Boolean);
+  const mentions = new Map(topics.flatMap(summaries).map((r) => [r.ref, r] as const));
+  const rows: Summary[] = topics.length ? [...mentions.values()] : db.records;
+  const until = q.get("until");
+  const words = q.get("words")?.trim().toLocaleLowerCase();
+  const writers = q.getAll("writer");
+  const holds = ofAuthors(q.getAll("author"));
+  const versions = q.get("versions");
+  const since = writtenSince(url);
+  const found = filterSummaries(rows, url).filter((r) => {
+    if (!since(r) || (until && Date.parse(r.recorded_at) >= Date.parse(until))) return false;
+    if (words && !r.label.toLocaleLowerCase().includes(words)) return false;
+    if (writers.length && !writers.includes(writer(r))) return false;
+    return holds(writer(r)) && inVersionsRow(r.ref, versions);
+  });
+  return byCrystal(found, versions ? [] : q.getAll("crystal"));
+}
+
+function valuesOf(url: URL, field: keyof Counts) {
+  const live = ["draft", "needs_review", "auto_verified", "verified"];
+  const copy = new URL(url);
+  const q = copy.searchParams;
+  q.delete(field === "author" ? "writer" : field);
+  if (field === "subject" && /^(atm|ent):/.test(q.get("about") ?? "")) q.delete("about");
+  if (field === "crystal" && q.has("versions")) q.set("crystal", url.searchParams.get("crystal") ?? "");
+  if (!q.has("status")) {
+    for (const s of live) q.append("status", s);
+    if (field === "status") {
+      for (const s of url.searchParams.getAll("status")) q.append("status", s);
+    }
+  }
+  const counts = new Map<string, components["schemas"]["RecordCount"]>();
+  const add = (id: string, name?: string) => {
+    counts.set(id, { id, name, n: (counts.get(id)?.n ?? 0) + 1 });
+  };
+  const projects = db.records
+    .filter((r) => field === "project" && r.kind_or_class === "project" && live.includes(r.status))
+    .map((r) => ({ ...r, holds: ofProjects([r.ref]) }));
+  for (const r of rowsOf(copy)) {
+    if (field === "crystal") add(r.crystal.id, r.crystal.name);
+    if (field === "status") add(r.status);
+    if (field === "kind") add(r.kind_or_class);
+    if (field === "author") add(writer(r), r.credit?.person?.name ?? undefined);
+    if (field === "tag") {
+      for (const tag of new Set(r.tags)) add(tag);
+    }
+    if (field === "subject") {
+      for (const a of r.about ?? []) add(a.ref, a.label);
+    }
+    for (const p of projects) if (p.holds(r)) add(p.ref, p.label);
+  }
+  const items = [...counts.values()].sort((a, b) => b.n - a.n || a.id.localeCompare(b.id));
+  return { items: items.slice(0, 200), more: items.length > 200 };
+}
+
 /** Обработчики чтения (часть B): запись, история, связи, похожие, карточка, объекты, изменения. */
 export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
+  http.get("/api/v1/records/counts", ({ request }) => {
+    const url = new URL(request.url);
+    const unknown = unknownCrystal(url);
+    if (unknown) return unknown;
+    const q = url.searchParams;
+    if (q.has("versions") && q.getAll("crystal").length !== 1) return refusal(400, "bad_request");
+    const fields = q.getAll("by").flatMap((s) => s.split(","));
+    const allowed = ["author", "tag", "kind", "status", "crystal", "project", "subject"];
+    if (!fields.length || fields.some((f) => !allowed.includes(f))) return refusal(400, "bad_request");
+    const counts: Counts = {};
+    for (const field of fields as (keyof Counts)[]) counts[field] = valuesOf(url, field);
+    return HttpResponse.json(counts);
+  }),
   http.get("/api/v1/records", async ({ request }) => {
     const url = new URL(request.url);
-    const about = url.searchParams.get("about");
-    if (!about) return; // дальше — обработчик части A
-    await delay(80);
-    const items = byCrystal(filterSummaries(summaries(about), url), url.searchParams.get("crystal"));
-    const counted = /^(atm|ent):/.test(about) && !url.searchParams.get("kind");
+    const unknown = unknownCrystal(url);
+    if (unknown) return unknown;
+    const q = url.searchParams;
+    if (q.has("versions") && q.getAll("crystal").length !== 1) return refusal(400, "bad_request");
+    const about = q.get("about");
+    await delay(about ? 80 : 120);
+    const items = rowsOf(url).map((r) => {
+      const other = otherVersion(r.ref);
+      return { ...r, author: mockAuthor(writer(r)), ...(other ? { other_version: other } : {}) };
+    });
+    const limit = Math.min(Number(q.get("limit") ?? 50), 200);
+    const from = Number(q.get("cursor") ?? 0);
+    const counted = about && /^(atm|ent):/.test(about) && !q.has("kind") && !q.has("subject") && !from;
     return HttpResponse.json({
-      items,
+      items: items.slice(from, from + limit),
       total: items.length,
-      next_cursor: null,
-      ...(counted ? { kinds: kindCounts(about, items) } : {}),
+      next_cursor: from + limit < items.length ? String(from + limit) : null,
+      ...(counted && about ? { kinds: kindCounts(about, items) } : {}),
     });
   }),
   http.get("/api/v1/records/:ref", async ({ params, request }) => {

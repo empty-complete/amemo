@@ -1,6 +1,4 @@
-// The picker of the lists over the mock service: kinds of one name are one choice with both codes, projects
-// come from the service page by page, the period counts from the local midnight, and what an old link holds
-// is not changed.
+// Kinds of one name share their counts and codes. An old link keeps its choices.
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -33,22 +31,16 @@ function serve(given: Given) {
   return { seen, shown: renderWithApp(<Screen {...given} seen={seen} />) };
 }
 
-const form = { family: "object", form: [], body: "wanted", widgets: [], editable: false, target: "atom" };
-const kind = (code: string, ru: string, pack: string, records: number) => ({
-  ...form,
-  code,
-  label: { ru },
-  pack,
-  records,
-});
 function kinds() {
-  const all = [kind("artifact", "изделие", "core", 5), kind("part", "изделие", "meteo", 2)];
-  all.push(kind("norm", "норма", "meteo", 0));
+  const all = [
+    { code: "artifact", label: { ru: "изделие" }, pack: "core" },
+    { code: "part", label: { ru: "изделие" }, pack: "meteo" },
+    { code: "norm", label: { ru: "норма" }, pack: "meteo" },
+  ];
+  const items = ["artifact", "part"].map((id) => ({ id, n: id === "artifact" ? 5 : 2 }));
   server.use(
-    http.get("*/api/v1/vocab/kind", () =>
-      HttpResponse.json(all.map(({ code, label, pack }) => ({ code, label, pack, family: "object" }))),
-    ),
-    http.get("*/api/v1/templates", () => HttpResponse.json(all)),
+    http.get("*/api/v1/vocab/kind", () => HttpResponse.json(all.map((k) => ({ ...k, family: "object" })))),
+    http.get("*/api/v1/records/counts", () => HttpResponse.json({ kind: { items, more: false } })),
   );
 }
 
@@ -81,37 +73,25 @@ test("an old link with one of the two codes shows the chip and stays as it is", 
   expect(seen).toHaveBeenLastCalledWith({ kind: ["part"], tag: [] });
 });
 
-test("projects are all projects of the service, page by page", async () => {
+test("project names and numbers come together when the picker opens", async () => {
   const asked: string[] = [];
-  const project = (n: number) => ({
-    ref: `atm:0193a000-0000-7000-8000-${String(n).padStart(12, "0")}`,
-    target: "atom",
-    label: n === 1 ? "Кампус" : "Старая станция",
-    kind_or_class: "project",
-    status: "verified",
-    recorded_at: "2026-12-01T10:00:00Z",
-    agent: "person:anna",
-  });
+  const id = "atm:0193a000-0000-7000-8000-000000000002";
+  const items = [{ id, name: "Старая станция", n: 4 }];
   server.use(
-    http.get("*/api/v1/records", ({ request }) => {
-      const query = new URL(request.url).searchParams;
-      asked.push(`${query.get("kind")} ${query.get("cursor") ?? "first"}`);
-      return HttpResponse.json(
-        query.get("cursor")
-          ? { items: [project(2)], total: 2, next_cursor: null }
-          : { items: [project(1)], total: 2, next_cursor: "2" },
-      );
+    http.get("*/api/v1/records/counts", ({ request }) => {
+      asked.push(new URL(request.url).searchParams.get("by") ?? "");
+      return HttpResponse.json({ project: { items, more: false } });
     }),
   );
   const user = userEvent.setup();
   const { seen, shown } = serve({ fields: ["project"] });
   await shown;
-  // nothing is asked for a list that nobody has opened
   expect(asked).toEqual([]);
   await user.click(field());
-  await user.click(await screen.findByRole("option", { name: "Старая станция" }));
-  expect(asked).toEqual(["project first", "project 2"]);
-  expect(seen).toHaveBeenLastCalledWith({ project: [project(2).ref] });
+  const station = await screen.findByRole("option", { name: /^Старая станция\s*4$/ });
+  expect(asked).toEqual(["project"]);
+  await user.click(station);
+  expect(seen).toHaveBeenLastCalledWith({ project: [id] });
   expect(chips()).toEqual(["Проект: Старая станция"]);
 });
 
@@ -140,10 +120,9 @@ test("the authors are «Я», «Агенты», «Каталист», «Друг
 
 test("a source that does not answer leaves the other groups and offers «Повторить»", async () => {
   let down = true;
+  const tag = { items: [{ id: "зима", n: 3 }], more: false };
   server.use(
-    http.get("*/api/v1/tags", () =>
-      down ? HttpResponse.error() : HttpResponse.json([{ tag: "зима", count: 3 }]),
-    ),
+    http.get("*/api/v1/records/counts", () => (down ? HttpResponse.error() : HttpResponse.json({ tag }))),
   );
   const user = userEvent.setup();
   await serve({ fields: ["tag", "status"] }).shown;

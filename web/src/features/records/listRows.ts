@@ -1,10 +1,9 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { formatValue, isCatalyst, KEEPER_AGENT, MERGING_AGENT } from "../../ui/format";
+import { formatValue, isCatalyst, KEEPER_AGENT } from "../../ui/format";
 import type { GridRow } from "../../ui/RowGrid";
-import { listStart } from "./useFilterOptions";
 
 export type Summary = components["schemas"]["RecordSummary"];
 
@@ -29,45 +28,23 @@ export function asRow(r: Summary, kind: string, lang: string, hideAbout = false)
   };
 }
 
-/** The service handles a single crystal and a single subject itself, including older links. */
-export function matches(f: RecordFilter) {
-  const since = f.period && listStart(f.period);
-  const words = f.words?.trim().toLocaleLowerCase();
-  return (r: Summary) =>
-    (!f.writers?.length || f.writers.includes(writer(r))) &&
-    (!f.crystals?.length || (!!r.crystal && f.crystals.includes(r.crystal.id))) &&
-    (!f.subjects?.length || r.about?.some((a) => f.subjects?.includes(a.ref))) &&
-    (!since || new Date(r.recorded_at) >= since) &&
-    (!words || r.label.toLocaleLowerCase().includes(words));
-}
-
 export const writerId = (id: string) => /^(person|model):[a-z0-9_.-]+$/.test(id);
 
-/** The menu owns its pages. Closing it detaches the observer and cancels any outstanding page. */
-export function useListRows(folder: string | null, f: RecordFilter, take: number | "counts", enabled = true) {
-  const { writers, crystals, subjects, period, words, ...rest } = f;
-  // The service adds writer ids together. A narrower library scope needs their intersection instead.
-  const direct = (!f.author || f.author === "all" || f.author === "library") && writers?.every(writerId);
-  const names = writers?.includes(KEEPER_AGENT) ? [...writers, MERGING_AGENT] : writers;
-  const server = direct && names?.length ? { ...rest, writers: names } : rest;
-  const local = !!((!direct && writers?.length) || crystals?.length || subjects?.length || period || words);
-  const group = take === "counts" ? (enabled ? "values" : "closed") : take === 0 ? "total" : "pages";
+/** Only an explicit «Все» needs every page. Filters and totals apply before paging. */
+export function useListRows(folder: string | null, f: RecordFilter, take: number, enabled = true) {
   const list = useInfiniteQuery({
-    ...q.recordPages(folder, server, true, group),
+    ...q.recordPages(folder, f, true, take === 0 ? "total" : "pages"),
     enabled,
-    ...(take === "counts" ? { gcTime: 0, retry: false } : {}),
+    placeholderData: take === 0 ? undefined : keepPreviousData,
   });
-  const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const { hasNextPage, fetchNextPage, isFetching, isError } = list;
-  const count = list.data?.pages[0]?.total;
-  const partial = hasNextPage && (local || count === undefined);
-  const more = enabled && take !== 0 && hasNextPage && (partial || take === "counts" || take > rows.length);
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const { hasNextPage, fetchNextPage, isFetching, isError, isPlaceholderData } = list;
+  const more = enabled && !isPlaceholderData && hasNextPage && take > items.length;
   useEffect(() => {
     if (more && !isFetching && !isError) void fetchNextPage();
   }, [more, isFetching, isError, fetchNextPage]);
-  const items = local ? rows.filter(matches(f)) : rows;
-  const total = local ? items.length : (count ?? items.length);
-  return { ...list, items, total, partial, waiting: list.isPending || (more && !isError) };
+  const total = list.data?.pages[0]?.total ?? items.length;
+  return { ...list, items, total, waiting: list.isPending || isPlaceholderData || (more && !isError) };
 }
 
 function useOpenReviews(

@@ -1,5 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { listStart } from "../../features/records/period";
 import type { Scope } from "../../features/search/scope";
+import { KEEPER_AGENT, MERGING_AGENT } from "../../ui/format";
 import { api, data } from "../client";
 import type { components, paths } from "../schema";
 
@@ -18,7 +20,7 @@ export interface RecordFilter {
   /** Records with another version in a cloud crystal, by its state (the filter «Версии»). */
   versions?: VersionsRow;
   writers?: string[];
-  /** Choices applied to the summaries after the service's filters. */
+  /** Any of the selected subjects or crystals, within the other filters. */
   subjects?: string[];
   crystals?: string[];
   period?: string;
@@ -39,11 +41,9 @@ export const AWAY: components["schemas"]["Status"][] = ["deprecated", "supersede
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {
-  const author = f.writers?.length
-    ? f.author === "library"
-      ? ["library", ...f.writers]
-      : f.writers
-    : f.author;
+  const writers = f.writers?.includes(KEEPER_AGENT) ? [...f.writers, MERGING_AGENT] : f.writers;
+  const crystal = f.crystal ?? (f.crystals?.length ? f.crystals : undefined);
+  const since = f.period && listStart(f.period)?.toISOString();
   return {
     ...(folder ? { folder } : {}),
     ...(f.target ? { target: f.target } : {}),
@@ -51,8 +51,12 @@ export function recordQuery(folder: string | null, f: RecordFilter) {
     ...(f.kind?.length ? { kind: f.kind } : {}),
     status: f.status?.length ? f.status : f.away ? AWAY : LIVE,
     ...(f.about ? { about: f.about } : {}),
-    ...(f.crystal ? { crystal: f.crystal } : {}),
-    ...(author && author !== "all" ? { author } : {}),
+    ...(f.subjects?.length ? { subject: f.subjects } : {}),
+    ...(crystal ? { crystal } : {}),
+    ...(f.author && f.author !== "all" ? { author: f.author } : {}),
+    ...(writers?.length ? { writer: writers } : {}),
+    ...(since ? { since } : {}),
+    ...(f.words ? { words: f.words } : {}),
     ...(f.versions ? { versions: f.versions } : {}),
   };
 }
@@ -127,6 +131,21 @@ export const q = {
       queryKey: ["records", folder],
       queryFn: async () => data(await api.GET("/records", { params: { query: recordQuery(folder, {}) } })),
     }),
+  recordCounts: (query: paths["/records/counts"]["get"]["parameters"]["query"]) =>
+    queryOptions({
+      queryKey: ["records", "counts", query],
+      queryFn: async ({ signal }) => data(await api.GET("/records/counts", { params: { query }, signal })),
+      retry: false,
+    }),
+  recordTotal: (folder: string | null, f: RecordFilter) => {
+    const query = { ...recordQuery(folder, f), limit: 1 };
+    return queryOptions({
+      queryKey: ["records", "total", query],
+      queryFn: async ({ signal }) =>
+        data(await api.GET("/records", { params: { query }, signal })).total ?? 0,
+      retry: false,
+    });
+  },
   writerRow: (author: string, status = LIVE) =>
     queryOptions({
       queryKey: ["writer-row", author, status],

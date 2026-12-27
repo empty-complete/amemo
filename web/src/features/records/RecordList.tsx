@@ -128,9 +128,7 @@ export function RecordList({
   const scope = JSON.stringify([visit, folder, filter]);
   const current = useRef(scope);
   current.current = scope;
-  const pickedIn = useRef(scope);
-  const checkChoice = selected.size && pickedIn.current !== scope;
-  const list = useListRows(folder, filter, all === scope || checkChoice ? Infinity : shown);
+  const list = useListRows(folder, filter, all === scope ? Infinity : shown);
   const { items, total, waiting } = list;
   const empty = list.isSuccess && !waiting && !total && !filtered;
   // A folder with only put-away records still needs the way to bring them back.
@@ -169,13 +167,11 @@ export function RecordList({
   }, [dialog, leave]);
   const pick = useCallback((refs: Set<string>) => {
     choose(true);
-    pickedIn.current = current.current;
     select(refs);
     selectAll("");
   }, []);
   useEffect(() => {
     if (waiting || !list.isSuccess) return;
-    pickedIn.current = scope;
     if (all === scope) pick(new Set(items.map((r) => r.ref)));
     else if (chosen.length < selected.size) select(new Set(chosen.map((r) => r.ref)));
   }, [waiting, list.isSuccess, all, scope, items, chosen, selected, pick]);
@@ -379,7 +375,7 @@ export function RecordList({
               folder={folder}
               value={filter}
               rows={rows}
-              loading={list.isPending}
+              loading={waiting}
               onChange={(f) => {
                 show(FIRST);
                 onFilter?.(f);
@@ -440,7 +436,7 @@ export function RecordList({
                 !!subjects(filter).length,
               ),
               source: r,
-              canDrag: writable(r) && !away(r),
+              canDrag: !list.isPlaceholderData && writable(r) && !away(r),
               need: need(r.ref),
               mark: labels && r.crystal && (
                 <span className="sr-only">
@@ -450,7 +446,7 @@ export function RecordList({
             }))}
             selected={selected}
             choosing={choosing}
-            onSelect={onFilter && pick}
+            onSelect={list.isPlaceholderData ? undefined : onFilter && pick}
             drag={
               person && ready && !onlyAway && !session?.off?.includes("folders_move")
                 ? (r) => [{ [RECORD_MIME]: r.id, "text/plain": r.title }]
@@ -466,7 +462,9 @@ export function RecordList({
                 }}
               />
             )}
-            menu={onFilter && ((r) => <RowMenu deeds={forRow(r.source)} />)}
+            menu={
+              list.isPlaceholderData ? undefined : onFilter && ((r) => <RowMenu deeds={forRow(r.source)} />)
+            }
           />
           {total > rows.length && (
             <div className="rows__more">

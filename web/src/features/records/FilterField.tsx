@@ -111,7 +111,7 @@ export function FilterField({
         groups={groups}
         value={ids}
         onChange={(next) => onChange(changed(value, ids, next, kinds))}
-        onOpenChange={(open) => open && setOpened(true)}
+        onOpenChange={setOpened}
         loading={loading}
         error={error}
         onRetry={retry}
