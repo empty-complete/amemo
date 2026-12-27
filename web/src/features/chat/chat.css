@@ -576,13 +576,6 @@ a.chat-ref:focus-visible {
 }
 .chat-group {
   margin-top: var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 8px;
-  padding: var(--s-sm);
-}
-.chat-group h3 {
-  margin: 0;
-  font-size: var(--t-body);
 }
 .chat-group small {
   color: var(--muted);

@@ -1,0 +1,27 @@
+/* The parts of a card of the talk (Card.tsx); its frame is .cat-ui.cat-card of keeper/catalyst-ui.css. */
+/* a card inside a card has no second frame */
+.cat-card .cat-ui.cat-card {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.cat-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+}
+/* a button that names a sum is long: on a phone it takes a second line instead of leaving the card */
+.cat-acts > .button:not(.button--icon-only) {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  padding-block: var(--s-2xs);
+  white-space: normal;
+}
+.cat-more .uifold__in {
+  display: grid;
+  gap: var(--s-2xs);
+  color: var(--muted);
+}
