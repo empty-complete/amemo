@@ -62,7 +62,7 @@ const PRELUDE = [
  * depend on them. */
 const SECONDS = {
   "107-people-connect-card": 8,
-  "99-about-link": 5,
+  "99-about-link": 6,
   "108-people-not-here": 5,
   "109-team-outside-cards": 7,
   "118-owner-hand-over": 11,
@@ -93,8 +93,8 @@ const SECONDS = {
   "17-keeper-accounts": 9,
   "17-keeper-marks": 9,
   "17-keeper-effort": 6,
-  "18-join": 4,
-  "18-signin-drafts": 2,
+  "18-join": 6,
+  "18-signin-drafts": 3,
   "30-crystal-search": 6,
   "31-crystal-records-home": 11,
   "32-crystal-map": 8,

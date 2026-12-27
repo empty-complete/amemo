@@ -3217,8 +3217,7 @@ const scenes = {
     );
     const openJoin = async () => {
       await page.goto(`${base}/join#${code}`);
-      await page.locator(".signin__box").waitFor();
-      await page.waitForTimeout(600);
+      await page.locator(".signin__box .title").waitFor();
     };
     await openJoin();
     // предпросмотр сразу: кристалл, роль, «Открыть в amemo» и «Войти здесь»
@@ -3247,6 +3246,24 @@ const scenes = {
     await openJoin();
     await page.getByRole("alert").waitFor();
     await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
+    // the server does not answer yet: a grey box after a moment, then no connection and «Повторить»
+    let fail = () => {};
+    await page.route("**/api/v1/join/preview", async (route) => {
+      await new Promise((resolve) => {
+        fail = () => resolve(undefined);
+      });
+      await route.abort();
+    });
+    await page.goto("about:blank");
+    await page.goto(`${base}/join#${code}`);
+    await page.waitForFunction(() => {
+      const box = document.querySelector(".signin__box--wait");
+      return !!box && getComputedStyle(box).opacity === "1";
+    });
+    await shot(page, "18-join-wait");
+    fail();
+    await page.getByRole("button", { name: t("region.retry") }).waitFor();
+    await shot(page, "18-join-offline");
   },
   // 18b. доступ к облачному кристаллу потерян (ответ 401): экран входа и черновики, оставшиеся в этом браузере
   async "18-signin-drafts"(page) {
@@ -3262,9 +3279,14 @@ const scenes = {
     await drafts.waitFor();
     await page.waitForTimeout(600);
     await shot(page, "18-signin-drafts", {
-      names: await drafts.getByRole("listitem").allTextContents(),
+      names: await drafts.locator(".signin__name").allTextContents(),
       box: await box(drafts),
     });
+    // the red line under the field of a key that did not work
+    await page.getByLabel(t("signin.token")).fill("wrong-key");
+    await page.getByRole("button", { name: t("signin.enter"), exact: true }).click();
+    await page.getByRole("alert").waitFor();
+    await shot(page, "18-signin-wrong");
   },
   // 30. переключатель кристалла: поиск со всеми кристаллами, открытый список, один выбранный кристалл
   async "30-crystal-search"(page) {
@@ -6380,7 +6402,7 @@ const scenes = {
               topics: ["ветер", "осадки", "поверка приборов"],
               records: 410,
               moved: null,
-              features: ["asks"],
+              features: ["ask"],
               key_sets: [],
             }),
           })
@@ -6390,6 +6412,10 @@ const scenes = {
     await page.locator(".signin__box .title").waitFor();
     await page.waitForTimeout(400);
     await shot(page, "99-about-link", { codeInUrl: page.url().includes(code) });
+    const ask = page.getByRole("button", { name: t("team.ask.here"), exact: true });
+    await ask.click();
+    await page.getByLabel(t("team.ask.name")).fill("Вера Петрова");
+    await shot(page, "99-about-link-ask");
     open = false;
     // the page takes the code from the address at once: open it anew, as a second visitor would
     await page.goto("about:blank");
