@@ -246,6 +246,30 @@ def test_a_question_without_an_answer_stays_and_is_asked_again(connected, pg):  
     assert talk(pg, "Не там.", "Где насосы?", key=key, profile="codex:gpt-5.4", seen=seen) == turn and len(seen) == 2
 
 
+def test_only_an_answer_pushes_the_oldest_chat_out(connected, pg, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chat, "THREAD_LIMIT", 2)
+    first, second = talk(pg, "Два."), talk(pg, "Пять.")
+    activity, key = chat.Activity(), str(uuid.uuid4())
+
+    def kept():
+        return [t["id"] for t in chat.threads(pg, "ann", "linker")["threads"]]
+
+    def pressed():
+        assert len(kept()) == 4                             # the chat of the question in work is there too
+        assert activity.stop("ann", "linker", key)
+        return "Поздно."
+    with pytest.raises(chat.ChatError):
+        talk(pg, chat.ChatError(503, "usage_limit", "later"), "Где насосы?")
+    with pytest.raises(chat.ChatError) as stopped:
+        talk(pg, pressed, "Где вентили?", key=key, activity=activity)
+    assert stopped.value.code == "stopped"
+    asked = kept()[:2]                                      # both questions are kept, and both chats with an answer
+    assert kept() == [*asked, second["thread"], first["thread"]]
+    assert [opened(pg, t["thread"])["turns"] for t in (first, second)] == [[first], [second]]
+    third = talk(pg, "Семь.")
+    assert kept() == [third["thread"], *asked, second["thread"]]
+
+
 def test_one_question_at_a_time_and_the_refusal_names_the_chat_that_works(connected, pg):  # noqa: F811
     login, refused = _http_login(connected), []
     first, key = talk(pg, "Два.", "Сколько насосов?", login=login), str(uuid.uuid4())

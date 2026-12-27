@@ -27,9 +27,10 @@ SLOTS = ("linker", "reviewer")
 ANSWER_LIMIT = 16_000
 TIMEOUT = 90
 STOP_WAIT = 2                   # seconds «Стоп» waits for the killed run to end; it takes a part of one
-# Границы чатов: у человека (login) и места (slot) не больше THREAD_LIMIT чатов — при новом сверх него удаляется
-# самый давний по последнему сообщению; в чате не больше TURN_LIMIT обменов (дальше — новый чат); чат без новых
-# сообщений KEEP_DAYS дней удаляется. Вопрос до 4000 знаков и ответ до ANSWER_LIMIT: чат не больше ~2 МБ.
+# Границы чатов: у человека (login) и места (slot) не больше THREAD_LIMIT чатов — с ответом в новом чате сверх него
+# удаляется самый давний по последнему сообщению; чаты без единого ответа считаются отдельно, их тоже не больше
+# THREAD_LIMIT, и чат с ответами они не вытесняют; в чате не больше TURN_LIMIT обменов (дальше — новый чат); чат без
+# новых сообщений KEEP_DAYS дней удаляется. Вопрос до 4000 знаков и ответ до ANSWER_LIMIT: чат не больше ~2 МБ.
 THREAD_LIMIT = 50
 TURN_LIMIT = 100
 HISTORY_LIMIT = TURN_LIMIT      # страница строит по истории оглавление разговора: чат отдаётся целиком
@@ -513,12 +514,17 @@ def title_of(question):
     return (text if len(text) <= TITLE_LIMIT else text[:TITLE_LIMIT - 1].rstrip() + "…") or "…"
 
 
-def _prune(conn, login, slot, keep=THREAD_LIMIT):
-    """Удаляет чаты без сообщений дольше KEEP_DAYS и сверх keep самых свежих (вместе с их обменами)."""
+def _prune(conn, login, slot):
+    """Удаляет чаты без сообщений дольше KEEP_DAYS и сверх THREAD_LIMIT самых свежих (вместе с их обменами). Чаты, где
+    есть ответ или задание, и чаты с одними вопросами без ответа — каждые своим счётом: вопрос, на который ответа не
+    вышло, не стоит человеку разговора."""
     conn.execute("DELETE FROM agent_chat_thread WHERE login=%s AND slot=%s AND updated_at < %s",
                  (login, slot, datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)))
-    conn.execute("DELETE FROM agent_chat_thread WHERE id IN (SELECT id FROM agent_chat_thread WHERE login=%s AND "
-                 "slot=%s ORDER BY updated_at DESC, id OFFSET %s)", (login, slot, keep))
+    conn.execute("DELETE FROM agent_chat_thread WHERE id IN (SELECT id FROM (SELECT h.id, row_number() OVER ("
+                 f"PARTITION BY (EXISTS (SELECT FROM agent_chat_turn t WHERE t.thread=h.id AND NOT ({UNANSWERED})) "
+                 "OR EXISTS (SELECT FROM catalyst_turn_job j WHERE j.thread=h.id)) "
+                 "ORDER BY h.updated_at DESC, h.id) AS place FROM agent_chat_thread h WHERE h.login=%s AND h.slot=%s"
+                 ") chats WHERE place > %s)", (login, slot, THREAD_LIMIT))
 
 
 def threads(conn, login, slot):
@@ -1220,8 +1226,8 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 activity.begin(login, slot, asking)
             activity.tell(login, asking.thread)
             try:
-                turn = _work(conn, row, asking, activity, owner=owner, slot=slot, agent=agent, env=env, config=config,
-                             asks=asks, search_provider=search_provider, store=store, docs=docs,
+                turn = _work(conn, row, asking, activity, login=login, owner=owner, slot=slot, agent=agent, env=env,
+                             config=config, asks=asks, search_provider=search_provider, store=store, docs=docs,
                              complete=complete or functools.partial(completion, cancel=asking.cancel))
             except Exception as exc:
                 if not asking.cancel.is_set():
@@ -1250,7 +1256,6 @@ def _keep(conn, login, slot, profile, key, question, task, thread):
             raise ChatError(409, "thread_full", "this chat is full; start a new chat")
         conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
     else:
-        _prune(conn, login, slot, keep=THREAD_LIMIT - 1)
         thread = conn.execute("INSERT INTO agent_chat_thread (id, login, slot, title) VALUES (%s,%s,%s,%s) "
                               "RETURNING id", (ids.uuid7(), login, slot, title_of(question))).fetchone()[0]
     row, created = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,"
@@ -1261,8 +1266,8 @@ def _keep(conn, login, slot, profile, key, question, task, thread):
     return row, thread, created
 
 
-def _work(conn, row, asking, activity, *, owner, slot, agent, env, config, asks, search_provider, store, docs,
-          complete):
+def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config, asks, search_provider, store,
+          docs, complete):
     """The answer to the question kept in this row: the model works outside of a transaction, then everything it gave is
     written at once."""
     question, thread = asking.question, asking.thread
@@ -1320,4 +1325,5 @@ def _work(conn, row, asking, activity, *, owner, slot, agent, env, config, asks,
              Jsonb(tail.pairs) if tail.pairs else None, clean_theme(tail.theme, talk_theme), row)).fetchone()
         if written is None:
             raise ChatError(404, "no_thread", "this chat does not exist")
+        _prune(conn, login, slot)               # only now: a question that fails or is stopped deletes no chat
         return _turn_now(conn, written, owner, asks)
