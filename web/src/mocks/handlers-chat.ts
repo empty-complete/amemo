@@ -326,7 +326,10 @@ export function chatHandlers(sample?: Talk) {
         return problem(409, "connection_required");
       }
       const files = receipts(b.context.files);
-      if (!files) return problem(404, "file_gone");
+      if (!files) {
+        const missing = b.context.files?.find((id) => !uploads.has(id));
+        return problem(404, "file_gone", { file_id: missing ?? "" });
+      }
       if (files.some((f) => f.kind === "image")) return problem(422, "file_scoped");
       const id = crypto.randomUUID(),
         thread = b.thread ?? crypto.randomUUID(),
@@ -540,7 +543,9 @@ export function chatHandlers(sample?: Talk) {
       }
       if (files.length > 5) return problem(409, "too_many_files");
       const attached = receipts(files);
-      if (!attached) return problem(404, "file_gone");
+      if (!attached) {
+        return problem(404, "file_gone", { file_id: files.find((id) => !uploads.has(id)) ?? "" });
+      }
       if (attached.some((f) => f.kind === "image") && !agents().agents[0]?.pictures) {
         return problem(422, "file_no_images");
       }

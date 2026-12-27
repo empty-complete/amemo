@@ -10210,6 +10210,11 @@ export interface components {
             detail?: string;
             /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows */
             code?: string;
+            /**
+             * Format: uuid
+             * @description The missing chat upload on file_gone.
+             */
+            file_id?: string;
             /** @description у check_rejected — все замечания отчёта */
             issues?: components["schemas"]["CheckIssue"][];
             /** @description у check_rejected — отклонённый пакет (записан с отчётом) */

@@ -130,7 +130,7 @@ async def file_item(request: Request) -> Response:
             return Response(status_code=204)
         meta, raw = await run_in_threadpool(chat_files.download, root, login, key)
     except chat.ChatError as exc:
-        raise problems.Problem(exc.status, exc.code, str(exc)) from None
+        raise problems.Problem(exc.status, exc.code, str(exc), **exc.extra) from None
     except OSError:
         raise problems.Problem(503, "file_gone", "the file is unavailable") from None
     how = "inline" if meta["kind"] == "image" or meta["type"] == "application/pdf" else "attachment"

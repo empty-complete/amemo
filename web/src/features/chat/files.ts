@@ -158,58 +158,85 @@ export function useAttachments(pictures: boolean) {
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
     sending.current = true;
     const identity = auth.generation();
-    const staged: string[] = [];
-    const ids: string[] = [];
-    let posting = false;
-    let index = 0;
     if (!repeat) set([]);
-    try {
-      for (const chip of chosen) {
-        setPending({ text, chips: chosen, uploading: index });
-        if (chip.uploaded) {
-          ids.push(chip.uploaded);
-        } else if (chip.blob) {
-          const meta = await upload(chip.blob, chip.pasted ? "picture" : chip.blob.name);
-          staged.push(meta.id);
-          if (!live.current || identity !== auth.generation()) {
-            if (identity === auth.generation()) discard(staged);
-            return;
+    async function attempt(batch: Chip[], recover: boolean): Promise<void> {
+      const staged: string[] = [];
+      const ids: string[] = [];
+      let posting = false;
+      let index = 0;
+      try {
+        for (const chip of batch) {
+          setPending({ text, chips: batch, uploading: index });
+          if (chip.uploaded) {
+            ids.push(chip.uploaded);
+          } else if (chip.blob) {
+            const meta = await upload(chip.blob, chip.pasted ? "picture" : chip.blob.name);
+            staged.push(meta.id);
+            if (!live.current || identity !== auth.generation()) {
+              if (identity === auth.generation()) discard(staged);
+              return;
+            }
+            if (meta.kind === "image" && (scoped || !pictures)) {
+              throw new ApiError(422, "", "", scoped ? "file_scoped" : "file_no_images");
+            }
+            if (meta.kind === "image") previews.current.set(meta.id, { ...chip, id: meta.id });
+            ids.push(meta.id);
+          } else {
+            ids.push(chip.id);
           }
-          if (meta.kind === "image" && (scoped || !pictures)) {
-            throw new ApiError(422, "", "", scoped ? "file_scoped" : "file_no_images");
-          }
-          if (meta.kind === "image") previews.current.set(meta.id, { ...chip, id: meta.id });
-          ids.push(meta.id);
-        } else {
-          ids.push(chip.id);
+          index++;
         }
-        index++;
-      }
-      setPending({ text, chips: chosen, uploading: -1 });
-      posting = true;
-      await request(ids);
-      for (const id of ids) retries.current.delete(id);
-      if (live.current && !scoped) last.current = chosen.filter((c) => c.kind === "image");
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : undefined;
-      const reason = code && errors.has(code) ? code : posting ? undefined : "upload_failed";
-      if (!repeat && live.current) {
-        const image = reason === "file_scoped" || reason === "file_no_images";
-        const failed = image ? chosen.findIndex((c) => c.kind === "image") : Math.min(index, chosen.length - 1);
-        set(
-          chosen.map((c, i) => {
-            if (reason && i === failed) return { ...c, problem: reason };
-            // A text request may already have reached the service. Replay the same ids and client key.
+        setPending({ text, chips: batch, uploading: -1 });
+        posting = true;
+        await request(ids);
+        for (const id of ids) retries.current.delete(id);
+        if (live.current && !scoped) last.current = batch.filter((c) => c.kind === "image");
+      } catch (error) {
+        const code = error instanceof ApiError ? error.code : undefined;
+        const reason = code && errors.has(code) ? code : posting ? undefined : "upload_failed";
+        const missing = error instanceof ApiError && code === "file_gone" ? error.extra.file_id : null;
+        const gone = typeof missing === "string" ? ids.indexOf(missing) : -1;
+        for (const id of staged) previews.current.delete(id);
+        if (identity !== auth.generation()) return;
+        if (posting && recover && live.current && batch[gone]?.blob) {
+          // A refused question consumed its pictures. Restage those and any expired text before retrying once.
+          const again = batch.map((chip, i) => {
             const id = ids[i];
-            if (!id || !posting || reason) return c;
-            if (c.kind === "image") return { ...c, attempted: id };
+            if (chip.kind === "image" || !id) return chip;
+            if (i === gone) {
+              retries.current.delete(id);
+              return { ...chip, uploaded: undefined };
+            }
             retries.current.add(id);
-            return { ...c, uploaded: id, attempted: id };
-          }),
-        );
+            return { ...chip, uploaded: id };
+          });
+          discard(staged.filter((id) => !retries.current.has(id)));
+          return attempt(again, false);
+        }
+        if (!repeat && live.current) {
+          const image = reason === "file_scoped" || reason === "file_no_images";
+          const failed = image
+            ? batch.findIndex((c) => c.kind === "image")
+            : gone >= 0
+              ? gone
+              : Math.min(index, batch.length - 1);
+          set(
+            batch.map((c, i) => {
+              if (reason && i === failed) return { ...c, problem: reason, uploaded: undefined };
+              // A text request may already have reached the service. Replay the same ids and client key.
+              const id = ids[i];
+              if (!id || !posting || reason) return c;
+              if (c.kind === "image") return { ...c, attempted: id };
+              retries.current.add(id);
+              return { ...c, uploaded: id, attempted: id };
+            }),
+          );
+        }
+        discard(staged.filter((id) => !retries.current.has(id)));
       }
-      for (const id of staged) previews.current.delete(id);
-      if (identity === auth.generation()) discard(staged.filter((id) => !retries.current.has(id)));
+    }
+    try {
+      await attempt(chosen, true);
     } finally {
       sending.current = false;
       setPending(undefined);

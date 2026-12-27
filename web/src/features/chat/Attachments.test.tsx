@@ -2,6 +2,7 @@ import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as auth from "../../api/auth";
+import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
 import { chatHandlers } from "../../mocks/handlers-chat";
@@ -124,6 +125,33 @@ test("a reply lost after upload retries with the original text id", async () => 
   });
   expect(post.mock.calls).toEqual([[[id]], [[id]]]);
   expect(upload).toHaveBeenCalledTimes(1);
+  expect(result.current.chips).toHaveLength(0);
+});
+
+test("a refused question can recover the first expired text without uploading its neighbour twice", async () => {
+  const { result } = renderHook(() => useAttachments(false));
+  const names: string[] = [];
+  vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) => {
+    if (init?.method === "DELETE") return new HttpResponse(null, { status: 204 });
+    const file = (init?.body as FormData).get("file") as File;
+    names.push(file.name);
+    return HttpResponse.json({ id: String(names.length), kind: "text" });
+  });
+  const missing = new ApiError(404, "", "", "file_gone", [], { file_id: "1" });
+  const post = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(409, "", "", "selection_changed"))
+    .mockRejectedValueOnce(missing)
+    .mockResolvedValueOnce({});
+  for (const name of ["A", "B"]) {
+    act(() => result.current.add([new File([name], name)]));
+    await waitFor(() => expect(result.current.chips.at(-1)?.checking).toBe(false));
+    await act(async () => {
+      await result.current.send("Read", true, post);
+    });
+  }
+  expect(names).toEqual(["A", "B", "A"]);
+  expect(post.mock.calls).toEqual([[["1"]], [["1", "2"]], [["3", "2"]]]);
   expect(result.current.chips).toHaveLength(0);
 });
 

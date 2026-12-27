@@ -60,7 +60,8 @@ def start(conn, registry, owner, login, body, *, limits=None):
                              (thread, result["id"], Jsonb(files) if files else None, thread)).fetchone()
         if added:
             conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
-        return {**result, "thread": thread}
+    chat_files.mark_sent(conn, registry.chat_files, files)
+    return {**result, "thread": thread}
 
 
 def linked(job, key):

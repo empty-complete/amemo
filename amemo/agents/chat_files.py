@@ -126,21 +126,21 @@ def save(folder: Path, login, filename):
     return meta
 
 
-def _missing():
-    return chat.ChatError(404, "file_gone", "the file is not on this computer")
+def _missing(folder):
+    return chat.ChatError(404, "file_gone", "the file is not on this computer", file_id=folder.name)
 
 
 def _meta(folder, login):
     try:
         if folder.parent.parent.is_symlink() or folder.parent.is_symlink() or folder.is_symlink() or any(
                 (folder / f).is_symlink() for f in ("meta.json", "data", "text.json", "sent")):
-            raise _missing()
+            raise _missing(folder)
         meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
         if meta.pop("owner") != login or meta["id"] != folder.name or not (folder / "data").is_file():
-            raise _missing()
+            raise _missing(folder)
         return meta
     except (OSError, KeyError, ValueError, TypeError, AttributeError):
-        raise _missing() from None
+        raise _missing(folder) from None
 
 
 def _lock(conn):
@@ -184,7 +184,7 @@ def download(root, login, key):
     try:
         return meta, (folder / "data").read_bytes()
     except OSError:
-        raise _missing() from None
+        raise _missing(folder) from None
 
 
 def remove(conn, root, login, key):
@@ -259,7 +259,19 @@ def load(conn, root, login, keys, *, pictures=False, scoped=False):
     try:
         return _load(root, login, ids(keys), pictures, scoped, result)
     except OSError:
-        raise _missing() from None
+        raise _missing(root / str(keys[len(result.receipts)])) from None
+
+
+def mark_sent(conn, root, receipts):
+    # A rejected request leaves its uploads reusable. A nested retry already has a committed receipt.
+    if not receipts or conn.info.transaction_status:
+        return
+    for receipt in receipts:
+        if receipt["kind"] == "text":
+            try:
+                (root / receipt["id"] / "sent").touch(exist_ok=False)
+            except OSError:
+                pass  # The committed row, not this marker, protects the file from a sweep.
 
 
 def _load(root, login, keys, pictures, scoped, result):
@@ -277,11 +289,10 @@ def _load(root, login, keys, pictures, scoped, result):
             try:
                 pages = json.loads((folder / "text.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                raise _missing() from None
+                raise _missing(folder) from None
             result.documents.append({"name": private.strip(meta["name"]), "pages": pages,
                                      "read": 0, "total": len(pages)})
             result.receipts.append({**meta, "total": len(pages)})
-            (folder / "sent").touch()
     budget(result.documents)
     docs = iter(result.documents)
     for receipt in result.receipts:

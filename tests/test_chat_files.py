@@ -195,6 +195,22 @@ def test_picture_is_consumed_even_on_failure_or_refusal(connected, monkeypatch, 
         assert connected.post(SLOT, json=body).json() == response.json() and len(calls) == 1
 
 
+def test_refused_selection_keeps_upload_and_identifies_only_the_missing_id(dialogue_run):  # noqa: F811
+    http, state, body, _, _ = dialogue_run
+    first = upload(http, b"one").json()["id"]
+    marker = state.catalyst_registry.chat_files / first / "sent"
+    body["context"]["files"] = [first]
+    assert http.post(URL, json={**body, "thread": str(uuid.uuid4())}).status_code == 404
+    assert not marker.exists()
+    second = upload(http, b"two").json()["id"]
+    missing = str(uuid.uuid4())
+    body["context"]["files"] = [missing, second]
+    error = http.post(URL, json=body).json()
+    assert error["code"] == "file_gone" and error["file_id"] == missing
+    body["context"]["files"] = [first, second]
+    assert http.post(URL, json=body).status_code == 200 and marker.exists()
+
+
 def test_selected_records_accept_only_text_and_jobs_keep_no_copy(dialogue_run, pg):  # noqa: F811
     http, state, body, calls, _ = dialogue_run
     picture = upload(http, PNG).json()["id"]

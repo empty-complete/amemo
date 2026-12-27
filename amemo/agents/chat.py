@@ -1317,6 +1317,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                                 files=attached.receipts)
                 # before the row can be read: a reader never takes a question in work for an interrupted one
                 activity.begin(login, slot, asking)
+            chat_files.mark_sent(conn, root, attached.receipts)
             activity.tell(login, asking.thread)
             try:
                 run = complete or functools.partial(completion, cancel=asking.cancel)
