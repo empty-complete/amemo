@@ -235,7 +235,7 @@ amemo становится программой, которой пользуют
 | Схема контракта | Откуда | Правка контракта |
 |---|---|---|
 | `Session` | разд. 3.1; `semantic` — `recipes.availability` | `base_name` может быть `null` (имя базе не давали) |
-| `SearchHit` | выдача `exact_fact` и `similar` + `kind`, `entity_class`, `about` из `lookup.labels` и текущей ревизии; `label` — русская подпись строкой | `matches[].source_rank` может быть `null` (у каналов кода ранга нет); `SearchResult.embedding_coverage` — доля (0–1) покрытия активной модели, а не объект библиотеки |
+| `SearchHit` | выдача `exact_fact` и `similar` + `kind`, `entity_class`, `about` из `lookup.labels` и текущей ревизии; `label` — русская подпись строкой | `matches[].source_rank` может быть `null` (у каналов кода ранга нет); `SearchResult.embedding_coverage` — доля (0–1) покрытия активной модели, а не объект библиотеки; с a20 — только с `coverage=1`, иначе `null` |
 | `RecordSummary`, `RecordList` | `lookup.list_records` | фильтр `about` у `GET /records` |
 | `FolderTree`, `Folder` | `folders.tree` | пути `POST /folders` (201 `Folder`), `DELETE /folders/{path}` (204), `PATCH /folders/{path}` (`FolderRenamed`: `from`, `to`, `folders`, `records`) — по договорённости с вебом; `{path}` — путь целиком в `encodeURIComponent` |
 | `RecordView`, `SourceView` | `lookup.get`, `revisions_sources`, объекты, `review.items`, `usefulness.score`. У записи, чьи ревизии все отклонены, — последняя ревизия (как в списке записей), а не 404; `ancestors` — цепочка `part_of` от корня (у нескольких родителей — первый по id); `SourceView.object` — голый UUID объекта, как `ObjectView.id` | `SourceView.verdict` может быть `null` (источник не сверялся) |
