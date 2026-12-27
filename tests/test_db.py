@@ -19,7 +19,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
               "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
               "0031_person.sql", "0032_crystal.sql", "0033_team.sql",
-              "0034_access_log_refusals.sql", "0035_member_model.sql",
+              "0034_access_log_refusals.sql", "0035_member_model.sql", "0035_remote_once.sql",
               "0036_crystal_sync.sql", "0037_agent_effort.sql", "0038_team_work.sql", "0041_chat_threads.sql",
               "0042_duplicates.sql", "0043_catalyst_review.sql",
               "0044_cloud_access.sql", "0045_catalyst_scope.sql", "0045_kinds_version.sql",
@@ -45,6 +45,20 @@ def test_migrate_applies_once(pg):
     assert db.migrate(pg) == []
     names = [r[0] for r in pg.execute("SELECT name FROM schema_migrations ORDER BY name")]
     assert names == MIGRATIONS
+
+
+def test_a_crystal_joined_twice_in_0_1_0a18_keeps_its_last_connection(pg, migrations_before):
+    """0.1.0a18 made a second row for the same crystal (home-2); the unique index of 0036 would stop the update."""
+    crystal, other = ids.uuid7(), ids.uuid7()
+    with migrations_before("0035_remote_once.sql"):
+        db.migrate(pg)
+        for name, of, day in (("home", crystal, 1), ("home-2", crystal, 2), ("work", other, 1), ("old", None, 1),
+                              ("old-2", None, 2)):
+            pg.execute("INSERT INTO remote (id, name, url, token, crystal, added_at) VALUES "
+                       "(%s, %s, 'https://example.org', 't', %s, make_timestamptz(2026, 11, %s, 0, 0, 0))",
+                       (ids.uuid7(), name, of, day))
+    db.migrate(pg)
+    assert [r[0] for r in pg.execute("SELECT name FROM remote ORDER BY name")] == ["home-2", "old", "old-2", "work"]
 
 
 def test_trigger_functions_are_renamed(pg):
