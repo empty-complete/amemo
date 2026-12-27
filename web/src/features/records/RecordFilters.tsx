@@ -76,7 +76,7 @@ export function TagFilter({
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
   // only a pool that answers what is typed now: Enter never picks a tag of an older query
   // Tab picks only what was typed for or chosen with the arrows: in an empty field it moves on to the next filter
-  const sug = useSuggest(focused && query === typed ? options : [], (o) => choose(o.id), {
+  const sug = useSuggest(focused && query === typed ? options : [], focused ? 0 : null, (o) => choose(o.id), {
     tabPicks: typed.length > 0,
   });
   // a tag typed in full (case aside) is the one Enter adds, even when a longer or more frequent one is highlighted,

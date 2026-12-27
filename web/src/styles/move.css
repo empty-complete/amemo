@@ -151,6 +151,11 @@
 .palette--search[data-exiting] {
   scale: 1 calc((1 + var(--mv-pop)) / 2);
 }
+/* the list under a field being typed in (write/Suggest.tsx) hangs at its left edge; inside a menu it would take the
+   point of that menu */
+.suggest {
+  transform-origin: 0 0;
+}
 /* on touch HeroUI shows its menu before React Aria reports the opening: a late growth would shake it */
 @media (hover: none) and (pointer: coarse) {
   .dropdown__popover[data-entering] {

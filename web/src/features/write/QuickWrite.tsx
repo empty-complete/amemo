@@ -396,7 +396,7 @@ export function QuickWrite({
       : source === "kind"
         ? mentionMatches(ofKind.data ?? [], words).map((h) => ({ id: h.ref, label: h.label }))
         : (recordHits.data?.items ?? []).map((h) => ({ id: h.ref, label: h.label ?? h.ref }));
-  const suggest = useSuggest(options, (o) => {
+  const suggest = useSuggest(options, typing?.from ?? null, (o) => {
     const current = latestDraft.current;
     if (!typing || !current) return;
     const { trigger } = typing;
