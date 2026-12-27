@@ -555,10 +555,23 @@ def _forget_moments(conn, files: list) -> None:
     conn.execute("UPDATE meta SET value = value - %s::text[] WHERE key = %s", ([str(o) for o in files], REMOVED_AT))
 
 
+def removed_card(conn, object_id: uuid.UUID) -> uuid.UUID | None:
+    """The card or edition of this whole file that «Убрать» took last: the file added again brings it back
+    (cards_fill.from_file). One of a cloud crystal is not the person's own."""
+    rows = conn.execute(
+        "SELECT a.id, r.payload FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = %s AND s.quote IS NULL "
+        "AND a.kind IN ('document', 'edition') AND r.id = " + cards.current_sql("a.id") + " AND " + TAKEN.format("a")
+        + " AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) AND " + visibility.sql("a")
+        + " ORDER BY a.status_changed_at DESC, a.id DESC", (object_id,)).fetchall()
+    return next((atom_id for atom_id, payload in rows if cards.part_of(payload, object_id) is None), None)
+
+
 def restore(conn, ids: list[str], *, agent: str) -> dict:
     """«Вернуть»: what «Убрать» took from the list is there again. A card gets the status it had; its files, and a file
     without a card, get back the places that were put away with it (not one that is another file's now) and their text
-    may be read again. The disk is not looked at: the next look says whether the file still lies there."""
+    may be read again. The disk is not looked at: the next look says whether the file still lies there. The file of a
+    card got another card meanwhile: both stay, and the two are a pair in «повторы»."""
     from . import records as records_mod
 
     wanted = [u for u in (_uuid(i) for i in ids) if u is not None]
@@ -591,9 +604,11 @@ def restore(conn, ids: list[str], *, agent: str) -> dict:
             removed_at[object_id] = datetime.fromisoformat(moment) if moment else conn.execute(
                 "SELECT max(gone_at) FROM object_place WHERE object_id = %s", (object_id,)).fetchone()[0]
         _forget_moments(conn, files)
+        since: dict = {}                                    # card → the moment of its «Убрать»
         for atom_id in cards_:
-            log = conn.execute("SELECT status FROM status_log WHERE target = 'atom' AND record_id = %s "
+            log = conn.execute("SELECT status, changed_at FROM status_log WHERE target = 'atom' AND record_id = %s "
                                "ORDER BY changed_at DESC, id DESC LIMIT 2", (atom_id,)).fetchall()
+            since[atom_id] = log[0][1]
             # the status it had, not a new check of it: nothing in the card changed (pending_body)
             records_mod.set_status_locked(conn, "atom", atom_id, log[1][0] if len(log) > 1 else "auto_verified",
                                           agent=agent, reason="returned to Documents", pending_body=True,
@@ -608,4 +623,31 @@ def restore(conn, ids: list[str], *, agent: str) -> dict:
             conn.execute("UPDATE object_facts f SET forgotten_at = NULL WHERE f.forgotten_at >= %s "
                          "AND f.forgotten_at < %s + interval '1 minute' AND f.digest IN (SELECT v.digest "
                          "FROM object_version v WHERE v.object_id = %s)", (at, at, object_id))
+        for atom_id, at in since.items():
+            _pair_newer(conn, atom_id, at, agent=agent)
     return {"restored": len(cards_) + len(files)}
+
+
+def _pair_newer(conn, atom_id: uuid.UUID, since: datetime, *, agent: str) -> None:
+    """A card made since for a whole file of this one is offered with it as a pair, as «Ещё файл» does. Cards that
+    shared the file before «Убрать» are two works of one file (6.10): nothing is asked about them."""
+    from . import card_pairs
+
+    me = card_pairs._card(conn, atom_id)
+    if me is None:                                          # an edition
+        return
+
+    def whole(payload: dict) -> set[str]:
+        return {s["object"] for s in payload.get("sources") or [] if not s.get("quote")
+                and str(s.get("object", "")).startswith("obj:") and cards.part_of(payload, s["object"]) is None}
+
+    mine = whole(me["payload"])
+    for (other_id,) in conn.execute(
+            "SELECT DISTINCT a.id FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id "
+            "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = ANY(%s) AND s.quote IS NULL AND a.kind = 'document' "
+            "AND a.id <> %s AND a.crystal = %s AND a.created_at > %s AND a.status <> ALL(%s) "
+            "AND r.id = " + cards.current_sql("a.id") + " ORDER BY a.id",
+            ([uuid.UUID(o[4:]) for o in mine], atom_id, me["crystal"], since, RETIRED)).fetchall():
+        other = card_pairs._card(conn, other_id)
+        if other is not None and mine & whole(other["payload"]):
+            card_pairs.propose(conn, me, other, agent=agent)

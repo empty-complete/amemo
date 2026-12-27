@@ -481,7 +481,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/add:
     post:
-      summary: "Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one. The answer names no path."
+      summary: "Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one, and one whose card was removed from the list has that card back. The answer names no path."
       operationId: documentAdd
       tags: [maintenance]
       parameters: [{"name": "name", "in": "query", "schema": {"type": "string"}, "description": "With bytes: the name of the file"}, {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["drop", "picker", "capture"]}}]
@@ -600,7 +600,7 @@ paths:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["removed", "kept"], "properties": {"removed": {"type": "integer"}, "kept": {"type": "object", "additionalProperties": false, "required": ["files", "copies", "waiting"], "properties": {"files": {"type": "integer", "description": "Files on the disk that were in their place"}, "copies": {"type": "integer", "description": "Copies in the store"}, "waiting": {"type": "integer", "description": "Held bytes that wait for a place"}}, "description": "What stayed"}}}}}}
   /documents/restore:
     post:
-      summary: "«Вернуть»: rows of the filter removed (card ids or file ids) come back: a card with the status it had, the files with their places; their text may be read again. 404 not_found when one of them is not removed; then nothing is brought back"
+      summary: "«Вернуть»: rows of the filter removed (card ids or file ids) come back: a card with the status it had, the files with their places; their text may be read again. A card whose file got another card meanwhile is offered with it as a pair of duplicates. 404 not_found when one of them is not removed; then nothing is brought back"
       operationId: documentRestore
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}}}}}

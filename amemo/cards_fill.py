@@ -98,11 +98,16 @@ def _write(conn, store, items: list[tuple], *, agent: str) -> list[uuid.UUID]:
 
 
 def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None = None) -> uuid.UUID | None:
-    """Карточка добавленного файла (П5.1) или держатель, который у него уже есть (П5.19)."""
+    """Карточка добавленного файла (П5.1) или держатель, который у него уже есть (П5.19). Карточку этого файла убрали
+    из списка — возвращается она, а не вторая."""
     object_id = objects.object_uuid(object_id)
     held = holder(conn, object_id)
     if held is not None:
         return held
+    removed = document_list.removed_card(conn, object_id)
+    if removed is not None:
+        document_list.restore(conn, [str(removed)], agent=agent)
+        return removed
     row = conn.execute("SELECT o.original_name, v.digest FROM object o JOIN object_version v ON v.object_id = o.id "
                        "WHERE o.id = %s AND v.n = %s AND o.kind = 'file'", (object_id, n)).fetchone()
     if row is None:

@@ -428,7 +428,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one. The answer names no path. */
+        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one, and one whose card was removed from the list has that card back. The answer names no path. */
         post: operations["documentAdd"];
         delete?: never;
         options?: never;
@@ -649,7 +649,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть»: rows of the filter removed (card ids or file ids) come back: a card with the status it had, the files with their places; their text may be read again. 404 not_found when one of them is not removed; then nothing is brought back */
+        /** «Вернуть»: rows of the filter removed (card ids or file ids) come back: a card with the status it had, the files with their places; their text may be read again. A card whose file got another card meanwhile is offered with it as a pair of duplicates. 404 not_found when one of them is not removed; then nothing is brought back */
         post: operations["documentRestore"];
         delete?: never;
         options?: never;

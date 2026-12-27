@@ -286,6 +286,27 @@ def test_a_file_with_no_live_place_has_its_text_back_and_no_older_place(kb, stor
     assert kb.execute("SELECT value FROM meta WHERE key = %s", (document_list.REMOVED_AT,)).fetchone()[0] == {}
 
 
+def test_a_removed_file_added_again_has_its_own_card_and_a_second_one_is_a_pair(kb, store, tmp_path):
+    """«Добавить» made a second card of a removed file, and «Вернуть» then left two cards of it without a word."""
+    path = pdf(tmp_path / "again.pdf", text="Каталог анкеров для навесных фасадов.")
+    v = objects.add_file(kb, store, path, agent=PERSON).version
+    card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=path)
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        cards_fill.mark_checked(kb, store, [str(card)], agent=PERSON)
+    document_list.remove(kb, [str(card)], agent=PERSON)
+    objects.add_file(kb, store, path, agent=PERSON)
+    assert cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=path) == card
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (card,)).fetchone()[0] == "verified"
+    assert cards_count(kb) == 1 and live_places(kb, v) == 1 and not page_text.forgotten(kb, v.digest)
+    # a base where the second card was made before: both stay, and «повторы» counts them
+    document_list.remove(kb, [str(card)], agent=PERSON)
+    [second] = cards_fill._write(kb, store, [(v.object_id, v.n, "again.pdf", v.digest, path)], agent=PERSON)
+    document_list.restore(kb, [str(card)], agent=PERSON)
+    assert cards_count(kb) == 2
+    assert kb.execute("SELECT record_id, details->>'pair' FROM review_item WHERE reason = 'duplicate' "
+                      "AND state = 'queued'").fetchall() == [(second, f"atm:{card}")]
+
+
 def test_removed_document_is_marked_forgotten_and_a_later_read_does_not_store_its_text_again(kb, store, tmp_path):
     # text-lookup-3: «Убрать» deleted the text without the mark, so the next read of the kept copy stored it again
     path = pdf(tmp_path / "gone.pdf", text="Расчёт стеклопакета на снеговую нагрузку.")
