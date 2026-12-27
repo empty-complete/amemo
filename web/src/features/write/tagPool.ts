@@ -27,7 +27,7 @@ export const knownSpelling = (pool: readonly { tag: string }[], tag: string) =>
 /** The spelling a typed tag already has in the whole pool (knownSpelling over every tag that starts with it, most
  * frequent first), asked from the service when the field's own list has not answered yet; undefined — a new tag.
  * crystal — only that crystal's pool, as the map and records filters show it. */
-export async function knownTag(qc: QueryClient, tag: string, crystal?: string) {
+export async function knownTag(qc: QueryClient, tag: string, crystal?: string, strict = false) {
   const pool = await qc
     .fetchQuery({
       queryKey: ["tags", tag, "spelling", crystal ?? null],
@@ -38,18 +38,23 @@ export async function knownTag(qc: QueryClient, tag: string, crystal?: string) {
           }),
         ),
       staleTime: 30_000,
-      // save waits for this answer: no retries, and offline it fails at once and the tag stays as typed
+      // Capture must know about a failed lookup before it stores a batch for replay.
       retry: false,
       networkMode: "always",
     })
-    .catch(() => []);
+    .catch((error: unknown) => {
+      if (strict) throw error;
+      return [];
+    });
   return knownSpelling(pool, tag);
 }
 
 /** At save: each typed tag in the spelling the pool has (knownTag, all asked at once), once each. The service does the same for a
  * delivered draft (amemo/drafts.py, spelling). */
-export async function poolSpelling(qc: QueryClient, tags: readonly string[]) {
-  const spelled = await Promise.all(tags.map(async (tag) => (await knownTag(qc, tag)) ?? tag));
+export async function poolSpelling(qc: QueryClient, tags: readonly string[], strict = false) {
+  const spelled = await Promise.all(
+    tags.map(async (tag) => (await knownTag(qc, tag, undefined, strict)) ?? tag),
+  );
   return [...new Set(spelled)];
 }
 

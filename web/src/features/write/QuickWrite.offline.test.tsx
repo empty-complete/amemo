@@ -301,6 +301,33 @@ test("replay waits for both the people list and link lookup before sending typed
   expect(readQuickDrafts()).toHaveLength(0);
 });
 
+test("replay looks up a typed tag again after losing the spelling lookup", async () => {
+  const sent: unknown[] = [];
+  let online = false;
+  server.use(
+    http.get("/api/v1/tags", () =>
+      online ? HttpResponse.json([{ tag: "Работа", count: 1 }]) : HttpResponse.error(),
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push(await request.clone().json());
+      if (!online) return HttpResponse.error();
+    }),
+  );
+  const { client } = await renderWithApp(<DraftsOrHome />);
+  const field = await screen.findByRole("textbox");
+  fireEvent.change(field, { target: { value: "План #работа на завтра" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await screen.findByText("Ждёт связи: 1");
+  expect(readQuickDrafts()[0]?.outbox?.found).toBeUndefined();
+  await act(() => drainOutbox(client, captureScope(session)));
+  expect(readQuickDrafts()[0]?.delivery).toBe("queued");
+  expect(sent).toHaveLength(0);
+  online = true;
+  await act(() => drainOutbox(client, captureScope(session)));
+  expect(sent).toMatchObject([{ proposals: [{ payload: { tags: ["Работа"] } }] }]);
+  expect(readQuickDrafts()).toHaveLength(0);
+});
+
 test("the copy of a saved thought names the same records as its submission", async () => {
   deviceHandlers();
   const sent: { proposals: { payload: { about?: string[] } }[]; links: { dst: string }[] }[] = [];

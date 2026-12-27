@@ -49,7 +49,7 @@ export async function resolveDraft(d: QuickDraft, markKind: string, qc: QueryCli
   }
   // the same reading of #tags as the service's for a delivered draft (hashtagsOf, amemo/drafts.py), each in the
   // spelling the pool already has (poolSpelling): typing #work beside #Work never makes a twin
-  const tags = d.privateRemoved ? [] : await poolSpelling(qc, hashtagsOf(d.text));
+  const tags = d.privateRemoved ? [] : await poolSpelling(qc, hashtagsOf(d.text), true);
   const about: string[] = [];
   const links: string[] = [];
   for (const tk of all) {
