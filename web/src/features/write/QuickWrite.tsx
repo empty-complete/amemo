@@ -149,8 +149,16 @@ export function QuickWrite({
     clearTimeout(pendingSave.current.timer);
     pendingSave.current = null;
   }
+  function skipDevice(id: string) {
+    // A delayed write can outlive the session that scheduled it.
+    if (!qc.getQueryData(q.session().queryKey)?.off?.includes("drafts")) return false;
+    unschedule(id);
+    setDevice(null);
+    return true;
+  }
   /** `saved`: the records of a thought the person has saved; without it a copy of what is being typed, a draft. */
   function writeDevice(d: QuickDraft, saved?: Named, crystal = crystalNow.current): Promise<boolean> {
+    if (skipDevice(d.id)) return Promise.resolve(false);
     unschedule(d.id);
     setDevice({ id: d.id, text: d.text, state: "saving" });
     // Requested, not confirmed: a deletion queued while this write runs must still follow it.
@@ -196,6 +204,7 @@ export function QuickWrite({
     if (pending) void writeDevice(pending.draft);
   }
   function scheduleDevice(d: QuickDraft) {
+    if (skipDevice(d.id)) return;
     const local = d.files?.length || d.privateRemoved || !d.text.trim() || publicText(d.text) !== d.text;
     if (local) {
       setDevice(null);

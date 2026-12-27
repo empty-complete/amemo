@@ -115,6 +115,32 @@ test("a failed device write keeps the text and offers Retry", async () => {
   expect(within(sheet).queryByRole("alert")).toBeNull();
 });
 
+test("a cloud session without device drafts shows the service refusal and keeps the text", async () => {
+  deviceHandlers(() => new HttpResponse(null, { status: 403 }));
+  server.use(
+    http.get("/api/v1/session", () =>
+      HttpResponse.json({ ...session, role: "member", owner: false, off: ["drafts"] }),
+    ),
+    http.post("/api/v1/submit", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Rejected", code: "check_rejected", status: 422 },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const first = await renderWithApp(<DraftsOrHome />);
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Проверить" } });
+  first.unmount();
+  await renderWithApp(<DraftsOrHome />);
+  const field = await screen.findByRole("textbox");
+  expect(field).toHaveValue("Проверить");
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(await screen.findByText("Отклонено проверкой.")).toBeVisible();
+  expect(screen.queryByText(/Не сохранено на устройстве/)).toBeNull();
+  expect(puts).toHaveLength(0);
+  expect(field).toHaveValue("Проверить");
+});
+
 test("offline Enter queues only that thought and a refused replay opens in Drafts", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   let attempts = 0;
