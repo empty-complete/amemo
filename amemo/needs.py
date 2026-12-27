@@ -1012,7 +1012,7 @@ def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -
                 if (was, old) != (status, text) or closed:
                     steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
                                   "text": [str(old), str(text)], "closed": closed})
-            out.append({"key": row.key, "ref": row.refs[0]["ref"], "records": steps})
+            out.append({"key": row.key, "records": steps})
         if not out:
             raise _already(call, rows[0].mark)
     return out
@@ -1100,7 +1100,7 @@ def _let_in(call: Call, rows: list[Row], choice: str) -> list[dict]:
             if e.code != "not_found":
                 raise
             continue                        # another administrator was faster
-        out.append({"key": row.key, "ref": None, "ask": row.id})
+        out.append({"key": row.key, "ask": row.id})
     if not out:
         raise _already(call, rows[0].mark)
     return out
@@ -1117,7 +1117,7 @@ def _take_id(call: Call, rows: list[Row], choice: str) -> list[dict]:
 def _trust(call: Call, rows: list[Row], choice: str) -> list[dict]:
     held = rows[0].held
     binding.decide(call.conn, held["root"], held["crystal"], "trust" if _two(choice) else "decline", agent=call.agent)
-    return [{"key": rows[0].key, "ref": None, "folder": _short(held["root"]), "crystal": str(held["crystal"])}]
+    return [{"key": rows[0].key, "folder": _short(held["root"]), "crystal": str(held["crystal"])}]
 
 
 def _give(call: Call, rows: list[Row], choice: str) -> list[dict]:
@@ -1133,7 +1133,7 @@ def _give(call: Call, rows: list[Row], choice: str) -> list[dict]:
         except Refused as e:
             refused = e                     # the file is gone or not a document: its question stays
             continue
-        out.append({"key": row.key, "ref": None, "file": row.id, "allowed": allowed})
+        out.append({"key": row.key, "file": row.id, "allowed": allowed})
     if refused is not None and not out:
         raise _already(call, rows[0].mark) if refused.code == "not_found" else refused
     return out
@@ -1157,7 +1157,7 @@ def _answer_there(call: Call, r: Connected, key: str, there: str, choice: str) -
     _again(call, remote, key)
     back = made.get("undo")
     row = Row(_kind(key), mark_of(there).split(":", 1)[1], None, remote=r.id)
-    return {"undo": _keep(call, row, choice, [{"key": key, "ref": None, "cloud": str(r.id), "undo": back}]
+    return {"undo": _keep(call, row, choice, [{"key": key, "cloud": str(r.id), "undo": back}]
                           if isinstance(back, str) else [])}
 
 
@@ -1173,7 +1173,7 @@ def _again(call: Call, remote: sync.Remote, key: str) -> None:
 
 def undo(call: Call, answer_id: uuid.UUID) -> dict:
     """Take an answer back → {undone, skipped: [{key, ref, code: changed_since}]}: the question is asked again. What
-    was changed since the answer stays as it is now and is named."""
+    was changed since the answer stays as it is now and is named (ref)."""
     gone = NeedError("the answer is taken back already", code="already_undone")
     kept = call.conn.execute("SELECT undo, undone_at FROM need_answer WHERE id = %s AND person = %s",
                              (answer_id, call.person)).fetchone()
@@ -1191,16 +1191,25 @@ def undo(call: Call, answer_id: uuid.UUID) -> dict:
         if call.conn.execute("SELECT 1 FROM need_answer WHERE id = %s AND undone_at IS NULL FOR UPDATE",
                              (answer_id,)).fetchone() is None:
             raise gone
-        for entry in rows:
+        for entries in _together(rows):
             with call.conn.transaction():
-                back = _back(call, entry)
+                back, moved = _back(call, entries)
             if back:
-                done += 1
+                done += len(entries)
             else:
-                skipped.append({"key": entry["key"], "ref": entry["ref"], "code": "changed_since"})
+                skipped += [{"key": e["key"], "ref": moved, "code": "changed_since"} for e in entries]
         if done:
             call.conn.execute("UPDATE need_answer SET undone_at = now() WHERE id = %s", (answer_id,))
     return {"undone": done, "skipped": skipped}
+
+
+def _together(rows: list[dict]) -> list[list[dict]]:
+    """The entries that go back as one: a group may hold several edits of one record, and each was taken over the one
+    before it."""
+    out: dict[Any, list[dict]] = {}
+    for n, entry in enumerate(rows):
+        out.setdefault(tuple(s["record"] for s in entry.get("records") or []) or n, []).append(entry)
+    return list(out.values())
 
 
 def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict) -> dict:
@@ -1214,33 +1223,46 @@ def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict) -> dict:
     return {"undone": made["undone"], "skipped": [{**s, "key": f"cloud.{r.id}.{s['key']}"} for s in made["skipped"]]}
 
 
-def _back(call: Call, entry: dict) -> bool:
-    conn = call.conn
+def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:
+    """(is it taken back, the record that has changed since)."""
+    conn, entry = call.conn, entries[0]
     if "ask" in entry:
-        return asks.reopen(conn, entry["ask"], actor=call.person, address=call.address)
+        return asks.reopen(conn, entry["ask"], actor=call.person, address=call.address), None
     if "file" in entry:
-        return file_requests.reopen(conn, entry["file"], entry["allowed"], agent=call.agent)
+        return file_requests.reopen(conn, entry["file"], entry["allowed"], agent=call.agent), None
     if "folder" in entry:
         root = next((r[0] for r in conn.execute(
             "SELECT root FROM project_trust WHERE crystal = %s AND state <> 'pending'",
             (entry["crystal"],)).fetchall() if _short(r[0]) == entry["folder"]), None)
         return conn.execute("UPDATE project_trust SET state = 'pending', decided_at = NULL, decided_by = NULL "
-                            "WHERE root = %s AND crystal = %s", (root, entry["crystal"])).rowcount == 1
-    return _records_back(call, entry["records"])
+                            "WHERE root = %s AND crystal = %s", (root, entry["crystal"])).rowcount == 1, None
+    moved = _records_back(call, _whole(entries))
+    return moved is None, moved
 
 
-def _records_back(call: Call, steps: list[dict]) -> bool:
-    """The records of one answer as they stood before it: all of them, or none when one has changed since."""
+def _whole(entries: list[dict]) -> list[dict]:
+    """One step for each record: from before the first answer about it to after the last one."""
+    out: dict[str, dict] = {}
+    for step in (s for e in entries for s in e["records"]):
+        first = out.get(step["record"], step)
+        out[step["record"]] = {**step, **{k: [first[k][0], step[k][1]] for k in ("status", "text")},
+                               "closed": step["closed"] if first is step else first["closed"] + step["closed"]}
+    return list(out.values())
+
+
+def _records_back(call: Call, steps: list[dict]) -> str | None:
+    """The records of one answer as they stood before it: all of them, or none and the one that has changed since."""
     conn = call.conn
     records._ensure_agent(conn, call.agent)
     last = records._lock_many(conn, [("atom", r) for r in sorted(uuid.UUID(s["record"]) for s in steps)])
-    if any(review_batch.changed_since(conn, uuid.UUID(s["record"]), s["status"][1], uuid.UUID(s["text"][1]),
-                                      _at(s["since"])) for s in steps):
-        return False
+    for s in steps:
+        if review_batch.changed_since(conn, uuid.UUID(s["record"]), s["status"][1], uuid.UUID(s["text"][1]),
+                                      _at(s["since"])):
+            return f"atm:{s['record']}"
     at = max(datetime.now(timezone.utc), last) if last else datetime.now(timezone.utc)
     for step in reversed(steps):
         _record_back(call, uuid.UUID(step["record"]), step, at)
-    return True
+    return None
 
 
 def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> None:

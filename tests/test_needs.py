@@ -322,6 +322,17 @@ def longer(kb, record) -> None:
     question(kb, record, "edit", text={"content": {"values": [value("length", 190, "m")]}})
 
 
+def test_a_group_with_two_edits_of_one_record_goes_back_whole(own):
+    kb = own().conn
+    ids = [changed(kb)[0] for _ in range(3)]
+    longer(kb, ids[0])
+    before, [whole] = standing(kb, ids), page(own())["items"]
+    undo = uuid.UUID(needs.answer(own(), whole["key"], "right")["undo"])
+    assert whole["n"] == 4 and head(kb, ids[0])[2]["content"]["values"][0]["amount"] == 190
+    assert needs.undo(own(), undo) == {"undone": 4, "skipped": []}
+    assert standing(kb, ids) == before and lengths(page(own())) == [188, 188, 188, 190]
+
+
 @pytest.mark.parametrize("taken", [188, 190])
 def test_the_other_edit_of_the_record_still_waits_after_the_way_back(own, taken):
     kb = own().conn
