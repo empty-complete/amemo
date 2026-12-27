@@ -3,10 +3,10 @@ import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
 import { Window } from "../../ui/Window";
+import { Up } from "./SettingsUp";
 import { SettingsView } from "./SettingsView";
 import { settingsWindow, useSettingsAsks, useSettingsWindow } from "./store";
 import { useTurn } from "./turn";
-import { Up } from "./Up";
 
 export default function SettingsWindow() {
   const { t } = useTranslation();

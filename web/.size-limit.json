@@ -162,9 +162,9 @@
     "gzip": true
   },
   {
-    "name": "Лениво: настройки (окно и страница)",
+    "name": "Лениво: настройки (окно, страница и их тексты на двух языках)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "44 kB",
+    "limit": "66 kB",
     "gzip": true
   },
   {
