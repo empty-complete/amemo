@@ -8857,7 +8857,7 @@ export interface components {
             programs: components["schemas"]["ConnectionRow"][];
             /** @description The page «Приложения»: places grouped by family, only what is found; a family without places is left out */
             families: components["schemas"]["ConnectionFamily"][];
-            /** @description Places of this computer that are not connected and that connect with "all" sets up */
+            /** @description Places of this computer that are not connected and that connect with "all" sets up; the Claude app with an amemo plugin of the account (note account_copy) is left to its own button */
             connect_all: string[];
         };
         /** @description Connections after an action, with what each connection did */
@@ -8955,7 +8955,7 @@ export interface components {
                 file: string | null;
             };
             /**
-             * @description account_copy — the Claude app also has the amemo plugin of the account; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
+             * @description account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or not connected yet and the plugin has not called; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
              * @enum {string|null}
              */
             note: "account_copy" | "several_plugins" | "unverified" | null;

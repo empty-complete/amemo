@@ -197,11 +197,34 @@ def test_the_claude_app_is_connected_by_its_settings_unless_its_account_plugin_w
     row = connections.row(desktop, env, seen.read(state))
     assert (row.state, row.way, row.actions) == ("connected", "upload", ["check"])
     assert all(r.program != "claude-desktop" for r in connections.connect_all(env, state)) and not config.exists()
-    seen.drop(state, lambda key: True)
+
+
+def test_connect_all_adds_no_second_way_beside_a_plugin_of_the_account(env, home, tmp_path, monkeypatch):
+    """After the Windows setup the plugin is in the account and has not called yet."""
+    from amemo.agents import families, platforms
+
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
+    config = platforms.desktop_config(env, "darwin")
+    config.parent.mkdir(parents=True)
+    copy = plugin_dir(home / ".claude" / "plugins" / "synced" / "01abc" / "amemo", cowork.PLUGIN_API)
+    desktop, state = connections.BY_ID["claude-desktop"], tmp_path / "state"
+
+    def place() -> tuple:
+        listed = families.build(connections.rows(env, state), env, state)
+        found, = [p for family in listed["families"] for p in family["places"] if p["id"] == "claude-desktop"]
+        return found["action"], found["note"], "claude-desktop" in listed["connect_all"]
+    assert place() == ("connect", "account_copy", False)
+    left = {r.program: r for r in connections.connect_all(env, state)}["claude-desktop"]
+    assert (left.ok, left.left) == (False, "decide") and not config.exists()
+    assert connections.connect("claude-desktop", env, state_dir=state).left == "restart"         # its own button does
+    assert config.exists() and connections.row(desktop, env).problems == ["desktop_and_app"]
+    assert connections.disconnect("claude-desktop", env, state).changed
+    shutil.rmtree(copy)
+    plugin_dir(copy, None, "0.1.0a11")                                           # too old to count as a way
+    assert place() == ("connect", None, True)
     results = {r.program: r for r in connections.connect_all(env, state)}
     assert results["claude-desktop"].left == "restart" and config.exists()
     assert not (home / cowork.FILENAME).exists()                                 # no plugin file for the person
-    assert connections.row(desktop, env).problems == ["desktop_and_app"]
 
 
 def plugin_list(home, **plugins) -> str:

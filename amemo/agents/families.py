@@ -77,7 +77,8 @@ def build(rows: list[Row], env: Mapping[str, str], state_dir: Path | None, acces
             places += near
         families.append((family, places))
     families += [("access", _others(access) if access is not None else []), ("wsl", unknown)]
-    wanted = {r.id for r in rows if "connect" in r.actions and r.id not in busy}
+    wanted = {r.id for r in rows if "connect" in r.actions and r.id not in busy and
+              not connections.own_button_only(r, env)}
     return {"families": [{"id": family, "connected": sum(p.state == "connected" for p in places),
                           "total": len(places), "places": [asdict(p) for p in places]}
                          for family, places in families if places],
@@ -113,6 +114,7 @@ def _local(row: Row, env: Mapping[str, str], busy: set[str], failed: Mapping[str
     why, detail = failed.get(row.id, (None, None))
     if row.state == "not_connected":
         out.action = "connect"
+        out.note = "account_copy" if connections.own_button_only(row, env) else None
         if row.id in failed:
             out.state, out.action, out.reason, out.detail = "failed", "retry", why or "refused", detail
         return out

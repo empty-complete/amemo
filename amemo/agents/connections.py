@@ -21,7 +21,8 @@ Claude Code — плагин amemo@amemo из каталога в репозит
 `claude plugin install`, autoUpdate в extraKnownMarketplaces), стоит старый — `claude plugin update`; прямая установка
 тогда снимается; без команды claude — прямая установка. VS Code — `code --add-mcp`. Остальные — установщик
 amemo/agents/install.py. Внутри WSL amemo ничего не запускает: ответ — одна команда, которую копирует человек.
-connect_all() — все найденные, которые не подключены или ждут исправления.
+connect_all() — все найденные, которые не подключены или ждут исправления; приложение Claude, у которого в аккаунте
+уже есть плагин amemo, — только кнопкой его строки.
 
 check(program) — настоящий вызов так, как его делает программа: её команда MCP (stdio) или адрес службы; initialize
 и один amemo_search; итог — reason: ok | service_down | not_configured | old_version | failed.
@@ -402,6 +403,18 @@ def _desktop_row(out: Row, env: Mapping[str, str], log: dict[str, dict]) -> Row:
         out.state, out.way, out.actions = "connected", "upload", ["check"]
         out.plugin_version, out.plugin_api = newest.get("version"), newest.get("api")
     return out
+
+
+ACCOUNT_COPY = ("the amemo plugin of your Claude account is already on this computer: connect the app in its own row "
+                "if its chat does not see amemo")
+
+
+def own_button_only(current: Row, env: Mapping[str, str]) -> bool:
+    """Приложение Claude не подключено, но годный плагин amemo в аккаунте уже есть, только ещё не обращался (загрузить
+    его предлагает мастер установки для Windows). Запись в настройках рядом с ним — два сервера amemo в чате, поэтому
+    её делает только кнопка самой строки, а не «Подключить всё»."""
+    return current.id == "claude-desktop" and "connect" in current.actions and \
+        any(not _old(p) for p in account_plugins(env))
 
 
 def _vscode_row(out: Row, env: Mapping[str, str]) -> Row:
@@ -1017,6 +1030,8 @@ def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: boo
         if current.conflict is not None:          # the person's own description: never replaced by one button
             results.append(Result(current.id, False, left="decide",
                                   error="amemo is described twice in the settings: choose in Connections"))
+        elif own_button_only(current, env):
+            results.append(Result(current.id, False, left="decide", error=ACCOUNT_COPY))
         elif current.id in AUTO and {"connect", "update_plugin", "fix"} & set(current.actions):
             wanted.append(current)
     if dry_run:
