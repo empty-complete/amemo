@@ -140,10 +140,7 @@ test("клавиши: стрелка выбирает, Enter открывает,
 });
 
 test("фильтр приглушает, а не убирает", async () => {
-  await renderWithApp(
-    <MemoryMap height={440} filter={{ families: new Set(["object"]), pendingOnly: false }} />,
-    "/",
-  );
+  await renderWithApp(<MemoryMap height={440} filter={{ families: new Set(["object"]) }} />, "/");
   const a3 = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
   expect(a3).toHaveAttribute("data-dim", "true");
   expect(screen.getByRole("button", { name: "Датчик влажности В-2" })).not.toHaveAttribute("data-dim");
@@ -159,7 +156,6 @@ test("событие «запись создана» добавляет атом
       kind: "note",
       family: "work",
       status: "draft",
-      pending: false,
       object: false,
       degree: 1,
       depth: 1,

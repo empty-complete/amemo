@@ -94,7 +94,7 @@ const search = { q: "погрешность", kind: [], status: [], limit: 10, a
 test.each<[string, string, ReactNode, (user: UserEvent) => Promise<void>]>([
   ["the list", "/records", <RecordList key="list" folder={null} title="Все записи" />, switched],
   ["search", "/search", <SearchResults key="search" params={search} />, switched],
-  ["the map", "/", <HomeMap key="map" pending={false} />, switched],
+  ["the map", "/", <HomeMap key="map" />, switched],
   ["the list under the field", "/", <ThoughtSuggestions key="near" text="" scope="one" />, switched],
   [
     "the tree",

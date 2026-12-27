@@ -26,7 +26,6 @@ export const Route = createFileRoute("/")({
             .filter((x) => (FAMILIES as readonly string[]).includes(x))
             .join(",") || undefined,
       ),
-    pending: z.coerce.boolean().optional().catch(undefined),
     center: z.string().optional().catch(undefined),
     project: z.string().optional().catch(undefined),
     tag: list.optional(),
@@ -54,7 +53,6 @@ export const Route = createFileRoute("/")({
       <HomeMap
         key={step}
         families={s.f}
-        pending={!!s.pending}
         center={s.center}
         project={s.project}
         scope={{ tag: s.tag, kind: s.kind, folder: s.folder }}

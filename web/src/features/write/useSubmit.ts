@@ -100,7 +100,6 @@ export function useSubmit() {
               kind: meta.kind,
               family: meta.family ?? "work",
               status: "verified",
-              pending: false,
               object: false,
               degree: meta.about.length,
               depth: 1,

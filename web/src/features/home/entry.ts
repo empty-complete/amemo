@@ -1,7 +1,6 @@
 type MapSelection = {
   view?: string;
   f?: string;
-  pending?: boolean;
   center?: string;
   project?: string;
   tag?: string[];
@@ -18,7 +17,6 @@ export function showsMap(s: MapSelection) {
     s.view === "map" ||
     !!(
       s.f ||
-      s.pending ||
       s.center ||
       s.project ||
       s.tag?.length ||

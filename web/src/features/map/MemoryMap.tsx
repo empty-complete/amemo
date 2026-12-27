@@ -42,7 +42,7 @@ import { useKindVocab } from "../crystals/kindVocab";
 const MapCanvas = lazy(() => import("./MapCanvas"));
 const Map3D = lazy(() => import("./Map3D"));
 
-const NO_FILTER: Filter = { families: new Set(), pendingOnly: false };
+const NO_FILTER: Filter = { families: new Set() };
 
 let gl: boolean | undefined;
 /** Есть ли WebGL 2 — проверяется один раз: каждый контекст держит ресурсы видеокарты. */
@@ -63,6 +63,10 @@ const webgl = () => {
 export interface MapSummary {
   atoms: number;
   links: number;
+  /** Not every record of this view is drawn: the counts are of the drawn part. */
+  truncated: boolean;
+  /** Only the records the person picked are drawn. */
+  isolated: boolean;
 }
 
 export interface MemoryMapProps {
@@ -233,7 +237,7 @@ export function MemoryMap(props: MemoryMapProps) {
         kind_or_class: x.node.kind,
         family: x.node.family,
         status: x.node.status as never,
-        pending: x.node.pending,
+        pending: false,
         degree: x.node.degree,
         depth: 1,
       })),
@@ -360,8 +364,13 @@ export function MemoryMap(props: MemoryMapProps) {
       return;
     }
     // objects are atoms too (objects-as-atoms §2.1): one count of records, no split by family
-    props.onSummary({ atoms: activeModel.nodes.length, links: activeModel.links.length });
-  }, [activeModel, props.onSummary]);
+    props.onSummary({
+      atoms: activeModel.nodes.length,
+      links: activeModel.links.length,
+      truncated: activeModel.truncated,
+      isolated,
+    });
+  }, [activeModel, isolated, props.onSummary]);
 
   // вспышка нового атома по событию части D
   useEffect(

@@ -39,7 +39,6 @@ const node = (
   kind: "note",
   family,
   status: "verified",
-  pending: false,
   object: false,
   degree: 0,
   depth: 0,

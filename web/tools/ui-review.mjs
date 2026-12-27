@@ -481,6 +481,22 @@ async function openMenu(page) {
   await page.waitForTimeout(400);
 }
 
+/** «Фильтры» of the map: a panel under the button, on the phone a sheet. */
+const mapFilters = (page) => page.getByRole("dialog", { name: t("filters.title") });
+
+/** The records of the map have found their places: two pictures of it in a row are the same. */
+async function mapRests(page) {
+  const map = page.locator(".memory-map");
+  await map.waitFor();
+  let before = null;
+  for (let i = 0; i < 40; i++) {
+    const now = await map.screenshot();
+    if (before?.equals(now)) return;
+    before = now;
+    await page.waitForTimeout(250);
+  }
+}
+
 /** Настройки кнопкой с именем: место «Профиль», на телефоне — список мест. */
 async function openSettings(page) {
   if (phone) await openMenu(page);
@@ -2403,30 +2419,18 @@ const scenes = {
     await page.locator(".memory-map").waitFor();
     await shot(page, "04-map");
   },
-  // 5. карта со «Статистикой графа»; якоря кнопки и панели
-  async "05-map-stats"(page) {
-    await open(page, "/ui/?view=map", 3000);
-    const button = page.getByRole("button", { name: t("roles.stats"), exact: true });
-    await button.click();
-    const panel = page.locator(".home__stats");
-    await panel.waitFor();
-    await page.waitForTimeout(800);
-    anchors.stats = anchor(await box(button), await box(panel));
-    await shot(page, "05-map-stats");
-  },
-  // 6. карта с открытыми фильтрами
+  // 6. карта с открытыми фильтрами: под кнопкой, на телефоне — листом снизу
   async "06-map-filters"(page) {
     await open(page, "/ui/?view=map", 3000);
     const button = page.getByRole("button", { name: t("filters.title"), exact: true });
     await button.click();
-    const panel = page.locator(".home__filter-panel");
-    await panel.waitFor();
-    await page.waitForTimeout(600);
-    anchors.filters = anchor(await box(button), await box(panel));
+    await mapFilters(page).waitFor();
+    if (!phone) anchors.filters = anchor(await box(button), await box(page.locator(".uifilter__panel")));
     await shot(page, "06-map-filters");
   },
   // 6b. the tag field of the map filters: with nothing typed — the newest tags, then the frequent ones (a pool
-  // larger than one list, a tag written once on top); typed — any tag by its start; a picked tag becomes a pill
+  // larger than one list, a tag written once on top); typed — any tag by its start; a picked tag is a chip over
+  // the map
   async "06b-map-filters-tags"(page) {
     const recent = [
       { tag: "новый-тег", count: 1 },
@@ -2455,17 +2459,18 @@ const scenes = {
     );
     await open(page, "/ui/?view=map", 3000);
     await page.getByRole("button", { name: t("filters.title"), exact: true }).click();
-    const panel = page.locator(".home__filter-panel");
-    await panel.waitFor();
+    const panel = mapFilters(page);
     const field = panel.getByRole("combobox", { name: t("filters.tag") });
     await field.click();
     await panel.getByRole("option").first().waitFor();
     await shot(page, "06b-map-filters-tags", { options: await panel.getByRole("option").count() });
     await field.fill("мет");
     await panel.getByRole("option", { name: /#метрология/ }).click();
-    await panel.locator(".pill").first().waitFor();
-    await page.waitForTimeout(800);
-    await shot(page, "06b-map-filters-tag-chosen", { panel: await box(panel) });
+    await page.locator(".home__chosen .uifilter__chip").waitFor();
+    await panel.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    await mapRests(page);
+    await shot(page, "06b-map-filters-tag-chosen");
   },
   // 7. карта во весь экран
   async "07-map-fullscreen"(page) {
@@ -2495,6 +2500,40 @@ const scenes = {
     anchors.fullscreen.afterEscape = await page.evaluate(
       () => !document.querySelector(".memory-map-window[data-full]"),
     );
+  },
+  // 7b. the card of a chosen record and the map around it
+  async "07b-map-card"(page) {
+    await open(page, "/ui/?view=map");
+    await mapRests(page);
+    await page.getByRole("application").press("ArrowRight");
+    const card = page.locator(".mapcard");
+    await card.waitFor();
+    await idle(page);
+    await mapRests(page);
+    await shot(page, "07b-map-card", { card: await box(card) });
+    await card.getByRole("button", { name: t("map.around") }).click();
+    await page.locator(".memory-map__depth").waitFor();
+    await idle(page);
+    await mapRests(page);
+    await shot(page, "07b-map-around");
+  },
+  // 7c. the map in 3D
+  async "07c-map-3d"(page) {
+    await open(page, "/ui/?view=map");
+    await page.getByRole("button", { name: t("map.three"), exact: true }).click();
+    await page.locator(".memory-map canvas[data-engine]").waitFor();
+    await mapRests(page);
+    await shot(page, "07c-map-3d");
+  },
+  // 7d. the map of a crystal without records
+  async "07d-map-empty"(page) {
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/graph"),
+      routeJson({ ref: null, nodes: [], edges: [], truncated: false, total: 0 }),
+    );
+    await open(page, "/ui/?view=map");
+    await page.locator(".home--empty").waitFor();
+    await shot(page, "07d-map-empty");
   },
   // 8. поиск с выпадающим списком; якоря поля и списка
   async "08-search-dropdown"(page) {
@@ -2954,7 +2993,7 @@ const scenes = {
     await openMenu(page);
     await shot(page, "15-phone-menu");
   },
-  // 16. область авторства — тот же список React Aria, что у кристаллов: на карте, в поиске и в подвале колонки
+  // 16. область авторства — тот же список React Aria, что у кристаллов: в поиске и в подвале колонки
   // (значок справа в строке профиля, список вверх; выбор не «Все» — метка у заголовка библиотеки)
   async "16-author-scope"(page) {
     // the pill in the page, not the side panel's icon button of the same choice
@@ -2967,17 +3006,17 @@ const scenes = {
       await button.click();
       await page.locator(".crymenu").getByRole("option", { name, exact: true }).click();
     };
-    await open(page, "/ui/?view=map");
+    // on the map it is one of the filters: a chip of the head
+    await open(page, "/ui/?view=map&author=keeper");
+    await page.locator(".home__chosen .uifilter__chip").waitFor();
+    await mapRests(page);
+    await shot(page, "16-scope-map-keeper");
+    await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
     await pill().waitFor();
     await pill().click();
     const options = await page.locator(".crymenu").getByRole("option").allTextContents();
-    await shot(page, "16-scope-map-open", { options, select: await box(pill()) });
+    await shot(page, "16-scope-search-open", { options, select: await box(pill()) });
     await page.keyboard.press("Escape");
-    await choose(pill(), t("search.scope_keeper"));
-    await page.waitForTimeout(800);
-    await shot(page, "16-scope-map-keeper", { url: page.url() });
-    await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
-    await pill().waitFor();
     await choose(pill(), t("search.scope_agents"));
     await idle(page);
     await page.waitForTimeout(600);
@@ -3299,7 +3338,7 @@ const scenes = {
       switcher: await crystalSwitcher(page).textContent(),
     });
   },
-  // 32. карта памяти: переключатель рядом с фильтром автора
+  // 32. карта памяти: переключатель рядом с фильтрами
   async "32-crystal-map"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/?view=map", 4500);

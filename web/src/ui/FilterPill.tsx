@@ -1,10 +1,14 @@
-// The app's one «Фильтры» button (review queue, search, records): a pill with the funnel and the number of choices set;
-// the choices open in a panel under it, and the panel ends with «Сбросить фильтры» while any is set.
-import type { ReactNode } from "react";
+// The app's one «Фильтры» button (review queue, search, records, map): a pill with the funnel and the
+// number of choices set; the choices open in a panel under it, and the panel ends with «Сбросить фильтры»
+// while any is set.
+import { Button as WindowButton } from "@heroui/react";
+import { type ReactNode, useState } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { onPhone } from "../features/settings/turn";
 import { Icon } from "./icons";
 import "./ui.css";
+import { Window, WindowFoot } from "./Window";
 
 export function FilterPill({
   count,
@@ -14,6 +18,7 @@ export function FilterPill({
   placement = "bottom start",
   open,
   onOpenChange,
+  sheet = false,
 }: {
   /** How many choices are set (0 — none). */
   count: number;
@@ -23,17 +28,56 @@ export function FilterPill({
   placement?: "bottom start" | "bottom end";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** On a phone the choices open in a sheet from below: a panel would hide what they filter. */
+  sheet?: boolean;
 }) {
   const { t } = useTranslation();
+  const [own, setOwn] = useState(false);
+  const show = (next: boolean) => {
+    setOwn(next);
+    onOpenChange?.(next);
+  };
+  const shown = open ?? own;
+  const look = className ? `crysel__btn uifilter__btn ${className}` : "crysel__btn uifilter__btn";
+  const name = (
+    <>
+      <Icon name="funnel" size={14} />
+      {t("filters.title")}
+      {count > 0 && <span className="uifilter__count">{count}</span>}
+    </>
+  );
+  if (sheet && onPhone())
+    return (
+      <>
+        <Button
+          className={look}
+          data-active={count > 0 || undefined}
+          aria-haspopup="dialog"
+          aria-expanded={shown}
+          onPress={() => show(true)}
+        >
+          {name}
+        </Button>
+        <Window title={t("filters.title")} isOpen={shown} onOpenChange={show}>
+          {children}
+          <WindowFoot>
+            {count > 0 && onReset && (
+              <WindowButton size="sm" variant="ghost" onPress={onReset}>
+                {t("filters.clear")}
+              </WindowButton>
+            )}
+            {/* the focus is here, not in the first field: the keyboard of the phone stays away */}
+            <WindowButton size="sm" autoFocus onPress={() => show(false)}>
+              {t("filters.show")}
+            </WindowButton>
+          </WindowFoot>
+        </Window>
+      </>
+    );
   return (
-    <DialogTrigger isOpen={open} onOpenChange={onOpenChange}>
-      <Button
-        className={className ? `crysel__btn uifilter__btn ${className}` : "crysel__btn uifilter__btn"}
-        data-active={count > 0 || undefined}
-      >
-        <Icon name="funnel" size={14} />
-        {t("filters.title")}
-        {count > 0 && <span className="uifilter__count">{count}</span>}
+    <DialogTrigger isOpen={shown} onOpenChange={show}>
+      <Button className={look} data-active={count > 0 || undefined}>
+        {name}
       </Button>
       <Popover className="crymenu uifilter__panel" placement={placement} offset={4}>
         <Dialog className="uifilter__dialog" aria-label={t("filters.title")}>
@@ -64,7 +108,7 @@ export function FilterChip({ children, onRemove }: { children: string; onRemove:
   const { t } = useTranslation();
   return (
     <span className="uifilter__chip">
-      {children}
+      <span title={children}>{children}</span>
       <button type="button" aria-label={t("filters.remove", { name: children })} onClick={onRemove}>
         <Icon name="cross" size={12} />
       </button>

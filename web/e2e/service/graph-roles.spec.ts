@@ -1,14 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../../src/api/schema";
-
-/** The author filter of the page (the side panel has a second one): a React Aria button with a list of options. */
-async function pickAuthor(page: import("@playwright/test").Page, name: string) {
-  await page
-    .locator("main")
-    .getByRole("button", { name: /Чьи записи/ })
-    .click();
-  await page.getByRole("option", { name, exact: true }).click();
-}
+import { pickAuthor } from "../select";
 
 // Roles of the graph against the real service and PostgreSQL: the sample's model link frost → v2_range has no
 // review record (unreviewed, not counted), the nine notes written here by the person are manual (counted).
@@ -138,29 +130,15 @@ for (const scheme of ["light", "dark"] as const) {
       contentType: "image/png",
     });
 
-    // Home: the author dropdown dims the same full map; the sample's model facts are «Агенты»
+    // the map: the author filter hides others on the same full map; the sample's model facts are «Агенты»
     await page.goto("./?view=map");
     const app = page.getByRole("application");
     await expect(app.locator("canvas").first()).toBeVisible();
     const name = await app.getAttribute("aria-label");
-    const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
-    await expect(author).toHaveText(/Все/);
     await pickAuthor(page, "Я");
     await expect(page).toHaveURL(/author=mine/);
     await expect(app).not.toHaveAttribute("aria-label", name ?? ""); // counts of the visible induced graph
 
-    // statistics of the Mine scope equal the service's numbers
-    const mine: Roles = await (
-      await page.request.get("/api/v1/graph/roles", { params: { scope: "mine" } })
-    ).json();
-    expect(mine.nodes.some((n) => n.ref === frost?.ref)).toBe(false);
-    await page.getByRole("button", { name: "Статистика", exact: true }).click();
-    const stats = page.getByRole("region", { name: "Статистика", exact: true });
-    const value = (term: string) =>
-      stats.locator("div", { has: page.getByText(term, { exact: true }) }).locator("dd");
-    await expect(value("Записи")).toHaveText(String(mine.totals.atoms));
-    await expect(value("Подтверждённые связи")).toHaveText(String(mine.totals.pairs));
-    await expect(value("Без подтверждённых связей")).toHaveText(String(mine.totals.isolated));
     await info.attach(`home-${scheme}`, {
       body: await page.screenshot({ path: info.outputPath(`home-${scheme}.png`) }),
       contentType: "image/png",
