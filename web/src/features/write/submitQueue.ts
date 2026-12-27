@@ -25,7 +25,8 @@ export interface Pending {
   body: { proposals: Proposal[]; links: LinkProposal[]; reason?: string; crystal?: string };
   /** Текст тоста целиком («Подтверждено», «Перенесено в «Архив»»); без него — «Записано: <what>». */
   toast?: string;
-  /** Не запись, а действие (перенос в папку): выполняется после окна отмены вместо /submit. */
+  /** Свой адрес вместо /submit (решение в очереди, оформление записи): выполняется после окна отмены. Запись,
+   * которую оно меняет, — в body.proposals: страница показывает её такой сразу, а карандаш ждёт ответа. */
   run?: (keepalive: boolean) => Promise<void>;
   /** Обратимое действие: выполняется сразу; «Отменить» — revert. */
   apply?: () => Promise<void>;
@@ -91,7 +92,7 @@ function fail(p: Pending, issues: CheckIssue[], e: unknown) {
 
 const url = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/submit`;
 
-/** Resolves with the answer of the service; null: refused, or an action without one. */
+/** Resolves with the answer of the service; null: refused. */
 function send(p: Pending, keepalive = false): Promise<Submitted | null> {
   const going = deliver(p, keepalive).finally(() => underWay.delete(p));
   underWay.set(p, going);
@@ -104,11 +105,13 @@ async function deliver(p: Pending, keepalive: boolean): Promise<Submitted | null
   if (p.run) {
     try {
       await p.run(keepalive);
-      p.onDone?.({} as Submitted);
+      const done = {} as Submitted;
+      p.onDone?.(done);
+      return done;
     } catch (e) {
       fail(p, [], e);
+      return null;
     }
-    return null;
   }
   try {
     const res = await apiFetch(url(), {
@@ -201,7 +204,7 @@ if (typeof window !== "undefined") {
 }
 
 const saves = (p: Pending, recordId: string) =>
-  !p.apply && !p.run && p.body.proposals.some((x) => x.record_id === recordId);
+  !p.apply && p.body.proposals.some((x) => x.record_id === recordId);
 
 /** A shared text of this record is on its way to the service. */
 export function landsTogether(recordId: string, going: Promise<unknown>) {

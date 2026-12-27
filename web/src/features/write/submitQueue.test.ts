@@ -1,5 +1,5 @@
 import { writeLog } from "../../mocks/handlers-d";
-import { enqueue, flushAll, resetQueue, UNDO_MS, undo } from "./submitQueue";
+import { enqueue, flushAll, landing, landSaves, resetQueue, UNDO_MS, undo } from "./submitQueue";
 
 const body = (label: string) => ({
   proposals: [
@@ -50,6 +50,15 @@ test("уход со страницы — сразу и с keepalive", async () =
   await vi.waitFor(() => expect(writeLog).toEqual(["submit"]));
   expect(spy.mock.calls[0]?.[1]).toMatchObject({ keepalive: true, method: "POST" });
   spy.mockRestore();
+});
+
+test("свой адрес для записи — такая же её правка: карандаш ждёт её, и удавшаяся — не отказ", async () => {
+  const change = { target: "atom" as const, payload: { kind: "note" }, record_id: "r1" };
+  const run = vi.fn(() => Promise.resolve());
+  enqueue({ ...meta, label: "Оформление", body: { proposals: [change], links: [] }, run });
+  expect(landing("r1")).toBe(true);
+  expect(await landSaves("r1")).toEqual({ kept: false, refused: false });
+  expect(run).toHaveBeenCalledTimes(1);
 });
 
 test("отказ проверки — замечания с путями", async () => {

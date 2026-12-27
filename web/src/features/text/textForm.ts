@@ -324,3 +324,20 @@ export function tidy(text: string): string {
   }
   return text;
 }
+
+/** Тело записи с поправленным оформлением её текста, как tidied() службы; null — править нечего. */
+export function tidied(payload: Record<string, unknown>): Record<string, unknown> | null {
+  const out = { ...payload };
+  let changed = false;
+  for (const field of ["body", "description"]) {
+    const slots = payload[field];
+    if (!slots || typeof slots !== "object") continue;
+    for (const [slot, text] of Object.entries(slots)) {
+      const next = typeof text === "string" ? tidy(text) || text : text;
+      if (next === text) continue;
+      out[field] = { ...(out[field] as object), [slot]: next };
+      changed = true;
+    }
+  }
+  return changed ? out : null;
+}

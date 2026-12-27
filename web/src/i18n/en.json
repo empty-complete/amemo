@@ -432,6 +432,8 @@
     "copy_json": "Copy JSON",
     "copied": "Copied",
     "copy_failed": "Could not copy: the browser denied clipboard access",
+    "tidy": "Tidy the layout",
+    "tidied": "Layout tidied",
     "props": "Properties",
     "p_kind": "Kind",
     "p_summary": "Gist",

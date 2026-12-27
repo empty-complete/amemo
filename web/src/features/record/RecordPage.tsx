@@ -48,6 +48,8 @@ import { useRecordTeam } from "../team/RecordSync";
 import { publishTargets, writeGate } from "../team/state";
 import { mayDeviate, useKindsOf } from "../team-work/allowed";
 import { RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
+import { tidied } from "../text/textForm";
+import { useTidy } from "../text/useTidy";
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
 import { readRecord } from "../write/afterOwnSaves";
@@ -700,6 +702,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [person, blocked]);
   const { copy, message } = useCopy(t("record.copy_failed"));
+  // «Поправить оформление»: counted when «⋯» opens, and offered only for a text that has something to tidy. Not
+  // while a typed text waits; a text of a cloud crystal is changed in the editor, with its author's signature
+  const tidyText = useTidy();
+  const [untidy, setUntidy] = useState(false);
+  const canTidy = person && untidy && !team.remote && !serverPage;
+  const lookTidy = () => {
+    const waits = editing || opening || rejected || landing(uuid) || loadDraft(editKey);
+    setUntidy(!waits && !!tidied(saved.payload));
+  };
   const doc = useMemo(() => recordToDocument(p, view.about, view.sources as never, lang), [p, view, lang]);
   const kind = p.kind ?? "";
   const label = pickText(p.label, lang);
@@ -865,7 +876,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 <Icon name="code" />
               </Button>
             </Tip>
-            <Dropdown>
+            <Dropdown onOpenChange={(open) => open && lookTidy()}>
               {/* the tooltip inside the menu trigger, as PillMenu does inside its select */}
               <Tip text={t("record.more")}>
                 <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
@@ -893,6 +904,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "ref") copy(view.ref, t("record.copied"));
                     if (key === "md") copy(doc, t("record.copied"));
                     if (key === "move") setMoving(true);
+                    if (key === "tidy") tidyText(saved);
                     if (key === "crystal") setToCrystal(true);
                     if (key === "publish") {
                       if (!team.remote || ownOfCloud) {
@@ -923,6 +935,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   {person && (
                     <Dropdown.Item id="move" textValue={t("folders.move_to")}>
                       <Label>{t("folders.move_to")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {canTidy && (
+                    <Dropdown.Item id="tidy" textValue={t("record.tidy")}>
+                      <Label>{t("record.tidy")}</Label>
                     </Dropdown.Item>
                   )}
                   {canDeviate && (

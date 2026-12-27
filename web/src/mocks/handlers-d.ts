@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { normalize } from "../features/source/quote";
+import { tidied } from "../features/text/textForm";
 import { hasText, type LangString, pickText } from "../ui/lang";
 import { db, newId } from "./db";
 import session from "./fixtures/session.json";
@@ -631,6 +632,21 @@ export const handlersD = [
     } as never);
     db.save();
     return HttpResponse.json(r);
+  }),
+  http.post("/api/v1/records/:ref/tidy", async ({ params, request }) => {
+    const { n } = (await request.json()) as { n: number };
+    const ref = String(params.ref);
+    const v = db.views[ref];
+    if (!v) return problem(404, `Записи ${ref} нет`);
+    writeLog.push(`tidy ${n}`);
+    const payload = tidied(v.payload as Record<string, unknown>);
+    if (!payload) return HttpResponse.json({ ref, revision: v.revision, changed: false });
+    if (n !== v.revision) return problem(409, "Версия записи уже другая");
+    db.revisions[ref] = { ...db.revisions[ref], [v.revision]: v.payload };
+    v.payload = payload as never;
+    v.revision += 1;
+    db.save();
+    return HttpResponse.json({ ref, revision: v.revision, changed: true });
   }),
   http.post("/api/v1/review/enqueue", async () =>
     HttpResponse.json({ item_id: "7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" }),
