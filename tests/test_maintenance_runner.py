@@ -558,12 +558,17 @@ class Pausing(Spawner):
         return SimpleNamespace(state="failed", reason="cancelled", stdout="", detail=None)
 
 
-def test_a_stopped_pass_keeps_what_is_done_and_the_next_one_goes_on_from_there(kb, monkeypatch):
+@pytest.mark.parametrize("again", (False, True))
+def test_a_stopped_pass_keeps_what_is_done_and_the_next_one_goes_on_from_there(kb, monkeypatch, again):
+    """again — everything was read once, and a changed access of Catalyst makes him read it from the beginning."""
     from test_link_review import note
 
     _, second, third = (note(kb, key, f"The {key} thing.") for key in ("first", "second", "third"))
     monkeypatch.setattr(scan, "window_end", lambda conn, *, lag=None: conn.execute(
         "SELECT clock_timestamp()").fetchone()[0])     # other tests' open transactions hold the real one back
+    if again:
+        go(kb, SAME_CLI, window=contextlib.nullcontext)
+        kb.execute("UPDATE catalyst_policy_epoch SET epoch = epoch + 1")
     out, spawn, _ = go(kb, SAME_CLI, spawn=Pausing(kb), window=contextlib.nullcontext)
     assert (out["result"], out["reasons"]) == ("partial", ["stopped"])
     assert [c["role"] for c in spawn.seen] == ["linker"] and out["linker"]["state"] == "done"

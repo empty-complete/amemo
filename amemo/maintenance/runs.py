@@ -3,11 +3,11 @@
 The lease is two locks: a session advisory lock on the runner's connection (two processes on one server) and the
 holder row of maintenance_state with an expiry (a runner that died without releasing). Taking over an expired lease
 marks the dead runner's processes failed/interrupted and revokes their credentials, so their staged work is never
-sealed. The checkpoint moves only when a linker run finishes done, in the same transaction as the run row, and
-never backwards. «Пауза» is a wish in the same row (stop_asked): the runner looks at it between two records
-(runner.Wish), and what was done until then stays. A run credential is a random secret shown once to the child
-process; only its sha256 is stored. It is bound to one running run and one role, expires within CREDENTIAL_MAX, and is
-revoked when the run finishes.
+sealed. The checkpoint moves only when a linker run finishes done, in the same transaction as the run row, and never
+backwards, with one exception: a stopped reading of the whole crystal (finish). «Пауза» is a wish in the same row
+(stop_asked): the runner looks at it between two records (runner.Wish), and what was done until then stays. A run
+credential is a random secret shown once to the child process; only its sha256 is stored. It is bound to one running
+run and one role, expires within CREDENTIAL_MAX, and is revoked when the run finishes.
 """
 from __future__ import annotations
 
@@ -345,16 +345,17 @@ def finish(conn, run, *, state: str, reason: str | None = None) -> tuple[str, st
     """Close the run, revoke its credentials and, for a completed linker, advance the checkpoint — atomically.
     A linker that exits done without the server having seen it page through the whole window is closed as
     failed/scan_incomplete: the interval was not consumed. A linker the person stopped (done/stopped) consumed what it
-    was done with (scan_done), and the next pass begins there. Returns the final (state, reason)."""
+    was done with (scan_done), and the next pass begins there: also when it read from the beginning because the old
+    checkpoint was no longer valid (checkpoint), so that one gives way. Returns the final (state, reason)."""
     if state not in FINAL:
         raise ValueError(f"unknown final run state: {state}")
     with conn.transaction(), (run_operation(conn, run) if state == "done" else contextlib.nullcontext()):
         row = conn.execute(
-            "SELECT role, interval_end, scan_complete_at, greatest(interval_start, scan_done) FROM maintenance_run "
-            "WHERE id = %s AND state = 'running' FOR UPDATE", (run,)).fetchone()
+            "SELECT role, interval_end, scan_complete_at, greatest(interval_start, scan_done), interval_start IS NULL "
+            "FROM maintenance_run WHERE id = %s AND state = 'running' FOR UPDATE", (run,)).fetchone()
         if row is None:
             raise RunClosed(f"run {run} is not running")
-        role, end, scanned, behind = row
+        role, end, scanned, behind, whole = row
         if state == "done" and role == "linker" and reason == STOPPED:
             end = behind
             conn.execute("UPDATE maintenance_run SET interval_end = %s WHERE id = %s", (end, run))
@@ -364,8 +365,9 @@ def finish(conn, run, *, state: str, reason: str | None = None) -> tuple[str, st
                      (state, reason, run))
         conn.execute("UPDATE run_credential SET revoked_at = now() WHERE run_id = %s AND revoked_at IS NULL", (run,))
         if state == "done" and role == "linker" and end is not None and visibility.current_atoms() is None:
-            conn.execute("UPDATE maintenance_state SET checkpoint = greatest(checkpoint, %s), last_success = now() "
-                         "WHERE id = 1", (end,))
+            position = "%s" if whole and reason == STOPPED else "greatest(checkpoint, %s)"
+            conn.execute(f"UPDATE maintenance_state SET checkpoint = {position}, last_success = now() WHERE id = 1",
+                         (end,))
     return state, reason
 
 
