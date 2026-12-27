@@ -1097,10 +1097,14 @@ async def save_draft(request: Request) -> JSONResponse:
 
 async def deliver_drafts(request: Request) -> JSONResponse:
     """The delivery of the service's start once more: a page asks for it when it loads, for what the start screen or a
-    lost response left on the device since then."""
+    lost response left on the device since then. skip: the drafts its browser still holds stay with it."""
     state, app = _drafts_owner(request), request.app.state
+    body = await _body(request) if await request.body() else {}
+    skip = body.get("skip") or []
+    if not isinstance(skip, list) or not all(isinstance(id_, str) for id_ in skip):
+        raise problems.Problem(400, "bad_request", "skip: a list of draft ids is required")
     report = await _call(request, lambda conn: drafts.deliver(
-        conn, app.store, app.settings.docs, state, agent=app.settings.agent, vault=app.base_id))
+        conn, app.store, app.settings.docs, state, agent=app.settings.agent, vault=app.base_id, skip=frozenset(skip)))
     if report["delivered"]:
         app.capture_work.wake.set()
     return JSONResponse(report)

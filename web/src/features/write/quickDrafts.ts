@@ -155,6 +155,15 @@ export function readQuickDrafts(): QuickDraft[] {
     });
 }
 
+/** The drafts this browser still shows and can send itself, with a click: a page does not deliver them behind it. */
+export function stillHere(): string[] {
+  try {
+    return readQuickDrafts().flatMap((d) => (d.delivery === "published" ? [] : [d.id]));
+  } catch {
+    return [];
+  }
+}
+
 // amemo.private._TAG uses Python's Unicode whitespace and case-insensitive "i".
 // JS \s includes BOM and omits NEL and the four control separators.
 const space = String.raw`[\p{White_Space}\u001c-\u001f]*`;
@@ -205,9 +214,10 @@ export function publicDraftText(draft: QuickDraft | null): string {
 
 // --- drafts on the device (amemo/drafts.py, plan 2026-12-04-amemo-offline-capture) ---
 // The service writes the draft with fsync into <AMEMO_STATE>/drafts and delivers a saved thought it still holds at its
-// next start or when a page loads, so a stopped service, a crash or a lost response keeps it. A text still being typed
-// goes there with the mark `typing`: it is kept and stays a draft. A text with a private span never goes there: it
-// stays in this browser until the person saves a public copy.
+// next start or when a page loads, so a stopped service, a crash or a lost response keeps it; a page leaves out the
+// drafts its own browser still holds (stillHere). A text still being typed goes there with the mark `typing`: it is kept
+// and stays a draft. A text with a private span never goes there: it stays in this browser until the person saves a
+// public copy.
 
 /** Where the open draft is: the durable write is running, done, or failed. */
 export type DeviceState = "saving" | "device" | "failed";
@@ -231,24 +241,33 @@ export async function deliveryKey(id: string, text: string, files?: readonly Cap
 const deviceUrl = (id: string) =>
   `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/drafts/${id}`;
 
+/** The records a saved thought names: `about` in the order of its submission, `links` — the targets of [[…]]. */
+export type Named = { about: string[]; links: string[] };
+
 /** Write the draft durably through the service; resolves with the saved generation (`updated`) only after the
- * service answered "saved: device". `typing`: the person has not saved the thought yet. */
+ * service answered "saved: device". `saved`: the person saved the thought, and the copy names the same records as its
+ * submission, so a delivery from the device is the same batch; without it the copy stays a draft (`typing`). */
 export async function saveOnDevice(
   d: QuickDraft,
   slot: "ru" | "en",
   crystal: string | null | undefined,
-  typing: boolean,
+  saved?: Named,
 ): Promise<string> {
+  const [about, ...also] = saved?.about ?? [
+    d.about ?? d.picked?.find((p) => p.trigger === "mention")?.ref ?? null,
+  ];
   const res = await apiFetch(deviceUrl(d.id), {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       text: d.text,
       slot,
-      about: d.about ?? d.picked?.find((p) => p.trigger === "mention")?.ref ?? null,
+      about: about ?? null,
+      ...(also.length ? { also } : {}),
+      ...(saved?.links.length ? { links: saved.links } : {}),
       // the crystal chosen while writing: a delivery from the device lands there too
       ...(crystal ? { crystal } : {}),
-      ...(typing ? { typing } : {}),
+      ...(saved ? {} : { typing: true }),
     }),
   });
   if (!res.ok) throw new Error(`device draft: HTTP ${res.status}`);

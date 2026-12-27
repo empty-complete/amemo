@@ -35,6 +35,28 @@ test("the first screen saves a thought, opens its record and keeps the map short
   await expect(field).toBeVisible();
 });
 
+test("a thought without an answer keeps its link over a reload and is saved once", async ({ page }) => {
+  await page.goto("./");
+  const composer = page.locator("form.thought-composer");
+  await composer.getByRole("textbox").fill("Сверить с психрометром [[Погрешность влажности В-2: ±2 %]]");
+  await page.route("**/api/v1/submit", (route) => route.abort("failed"), { times: 1 });
+  await composer.getByRole("button", { name: "Запомнить", exact: true }).click();
+  const retry = composer.getByRole("button", { name: "Повторить", exact: true });
+  await expect(retry).toBeVisible();
+  // a page that loads delivers what the device holds, but not the thought its own field still shows
+  const delivered = page.waitForResponse((r) => r.url().endsWith("/api/v1/drafts/deliver"));
+  await page.reload();
+  await delivered;
+  const submitted = page.waitForResponse((r) => r.url().endsWith("/api/v1/submit"));
+  await retry.click();
+  const response = await submitted;
+  expect(response.status(), await response.text()).toBe(200);
+  const saved = await response.json();
+  expect(saved.replayed).toBeUndefined();
+  const links = await page.request.get(`/api/v1/records/${saved.records[0].ref}/links`);
+  expect(await links.json()).toEqual([expect.objectContaining({ rel: "see_also", direction: "out" })]);
+});
+
 test("the English mobile home keeps a draft while switching between the keeper and the column", async ({
   page,
 }, info) => {

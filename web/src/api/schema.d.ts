@@ -17966,7 +17966,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description IDs of the drafts the browser still holds: they stay on the device (held: pending), their editor shows and sends them */
+                    skip?: string[];
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -17977,7 +17984,7 @@ export interface operations {
                     "application/json": {
                         /** @description IDs of the drafts that became records */
                         delivered: string[];
-                        /** @description what stays on the device: draft → state or held reason (typing, private, unbound, other_vault, conflict) */
+                        /** @description what stays on the device: draft → state or held reason (pending: named in skip; typing, private, unbound, other_vault, conflict) */
                         held: {
                             [key: string]: string;
                         };
@@ -17988,6 +17995,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
@@ -18014,6 +18022,10 @@ export interface operations {
                     slot: "ru" | "en";
                     /** @description Record the thought is about */
                     about?: string | null;
+                    /** @description Other records a saved thought is about, in order after about */
+                    also?: string[] | null;
+                    /** @description Records the [[links]] of a saved thought name: a delivery from the device links the note to them (see_also), as the editor's own submission does */
+                    links?: string[] | null;
                     /**
                      * Format: uuid
                      * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox

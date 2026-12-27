@@ -3,7 +3,8 @@ service (PUT /api/v1/drafts for the web editor) and the Windows shell (desktop/s
 screen while the service is stopped). Format version 1:
 
     {"v": 1, "id": "<32 lowercase hex>", "text": "<verbatim>", "slot": "ru" | "en", "about": null | "<ref>",
-     "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"[, "crystal": "<crystal UUID>"][, "typing": true]}
+     "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"[, "crystal": "<crystal UUID>"][, "typing": true]
+     [, "also": ["<ref>", …]][, "links": ["<ref>", …]]}
 
 "crystal" (optional) is the crystal chosen in the editor (amemo.crystals): the delivered note goes there; a crystal
 that is gone by then leaves the draft held for a new decision. An unaddressed personal draft goes to the inbox.
@@ -11,6 +12,10 @@ that is gone by then leaves the draft held for a new decision. An unaddressed pe
 "typing" (optional) says that the person is still typing: the file only keeps the words, it is a draft and never becomes
 a record by itself. Saving the thought writes the file without it, as does the button of the start screen. The shell and
 the service of 0.1.0a19 do not know the field: they show and deliver such a file as any other.
+
+"also" and "links" (optional) are the records a saved thought names: those it is about after the first one, and the
+targets of its [[links]]. The delivery sends them as the editor does, the same batch under the same key: whichever
+comes second is a replay. 0.1.0a19 leaves both out.
 
 Layout:
 - `drafts/<id>.json` — the editor's current version. Only editors write it (temporary file, fsync, rename).
@@ -25,7 +30,9 @@ Delivery (service start, and a page of the app when it loads) clears a claim onl
 thought for the same principal: a new write, a replay of the same key and body, or a receipt of the same agent whose
 record keeps the same text in the same slot. A key reused for another text keeps the original in held/ ("conflict").
 Drafts without a vault ("unbound", written before any binding) or of another vault stay where they are and are never
-delivered automatically. A text with a private span is never written by the service (PrivateDraft) and never delivered.
+delivered automatically. A page names the drafts its own browser still holds (skip): they stay with that editor, which
+shows them and sends them itself. A text with a private span is never written by the service (PrivateDraft) and never
+delivered.
 """
 from __future__ import annotations
 
@@ -52,6 +59,7 @@ FILE = re.compile(r"(?:(claims|held)/)?([0-9a-f]{32})(?:\.([0-9a-f]{8}))?\.json"
 SLOTS = ("ru", "en")
 MAX_TEXT = 1_000_000
 BINDING = "vault.json"
+NAMED = ("also", "links")
 _delivering = threading.Lock()         # two pages that load at once: the second finds the work of the first done
 
 
@@ -117,8 +125,12 @@ def _validate(draft: dict) -> dict:
     typing = draft.get("typing")
     if typing is not None and not isinstance(typing, bool):
         raise ValueError("draft typing: true, false or null is required")
+    named = {name: draft[name] for name in NAMED if draft.get(name)}
+    for name, refs in named.items():
+        if not isinstance(refs, list) or not all(isinstance(ref, str) and 0 < len(ref) <= 200 for ref in refs):
+            raise ValueError(f"draft {name}: a list of record references or null is required")
     return {"v": VERSION, "id": draft["id"], "text": text, "slot": slot, "about": about, "vault": vault,
-            **({"crystal": crystal} if crystal else {}), **({"typing": True} if typing else {})}
+            **({"crystal": crystal} if crystal else {}), **({"typing": True} if typing else {}), **named}
 
 
 def _write(path: Path, data: dict) -> None:
@@ -241,7 +253,7 @@ def public_listing(state: Path | str, *, vault: str | None) -> list[dict]:
     shown = []
     for d in load_all(state, vault=vault):
         if vault is not None and d.get("vault") == vault and not is_private(d["text"]):
-            shown.append({k: v for k, v in d.items() if k not in ("vault", "typing")})     # typing: in state
+            shown.append({k: v for k, v in d.items() if k not in ("vault", "typing", *NAMED)})     # typing: in state
         else:
             shown.append({k: d[k] for k in METADATA if k in d})
     return shown
@@ -370,8 +382,8 @@ def proposal(draft: dict, conn=None) -> list[dict]:
     label = titles.title_of(text)
     payload = {"ref": "@n0", "kind": "note", "basis": "author", "label": {slot: label},
                "summary_plain": {slot: label}, "body": {slot: text}}
-    if draft.get("about"):
-        payload["about"] = [draft["about"]]
+    if about := [ref for ref in (draft.get("about"), *draft.get("also", ())) if ref]:
+        payload["about"] = about
     if tags := hashtags(text):
         payload["tags"] = spelling(conn, tags) if conn is not None else tags
     return [{"target": "atom", "payload": payload}]
@@ -399,8 +411,7 @@ def _drop(path: Path) -> None:
 def _hold(state: Path | str, claim: Path, draft: dict, reason: str, **extra) -> None:
     """Keep a claimed generation durably in held/ (same name: holding again is idempotent), then drop the claim."""
     data = {k: draft.get(k) for k in ("id", "text", "slot", "about", "vault", "updated")}
-    if draft.get("crystal"):
-        data["crystal"] = draft["crystal"]
+    data |= {k: draft[k] for k in ("crystal", *NAMED) if draft.get(k)}
     data = {"v": VERSION, **data, "held": {"reason": reason, "at": _now(), **extra}}
     _write(folder(state) / "held" / claim.name, data)
     _drop(claim)
@@ -453,9 +464,10 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
     client_key = key(id_, draft["text"])
     try:
         proposals = proposal(draft, conn)
+        links = [{"rel": "see_also", "src": "@n0", "dst": ref} for ref in draft.get("links", ())]
         explicit = draft.get("crystal")
         target = destinations.for_submit(conn, proposals, explicit, owner=agent, external=False)
-        api.submit(conn, store, docs, agent=agent, proposals=proposals, links=[], client_key=client_key,
+        api.submit(conn, store, docs, agent=agent, proposals=proposals, links=links, client_key=client_key,
                    crystal=target, inferred_destination=explicit is None, typed=True)   # быстрая запись — строка 1
     except api.ReceiptConflict:
         if not _same_thought(conn, client_key, agent, draft):
@@ -473,17 +485,18 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
     report["delivered"].append(id_)
 
 
-def deliver(conn, store, docs, state: Path | str, *, agent: str, vault: str | None) -> dict:
+def deliver(conn, store, docs, state: Path | str, *, agent: str, vault: str | None, skip=frozenset()) -> dict:
     """Deliver this vault's pending drafts once: {"delivered": [id…], "held": {id: reason}, "failed": {id: msg}}.
-    Claims left by an interrupted delivery are finished first. Without a vault nothing is delivered."""
+    Claims left by an interrupted delivery are finished first. Without a vault nothing is delivered. skip — IDs of
+    the drafts left to the editor that still holds them ("pending" in held)."""
     report: dict = {"delivered": [], "held": {}, "failed": {}}
     if vault is not None and folder(state).is_dir():
         with _delivering:
-            _deliver_all(conn, store, docs, state, agent=agent, vault=vault, report=report)
+            _deliver_all(conn, store, docs, state, agent=agent, vault=vault, skip=skip, report=report)
     return report
 
 
-def _deliver_all(conn, store, docs, state, *, agent: str, vault: str, report: dict) -> None:
+def _deliver_all(conn, store, docs, state, *, agent: str, vault: str, skip, report: dict) -> None:
     base = folder(state)
     claims = base / "claims"
     for claim in sorted(claims.glob("*.json")) if claims.is_dir() else []:
@@ -496,7 +509,7 @@ def _deliver_all(conn, store, docs, state, *, agent: str, vault: str, report: di
         if draft is None:
             continue
         status = _status(draft, vault)
-        if status != "pending":                      # stays with the editor; never claimed, never delivered
+        if status != "pending" or draft["id"] in skip:      # stays with the editor; never claimed, never delivered
             report["held"][draft["id"]] = status
             continue
         claim = _claim(state, draft["id"])

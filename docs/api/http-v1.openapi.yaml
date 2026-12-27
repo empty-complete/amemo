@@ -2497,7 +2497,15 @@ paths:
       tags: [write]
       operationId: deliverDrafts
       summary: "Deliver this vault's pending drafts as at the start of the service; the app asks for it once when a page loads. A text still being typed (typing) stays a draft; two pages at once make one record (the key of the draft); only the person of the local service"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                skip: { type: array, items: { type: string }, description: "IDs of the drafts the browser still holds: they stay on the device (held: pending), their editor shows and sends them" }
       responses:
+        "400": { $ref: "#/components/responses/Problem" }
         "200":
           description: OK
           content:
@@ -2507,7 +2515,7 @@ paths:
                 required: [delivered, held, failed]
                 properties:
                   delivered: { type: array, items: { type: string }, description: "IDs of the drafts that became records" }
-                  held: { type: object, additionalProperties: { type: string }, description: "what stays on the device: draft → state or held reason (typing, private, unbound, other_vault, conflict)" }
+                  held: { type: object, additionalProperties: { type: string }, description: "what stays on the device: draft → state or held reason (pending: named in skip; typing, private, unbound, other_vault, conflict)" }
                   failed: { type: object, additionalProperties: { type: string }, description: "what the check or the crystal refused: draft → message; its text stays on the device in held/" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
@@ -2530,6 +2538,8 @@ paths:
                 text: { type: string, description: "Verbatim text" }
                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
                 about: { type: [string, "null"], description: "Record the thought is about" }
+                also: { type: [array, "null"], items: { type: string }, description: "Other records a saved thought is about, in order after about" }
+                links: { type: [array, "null"], items: { type: string }, description: "Records the [[links]] of a saved thought name: a delivery from the device links the note to them (see_also), as the editor's own submission does" }
                 crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox" }
                 typing: { type: [boolean, "null"], description: "The text is still being typed: the copy keeps the words and is not delivered as a record by itself. Saving the thought sends it without this mark" }
       responses:

@@ -319,6 +319,35 @@ def test_typing_is_a_mark_only_when_true(tmp_path):
     assert drafts.load_all(tmp_path, vault="base-b")[0]["state"] == "other_vault"
 
 
+def test_the_records_a_thought_names_go_with_it(kb, store, docs, tmp_path):
+    """The copy of a saved thought is the editor's own batch: delivered first, it has the links, and the editor's
+    retry after a lost answer replays it."""
+    about, also, mast = [api.submit(kb, store, docs, agent=OWNER, proposals=note(name))["records"][0]["ref"]
+                         for name in ("Ветер", "Крыша", "Мачта")]
+    text = "Осмотреть [[Мачта]]"
+    names = {"about": about, "also": [also], "links": [mast]}
+    drafts.save(tmp_path, {**draft(ID1, text), **names}, vault=VAULT)
+    assert drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)["delivered"] == [ID1]
+    [batch] = note(text)
+    batch["payload"]["about"] = [about, also]
+    retry = api.submit(kb, store, docs, agent=OWNER, proposals=[batch], client_key=drafts.key(ID1, text),
+                       links=[{"rel": "see_also", "src": "@n0", "dst": mast}])
+    assert retry["replayed"] is True and atom_count(kb) == 4
+    [link] = api.links(kb, retry["records"][0]["ref"])
+    assert (link["rel"], link["direction"], link["other"]["ref"]) == ("see_also", "out", mast)
+
+
+def test_a_draft_its_browser_still_holds_stays_with_it(tmp_path):
+    drafts.save(tmp_path, {**draft(ID1, "мысль"), "also": ["atm:1"], "links": ["atm:2"]}, vault=VAULT)
+    report = drafts.deliver(None, None, None, tmp_path, agent=OWNER, vault=VAULT, skip={ID1})
+    assert report == {"delivered": [], "held": {ID1: "pending"}, "failed": {}}
+    [left] = drafts.load_all(tmp_path, vault=VAULT)
+    assert (left["state"], left["also"], left["links"]) == ("pending", ["atm:1"], ["atm:2"])
+    for name in ("also", "links"):
+        with pytest.raises(ValueError, match=name):
+            drafts.save(tmp_path, {**draft(ID1), name: "atm:1"}, vault=VAULT)
+
+
 def test_a_text_typed_on_while_it_was_claimed_goes_back(tmp_path):
     typed(tmp_path, ID1, "полмысли")
     drafts._claim(tmp_path, ID1)
@@ -428,6 +457,9 @@ def test_two_pages_deliver_once(serve, pg, tmp_path):
     save(state, ID1, vault=client.app.state.base_id)
     typing = client.put(f"/api/v1/drafts/{ID2}", json={"text": "полмысли", "slot": "ru", "typing": True})
     assert typing.status_code == 200
+    assert client.post("/api/v1/drafts/deliver", json={"skip": ID1}).status_code == 400
+    skipped = client.post("/api/v1/drafts/deliver", json={"skip": [ID1]})
+    assert skipped.json() == {"delivered": [], "held": {ID1: "pending", ID2: "typing"}, "failed": {}}
     with ThreadPoolExecutor(2) as pool:
         pages = [p.json() for p in pool.map(lambda _: client.post("/api/v1/drafts/deliver"), range(2))]
     assert sorted(p["delivered"] for p in pages) == [[], [ID1]]
