@@ -8,6 +8,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
 import { renderMarkdown } from "../record/markdown";
+import { reachWide } from "../record/wide";
 import { markQuote, scrollWithin } from "./mark";
 import { TextFragment } from "./TextFragment";
 
@@ -42,15 +43,18 @@ export function MarkdownView({ id, version, quotes }: { id: string; version: num
   // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key)
   useEffect(() => {
     let live = true;
+    let end = () => {};
     // [[ссылки]] файла — просто текст: это не записи базы
     renderMarkdown(src, () => "#", false).then((frag) => {
       if (!live || !box.current) return;
       box.current.replaceChildren(frag);
+      end = reachWide(box.current);
       const first = quotes.map((x) => (box.current ? markQuote(box.current, x) : null)).find(Boolean);
       scrollWithin(first ?? null);
     });
     return () => {
       live = false;
+      end();
     };
   }, [src, key]);
   if (text.isPending) return <RegionState state="loading" />;

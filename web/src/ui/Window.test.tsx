@@ -197,7 +197,10 @@ test("a button that is gone after its press leaves the focus in the window: Esc 
   const onClose = vi.fn();
   render(<Titled onClose={onClose} />);
   await user.click(screen.getByRole("button", { name: "Записать" }));
-  await waitFor(() => expect(screen.getByRole("dialog")).toHaveFocus());
+  // React Aria gives it back to the field that had it when the press was shorter than a frame, else the window has it
+  await waitFor(() =>
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement),
+  );
   await user.keyboard("{Escape}");
   expect(onClose).toHaveBeenCalledOnce();
 });

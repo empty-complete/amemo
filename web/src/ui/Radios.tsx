@@ -51,6 +51,8 @@ export function Radios<T extends string>({
         >
           <span className="uicheck__box uicheck__box--round" aria-hidden="true" />
           <span className={row ? "uicheck__text" : "uiradio__name"}>{o.label}</span>
+          {/* the space is for a reader: without it the two lines are one word */}
+          {o.detail != null && " "}
           {o.detail != null && <span className="uiradio__detail">{o.detail}</span>}
         </Radio>
       ))}

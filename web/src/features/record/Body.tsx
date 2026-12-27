@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { renderedRange } from "../chat/context";
 import { renderMarkdown } from "./markdown";
+import { reachWide } from "./wide";
 
 export type WikiTarget =
   | { to: "/atom/$ref"; params: { ref: string } }
@@ -24,11 +25,15 @@ export function Body({
 
   useEffect(() => {
     let live = true;
+    let end = () => {};
     renderMarkdown(text, (label) => router.buildLocation(target(label) as never).href).then((frag) => {
-      if (live) ref.current?.replaceChildren(frag);
+      if (!live || !ref.current) return;
+      ref.current.replaceChildren(frag);
+      end = reachWide(ref.current);
     });
     return () => {
       live = false;
+      end();
     };
   }, [text, router, target]);
 
