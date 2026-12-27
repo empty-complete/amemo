@@ -184,7 +184,7 @@ embed.activate_model(conn, model["id"])                   # refused until every 
   `~/.local/share/amemo/models` (not fastembed's temporary folder, which a reboot may clear). Without
   `allow_download=True` the provider reads only those files and never goes to the network.
 - A write does not embed its revision yet: `sync_embeddings` (or `amemo embed enable` again) catches
-  up, and search results report the covered share as `embedding_coverage`.
+  up; `exact_fact(..., coverage=True)` counts how many documents are covered as `embedding_coverage`.
 
 ## Automatic checks
 

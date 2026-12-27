@@ -3,6 +3,7 @@ docs/api/http-v1.openapi.yaml; операции amemo/api.py — нормали�
 starlette.testclient на настоящей базе (PostgreSQL 18), порт не слушается."""
 import json
 import os
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -172,6 +173,40 @@ def test_search_filters_and_empty_filter_is_no_filter(serve, wind):
     # операция напрямую: пустой список статусов — без фильтра (у recipes.exact_fact он дал бы пустую выдачу)
     direct = api.search(wind.conn, "ветра", agent=PERSON, status=[], kind=[], entity_class=[])
     assert [h["ref"] for h in direct["items"]] == everything
+
+
+def test_search_takes_several_crystals_every_tag_and_a_time(serve, wind):
+    """crystal повторяется — запись из любого; tag повторяется — у записи все; since — изменена не раньше. Доля
+    записей с вектором — запрос по всей базе, поэтому только с coverage=1."""
+    places = [crystals.create(wind.conn, name, agent=PERSON)["id"] for name in ("Первый", "Второй", "Третий")]
+
+    def put(place, *tags):
+        body = {"kind": "fact", "label": {"ru": "Шквал"}, "summary_plain": {"ru": f"Порыв {place}"}, "tags": list(tags)}
+        done = records.commit(wind.conn, [Item("atom", body)], agent=PERSON, crystal=uuid.UUID(place))
+        return f"atm:{done.revisions[0].record_id}"
+
+    one, two, three = put(places[0], "ветер", "крыша"), put(places[1], "ветер"), put(places[2], "крыша")
+    wind.conn.execute("UPDATE search_document SET updated_at = '2026-01-01T00:00:00Z' WHERE record_id = %s", (two[4:],))
+    client = serve()
+
+    def refs(**params):
+        body = contract.check(client.get(f"{V1}/search", params={"q": "шквал", **params}), "/search")
+        return {h["ref"] for h in body["items"]}
+
+    assert refs() == {one, two, three} and refs(crystal=places[0]) == {one}
+    assert refs(crystal=places[:2]) == {one, two}
+    assert refs(tag="ветер") == {one, two} and refs(tag=["ветер", "крыша"]) == {one}
+    assert refs(since="2026-06-01T00:00:00Z") == {one, three}
+    assert refs(crystal=places[1:], tag="крыша", since="2026-06-01T00:00:00Z") == {three}
+    problem(client.get(f"{V1}/search", params={"q": "шквал", "since": "2026-06-01"}), 400, "bad_request", "/search")
+
+    provider = FakeProvider()
+    model = embed.register_model(wind.conn, provider)
+    embed.sync_embeddings(wind.conn, model["id"], provider)
+    embed.activate_model(wind.conn, model["id"])
+    shares = [contract.check(client.get(f"{V1}/search", params={"q": "шквал", **more}), "/search")["embedding_coverage"]
+              for more in ({}, {"coverage": "1"})]
+    assert shares == [None, 1.0]
 
 
 @pytest.mark.parametrize("params, word", [

@@ -275,7 +275,9 @@ def search(request: Request) -> JSONResponse:
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_many(request, "author"), owner=_owner(request),
-                            crystal=_q(request, "crystal"), quiet=quiet)
+                            crystal=_many(request, "crystal"), tag=_many(request, "tag"),
+                            since=_q(request, "since"), quiet=quiet,
+                            coverage=request.query_params.get("coverage") == "1")
         _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
     if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
         _journal(request, result, q, started)

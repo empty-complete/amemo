@@ -1,5 +1,6 @@
 """Публичные рецепты exact_fact/similar: RRF, актуальные вектора и честная деградация."""
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -112,7 +113,10 @@ def test_exact_fact_uses_active_model_for_query_embedding(kb, provider):
     model = activate(kb, provider)
     calls = len(provider.calls)
 
-    result = search_recipe(kb, "exact_fact", "alpha", provider=provider)
+    # the share of records with a vector is a query over the whole base: counted only when asked for
+    assert search_recipe(kb, "exact_fact", "beta", provider=provider)["embedding_coverage"] is None
+    calls += 1
+    result = search_recipe(kb, "exact_fact", "alpha", provider=provider, coverage=True)
 
     assert result["semantic"] == "used"
     assert result["channels"]["used"] == ["code_exact", "code_prefix", "fts", "vector"]
@@ -126,6 +130,22 @@ def test_exact_fact_uses_active_model_for_query_embedding(kb, provider):
         match["channel"] == "vector" for match in item["matches"]))
     match = next(match for match in vector_item["matches"] if match["channel"] == "vector")
     assert isinstance(match["source_rank"], float)
+
+
+def test_tags_and_time_narrow_every_channel(kb, provider):
+    """Отбор стоит внутри каналов, и в смысловом тоже: запись без тега и старая не занимают место в выдаче."""
+    kept, bare, old = (atom(key, f"alpha {key}") for key in ("kept", "bare", "old"))
+    kept.payload["tags"] = old.payload["tags"] = ["ветер", "крыша"]
+    written = write(kb, kept, bare, old)
+    kb.execute("UPDATE search_document SET updated_at = '2026-01-01T00:00:00Z' WHERE record_id = %s",
+               (written.revisions[2].record_id,))
+    activate(kb, provider)
+
+    result = search_recipe(kb, "exact_fact", "alpha", provider=provider, tags=["ветер", "крыша"],
+                           since=datetime(2026, 6, 1, tzinfo=timezone.utc))
+
+    assert list(by_ref(result)) == [f"atm:{written.revisions[0].record_id}"]
+    assert {"fts", "vector"} <= {m["channel"] for m in result["items"][0]["matches"]}
 
 
 def test_vector_channel_excludes_other_models_old_revisions_and_stale_hashes(kb, provider):

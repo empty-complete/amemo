@@ -2467,7 +2467,10 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
         - { name: about, in: query, schema: { type: string }, description: "В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404" }
         - { $ref: "#/components/parameters/AuthorScope" }
-        - { $ref: "#/components/parameters/Crystal" }
+        - { $ref: "#/components/parameters/Crystals" }
+        - { $ref: "#/components/parameters/Tags" }
+        - { $ref: "#/components/parameters/Since" }
+        - { name: coverage, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "Count embedding_coverage, a query over the whole base; without it the field is null" }
         - { name: quiet, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "A search of a crystal kept in brief (net-9): no retrieval row and no line of the query journal. An older server ignores it" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
@@ -7595,6 +7598,9 @@ components:
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
     Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
+    Crystals: { name: crystal, in: query, schema: { oneOf: [{ type: string, format: uuid }, { type: array, items: { type: string, format: uuid } }] }, style: form, explode: true, description: "Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found" }
+    Tags: { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Only records with every tag named, exactly as written" }
+    Since: { name: since, in: query, schema: { type: string, format: date-time }, description: "Only records whose current text was written at this moment or later; a time zone is required" }
     AuthorScope: { name: author, in: query, schema: { default: all, oneOf: [{ type: string }, { type: array, items: { type: string } }] }, style: form, explode: true, description: "Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
@@ -10899,7 +10905,7 @@ components:
         channels: { type: object }
         semantic: { type: string, enum: [used, unavailable] }
         candidate_count: { type: integer }
-        embedding_coverage: { type: [number, "null"], description: "Доля текущих ревизий с вектором активной модели (0–1); null — активной модели нет" }
+        embedding_coverage: { type: [number, "null"], description: "Доля текущих ревизий с вектором активной модели (0–1); null — её не просили (coverage=1) или активной модели нет" }
         items: { type: array, items: { $ref: "#/components/schemas/SearchHit" } }
         retrieval_id: { type: [string, "null"] }
 

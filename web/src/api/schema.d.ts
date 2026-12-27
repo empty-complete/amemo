@@ -10821,7 +10821,7 @@ export interface components {
             /** @enum {string} */
             semantic: "used" | "unavailable";
             candidate_count: number;
-            /** @description Доля текущих ревизий с вектором активной модели (0–1); null — активной модели нет */
+            /** @description Доля текущих ревизий с вектором активной модели (0–1); null — её не просили (coverage=1) или активной модели нет */
             embedding_coverage?: number | null;
             items: components["schemas"]["SearchHit"][];
             retrieval_id: string | null;
@@ -13607,6 +13607,12 @@ export interface components {
         Ref: string;
         /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
         Crystal: string;
+        /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
+        Crystals: string | string[];
+        /** @description Only records with every tag named, exactly as written */
+        Tags: string[];
+        /** @description Only records whose current text was written at this moment or later; a time zone is required */
+        Since: string;
         /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
         AuthorScope: string | string[];
         ObjectId: string;
@@ -18518,8 +18524,14 @@ export interface operations {
                 about?: string;
                 /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
-                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
-                crystal?: components["parameters"]["Crystal"];
+                /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystals"];
+                /** @description Only records with every tag named, exactly as written */
+                tag?: components["parameters"]["Tags"];
+                /** @description Only records whose current text was written at this moment or later; a time zone is required */
+                since?: components["parameters"]["Since"];
+                /** @description Count embedding_coverage, a query over the whole base; without it the field is null */
+                coverage?: "1";
                 /** @description A search of a crystal kept in brief (net-9): no retrieval row and no line of the query journal. An older server ignores it */
                 quiet?: "1";
             };
