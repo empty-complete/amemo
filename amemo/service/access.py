@@ -30,6 +30,7 @@ from starlette.datastructures import Headers
 from starlette.routing import Match
 
 from .. import limits, team
+from ..identity import MEMBER_MODEL
 
 NONE, READER, MEMBER, ADMIN, OFF = 0, 1, 2, 3, 99
 ROLE = {"reader": READER, "member": MEMBER, "admin": ADMIN}
@@ -578,9 +579,6 @@ def tool_refusal(name: str, principal: team.Principal | None, *, model: bool) ->
     return decide(TOOLS.get(name), principal, model=model, what=f"the tool {name}")
 
 
-MEMBER_MODEL = "model:member."        # модель участника по умолчанию: model:member.<его имя агента>
-
-
 def team_model(header: str | None, principal: team.Principal, *, default: bool) -> str | Refusal | None:
     """Агент модели участника по X-Amemo-Agent. Нет заголовка — None (пишет сам человек) или, если default (/mcp —
     всегда модель), модель участника по умолчанию model:member.<имя>: имена агентов участников в кристалле разные,
@@ -601,16 +599,23 @@ def team_model(header: str | None, principal: team.Principal, *, default: bool) 
     return model
 
 
-def model_owner(conn, principal: team.Principal, model: str) -> Refusal | None:
-    """Явное имя модели принадлежит первому участнику, который им воспользовался (team.claim_model): захваты задач и
-    пунктов проверки привязаны к имени агента, и модель другого участника с тем же именем их бы продолжила. Модель по
-    умолчанию (MEMBER_MODEL) уникальна сама."""
+def model_name(conn, principal: team.Principal, model: str) -> str | Refusal:
+    """Имя, под которым программа участника пишет на этом сервере: в конце — он сам (identity.on_server), пришло оно
+    так или без него (amemo 0.1.0a19), и одна программа работает у всех участников. Имя без участника, которым он
+    пользовался раньше, остаётся его именем: к нему привязаны захваты и запрет проверять своё. Имя, занятое другим
+    участником (team.claim_model), — 409. Модель по умолчанию (MEMBER_MODEL) уникальна сама."""
+    from .. import identity
+
     if model.startswith(MEMBER_MODEL):
-        return None
-    if team.claim_model(conn, principal.person, model) != principal.person:
-        return Refusal(409, "model_taken", f"X-Amemo-Agent {model}: another member's agents already use this name; "
+        return model
+    name = identity.on_server(model, principal.agent)
+    before = model.removesuffix("." + principal.agent.removeprefix(identity.PERSON_PREFIX))
+    if team.owns_model(conn, principal.person, before):
+        return before
+    if team.claim_model(conn, principal.person, name) != principal.person:
+        return Refusal(409, "model_taken", f"X-Amemo-Agent {name}: another member's agents already use this name; "
                                            "give your model another name")
-    return None
+    return name
 
 
 def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | None:

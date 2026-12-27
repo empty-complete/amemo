@@ -492,9 +492,9 @@ class Guard:
             if isinstance(model, access.Refusal):
                 return problems.response(model.status, model.code, model.detail)
             if model is not None:
-                taken = await anyio.to_thread.run_sync(_model_owner, app, principal, model)
-                if taken is not None:
-                    return problems.response(taken.status, taken.code, taken.detail)
+                model = await anyio.to_thread.run_sync(_model_name, app, principal, model)
+                if isinstance(model, access.Refusal):
+                    return problems.response(model.status, model.code, model.detail)
         refusal = access.decide(rule, principal, model=model is not None, what=what)
         if refusal is None and rule.scope == "own_changeset":
             refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
@@ -620,9 +620,9 @@ def _cloud_known(app, secret: str) -> bool:
         return False
 
 
-def _model_owner(app, principal, model: str):
+def _model_name(app, principal, model: str):
     with app.state.pool.connection() as conn:
-        return access.model_owner(conn, principal, model)
+        return access.model_name(conn, principal, model)
 
 
 def _own_merge_record(app, principal, ref):

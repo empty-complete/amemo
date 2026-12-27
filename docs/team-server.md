@@ -246,9 +246,11 @@ member's access until the device is revoked (Компьютер участник
 A member's agents use the same token with the header `X-Amemo-Agent: model:<name>` (`/mcp` always runs as a model;
 without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
 both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
-and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. Two members
-cannot share an explicit name: it belongs to the first member whose agent used it (for example `model:claude`), and
-another member's agent gets `409 model_taken`.
+and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. The same program
+works for every member: the server puts the member at the end of its name (`model:claude-code` of `person:anna` is
+`model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0a20 sends this name itself, so it works with a
+server of 0.1.0a19 too. A name an agent used before without the member stays that member's. A name that already belongs
+to another member's agent gets `409 model_taken`.
 
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
