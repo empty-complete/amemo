@@ -8,7 +8,6 @@
 /usr/lib/postgresql/18/bin из пакетов PGDG). Полный setup во временной папке, повторный запуск ничего не ломает,
 amemo pg stop|status|start; первый запуск из бэкапа. Без переменной тест пропускается.
 """
-import contextlib
 import json
 import os
 import re
@@ -68,8 +67,10 @@ def fake_bin(folder: Path, version: str = "18.1") -> Path:
 
 def no_restore(monkeypatch) -> None:
     """Вместо базы кластера: она есть, и прерванного восстановления в нём нет."""
+    from types import SimpleNamespace
+
     monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
-    monkeypatch.setattr(first_restore, "alone", lambda dsn: contextlib.nullcontext())
+    monkeypatch.setattr(first_restore, "alone", lambda dsn: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(first_restore, "settle", lambda *args: False)
 
 
@@ -285,6 +286,16 @@ def test_a_folder_without_a_backup_stops_the_setup_with_a_word_for_the_wizard(ru
     assert code == 1 and json.loads(out)["code"] == "restore_none", out + err
     assert [json.loads(line) for line in err.splitlines() if line.startswith("{")][-2:] == [
         {"stage": "restore", "state": "running"}, {"stage": "restore", "state": "failed", "message": "none"}]
+
+
+def test_another_setup_waits_for_the_last_step_of_this_one(run, tmp_path, without_pg, monkeypatch):
+    from types import SimpleNamespace
+
+    done = []
+    monkeypatch.setattr(first_restore, "alone", lambda dsn: SimpleNamespace(close=lambda: done.append("free")))
+    monkeypatch.setattr("amemo.cli.commands.embed.enable", lambda *args: done.append("search"))
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--embed", "--json")
+    assert (code, done) == (0, ["search", "free"]), out + err
 
 
 def test_unknown_agent_is_refused(run, tmp_path):

@@ -20,7 +20,6 @@ import json
 import os
 import secrets
 import shutil
-from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -59,12 +58,12 @@ class Refused(Exception):
         self.code = code
 
 
-@contextlib.contextmanager
-def alone(admin: str) -> Iterator[None]:
-    """One amemo setup at a time in this cluster: a closed wizard may leave the old one at work, the next one waits."""
-    with _connect(admin) as conn:
-        conn.execute("SELECT pg_advisory_lock(%s)", (SETUP_LOCK,))
-        yield
+def alone(admin: str) -> psycopg.Connection:
+    """One amemo setup at a time in this cluster: a closed wizard may leave the old one at work, and the next one waits
+    here. The old one works with the base to its last step, so the connection is closed after it (Context.close)."""
+    conn = _connect(admin)
+    conn.execute("SELECT pg_advisory_lock(%s)", (SETUP_LOCK,))
+    return conn
 
 
 def settle(admin: str, settings: Settings, config: Path) -> bool:
@@ -112,6 +111,9 @@ def run(source: Path, admin: str, settings: Settings, config: Path) -> Path | No
     except Exception as e:
         with contextlib.suppress(Exception):                 # else the next setup does it
             settle(admin, settings, config)
+        if isinstance(e, psycopg.errors.ObjectInUse):        # nothing of the copy: the same step can be repeated
+            raise CliError("another program is working with this crystal: stop it and repeat", exit=ENV,
+                           code="restore_busy") from e
         code = None if isinstance(e, Refused) else _code(e, source)
         if code is None:
             raise
@@ -180,7 +182,7 @@ def _empty(dsn: str) -> bool:
 def _restore(listed: Path, data: dict, admin: str, settings: Settings) -> None:
     """Up to the switch and with it. The name of the base is written down before the base is made, and the base stands
     until the switch: by it settle knows what to drop and that nothing was decided."""
-    folder, root = _folder(settings), Path(settings.data)
+    folder = _folder(settings)
     place = listed.parent.parent                             # the folder around the own folder (autobackup.choose)
     mount = autobackup.Disk().mount(place)
     plan = {"restored": f"{RESTORED}_{secrets.token_hex(4)}"}
@@ -195,18 +197,20 @@ def _restore(listed: Path, data: dict, admin: str, settings: Settings) -> None:
     backup._write_json(folder / PLAN, {
         **plan, "base_id": done["base_id"], "folder": portable.shown(place), "mount": mount,
         "agent": agent if isinstance(agent, str) and PERSON.fullmatch(agent) else None})
-    if root.exists():                                        # the bare root of the empty base (_free)
-        for name in BARE:
-            path = root / name
-            shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
-        root.rmdir()
-    _switch(admin, plan["restored"])
+    _free(settings)                                          # once more: a copy is read for minutes
+    _switch(admin, plan["restored"], Path(settings.data))
 
 
-def _switch(admin: str, restored: str) -> None:
-    """The decision. A cut between the two lines: the next setup makes an empty amemo and drops the restored base."""
+def _switch(admin: str, restored: str, root: Path) -> None:
+    """The decision. The bare root of the store (_free) goes only after its base: somebody working with it stops the
+    DROP. A cut before the RENAME: the next setup makes an empty amemo and drops the restored base."""
     with _connect(admin) as conn:
         conn.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(localpg.DATABASE)))
+        if root.exists():
+            for name in BARE:
+                path = root / name
+                shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+            root.rmdir()
         conn.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(restored),
                                                                       sql.Identifier(localpg.DATABASE)))
 
@@ -235,8 +239,6 @@ def _finish(folder: Path, plan: dict, settings: Settings, config: Path) -> None:
 
 def _code(e: Exception, source: Path) -> str | None:
     """The word for a failure of the restore; None — not one of the copy: the wizard shows it like any failed step."""
-    if isinstance(e, psycopg.errors.ObjectInUse):            # somebody works with the base amemo
-        return "taken"
     if not source.is_dir():
         return "away"
     if isinstance(e, OSError) and autobackup.reason(e, near=True) == "full_here":

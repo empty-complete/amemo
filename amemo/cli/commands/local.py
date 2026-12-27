@@ -272,20 +272,20 @@ def run_setup(ctx, args) -> int:
         from psycopg.conninfo import make_conninfo
 
         admin = make_conninfo(ctx.dsn(), dbname="postgres")
-        with first_restore.alone(admin):
-            steps += localpg.ensure_database(admin)
-            if first_restore.settle(admin, ctx.settings, config):
-                steps.append("Finished the restore that was cut")
-            stage("database", "done")
-            if args.restore:
-                stage("restore", "running")
-                try:
-                    copy = first_restore.run(args.restore.expanduser().absolute(), admin, ctx.settings, config)
-                except first_restore.Refused as e:
-                    stage("restore", "failed", message=e.code)
-                    raise CliError(str(e), exit=ENV, code=f"restore_{e.code}") from None
-                steps.append(f"Restored from: {copy}" if copy else "The copy is in place already")
-                stage("restore", "done")
+        ctx._conns.append(first_restore.alone(admin))        # до конца команды: с базой setup работает и дальше
+        steps += localpg.ensure_database(admin)
+        if first_restore.settle(admin, ctx.settings, config):
+            steps.append("Finished the restore that was cut")
+        stage("database", "done")
+        if args.restore:
+            stage("restore", "running")
+            try:
+                copy = first_restore.run(args.restore.expanduser().absolute(), admin, ctx.settings, config)
+            except first_restore.Refused as e:
+                stage("restore", "failed", message=e.code)
+                raise CliError(str(e), exit=ENV, code=f"restore_{e.code}") from None
+            steps.append(f"Restored from: {copy}" if copy else "The copy is in place already")
+            stage("restore", "done")
         # копия несёт имя своего человека (agent в amemo.toml): дальше setup работает от него
         ctx._settings, ctx._agent = settings_.load(ctx.env), None
     except localpg.LocalPgError as e:

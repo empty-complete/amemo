@@ -20,10 +20,11 @@ OLD, NEW = "0190c3f0-0000-7000-8000-000000000001", "0190c3f0-0000-7000-8000-0000
 
 
 class Cluster:
-    """The names of its bases and the id of the base amemo; the SQL of settle is understood by its first words."""
+    """The names of its bases and the id of the base amemo; the SQL of settle and _switch is understood by its first
+    words. busy — somebody is connected to the base that is to go."""
 
-    def __init__(self, monkeypatch, *names: str, base_id: str | None = NEW):
-        self.names = set(names)
+    def __init__(self, monkeypatch, *names: str, base_id: str | None = NEW, busy: bool = False):
+        self.names, self.busy = set(names), busy
         monkeypatch.setattr(first_restore, "_connect", lambda dsn: self)
         monkeypatch.setattr(first_restore, "_base_id", lambda dsn: base_id)
 
@@ -37,7 +38,10 @@ class Cluster:
         if isinstance(query, str):
             assert query.startswith("SELECT 1 FROM pg_database")
             return SimpleNamespace(fetchone=lambda: (1,) if values[0] in self.names else None)
-        assert "DROP DATABASE " in repr(query) and f"'{RESTORED}'" in repr(query)
+        assert "DROP DATABASE " in repr(query)
+        if self.busy:
+            raise psycopg.errors.ObjectInUse("1 other session")
+        assert f"'{RESTORED}'" in repr(query)
         self.names.remove(RESTORED)
 
 
@@ -93,6 +97,22 @@ def test_a_restore_does_not_drop_a_base_it_has_not_looked_at(here, monkeypatch):
     assert refused.value.code == "restore_base" and here.left.is_dir()
 
 
+def test_a_busy_base_keeps_its_store_and_is_not_called_taken(here, monkeypatch):
+    cluster, root = Cluster(monkeypatch, "amemo", busy=True), here.data / "objects"
+    root.mkdir()
+    (root / "0=ocfl_1.1").write_text("ocfl_1.1\n", encoding="utf-8")
+    with pytest.raises(psycopg.errors.ObjectInUse):
+        first_restore._switch("", RESTORED, root)
+    assert cluster.names == {"amemo"} and (root / "0=ocfl_1.1").is_file()
+
+    def in_use(*args):
+        raise psycopg.errors.ObjectInUse("1 other session")
+    monkeypatch.setattr(first_restore, "_copy", in_use)
+    with pytest.raises(CliError) as failed:                              # the step is repeated with the same backup
+        first_restore.run(here.data, "", here.loaded(), here.config)
+    assert failed.value.code == "restore_busy"
+
+
 def test_what_a_person_can_lose_with_a_base(pg, dsn, tmp_path):
     """A base without records is not empty yet: a name, a folder, the text of the card, the signed Pass Card."""
     db.prepare(pg)
@@ -144,7 +164,6 @@ def test_why_a_copy_is_not_taken(tmp_path):
     code = first_restore._code
     assert code(BackupError("x"), tmp_path) == "check" and code(BackupError("x", code="newer"), tmp_path) == "newer"
     assert code(BackupError("x"), gone) == "away" and code(full, tmp_path) == "full_here"
-    assert code(psycopg.errors.ObjectInUse(), tmp_path) == "taken"
     # not the copy: the step fails with its own words and can be repeated
     assert [code(e, tmp_path) for e in (BackupError("x", code="tool"), PermissionError(), ValueError())] == [None] * 3
 
