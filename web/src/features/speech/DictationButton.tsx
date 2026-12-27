@@ -94,14 +94,16 @@ export function DictationButton({
     };
     signal.addEventListener("abort", finish, { once: true });
     // the sound lives until its text stands in the draft: a failure keeps it, and the field is free meanwhile
-    const recognise = async (sound: Blob) => {
+    // broken: the recording ended by itself, so the person hears that the words after it are not there
+    const recognise = async (sound: Blob, broken: boolean) => {
       setPhase("transcribing");
       setNotice("");
       try {
         const text = await transcribe(await pcmWav(sound), signal);
         if (signal.aborted) return;
         if (text.trim()) callbacks.current.onTranscript(text);
-        else setNotice("speech_no_words");
+        if (broken) setNotice("speech_recording_failed");
+        else if (!text.trim()) setNotice("speech_no_words");
         finish();
       } catch (error) {
         if (signal.aborted) return;
@@ -113,7 +115,7 @@ export function DictationButton({
         }
         again.current = () => {
           callbacks.current.onBusyChange?.(true);
-          void recognise(sound);
+          void recognise(sound, broken);
         };
         recorder.current = null;
         setPhase("failed");
@@ -212,7 +214,7 @@ export function DictationButton({
         if (broken && !sound.size) {
           setNotice("speech_recording_failed");
           finish();
-        } else void recognise(sound);
+        } else void recognise(sound, broken);
       };
       try {
         if (interimOn) rec.start(1000);

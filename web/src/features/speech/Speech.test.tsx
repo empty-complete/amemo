@@ -207,6 +207,8 @@ it("recognises what was said before the recording broke", async () => {
     made?.stop();
   });
   await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("До обрыва"));
+  // the words after it were not recorded: the person is told
+  expect(await screen.findByText(en.speech.errors.speech_recording_failed)).toBeInTheDocument();
 });
 
 it("asks for the words while the person speaks as a part, and for the last ones without it", async () => {
