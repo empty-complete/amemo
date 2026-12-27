@@ -117,7 +117,7 @@ test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped"
   expect(seen.sent).toEqual([]);
 });
 
-test("a text put aside goes after 7 days, but not one whose words no record has", async () => {
+test("a text the person took back goes after 7 days, but not one that nobody took back", async () => {
   typedService();
   const days = (n: number) => Date.now() - n * 24 * 3600_000;
   const lie = (id: string, as: NonNullable<Draft["kept"]>["as"], at: number) => {
@@ -125,8 +125,8 @@ test("a text put aside goes after 7 days, but not one whose words no record has"
     return asideOf(KEY, id);
   };
   const old = lie("a", "removed", days(8));
-  const rest = [lie("b", "private", days(8)), lie("c", "undone", days(6))];
+  const rest = [lie("b", "private", days(8)), lie("c", "other", days(8)), lie("d", "undone", days(6))];
   await start();
   await waitFor(() => expect(loadDraft(old)).toBeNull());
-  expect(rest.map((key) => loadDraft(key)?.label)).toEqual([TYPED, TYPED]);
+  expect(rest.map((key) => loadDraft(key)?.label)).toEqual([TYPED, TYPED, TYPED]);
 });

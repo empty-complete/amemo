@@ -18,9 +18,18 @@ import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ID, N1, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
-import { ASIDE, draftKey, editorUnsaved, keyInUse, keysOf, loadDraft, saveDraft } from "../write/drafts";
+import {
+  ASIDE,
+  draftKey,
+  dropDraft,
+  editorUnsaved,
+  keyInUse,
+  keysOf,
+  loadDraft,
+  saveDraft,
+} from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
-import { type Session, touch } from "../write/session";
+import { asideOf, type Session, touch } from "../write/session";
 import { sourceOf } from "../write/source";
 import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
@@ -350,6 +359,29 @@ const leave = (changed: Partial<Draft> = {}) =>
     ...changed,
   });
 const HELD = { session: touch(undefined, { by: "", crystal: null, base: null }, "held") };
+
+test("two windows over a record: a text put aside by the other goes once it is typed on here", async () => {
+  typedService();
+  const { user } = await typing();
+  const mine = loadDraft(KEY) as Draft;
+  const aside = () => keysOf(ASIDE).map((key) => loadDraft(key)?.label);
+  /** The other window typed a letter; over is what lies over the record after it. */
+  const theirs = (over: () => void) =>
+    act(async () => {
+      saveDraft(asideOf(KEY, mine.session?.id ?? ""), { ...mine, kept: { as: "other", at: 1 } });
+      over();
+    });
+  const session: Session = { ...HELD.session, state: "typing", hand: "another" };
+  await theirs(() => saveDraft(KEY, { ...mine, label: "Растяжки", session }));
+  await user.type(await title(), "!");
+  expect(loadDraft(KEY)?.label).toBe(`${TYPED}!`);
+  expect(aside()).toEqual(["Растяжки"]); // put aside, not away
+  // its text went into the record
+  await theirs(() => dropDraft(KEY));
+  await user.type(await title(), "!");
+  expect(loadDraft(KEY)?.label).toBe(`${TYPED}!!`);
+  expect(aside()).toEqual(["Растяжки"]);
+});
 
 /** N1 in a crystal where the person may write no more. made: the own records asked for; ill: none is made. */
 function noAccess() {

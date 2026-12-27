@@ -360,8 +360,9 @@ export function RecordEditor(p: RecordEditorProps) {
       return saveDraft(asideOf(key, newDraftId()), { ...text, session: typing.current, kept });
     }
     saveDraft(key, { ...text, session: typing.current });
-    // the other window had put this one aside
-    if (others) dropDraft(asideOf(key, typing.current.id));
+    // the other window had put this one aside; its own text may have gone into the record since
+    const laid = asideOf(key, typing.current.id);
+    if (loadDraft(laid)?.kept?.as === "other") dropDraft(laid);
   };
   // the ordinary draft in the browser. While the shared text is on the screen it keeps the body of before: the shared
   // text has a copy of its own, and must not go into the room a second time from here (read-13 live-0, live-2)

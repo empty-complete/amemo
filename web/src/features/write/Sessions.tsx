@@ -19,7 +19,7 @@ import { notice, usePending, wayOf } from "./submitQueue";
 
 /** How often texts of windows that are gone are looked for. */
 const SWEEP_MS = 120_000;
-/** How long a text put aside is kept. */
+/** How long a text the person took back is kept. */
 const ASIDE_MS = 7 * 24 * 3600_000;
 /** The texts of 0.1.0a19 were looked for. */
 const FOUND = "amemo.session.found";
@@ -49,8 +49,8 @@ async function leftovers(qc: QueryClient, by: string): Promise<{ ref: string; ti
 function sweepAside() {
   for (const key of keysOf(ASIDE)) {
     const kept = loadDraft(key)?.kept;
-    // what stands in <private> is in no record: it goes only by hand
-    if (kept && kept.as !== "private" && Date.now() - kept.at > ASIDE_MS) dropDraft(key);
+    // nobody took the others back: words of <private>, a text typed in two windows. They go only by hand
+    if (kept && ["undone", "removed"].includes(kept.as) && Date.now() - kept.at > ASIDE_MS) dropDraft(key);
   }
 }
 
