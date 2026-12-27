@@ -2,7 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoTip } from "../../ui/InfoTip";
-import { errorCode, installSpeech, type SpeechSettings, setSpeech, speechSettings } from "./api";
+import {
+  installSpeech,
+  refusalWords,
+  type SpeechSettings,
+  setSpeech,
+  speechSettings,
+  speechWords,
+} from "./api";
 import "./speech.css";
 import { Select } from "../../ui/Select";
 
@@ -21,7 +28,7 @@ export function SpeechSection() {
   const save = useMutation({ mutationFn: setSpeech, onSuccess: update });
   const download = useMutation({ mutationFn: installSpeech, onSuccess: update });
   if (result.isPending) return <p role="status">{t("speech.loading")}</p>;
-  if (!result.data) return <p role="status">{t(`speech.errors.${errorCode(result.error)}`)}</p>;
+  if (!result.data) return <p role="status">{refusalWords(result.error)}</p>;
   const s = result.data;
   const error = save.error || download.error;
   const working = save.isPending || download.isPending;
@@ -50,7 +57,7 @@ export function SpeechSection() {
           <li key={m.id}>
             <span>
               {m.label}
-              {m.size_mb && <small className="muted">{t("speech.megabytes", { size: m.size_mb })}</small>}
+              <small className="muted">{t("speech.megabytes", { size: m.size_mb })}</small>
             </span>
             {s.model === m.id ? (
               <span className="muted">{t("speech.active")}</span>
@@ -100,11 +107,11 @@ export function SpeechSection() {
       </form>
       <div role="status" aria-live="polite">
         {s.downloading
-          ? t("speech.downloading", { model: s.downloading })
+          ? t("speech.downloading", { model: s.download?.label ?? s.downloading })
           : error
-            ? t(`speech.errors.${errorCode(error)}`)
+            ? refusalWords(error)
             : s.failure
-              ? `${s.failure.model} · ${t(`speech.errors.${s.failure.code}`)}`
+              ? `${s.failure.label} · ${speechWords(s.failure.code, s.failure)}`
               : null}
       </div>
     </div>

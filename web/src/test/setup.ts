@@ -46,6 +46,7 @@ import { resetDocuments } from "../mocks/documents";
 import { writeLog } from "../mocks/handlers-d";
 import { keyMock } from "../mocks/keys";
 import { server } from "../mocks/node";
+import { resetSpeech } from "../mocks/speech";
 import { resetTeam } from "../mocks/team";
 import { teamWorkMock } from "../mocks/teamWork";
 import { resetVersions } from "../mocks/versions";
@@ -67,6 +68,7 @@ afterEach(async () => {
   resetTeam();
   resetVersions();
   resetDocuments();
+  resetSpeech();
   writeLog.length = 0;
   expect(errors, "ответы моков не по контракту").toEqual([]);
 });

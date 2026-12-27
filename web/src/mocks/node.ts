@@ -15,6 +15,7 @@ import { handlersF } from "./handlers-f";
 import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
+import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
 import { handlersTeam } from "./team";
 import { handlersTeamWork } from "./teamWork";
@@ -33,6 +34,7 @@ export const server = setupServer(
   ...handlersDocuments,
   ...handlersU,
   ...handlersConnections,
+  ...handlersSpeech,
   ...handlersVersions,
   ...handlersTeam,
   ...handlersTeamWork,
