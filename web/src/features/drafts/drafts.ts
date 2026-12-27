@@ -1,6 +1,7 @@
-// Drafts in one place (the library's «Черновики»): the browser's quick-capture drafts of this vault and login and
-// the thoughts the service kept on the device (held/) after a delivery it could not finish. The draft being typed
-// in a capture field stays out: it is kept automatically and shown only where it is typed.
+// Drafts in one place (the library's «Черновики»): the browser's quick-capture drafts of this vault and login, the
+// half-typed texts only the device still has, and the thoughts the service kept there (held/) after a delivery it
+// could not finish. The draft being typed in a capture field stays out: it is kept automatically and shown only where
+// it is typed.
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../../api/auth";
@@ -17,6 +18,7 @@ import {
   dropHeld,
   dropQuickDraft,
   forgetOnDevice,
+  hadHere,
   type HeldDraft,
   homeDraftId,
   inCaptureScope,
@@ -135,6 +137,25 @@ function readLocal(scope: string): QuickDraft[] {
   }
 }
 
+/** The device writes a text at once, the browser puts its own copy on the disk seconds later: after a crash the words
+ * may stand only on the device, or further there than here. Such a text is listed as the browser's draft it was. A copy
+ * normally follows the browser's by a moment; more than two seconds and another text mean the browser lost words. A
+ * copy written after this page was opened belongs to a window where it is being typed. */
+function withDevice(local: QuickDraft[], device: readonly DeviceDraft[], scope: string): QuickDraft[] {
+  const drafts = new Map(local.map((d) => [d.id, d]));
+  for (const { id, state, text, updated, slot, about } of device) {
+    if (state !== "typing" || !text || !updated || Date.parse(updated) > performance.timeOrigin) continue;
+    if (isOpen(id) || id === homeDraftId(scope)) continue;
+    const here = drafts.get(id);
+    if (here) {
+      const ahead = Date.parse(updated) - Date.parse(here.updated ?? "");
+      if (here.text !== text && ahead > 2000 && !here.files?.length)
+        drafts.set(id, { ...here, text, updated, delivery: undefined, homeScope: undefined });
+    } else if (!hadHere(id)) drafts.set(id, { id, text, about: about ?? null, lang: slot, updated });
+  }
+  return [...drafts.values()];
+}
+
 /** The drafts of this vault and login, newest first; `ready` once the device's answer is known. */
 export function useDrafts(lang = "ru") {
   const session = useQuery(q.session());
@@ -164,9 +185,10 @@ export function useDrafts(lang = "ru") {
     const recovering = new Set(local.flatMap((d) => (d.recover ? [d.recover] : [])));
     const held = (device.data ?? []).filter((d): d is HeldDraft => isHeld(d) && !recovering.has(d.file));
     const together = (shared.data ?? []).filter((d) => d.ref).map((d) => sharedRow(d, lang));
-    return [...local.map(localRow), ...held.map(heldRow), ...together].sort(byUpdated);
-  }, [local, device.data, shared.data, lang]);
-  return { rows, scope, ready: !!session.data && !device.isPending, device: device.data };
+    const own = scope ? withDevice(local, device.data ?? [], scope) : [];
+    return [...own.map(localRow), ...held.map(heldRow), ...together].sort(byUpdated);
+  }, [local, device.data, shared.data, lang, scope]);
+  return { rows, scope, ready: !!session.data && !device.isPending };
 }
 
 /** The draft as a browser draft of this scope: a held thought goes again under a new ID (its own key is taken). */
@@ -187,18 +209,19 @@ export function continueDraft(row: DraftRow, scope: string, lang: string) {
   continueInHome(d.id, scope);
 }
 
-/** Forget the device copy the service would deliver at its next start (the current generation of this ID). */
-async function forgetDeviceCopy(id: string, device: readonly DeviceDraft[] | undefined) {
-  const copy = device?.find((d) => d.file === `${id}.json`);
-  if (copy?.updated) await forgetOnDevice(id, copy.updated).catch(() => {});
+/** Forget the copy of this draft on the device, the generation that stands there now: a list read earlier may not
+ * know it, and a copy left behind would bring the draft back. */
+async function forgetDeviceCopy(id: string) {
+  try {
+    const copy = (await readDevice()).find((d) => d.file === `${id}.json`);
+    if (copy?.updated) await forgetOnDevice(id, copy.updated);
+  } catch {
+    // the service is away: the copy stays a draft
+  }
 }
 
 /** Delete for good: the browser copy, its files, its device copy and the held thought it recovers. */
-export async function deleteDraft(
-  row: DraftRow,
-  device: readonly DeviceDraft[] | undefined,
-  qc: QueryClient,
-) {
+export async function deleteDraft(row: DraftRow, qc: QueryClient) {
   if (row.shared) {
     await api.DELETE("/live/drafts/{ref}", { params: { path: { ref: row.shared.ref } } });
   } else if (row.held) {
@@ -207,7 +230,7 @@ export async function deleteDraft(
     const d = row.local;
     dropQuickDraft(d.id);
     if (d.files?.length) void clearCaptureFiles(d.id, d.files).catch(() => {});
-    await forgetDeviceCopy(d.id, device);
+    await forgetDeviceCopy(d.id);
     if (d.recover) await dropHeld(d.recover).catch(() => {});
   }
   await qc.invalidateQueries({ queryKey: ["drafts"] });
@@ -221,7 +244,6 @@ export async function rememberDraft(
     lang: string;
     markKind: string;
     crystal: string | null;
-    device: readonly DeviceDraft[] | undefined;
     qc: QueryClient;
   },
 ) {
@@ -267,7 +289,7 @@ export async function rememberDraft(
     const made = (result.records[0] as { ref?: string } | undefined)?.ref;
     if (!made) throw new Error("Missing record in the submission response");
     dropQuickDraft(sending.id);
-    await forgetDeviceCopy(sending.id, ctx.device);
+    await forgetDeviceCopy(sending.id);
     if (sending.recover) await dropHeld(sending.recover).catch(() => {});
     if (folder)
       await api.POST("/records/move", { body: { refs: [made], folder, create: false } }).catch(notFiled);

@@ -123,6 +123,12 @@ async function newPage(storage = {}) {
     },
     [theme, storage],
   );
+  // a text typed in one scene stays on the device of the sample service: no other scene lists it or delivers it
+  await ctx.route((url) => url.pathname.endsWith("/api/v1/drafts"), routeJson({ drafts: [] }));
+  await ctx.route(
+    (url) => url.pathname.endsWith("/api/v1/drafts/deliver"),
+    routeJson({ delivered: [], held: {}, failed: {} }),
+  );
   const page = await ctx.newPage();
   page.setDefaultTimeout(TIMEOUT);
   track(page);
@@ -4557,23 +4563,19 @@ const scenes = {
       [drafts, scope],
     );
     const deviceList = (url) => url.pathname.endsWith("/api/v1/drafts");
-    await page.route(deviceList, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      const at = new Date(Date.now() - 5 * day).toISOString();
-      body.drafts.push({
-        v: 1,
-        id: "e".repeat(32),
-        text: "Ставим мачту на 2 м",
-        slot: "ru",
-        about: null,
-        updated: at,
-        file: `held/${"e".repeat(32)}.0a1b2c3d.json`,
-        state: "conflict",
-        held: { reason: "conflict", at },
-      });
-      await route.fulfill({ response, json: body });
-    });
+    const at = new Date(Date.now() - 5 * day).toISOString();
+    const held = {
+      v: 1,
+      id: "e".repeat(32),
+      text: "Ставим мачту на 2 м",
+      slot: "ru",
+      about: null,
+      updated: at,
+      file: `held/${"e".repeat(32)}.0a1b2c3d.json`,
+      state: "conflict",
+      held: { reason: "conflict", at },
+    };
+    await page.route(deviceList, routeJson({ drafts: [held] }));
     await open(page, "/ui/");
     await card.waitFor();
     const after = await box(card);

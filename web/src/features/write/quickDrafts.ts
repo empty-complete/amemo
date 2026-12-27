@@ -26,6 +26,11 @@ export interface QuickDraft {
 
 const PREFIX = "amemo.capture:";
 
+/** The drafts this page has met in the browser's storage, deleted ones too. */
+const met = new Set<string>();
+/** The page had this draft here: a copy of it on the device tells nothing new. */
+export const hadHere = (id: string) => met.has(id);
+
 export function newQuickDraft(about: string | null, lang?: "ru" | "en"): QuickDraft {
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
     n.toString(16).padStart(8, "0"),
@@ -59,6 +64,7 @@ export function onDraftsChange(f: () => void) {
 }
 
 export function storeQuickDraft(d: QuickDraft) {
+  met.add(d.id);
   if (d.text.length || d.files?.length) {
     // the time of the last change of the thought: a new delivery state alone keeps it
     let updated = new Date().toISOString();
@@ -133,7 +139,9 @@ export function readQuickDrafts(): QuickDraft[] {
     .flatMap((key) => {
       try {
         const d = JSON.parse(localStorage.getItem(key) ?? "null") as QuickDraft | null;
-        return d && PREFIX + d.id === key && typeof d.text === "string" ? [d] : [];
+        if (!d || PREFIX + d.id !== key || typeof d.text !== "string") return [];
+        met.add(d.id);
+        return [d];
       } catch {
         return [];
       }
@@ -189,9 +197,10 @@ export function publicDraftText(draft: QuickDraft | null): string {
 }
 
 // --- drafts on the device (amemo/drafts.py, plan 2026-12-04-amemo-offline-capture) ---
-// The service writes the draft with fsync into <AMEMO_STATE>/drafts and delivers any it still holds at its next
-// start, so a stopped service, a crash or a lost response keeps the thought. A text with a private span never goes
-// there: it stays in this browser until the person saves a public copy.
+// The service writes the draft with fsync into <AMEMO_STATE>/drafts and delivers a saved thought it still holds at its
+// next start or when a page loads, so a stopped service, a crash or a lost response keeps it. A text still being typed
+// goes there with the mark `typing`: it is kept and stays a draft. A text with a private span never goes there: it
+// stays in this browser until the person saves a public copy.
 
 /** Where the open draft is: the durable write is running, done, or failed. */
 export type DeviceState = "saving" | "device" | "failed";
@@ -216,11 +225,12 @@ const deviceUrl = (id: string) =>
   `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/drafts/${id}`;
 
 /** Write the draft durably through the service; resolves with the saved generation (`updated`) only after the
- * service answered "saved: device". */
+ * service answered "saved: device". `typing`: the person has not saved the thought yet. */
 export async function saveOnDevice(
   d: QuickDraft,
   slot: "ru" | "en",
-  crystal?: string | null,
+  crystal: string | null | undefined,
+  typing: boolean,
 ): Promise<string> {
   const res = await apiFetch(deviceUrl(d.id), {
     method: "PUT",
@@ -231,6 +241,7 @@ export async function saveOnDevice(
       about: d.about ?? d.picked?.find((p) => p.trigger === "mention")?.ref ?? null,
       // the crystal chosen while writing: a delivery from the device lands there too
       ...(crystal ? { crystal } : {}),
+      ...(typing ? { typing } : {}),
     }),
   });
   if (!res.ok) throw new Error(`device draft: HTTP ${res.status}`);
@@ -252,6 +263,8 @@ export async function forgetOnDevice(id: string, updated: string): Promise<void>
 export interface DeviceDraft {
   id: string;
   text?: string;
+  slot?: "ru" | "en";
+  about?: string | null;
   file: string;
   state: string;
   updated: string | null;
@@ -275,6 +288,8 @@ export async function readDevice(): Promise<DeviceDraft[]> {
             file: d.file,
             state: d.state,
             updated: d.updated ?? null,
+            slot: d.slot,
+            about: d.about,
             ...(typeof d.text === "string" ? { text: d.text } : {}),
           },
         ]

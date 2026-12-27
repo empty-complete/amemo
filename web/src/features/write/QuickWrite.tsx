@@ -143,7 +143,8 @@ export function QuickWrite({
   // with the draft for a text without letters.
   const slotOfDraft = (d: QuickDraft, text = d.text) => textLang(text, d.lang ?? i18n.language);
 
-  function writeDevice(d: QuickDraft): Promise<boolean> {
+  /** `typing`: a copy of what is being typed, it stays a draft; without it the person has saved the thought. */
+  function writeDevice(d: QuickDraft, typing = true): Promise<boolean> {
     if (pendingSave.current?.draft.id === d.id) {
       clearTimeout(pendingSave.current.timer);
       pendingSave.current = null;
@@ -153,7 +154,7 @@ export function QuickWrite({
     onDevice.current.add(d.id);
     const run = deviceChain.current.then(async () => {
       try {
-        const updated = await saveOnDevice(d, slotOfDraft(d), crystalNow.current);
+        const updated = await saveOnDevice(d, slotOfDraft(d), crystalNow.current, typing);
         generation.current.set(d.id, updated);
         try {
           sessionStorage.setItem(generationKey(d.id), updated);
@@ -497,7 +498,7 @@ export function QuickWrite({
     if (files.length) {
       forgetDevice(draft.id);
       await deviceChain.current;
-    } else if (!privateDraft) await writeDevice(draft);
+    } else if (!privateDraft) await writeDevice(draft, false);
     const device = performance.now() - deviceStart;
     setServiceError(null);
     const folder = newNoteFolder();
@@ -607,6 +608,8 @@ export function QuickWrite({
           const editable = { ...current, delivery: draft.delivery };
           persist(editable);
           setDraft((d) => (d?.id === current.id ? editable : d));
+          // the thought is not saved: its copy on the device is a draft again
+          if (!editable.delivery) scheduleDevice(editable);
         }
         setServiceError({
           id: current.id,
@@ -725,7 +728,7 @@ export function QuickWrite({
       {device?.id === draft.id && device.state === "failed" && (
         <p role="alert">
           {t("quick.device_failed")}{" "}
-          <button type="button" onClick={() => void writeDevice(draft)}>
+          <button type="button" onClick={() => void writeDevice(draft, draft.delivery !== "unconfirmed")}>
             {t("quick.retry_device")}
           </button>
         </p>

@@ -11,7 +11,7 @@ import { resetQueue } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
-type Put = { id: string; text: string; slot: string; about: string | null };
+type Put = { id: string; text: string; slot: string; about: string | null; typing?: boolean };
 
 const puts: Put[] = [];
 const deletes: string[] = [];
@@ -64,7 +64,8 @@ test("the editor says saved on device only after the durable write answers", asy
   expect(await within(sheet).findByText("Сохраняется…")).toBeVisible();
   expect(within(sheet).queryByText("Сохранено")).toBeNull();
   await waitFor(() => expect(puts).toHaveLength(1));
-  expect(puts[0]).toMatchObject({ text: "Мысль без сети", slot: "ru", about: null });
+  // a text being typed: the service keeps the copy and does not make it a record
+  expect(puts[0]).toMatchObject({ text: "Мысль без сети", slot: "ru", about: null, typing: true });
   expect(puts[0]?.id).toMatch(/^[0-9a-f]{32}$/);
   release();
   expect(await within(sheet).findByText("Сохранено")).toBeVisible();
@@ -140,8 +141,28 @@ test("a retry after a lost response reuses the delivery key and the base keeps o
   expect(keys[0]).toBe(keys[1]);
   const id = puts[0]?.id;
   expect(keys[0]).toBe(`draft:${id}:${sha16(text)}`);
+  // «Готово» and «Повторить» are decisions: the service may deliver these copies by itself
+  expect(puts.map((p) => p.typing)).toEqual([undefined, undefined]);
   await waitFor(() => expect(deletes).toContain(id));
   expect(await screen.findByText("Сохранено в кристалле")).toBeVisible();
+});
+
+test("a refused thought is a draft again on the device", async () => {
+  deviceHandlers();
+  server.use(
+    http.post("/api/v1/submit", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Rejected by the check", code: "check_rejected", status: 422 },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Не прошла проверку" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(puts.map((p) => p.typing)).toEqual([undefined, true]));
+  expect(field).toHaveValue("Не прошла проверку");
 });
 
 test("two quick captures are two device drafts with their own IDs", async () => {
