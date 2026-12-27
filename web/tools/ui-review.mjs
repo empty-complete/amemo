@@ -5445,7 +5445,7 @@ const scenes = {
     await page
       .locator(".cryrow__item")
       .first()
-      .getByRole("button", { name: t("ontology.title") })
+      .getByRole("button", { name: t("ontology.add") })
       .click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.getByRole("radio", { name: t("ontology.library") }).waitFor();
@@ -6446,7 +6446,7 @@ const scenes = {
     await labCrystal(page);
     await openStorage(page);
     const row = page.locator(".cryrow__item").filter({ hasText: LAB });
-    await row.getByRole("button", { name: t("ontology.title") }).click();
+    await row.getByRole("button", { name: t("ontology.add") }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.waitFor();
     await wizard.getByText(t("ontology.project"), { exact: true }).click();
@@ -7136,7 +7136,7 @@ async function openKinds(page, name) {
   const row = name
     ? page.locator(".cryrow__item").filter({ hasText: name })
     : page.locator(".cryrow__item").first();
-  await row.getByRole("button", { name: t("teamwork.kinds.button"), exact: true }).click();
+  await row.getByRole("button", { name: t("teamwork.kinds.button") }).click();
   await page.locator(".tw-kinds").waitFor();
   await page.waitForTimeout(400);
 }

@@ -8,6 +8,7 @@
     "fullCopy": "Download full crystal copy",
     "renames": "Kind renames: old and new code per line, with a space.",
     "title": "Kinds of records",
+    "add": "Add kinds",
     "question": "What do you keep here?",
     "library": "My own set",
     "core": "Basic kinds only",
@@ -1493,7 +1494,7 @@
       "other_versions": "Other versions of records left out: {{n}}",
       "no_files": "Not here, left out: {{list}}"
     },
-    "ontology_template": "This is a file with kinds of records. Open “Settings → Crystals → Kinds of records”."
+    "ontology_template": "This is a file with kinds of records. Open “Settings → Crystals → Add kinds”."
   },
   "content": {
     "formula": "Formula",

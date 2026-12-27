@@ -99,7 +99,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Кристаллы", exact: true }).click();
   const row = settings.locator(".cryrow__item").filter({ hasText: LAB });
-  await row.getByRole("button", { name: "Виды записей кристалла" }).click();
+  await row.getByRole("button", { name: "Добавить виды" }).click();
   const wizard = settings.getByRole("region", { name: "Виды записей кристалла" });
   await wizard.getByText("Исследования", { exact: true }).click();
   await wizard.getByRole("button", { name: "Посмотреть изменения" }).click();
@@ -109,7 +109,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await expect(settings.getByRole("alert")).toHaveCount(0);
 
   // «Виды записей» of this crystal lists its own kinds, in Russian
-  await row.getByRole("button", { name: "Виды записей", exact: true }).click();
+  await row.getByRole("button", { name: "Виды записей" }).click();
   const kinds = page.getByRole("dialog", { name: /Виды записей/ });
   await expect(kinds.getByText("Гипотеза", { exact: true })).toBeVisible();
   await expect(kinds.getByText("Опыт", { exact: true })).toBeVisible();
