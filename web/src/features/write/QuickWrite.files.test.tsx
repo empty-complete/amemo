@@ -284,11 +284,26 @@ test("pasting cells with an image preview inserts the text without staging a fil
   const image = new File(["cells"], "cells.png", { type: "image/png" });
   await user.paste({
     files: [image],
-    getData: (type: string) => (type === "text/plain" || type === "text" ? text : ""),
+    getData: (type: string) => (type === "text/html" ? "<table><tr><td>12</td></tr></table>" : text),
   } as unknown as DataTransfer);
   expect(field).toHaveValue(text);
   expect(screen.queryByText("cells.png")).toBeNull();
   expect(bytes.size).toBe(0);
+});
+
+test("pasting a file with its name as plain text attaches the file", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(home());
+  const field = screen.getByRole("textbox");
+  await user.click(field);
+  const file = new File(["photo"], "photo.png", { type: "image/png" });
+  await user.paste({
+    files: [file],
+    getData: (type: string) => (type === "text/plain" || type === "text" ? file.name : ""),
+  } as unknown as DataTransfer);
+  await screen.findByText(file.name);
+  expect(field).toHaveValue("");
+  expect([...bytes.values()]).toEqual([file]);
 });
 
 test.each([true, false])("a pasted image is staged once, clipboard files present: %s", async (hasFiles) => {
