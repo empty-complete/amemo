@@ -36,6 +36,7 @@
     "low": "Low space: {{free}} free, about {{need}} needed.",
     "notEmpty": "The folder has files: an empty one is better.",
     "ansi": "This path will not work: choose a folder with Latin letters.",
+    "installed": "amemo is already set up in another folder.",
     "useFallback": "Use {{path}}",
     "restore": "Restore from a backup",
     "noRestore": "Do not restore",

@@ -95,6 +95,19 @@ test("the person can change their mind about the backup", async () => {
   expect(screen.getByRole("button", { name: "Restore from a backup" })).toBeVisible();
 });
 
+test("a folder beside the one amemo is set up in does not go on, and that one is a press away", async () => {
+  const { bridge } = await open("data", "");
+  const own = "C:\\Users\\anna\\amemo-data";
+  const look = bridge.checkFolder;
+  bridge.checkFolder = async (path) => ({ ...(await look(path)), installed: path === own ? null : own });
+  await press("Choose…");
+  expect(await screen.findByRole("alert")).toHaveTextContent("amemo is already set up in another folder.");
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  await press(`Use ${own}`);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toBeEnabled());
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test.each([
   ["none", "No backup in this folder"],
   ["taken", "There is a crystal here already"],

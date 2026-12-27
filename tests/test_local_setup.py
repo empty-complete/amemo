@@ -72,6 +72,7 @@ def no_restore(monkeypatch) -> None:
     monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
     monkeypatch.setattr(first_restore, "alone", lambda dsn: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(first_restore, "settle", lambda *args: False)
+    monkeypatch.setattr(first_restore, "_empty", lambda dsn: True)
 
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="поддельные программы — скрипты sh")
@@ -286,6 +287,31 @@ def test_a_folder_without_a_backup_stops_the_setup_with_a_word_for_the_wizard(ru
     assert code == 1 and json.loads(out)["code"] == "restore_none", out + err
     assert [json.loads(line) for line in err.splitlines() if line.startswith("{")][-2:] == [
         {"stage": "restore", "state": "running"}, {"stage": "restore", "state": "failed", "message": "none"}]
+
+
+def test_a_refused_backup_leaves_nothing_and_another_data_folder_can_be_chosen(run, env, tmp_path, without_pg,
+                                                                               monkeypatch):
+    """Кластер и amemo.toml, которые сделал отказавший запуск, уходят; прежняя установка остаётся как была."""
+    def init(cluster, password, port):
+        cluster.data.mkdir(parents=True)
+        (cluster.data / "PG_VERSION").write_text("18\n", encoding="utf-8")
+
+    monkeypatch.setattr(localpg.Cluster, "init", init)
+    config, other = Path(env["HOME"]) / ".config" / "amemo" / "amemo.toml", tmp_path / "другая"
+
+    def setup(data: Path, *more: str) -> tuple[int, dict]:
+        code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(data), "--json", *more)
+        assert out, err
+        return code, json.loads(out)
+
+    code, problem = setup(without_pg, "--restore", str(tmp_path))
+    assert (code, problem["code"]) == (1, "restore_none")
+    assert not config.exists() and list(without_pg.iterdir()) == []
+    assert setup(other)[0] == 0 and settings.load(env).pg_data == other / "pg"
+    before = config.read_bytes()
+    code, problem = setup(other, "--restore", str(tmp_path))
+    assert (code, problem["code"]) == (1, "restore_none")
+    assert config.read_bytes() == before and (other / "pg" / "PG_VERSION").is_file()
 
 
 def test_another_setup_waits_for_the_last_step_of_this_one(run, tmp_path, without_pg, monkeypatch):

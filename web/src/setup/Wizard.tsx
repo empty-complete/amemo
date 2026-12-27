@@ -136,7 +136,10 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const steps = STEPS.filter((s) => s !== "orca" || agents.includes("orca"));
   const index = steps.indexOf(step);
   const need = (check?.need ?? 0) + (backup?.size ?? 0);
-  const dataOk = !!check && check.ansiSafe && check.free >= need && !looking;
+  // папка не годится, и какая вместо неё
+  const wrong = check?.installed ? "installed" : check && !check.ansiSafe ? "ansi" : null;
+  const instead = check?.installed ?? check?.fallback;
+  const dataOk = !!check && !wrong && check.free >= need && !looking;
   // что вышло с программами: какие не подключились и подключилась ли хоть одна
   const refused = progress.agents?.left ?? [];
   const connectedNow =
@@ -179,12 +182,12 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
             })}
           </p>
         )}
-        {check && !check.ansiSafe && (
+        {wrong && (
           <div className="wz__note" data-state="danger" role="alert">
-            <p>{t("data.ansi")}</p>
-            {check.fallback && (
-              <Button variant="outline" onPress={() => check.fallback && setDataDir(check.fallback)}>
-                {t("data.useFallback", { path: check.fallback })}
+            <p>{t(`data.${wrong}`)}</p>
+            {instead && (
+              <Button variant="outline" onPress={() => setDataDir(instead)}>
+                {t("data.useFallback", { path: instead })}
               </Button>
             )}
           </div>

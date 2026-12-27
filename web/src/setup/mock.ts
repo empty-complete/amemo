@@ -71,6 +71,7 @@ export function mockBridge(params: URLSearchParams): Bridge {
         ansiSafe,
         notEmpty: false,
         fallback: ansiSafe ? null : "C:\\amemo-data",
+        installed: null,
       };
     },
     async checkBackup() {

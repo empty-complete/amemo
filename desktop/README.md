@@ -12,8 +12,9 @@ one program that is the installer wizard, the amemo window and the tray icon.
   folder (8.3 short names for paths outside the ANSI code page) and offers `C:\amemo-data` otherwise.
 - **Restore from a backup** — a link in the step of the data folder: a folder with the auto backup →
   `src-tauri/src/backup.rs` finds its newest whole copy (Python is not here yet) → `amemo setup --restore FOLDER`
-  (`amemo/cli/first_restore.py`) checks every byte and begins the crystal with it. A refusal comes back to that step.
-  The app closed in the middle: the next start of the wizard finds nothing or a whole base.
+  (`amemo/cli/first_restore.py`) checks every byte and begins the crystal with it. A refusal comes back to that step, and
+  the cluster and `amemo.toml` this run made go, so another data folder can be chosen. The app closed in the middle: the
+  next start of the wizard finds nothing or a whole base.
 - **Programs** (`src-tauri/src/programs.rs`): the wizard offers the programs of Settings → Apps found on this
   computer — Claude Code, Claude, Codex, VS Code, Cursor, OpenCode, Gemini CLI, Kimi Code — and Orca IDE, which has a
   step of its own. A program connected already, by an amemo entry in its settings or by an amemo plugin (one built

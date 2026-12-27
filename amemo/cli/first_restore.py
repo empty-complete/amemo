@@ -50,8 +50,8 @@ BARE = {"0=ocfl_1.1", "ocfl_layout.json", "extensions", INNER_DEPOSIT}          
 
 
 class Refused(Exception):
-    """The copy is not taken and nothing has changed. code — a word of the wizard (REFUSALS in web/src/setup/bridge.ts):
-    none, several, check, newer, away, full_here, taken."""
+    """The copy is not taken and nothing has changed; what this very run of setup had made goes too (undo). code — a
+    word of the wizard (REFUSALS in web/src/setup/bridge.ts): none, several, check, newer, away, full_here, taken."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -120,6 +120,18 @@ def run(source: Path, admin: str, settings: Settings, config: Path) -> Path | No
         raise Refused(code, str(e)) from e
     settle(admin, settings, config)
     return listed
+
+
+def undo(cluster: localpg.Cluster, settings: Settings, config: Path) -> None:
+    """The copy is refused in the run that made the cluster and amemo.toml: both go, or no other data folder could be
+    chosen after it (_existing in commands/local.py). Something holds a file — they stay, and the next setup goes on."""
+    gone = _folder(settings)
+    with contextlib.suppress(localpg.LocalPgError, OSError, psycopg.Error):
+        if _empty(settings.dsn):
+            cluster.stop()
+            portable.shared(os.replace, cluster.data, gone)
+            config.unlink()
+            shutil.rmtree(portable.long_path(gone), ignore_errors=True)
 
 
 def _connect(dsn: str) -> psycopg.Connection:

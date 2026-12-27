@@ -58,6 +58,8 @@ export interface FolderCheck {
   notEmpty: boolean;
   /** запасной путь для PostgreSQL, когда ansiSafe = false */
   fallback: string | null;
+  /** папка данных amemo, которая уже стоит здесь, когда эта — другая: второй установки у человека нет */
+  installed: string | null;
 }
 
 /** Копия, с которой начнётся кристалл: последняя целая в выбранной папке. */

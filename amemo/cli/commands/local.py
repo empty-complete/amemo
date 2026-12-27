@@ -20,8 +20,9 @@
 
 --progress — ход по шагам для приложения amemo для Windows: строки JSON `{"stage": …, "state": …}` в stderr
 (шаги database, restore — только с --restore, store, search, ocr, agents; состояния running, done, skipped), как у
-экрана установки мастера. Копию не взяли — restore, failed и причина словом в message (first_restore.Refused). У agents
-в конце — left: программы, которые не подключились (поля нет, когда подключились все).
+экрана установки мастера. Копию не взяли — restore, failed и причина словом в message (first_restore.Refused); кластер
+и amemo.toml, если их сделал этот же запуск, убираются: папку данных можно выбрать другую. У agents в конце — left:
+программы, которые не подключились (поля нет, когда подключились все).
 
 При повторной настройке явный --lang обновляет язык установки. Без этого аргумента сохраняется прежний выбор.
 Повторный запуск продолжает с того места, где остановился: кластер и amemo.toml, созданные setup, переиспользуются
@@ -282,6 +283,8 @@ def run_setup(ctx, args) -> int:
             try:
                 copy = first_restore.run(args.restore.expanduser().absolute(), admin, ctx.settings, config)
             except first_restore.Refused as e:
+                if previous is None:
+                    first_restore.undo(cluster, ctx.settings, config)
                 stage("restore", "failed", message=e.code)
                 raise CliError(str(e), exit=ENV, code=f"restore_{e.code}") from None
             steps.append(f"Restored from: {copy}" if copy else "The copy is in place already")
