@@ -55,7 +55,7 @@ test("чат, пущенный прежней версией: «Разрешит
   await renderWithApp(<Live />);
   expect(await screen.findByText("Claude (claude.ai)")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Чтение и запись: Claude" })).not.toBeChecked();
-  expect(screen.getByText("Сейчас чат только читает.")).toBeInTheDocument();
+  expect(screen.getByText("Сейчас только читает.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Кристаллы: 1 из 2" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Разрешить всё" }));
   await waitFor(() => expect(sent).toEqual([{ write: true, crystals: [MAIN.id, TEAM.id] }]));
@@ -69,7 +69,7 @@ test("права уже, чем были: переключатель остав�
   const user = userEvent.setup();
   const { client } = await renderWithApp(<Live />);
   await user.click(await screen.findByRole("switch", { name: "Чтение и запись: Claude" }));
-  expect(await screen.findByText("Сейчас чат только читает.")).toBeInTheDocument();
+  expect(await screen.findByText("Сейчас только читает.")).toBeInTheDocument();
   await waitFor(() => expect(sent).toEqual([{ write: false }]));
   await waitFor(() => expect(client.isMutating()).toBe(0)); // a press while one is being saved does nothing
   await user.click(screen.getByRole("button", { name: "Все кристаллы" }));
@@ -87,5 +87,6 @@ test("ключ доступа: название дал человек, прав�
   expect(screen.queryByText(/называет себя|имя не проверено|незнакомый адрес/i)).toBeNull();
   expect(JSON.stringify(client.getQueryData(cloudGrants.queryKey))).not.toContain(made.key);
   await user.click(screen.getByRole("switch", { name: "Чтение и запись: Cursor" }));
-  expect(await screen.findByText("Сейчас чат только читает.")).toBeInTheDocument();
+  expect(await screen.findByText("Сейчас только читает.")).toBeInTheDocument();
+  expect(screen.queryByText(/чат/i)).toBeNull(); // an app with a key is no chat
 });
