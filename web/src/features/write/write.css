@@ -19,8 +19,9 @@
   height: 44px;
   padding: 0 var(--s-2xs) 0 var(--s-md);
   border-radius: var(--r-panel);
-  background: var(--press);
-  color: var(--press-ink);
+  background: var(--overlay);
+  color: var(--foreground);
+  animation: undo-in 300ms var(--sp-pop);
   font-size: var(--t-label);
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
@@ -31,11 +32,7 @@
   height: auto;
   min-height: 44px;
   padding-block: var(--s-xs);
-  background: var(--danger);
-  color: var(--danger-foreground);
-}
-.undo.undo-failed button {
-  color: var(--danger-foreground);
+  color: var(--warn);
 }
 .undo button {
   height: 36px;
@@ -43,17 +40,24 @@
   border: 0;
   border-radius: var(--radius);
   background: transparent;
-  color: var(--press-ink);
+  color: var(--foreground);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 .undo button:hover {
-  background: color-mix(in oklab, var(--press-ink) 14%, transparent);
+  background: var(--quiet);
 }
 .undo button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+@keyframes undo-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--s-sm);
+  }
 }
 
 /* правка записи — тот же экран, что чтение (эскиз v8-note) */

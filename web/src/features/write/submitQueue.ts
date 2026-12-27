@@ -35,6 +35,7 @@ export interface Pending {
   revert?: () => Promise<void>;
   /** Идущее apply: «Отменить» ждёт его, чтобы обратное действие не обогнало прямое. */
   applying?: Promise<boolean>;
+  notice?: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   onDone?: (r: Submitted) => void;
   onIssues?: (issues: CheckIssue[], message: string) => void;
@@ -156,7 +157,7 @@ export function enqueue(p: Omit<Pending, "id" | "timer">, node?: Omit<MapNode, "
   const item: Pending = { ...p, id, timer: null };
   if (item.apply) {
     item.applying = act(item, item.apply);
-    item.timer = setTimeout(() => drop(item.id), UNDO_MS);
+    item.timer = setTimeout(() => drop(item.id), item.notice ? 2400 : 8000);
     items.push(item);
     emit();
     return id;
@@ -185,6 +186,27 @@ export function say(ref: string, toast: string, button: string, press: () => voi
     button,
     apply: async () => {},
     revert: async () => press(),
+  });
+}
+
+/** Only completed actions can linger. A pending save keeps its original deadline. */
+export function holdUndo(id: string, hold: boolean) {
+  const item = items.find((x) => x.id === id);
+  if (!item?.apply) return;
+  if (item.timer) clearTimeout(item.timer);
+  item.timer = hold ? null : setTimeout(() => drop(id), item.notice ? 2400 : 8000);
+}
+
+export function notice(toast: string) {
+  enqueue({
+    label: toast,
+    what: toast,
+    kind: "",
+    about: [],
+    body: { proposals: [], links: [] },
+    toast,
+    notice: true,
+    apply: async () => {},
   });
 }
 
