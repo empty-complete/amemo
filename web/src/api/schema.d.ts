@@ -10546,6 +10546,8 @@ export interface components {
             label: string | null;
             met: components["schemas"]["PersonMet"][];
             removed: boolean;
+            /** @description In the list, for a person met: the names under which they wrote here (RevisionCredit.writer), what the filter author takes */
+            writers?: string[];
             also: {
                 who: string;
                 name: string | null;
@@ -11687,7 +11689,7 @@ export interface components {
             items: components["schemas"]["SearchHit"][];
             retrieval_id: string | null;
         };
-        /** @description Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи */
+        /** @description Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи (или одни документы, если просили только их) */
         Found: {
             /** @description atm: запись, чьё название или марка равны тексту */
             exact?: string;
@@ -19816,7 +19818,7 @@ export interface operations {
     find: {
         parameters: {
             query?: {
-                /** @description Текст; знаки после двухсотого отбрасываются. Пустой — только вместе с отбором: тогда в ответе одни записи, от последних изменённых (без отбора — 400). Одна буква ищется только в названиях */
+                /** @description Текст; знаки после двухсотого отбрасываются. Пустой — вместе с отбором: тогда в ответе одни записи, от последних изменённых; или с одной группой, records либо documents: последние в ней. Иначе 400. Одна буква ищется только в названиях */
                 q?: string;
                 /** @description Какие группы искать; без него — все */
                 in?: ("records" | "documents" | "tags")[];

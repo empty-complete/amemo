@@ -197,6 +197,11 @@ def test_the_route_answers_by_groups_and_writes_nothing(start, kb, store, docs, 
     assert set(named) == {"documents"}
     assert {(i["label"], i["type"]) for i in named["documents"]["items"]} == {
         ("СП 20.13330.2016 Нагрузки и воздействия", None), ("СП 99.pdf", "pdf")}
+    # поле пустое, раздел открыт: последние в нём, без отбора и с ним
+    assert [i["ref"] for i in ask(person, **{"in": "records"})["records"]["items"]] == [fact]
+    newest = ask(person, **{"in": "documents"})
+    assert set(newest) == {"documents"} and {i["label"] for i in newest["documents"]["items"]} == {
+        "СП 20.13330.2016 Нагрузки и воздействия", "СП 99.pdf"}
     # документы — страница человека: у агента этой группы нет, и это не отказ
     assert set(ask(agent, q="нагрузк")) == {"records", "tags"}
     # поэтому карточку он находит по её номеру среди записей, как в /search; у человека она — в своей группе
@@ -232,6 +237,7 @@ def test_documents_are_narrowed_by_their_card(start, kb, store, docs):
     assert ids(crystal=str(work)) == [there] == ids(tag="ветер")
     assert ids(author="agents") == [] and ids(since="2100-01-01T00:00:00Z") == []
     assert ids(limit=1, offset=1, **{"in": "documents"}) == [here]
+    assert ids(q="", crystal=str(work), **{"in": "documents"}) == [there]    # поле пустое: последние под отбором
     # копия карточки в облачном кристалле строкой не идёт, и под его отбором стоит своя карточка
     lab = cloud_crystal(kb)
     cards.publish_copy(kb, lab, here, agent=PERSON)

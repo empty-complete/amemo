@@ -2570,7 +2570,7 @@ paths:
       operationId: find
       summary: "Поиск окна на каждой букве: записи, документы и теги. Последнее слово может быть недописано; пробел в конце текста — слово целое. Ничего не пишет: ни выдачи (retrieval), ни строки журнала запросов"
       parameters:
-        - { name: q, in: query, schema: { type: string }, description: "Текст; знаки после двухсотого отбрасываются. Пустой — только вместе с отбором: тогда в ответе одни записи, от последних изменённых (без отбора — 400). Одна буква ищется только в названиях" }
+        - { name: q, in: query, schema: { type: string }, description: "Текст; знаки после двухсотого отбрасываются. Пустой — вместе с отбором: тогда в ответе одни записи, от последних изменённых; или с одной группой, records либо documents: последние в ней. Иначе 400. Одна буква ищется только в названиях" }
         - { name: in, in: query, schema: { type: array, items: { type: string, enum: [records, documents, tags] } }, style: form, explode: true, description: "Какие группы искать; без него — все" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 5 }, description: "Строк в группе" }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 100, default: 0 }, description: "Только с одной группой (иначе 400)" }
@@ -10699,6 +10699,7 @@ components:
         label: { type: [string, "null"] }
         met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }
         removed: { type: boolean }
+        writers: { type: array, items: { type: string }, description: "In the list, for a person met: the names under which they wrote here (RevisionCredit.writer), what the filter author takes" }
         also:
           type: array
           items:
@@ -11457,7 +11458,7 @@ components:
 
     Found:
       type: object
-      description: "Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи"
+      description: "Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи (или одни документы, если просили только их)"
       properties:
         exact: { type: string, description: "atm: запись, чьё название или марка равны тексту" }
         records:
