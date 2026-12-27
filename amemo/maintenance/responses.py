@@ -2,7 +2,7 @@
 
 The child receives a loopback URL. Only this process holds the OpenAI API key. Forward one fixed route to
 OpenAI over validated TLS. Inspect the provider's completed Responses envelopes as they pass, retaining
-only IDs and model names in memory. An incomplete request, retry or ambiguous stream cannot attest.
+only IDs, model names and token counts in memory. An incomplete request, retry or ambiguous stream cannot attest.
 """
 from __future__ import annotations
 
@@ -32,16 +32,33 @@ def provider_args(url, *, key_env=TOKEN_ENV):
 class Observations:
     def __init__(self):
         self.results = []
+        self.used = []                           # tokens of each exchange; None — the provider named none
         self.lock = threading.Lock()
 
     def begin(self):
         with self.lock:
             self.results.append(None)
+            self.used.append(None)
             return len(self.results) - 1
 
-    def complete(self, index, response_id, models):
+    def complete(self, index, response_id, models, usage=None):
         with self.lock:
             self.results[index] = (response_id, tuple(sorted(models)))
+            self.used[index] = usage
+
+    def refused(self, index):
+        """The provider answered with an error: this exchange used nothing."""
+        from .executors import Usage
+
+        with self.lock:
+            self.used[index] = Usage(0, 0, 0, 0, 0)
+
+    def usage(self):
+        """Tokens of the whole run, also of a failed one; None when one exchange did not say."""
+        from .executors import together
+
+        with self.lock:
+            return together(self.used)
 
     def evidence(self, requested, stdout, run_id):
         from .executors import _strict_json
@@ -91,6 +108,8 @@ def _events(upstream, downstream):
 
 
 def _stream(upstream, downstream):
+    from .executors import openai_usage
+
     models = set()
 
     def headers(values):
@@ -101,7 +120,7 @@ def _stream(upstream, downstream):
                 models.add(value)
 
     headers(upstream.getheaders())
-    response_id = None
+    response_id = used = None
     for event in _events(upstream, downstream):
         kind = event["type"]
         if response_id or kind in ("error", "response.failed", "response.incomplete"):
@@ -121,9 +140,10 @@ def _stream(upstream, downstream):
                 if (not isinstance(response_id, str) or not response_id or
                         not isinstance(response.get("model"), str) or not response["model"]):
                     raise ValueError("missing response identity")
+                used = openai_usage(response.get("usage"), response["model"])
     if not response_id:
         raise ValueError("missing completion")
-    return response_id, models
+    return response_id, models, used
 
 
 @contextmanager
@@ -174,10 +194,12 @@ def provider(key, model):
                         self.end_headers()
                         started = True
                         if res.status != 200 or content_type.split(";")[0].strip() != "text/event-stream":
+                            if res.status != 200:
+                                observed.refused(index)
                             self.wfile.write(res.read(65536))
                             return
-                        response_id, models = _stream(res, self.wfile)
-                        observed.complete(index, response_id, models)
+                        response_id, models, used = _stream(res, self.wfile)
+                        observed.complete(index, response_id, models, used)
             except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError, RecursionError):
                 if not started:
                     self.send_error(502)

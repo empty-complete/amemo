@@ -94,6 +94,18 @@ def test_codex_api_requires_a_unique_complete_exchange_for_every_call(monkeypatc
     assert attest.family(MODEL) == "gpt-5.4"
 
 
+def test_the_relay_counts_the_tokens_of_every_exchange(monkeypatch):
+    mock_openai(monkeypatch)
+    with responses.provider("fixture-key", MODEL) as (url, token, observation):
+        request(url, token)
+        request(url, token)
+    assert observation.usage() == executors.Usage(20, None, None, 10, None, model=MODEL)
+    observation.refused(observation.begin())            # an error answer used nothing: the sum stays whole
+    assert observation.usage().input == 20
+    observation.begin()                                 # an exchange cut off in the middle is unknown, not zero
+    assert observation.usage() is None
+
+
 def test_api_slot_reports_missing_credentials(tmp_path):
     exe = tmp_path / "codex"
     exe.write_text("#!/bin/sh\n")
