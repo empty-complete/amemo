@@ -12,7 +12,7 @@ the database address from `AMEMO_DSN` or from `~/.config/amemo/amemo.toml`, wher
 ```
 # setup and running
 amemo init [--dsn DSN] [--ocr LANGS]      database and file store; --ocr rus,eng — recognise scans
-amemo setup --pg-bin DIR [--data DIR]     own PostgreSQL in a data folder, amemo.toml, database (--docs --embed --ocr --agents)
+amemo setup --pg-bin DIR [--data DIR]     own PostgreSQL in a data folder, amemo.toml, database (--docs --restore --embed --ocr --agents)
 amemo pg start|stop|status                the PostgreSQL that amemo setup created
 amemo serve [--host --port --no-auth]     HTTP API, /mcp and the web UI
 amemo doctor [--project DIR]              check: database, store, model, documents, OCR, agents, service
@@ -137,9 +137,11 @@ restore FILE` restores into an empty database; `--objects DIR` puts the snapshot
 `AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
 
 **Auto backup** (Settings → Crystals) makes a folder `amemo-…` in the folder you chose. Its copies share the files, so
-keep it whole. To restore, stop the service, create an empty database, put it as `dsn` and a new empty folder as `data`
-into `amemo.toml` and run `amemo backup restore FOLDER` with the folder you chose: the newest whole copy comes back,
-the database and the files. The `.json` of an older copy instead of the folder restores that one.
+keep it whole. A new computer begins with it by «Restore from a backup» in the installer (the step of the data folder)
+or by `amemo setup --restore FOLDER`. To restore by hand, stop the service, create an empty database, put it as `dsn`
+and a new empty folder as `data` into `amemo.toml` and run `amemo backup restore FOLDER` with the folder you chose: the
+newest whole copy comes back, the database and the files. The `.json` of an older copy instead of the folder restores
+that one.
 
 ## Settings and environment
 

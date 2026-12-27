@@ -8,14 +8,17 @@ import {
   type Choices,
   type Defaults,
   type FolderCheck,
+  type FoundBackup,
   type Lang,
   PROGRAMS,
   type Progress,
+  REFUSALS,
+  type Refusal,
   STAGES,
   type Stage,
 } from "./bridge";
 import { Carousel } from "./Carousel";
-import { left, size } from "./format";
+import { left, moment, size } from "./format";
 import { setLang } from "./i18n";
 import { OrcaSetup } from "./OrcaSetup";
 
@@ -23,6 +26,8 @@ export const STEPS = ["lang", "data", "docs", "agents", "install", "orca", "done
 export type Step = (typeof STEPS)[number];
 
 type InstallState = "idle" | "running" | "failed" | "done";
+
+const isRefusal = (reason: string): reason is Refusal => (REFUSALS as readonly string[]).includes(reason);
 
 function startStep(bridge: Bridge): Step {
   if (bridge.inApp) return "lang";
@@ -38,6 +43,10 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const [lang, setLangState] = useState<Lang>(defaults.lang);
   const [dataDir, setDataDir] = useState(defaults.dataDir);
   const [check, setCheck] = useState<FolderCheck | null>(null);
+  // бэкап, с которого начнётся кристалл, или почему его не взяли; looking — папку выбирают или смотрят
+  const [backup, setBackup] = useState<(FoundBackup & { folder: string }) | null>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [looking, setLooking] = useState(false);
   const [docsDir, setDocsDir] = useState<string | null>(defaults.docsDir);
   // и те, где amemo уже есть: свою запись установка обновит, описание человека и плагин оставит
   const [agents, setAgents] = useState<AgentId[]>(() => defaults.agents.map((a) => a.id));
@@ -51,6 +60,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   useEffect(() => {
     let live = true;
     setCheck(null);
+    setRefusal(null); // отказ мог быть о прежней папке
     bridge.checkFolder(dataDir).then((c) => live && setCheck(c));
     return () => {
       live = false;
@@ -69,27 +79,38 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   };
 
   const choices = useCallback(
-    (): Choices => ({ lang, dataDir, docsDir, agents }),
-    [lang, dataDir, docsDir, agents],
+    (): Choices => ({ lang, dataDir, docsDir, restore: backup?.folder ?? null, agents }),
+    [lang, dataDir, docsDir, backup, agents],
   );
+
+  // установка начинается при входе на шаг (и в снимках, открытых сразу на нём)
+  const started = useRef(false);
 
   const run = useCallback(async () => {
     setInstallState("running");
     setError(null);
     setProgress({});
+    const selected = choices();
     try {
-      const selected = choices();
       await bridge.install(selected, (p) => setProgress((all) => ({ ...all, [p.stage]: p })));
       setInstallState("done");
       setStep(selected.agents.includes("orca") ? "orca" : "done");
     } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      if (selected.restore && isRefusal(reason)) {
+        // копию не взяли, и ничего не изменилось: причина — там, где её выбирали
+        started.current = false;
+        setStep("data");
+        setInstallState("idle");
+        setBackup(null);
+        setRefusal(reason);
+        return;
+      }
       setInstallState("failed");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(reason);
     }
   }, [bridge, choices]);
 
-  // установка начинается при входе на шаг (и в снимках, открытых сразу на нём)
-  const started = useRef(false);
   useEffect(() => {
     if (step === "install" && !started.current) {
       started.current = true;
@@ -97,9 +118,28 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
     }
   }, [step, run]);
 
+  const findBackup = async () => {
+    setLooking(true); // и пока открыт выбор папки: «Далее» без ответа начал бы новый кристалл молча
+    try {
+      const folder = await bridge.pickFolder(null);
+      if (!folder) return;
+      setRefusal(null);
+      setBackup({ folder, ...(await bridge.checkBackup(folder)) });
+    } catch (e) {
+      const reason = String(e);
+      setRefusal(isRefusal(reason) ? reason : "check");
+    } finally {
+      setLooking(false);
+    }
+  };
+
   const steps = STEPS.filter((s) => s !== "orca" || agents.includes("orca"));
   const index = steps.indexOf(step);
-  const dataOk = !!check && check.ansiSafe && check.free >= check.need;
+  const need = (check?.need ?? 0) + (backup?.size ?? 0);
+  // папка не годится, и какая вместо неё
+  const wrong = check?.installed ? "installed" : check && !check.ansiSafe ? "ansi" : null;
+  const instead = check?.installed ?? check?.fallback;
+  const dataOk = !!check && !wrong && check.free >= need && !looking;
   // что вышло с программами: какие не подключились и подключилась ли хоть одна
   const refused = progress.agents?.left ?? [];
   const connectedNow =
@@ -135,19 +175,19 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
           }}
         />
         {check && (
-          <p className="wz__meta" data-state={check.free < check.need ? "danger" : undefined}>
-            {t(check.free < check.need ? "data.low" : "data.space", {
+          <p className="wz__meta" data-state={check.free < need ? "danger" : undefined}>
+            {t(check.free < need ? "data.low" : "data.space", {
               free: size(check.free, t, i18n.language),
-              need: size(check.need, t, i18n.language),
+              need: size(need, t, i18n.language),
             })}
           </p>
         )}
-        {check && !check.ansiSafe && (
+        {wrong && (
           <div className="wz__note" data-state="danger" role="alert">
-            <p>{t("data.ansi")}</p>
-            {check.fallback && (
-              <Button variant="outline" onPress={() => check.fallback && setDataDir(check.fallback)}>
-                {t("data.useFallback", { path: check.fallback })}
+            <p>{t(`data.${wrong}`)}</p>
+            {instead && (
+              <Button variant="outline" onPress={() => setDataDir(instead)}>
+                {t("data.useFallback", { path: instead })}
               </Button>
             )}
           </div>
@@ -157,6 +197,25 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
             {t("data.notEmpty")}
           </p>
         )}
+        {backup && (
+          <p className="wz__backup" role="status">
+            <StageMark state="done" />
+            {t("data.backup", { at: moment(backup.at, lang) })}
+          </p>
+        )}
+        {refusal && (
+          <p className="wz__error" role="alert">
+            {t(`data.refusal.${refusal}`)}
+          </p>
+        )}
+        <Button
+          variant="ghost"
+          className="wz__link"
+          isPending={looking}
+          onPress={() => (backup ? setBackup(null) : void findBackup())}
+        >
+          {t(backup ? "data.noRestore" : "data.restore")}
+        </Button>
       </>
     );
   } else if (step === "docs") {
@@ -217,7 +276,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
     body = (
       <div className="wz__install">
         <ol className="wz__stages" aria-label={t("install.title")}>
-          {STAGES.map((s) => {
+          {STAGES.filter((s) => s !== "restore" || backup).map((s) => {
             const p = progress[s];
             const state = p?.state ?? "waiting";
             return (

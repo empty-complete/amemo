@@ -5,7 +5,7 @@ DSN — первый аргумент. Шаги — как в docs/install-agent
 amemo doctor; хуки запускаются так, как их запускает Claude Code (форма exec: command и args, без оболочки);
 токены общей службы (два token create разом — замок файла); amemo serve: /health и поиск с токеном (журнал запросов);
 копии: amemo backup create, create --snapshot и автобэкап, все — amemo backup verify (pg_dump и pg_restore 18 из
-AMEMO_PG_BIN).
+AMEMO_PG_BIN); первый запуск другого пользователя из этого автобэкапа — amemo setup --restore.
 Клиенты агентов (claude, codex, opencode) через обёртки .cmd, как их ставит npm: те же командные строки, что у Каталиста,
 доходят до программы без изменений (check_client_shims).
 
@@ -186,6 +186,25 @@ def check_autobackup() -> None:
     amemo("backup", "verify", str(chosen))
 
 
+def check_restore() -> None:
+    """Кристалл начинается с этих копий на компьютере с другим именем пользователя: база и человек — из копии, новый
+    автобэкап пойдёт в ту же папку, а сама она только читается."""
+    from amemo.settings import PERSON
+
+    chosen, new = TMP / "Бэкапы amemo", TMP / "restored"
+    before = {p: p.stat().st_mtime_ns for p in chosen.rglob("*")}
+    copy = json.loads(max(chosen.glob("amemo-*/*.json")).read_text(encoding="utf-8"))
+    env = os.environ | {"AMEMO_CONFIG": str(new / "amemo.toml"), "LOGNAME": "boris", "USERNAME": "boris"}
+    done = json.loads(amemo("setup", "--pg-bin", os.environ["AMEMO_PG_BIN"], "--data", str(new / "amemo-data"),
+                            "--restore", str(chosen), "--no-auto-update", "--json", env=env))
+    amemo("pg", "stop", env=env)
+    agent = tomllib.loads((new / "amemo.toml").read_text(encoding="utf-8")).get("agent")
+    assert done["base_id"] == copy["base_id"] and agent == copy["agent"] and PERSON.fullmatch(agent), (done, agent)
+    backup = json.loads((new / "amemo-data" / "state" / "autobackup.json").read_text(encoding="utf-8"))
+    assert backup["on"] and Path(backup["folder"]) == chosen, backup
+    assert {p: p.stat().st_mtime_ns for p in chosen.rglob("*")} == before
+
+
 ECHO_PY = """import json, sys
 stdin = sys.stdin.buffer.read().decode("utf-8")
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "OK", "args": sys.argv[1:],
@@ -269,6 +288,7 @@ def main() -> None:
     check_serve(*check_tokens())
     check_backup()
     check_autobackup()
+    check_restore()
     print("amemo на Windows: всё прошло")
 
 

@@ -3,11 +3,11 @@
 //! (спецификация приложения для Windows, п. 4–7):
 //! 1. download — комплект и модель смыслового поиска из релиза этой версии (продолжение с места обрыва, SHA-256),
 //!    распаковка комплекта в `runtime\<версия>`;
-//! 2. database, store, search, ocr, agents — `amemo setup --progress` из комплекта: строки JSON его stderr и есть ход
-//!    этих шагов.
+//! 2. database, restore (выбран бэкап), store, search, ocr, agents — `amemo setup --progress` из комплекта: строки JSON
+//!    его stderr и есть ход этих шагов.
 //!
-//! Какие программы предложить и в каких amemo уже есть — programs.rs. Claude Code, выбранный в мастере, приложение и
-//! дальше держит в порядке (`reconcile_claude`, main.rs: watch_claude).
+//! Есть ли в папке бэкап — backup.rs. Какие программы предложить и в каких amemo уже есть — programs.rs. Claude Code,
+//! выбранный в мастере, приложение и дальше держит в порядке (`reconcile_claude`, main.rs: watch_claude).
 //!
 //! Повторная установка (кнопка «Повторить») продолжает с места: сверенные загрузки и распакованный комплект не
 //! повторяются, `amemo setup` сам переиспользует кластер и настройки.
@@ -50,6 +50,9 @@ pub struct FolderCheck {
     pub ansi_safe: bool,
     pub not_empty: bool,
     pub fallback: Option<String>,
+    /// папка данных amemo, которая уже стоит на этом компьютере, когда выбрана не она: настройки одни на человека, и
+    /// `amemo setup` с другой папкой откажет (config_exists)
+    pub installed: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -58,6 +61,9 @@ pub struct Choices {
     pub lang: String,
     pub data_dir: String,
     pub docs_dir: Option<String>,
+    /// папка автобэкапа: кристалл начинается с её последней копии
+    #[serde(default)]
+    pub restore: Option<String>,
     /// языки распознавания сканов: мастер о них не спрашивает (Настройки → Документы), их задаёт файл
     /// `--setup-unattended`
     #[serde(default)]
@@ -111,12 +117,21 @@ pub fn ui_lang() -> String {
     lang()
 }
 
+/// Папка данных установки, чей amemo.toml стоит на этом компьютере (кластер — в <data>\pg).
+fn installed() -> Option<PathBuf> {
+    paths::config_value("pg_data").and_then(|pg| Path::new(&pg).parent().map(Path::to_path_buf))
+}
+
+/// Установка `installed`, если выбрана не её папка.
+fn elsewhere(dir: &Path, installed: Option<PathBuf>) -> Option<String> {
+    let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    installed.filter(|own| real(own) != real(dir)).map(|own| own.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub fn setup_defaults(app: AppHandle, state: State<'_, crate::App>) -> Defaults {
-    // повторный мастер — папка прежней установки (кластер в <data>\pg)
-    let data_dir = paths::config_value("pg_data")
-        .and_then(|pg| Path::new(&pg).parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| paths::home().join("amemo-data"));
+    // повторный мастер — папка прежней установки
+    let data_dir = installed().unwrap_or_else(|| paths::home().join("amemo-data"));
     let done = state.paths.state().setup_done && state.paths.current().is_some();
     Defaults {
         lang: lang(),
@@ -141,6 +156,7 @@ pub fn check_folder(path: &str) -> FolderCheck {
         ansi_safe,
         not_empty,
         fallback: (!ansi_safe).then(|| format!("{drive}\\amemo-data")),
+        installed: elsewhere(&dir, installed()),
     }
 }
 
@@ -373,6 +389,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
     if let Some(docs) = choices.docs_dir.as_deref().filter(|d| !d.is_empty()) {
         command.arg("--docs").arg(docs);
     }
+    if let Some(folder) = choices.restore.as_deref().filter(|d| !d.is_empty()) {
+        command.arg("--restore").arg(folder);
+    }
     if !choices.ocr.is_empty() {
         command.arg("--ocr").arg(choices.ocr.join(","));
     }
@@ -391,6 +410,7 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
         .spawn()
         .map_err(|e| format!("{}: {e}", paths::python(runtime).display()))?;
     let mut running: Option<String> = None;
+    let mut refused: Option<String> = None;
     let mut tail: VecDeque<String> = VecDeque::new();
     if let Some(stderr) = child.stderr.take() {
         for line in BufReader::new(stderr).lines() {
@@ -401,6 +421,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
             }
             if let Ok(step) = serde_json::from_str::<Progress>(&line) {
                 running = (step.state == "running").then(|| step.stage.clone());
+                if step.state == "failed" {
+                    refused = step.message.clone();
+                }
                 emit(step);
                 continue;
             }
@@ -415,6 +438,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
     let status = child.wait().map_err(|e| format!("amemo setup: {e}"))?;
     if status.success() {
         return Ok(());
+    }
+    if let Some(reason) = refused {
+        return Err(reason); // копию не взяли: setup сам сказал почему (first_restore.Refused), одним словом
     }
     let stage = running.unwrap_or_else(|| "database".into());
     let detail = tail.into_iter().collect::<Vec<_>>().join("\n");
@@ -579,6 +605,15 @@ mod tests {
         assert!(paths.state().setup_done);
         assert!(!installing.load(Ordering::SeqCst));
         let _ = fs::remove_dir_all(&paths.root);
+    }
+
+    #[test]
+    fn a_folder_beside_the_installed_one_names_it() {
+        let own = env::temp_dir();
+        let name = Some(own.to_string_lossy().into_owned());
+        assert_eq!(elsewhere(&own, None), None);
+        assert_eq!(elsewhere(&own.join("."), Some(own.clone())), None);
+        assert_eq!(elsewhere(&own.join("amemo-not-here"), Some(own.clone())), name);
     }
 
     #[test]

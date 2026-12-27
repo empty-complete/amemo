@@ -128,6 +128,7 @@ async def sign(request: Request) -> JSONResponse:
 
     def run(c, uid):
         try:
+            people.key_after_restore(c, state, uid)
             return people.sign(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener)
         except keyfile.KeyfileError as e:
             raise _refused(e, opener) from None

@@ -271,6 +271,12 @@ li[data-state="done"] .wz__num-dot {
 .wz__link {
   margin-top: var(--s-xs);
 }
+.wz__backup {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: var(--s-md) 0 0;
+}
 
 /* список программ */
 .wz__list {

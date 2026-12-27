@@ -769,7 +769,7 @@ def real(dsn: str, base_id: str, tmp_path: Path, docs: Path, disk: Disk | None =
     chosen = tmp_path / "Бэкапы amemo"
     chosen.mkdir()
     settings = SimpleNamespace(dsn=dsn, data=tmp_path / "objects", docs=docs, state=tmp_path / "state",
-                               backups=tmp_path / "backups", pg_data=None, config_file=None)
+                               backups=tmp_path / "backups", pg_data=None, config_file=None, agent="person:ann")
     service = Autobackup(lambda: settings, base_id, disk=disk)
     service.save(folder=str(chosen))
     return service, chosen
@@ -809,6 +809,7 @@ def test_a_copy_of_a_real_base_comes_back_whole(pgdb, tmp_path, docs, monkeypatc
     assert make(service)["state"] == "idle"
     first, second = lists(chosen)
     data = check(second)
+    assert data["agent"] == "person:ann"                                 # whose copy it is: amemo/cli/first_restore.py
 
     report = backup.restore(chosen, dst, objects_root=tmp_path / "back" / "objects", held=tmp_path / "back" / "state")
 

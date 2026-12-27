@@ -21,6 +21,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backup;
 mod download;
 mod drafts;
 mod log;
@@ -640,6 +641,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             setup::setup_defaults,
             setup::setup_check_folder,
+            backup::setup_check_backup,
             setup::setup_pick_folder,
             setup::setup_install,
             setup::setup_finish,

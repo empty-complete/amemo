@@ -4,6 +4,7 @@
 const COMMANDS: &[&str] = &[
     "setup_defaults",
     "setup_check_folder",
+    "setup_check_backup",
     "setup_pick_folder",
     "setup_install",
     "setup_finish",

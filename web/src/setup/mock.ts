@@ -7,6 +7,7 @@ import {
   type FoundProgram,
   PAUSED,
   type Progress,
+  type Refusal,
   STAGES,
   type Stage,
 } from "./bridge";
@@ -21,6 +22,8 @@ const MB = 1024 ** 2;
  * - `fail=<шаг установки>` — шаг завершается ошибкой;
  * - `nonansi=1` — папка данных не открывается программами PostgreSQL (кириллица в английской Windows);
  * - `low=1` — места на томе меньше, чем нужно;
+ * - `backup=<отказ>` — копию не берут: сразу (none, several, check, away) или уже при установке (newer,
+ *   full_here, taken — это видит только сам amemo); без параметра она есть в любой папке;
  * - `orca=1` — стоит и Orca IDE; `none=1` — ни одной программы нет;
  * - `left=1` — Cursor не подключается (установка при этом кончается как обычно);
  * - `start=1` — мастер уже пройден: экран запуска; `start=paused` — фон на паузе; `start=updating` — переход на
@@ -44,6 +47,8 @@ export function mockBridge(params: URLSearchParams): Bridge {
     { id: "cursor", connected: false },
   ];
   const refusing: AgentId[] = ["cursor"];
+  const refusal = params.get("backup") as Refusal | null;
+  const late = refusal && ["newer", "full_here", "taken"].includes(refusal) ? refusal : null;
   if (params.get("orca") === "1") found.push({ id: "orca", connected: false });
   return {
     inApp: false,
@@ -66,7 +71,13 @@ export function mockBridge(params: URLSearchParams): Bridge {
         ansiSafe,
         notEmpty: false,
         fallback: ansiSafe ? null : "C:\\amemo-data",
+        installed: null,
       };
+    },
+    async checkBackup() {
+      await wait(400);
+      if (refusal && !late) throw refusal;
+      return { at: `${new Date().getFullYear()}-12-26T21:40:00`, size: 0.3 * GB };
     },
     async pickFolder() {
       picked += 1;
@@ -74,6 +85,7 @@ export function mockBridge(params: URLSearchParams): Bridge {
     },
     async install(choices: Choices, onProgress: (p: Progress) => void) {
       for (const stage of STAGES) {
+        if (stage === "restore" && !choices.restore) continue;
         if (stage === "agents" && !choices.agents.length) {
           onProgress({ stage, state: "skipped" });
           continue;
@@ -96,6 +108,10 @@ export function mockBridge(params: URLSearchParams): Bridge {
             "pg_ctl start: код 1; журнал — C:\\Users\\anna\\amemo-data\\pg\\log\\postgresql.log";
           onProgress({ stage, state: "failed", message });
           throw new Error(message);
+        }
+        if (stage === "restore" && late) {
+          onProgress({ stage, state: "failed", message: late });
+          throw late;
         }
         const refused = stage === "agents" && params.get("left") === "1";
         onProgress({ stage, state: "done", ...(refused ? { left: refusing } : {}) });
