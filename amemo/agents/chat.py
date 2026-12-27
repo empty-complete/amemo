@@ -9,6 +9,7 @@ import tempfile
 import uuid
 from collections import OrderedDict
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
@@ -22,7 +23,6 @@ from ..maintenance import access, attest, executors, runner, runs
 from . import accounts, grouping, memory, providers
 
 SLOTS = ("linker", "reviewer")
-HISTORY_LIMIT = 40
 ANSWER_LIMIT = 16_000
 TIMEOUT = 90
 # Границы чатов: у человека (login) и места (slot) не больше THREAD_LIMIT чатов — при новом сверх него удаляется
@@ -30,11 +30,13 @@ TIMEOUT = 90
 # сообщений KEEP_DAYS дней удаляется. Вопрос до 4000 знаков и ответ до ANSWER_LIMIT: чат не больше ~2 МБ.
 THREAD_LIMIT = 50
 TURN_LIMIT = 100
+HISTORY_LIMIT = TURN_LIMIT      # страница строит по истории оглавление разговора: чат отдаётся целиком
 KEEP_DAYS = 365
 TITLE_LIMIT = 60
 FOLLOWUP_LIMIT = 3
+THEME_LIMIT = 40
 TURN_FIELDS = ("client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule, "
-               "thread, followups, memory_context, duplicates")
+               "thread, followups, memory_context, duplicates, theme")
 TASKS = ("ask", "statistics", "organize", "duplicates")
 THREAD_FIELDS = "id, title, created_at, updated_at"
 GLOSSARY = json.loads((Path(__file__).with_name("glossary.json")).read_text(encoding="utf-8"))
@@ -64,10 +66,22 @@ FOLLOWUPS = ("After every reply that answers the owner (never after a reply that
              "add on new lines <followups>, then up to three short questions the owner may ask you next, one per "
              "line, written as the owner would ask them, in the owner's language, then </followups>. The "
              "application removes this block from your reply and shows the questions as buttons.")
+THEME = ("After the reply, on a line of its own before any <followups>, say which theme this exchange belongs to. The "
+         "application removes the line and builds the table of contents of the talk from it. talk_theme in the data is "
+         "the theme so far. If the question stays on it, or is only a greeting, thanks or a remark, write "
+         "<theme>same</theme>. If the talk turns to another subject, or talk_theme is null, write its name between the "
+         "same tags: two to four words, at most 32 characters, in the owner's language, a plain noun phrase like the "
+         "heading of a section, no question, no quotation marks, no full stop. Several questions about one subject are "
+         "one theme. Never add the line to a routing JSON object; in a JSON object with \"answer\" put the same value "
+         "into \"theme\".")
+# the theme of an answer with pairs of duplicates: the model could name in it a record that is hidden later
+DUPLICATES_THEME = {"ru": "Дубликаты", "en": "Duplicates"}
 LANGUAGE = {"ru": "Тебя зовут «Каталист» (по-английски Catalyst). Отвечай по-русски, если владелец не пишет на другом "
                   "языке. В русском тексте называй себя только «Каталист», никогда не Catalyst.",
             "en": "Your name is Catalyst. Answer in English unless the owner writes in another language."}
 _FOLLOWUP_BLOCK = re.compile(r"<followups>(.*?)(?:</followups>|\Z)", re.DOTALL | re.IGNORECASE)
+_THEME_LINE = re.compile(r"<theme>([^<\n]*)(?:</theme>|(?=\n)|\Z)", re.IGNORECASE)
+_SAME = {"same", "the same", "та же", "та же тема"}
 
 
 def instructions(language=None):
@@ -89,6 +103,39 @@ def split_followups(reply):
             if line and len(line) <= 200 and line not in questions and len(questions) < FOLLOWUP_LIMIT:
                 questions.append(line)
     return _FOLLOWUP_BLOCK.sub("", reply).strip(), questions
+
+
+def split_theme(reply):
+    """The reply without its <theme> line, and the raw value of the last one (None: the model left it out). Before
+    split_followups: a <followups> that was never closed takes everything to the end of the reply."""
+    if not isinstance(reply, str):
+        return reply, None
+    found = _THEME_LINE.findall(reply)
+    return (_THEME_LINE.sub("", reply).strip(), found[-1]) if found else (reply, None)
+
+
+def _broken(text):
+    """What neither the base nor JSON can hold: a zero byte or half a character."""
+    return "\x00" in text or any(0xD800 <= ord(c) <= 0xDFFF for c in text)
+
+
+def clean_theme(raw, current=None):
+    """The name to keep: «same» or the current name again gives the current one; nothing usable gives None."""
+    if not isinstance(raw, str) or private.marked(raw) or _broken(raw):
+        return None
+    name = " ".join(raw.split()).strip(" \"'«»“”„*_`#.,:;…–—-")
+    if not name:
+        return None
+    if name.casefold() in _SAME or (current and name.casefold() == current.casefold()):
+        return current
+    return name if len(name) <= THEME_LIMIT else name[:THEME_LIMIT - 1].rstrip() + "…"
+
+
+@dataclass
+class Tail:
+    """What came with the answer besides its text, from the reply that is shown."""
+    theme: str | None = None                            # raw: clean_theme() makes the name of it
+    followups: list[str] = field(default_factory=list)
 
 
 log = logging.getLogger("amemo.agents")
@@ -280,7 +327,7 @@ def _turn(row):
         group = {**group, "molecule_id": str(row[8]) if row[8] else None}
     return {"id": str(row[0]), "question": row[1], "answer": row[2], "sources": row[3], "created_at": row[4].isoformat(),
             "statistics": row[5], "grouping": group, "task": row[6], "thread": str(row[9]),
-            "followups": row[10] or [], "duplicates": row[12]}
+            "followups": row[10] or [], "duplicates": row[12], "theme": row[13]}
 
 
 def _turn_now(conn, row, owner):
@@ -783,8 +830,8 @@ def _remember(conn, choice, writes, store, docs, owner, partition, basis):
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, writes=False,
-            store=None, docs=None, followups=None, partition=None, basis=(), pairs=None):
-    followups = [] if followups is None else followups
+            store=None, docs=None, tail=None, partition=None, basis=(), pairs=None):
+    tail = Tail() if tail is None else tail
     pairs = [] if pairs is None else pairs
 
     from ..catalyst.team import styles
@@ -796,14 +843,20 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
     system = instructions(language) + " " + styles.prompt({**config, "language": language})
 
     def ask(instruction):
-        # следующие вопросы — из того же ответа модели, что и текст (блок <followups>), без отдельного вызова
+        # тема и следующие вопросы — из того же ответа модели, что и текст (строка <theme>, блок <followups>), без
+        # отдельного вызова; у обмена хвост последнего ответа. Указания — одной строкой, данные — после неё
         check_profile()
         level = {"effort": agent["effort"]} if agent.get("effort") else {}
-        reply = complete(agent["client"], agent["model"], system + " " + instruction + "\n" +
+        reply = complete(agent["client"], agent["model"], f"{system} {instruction} {THEME}\n" +
                          json.dumps(payload, ensure_ascii=False), env, **level)
-        text, found = split_followups(reply)
-        followups[:] = found
+        text, tail.theme = split_theme(reply)
+        text, tail.followups = split_followups(text)
         return text
+
+    def tail_of(value):
+        """A reply that is one JSON object carries its tail in its own fields."""
+        if isinstance(value.get("theme"), str):
+            tail.theme = value["theme"]
 
     query = None
     news = None
@@ -821,7 +874,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
     if task == "ask":
         remember = ('When the owner asks you to remember something, or you and the owner agreed on something worth '
                     'keeping, return {"remember":"one short note in your own words, in the owner’s language",'
-                    '"answer":"your reply"}; never restate the owner’s notes as your own. ') if writes else (
+                    '"answer":"your reply","theme":"…"}; never restate the owner’s notes as your own. '
+                    ) if writes else (
                     'Saving your own notes is turned off by the owner; if asked to remember something, say so. ')
         reply = ask('For a note lookup return only {"search":"short keywords in the notes’ language"}. '
                     'For counts or crystal health return {"action":"statistics"}. For organizing recent notes return '
@@ -832,6 +886,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         choice = _reply_object(reply)
         if (isinstance(choice, dict) and isinstance(choice.get("remember"), str) and choice["remember"].strip()
                 and isinstance(choice.get("answer"), str) and choice["answer"].strip()):
+            tail_of(choice)
             return choice["answer"], _remember(conn, choice, writes, store, docs, owner, partition, basis), None, None
         if isinstance(choice, dict) and isinstance(choice.get("search"), str) and choice["search"].strip():
             query = private.strip(choice["search"]).strip()[:400]
@@ -850,6 +905,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         sources, offline = news
         said = "ru" if language == "ru" else "en"
         if not sources:
+            tail.theme, tail.followups = None, []      # the application answers itself: the tail was the choice's
             return (NEWS_OFFLINE if offline else NEWS_NONE)[said], [], None, None
         payload["news_events"] = sources
         stage("answering")
@@ -890,6 +946,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
                     "only part of the records was checked: say so and never say that there are no duplicates. "
                     "If there are none and search_cut is false, say that no duplicates were found.")
+        if pairs:
+            tail.theme = DUPLICATES_THEME["ru" if language == "ru" else "en"]
         if cut:
             # человеку — и без модели: проверена часть записей (D1)
             reply = f"{reply}\n\n{CUT_NOTE['ru' if language == 'ru' else 'en']}"
@@ -901,7 +959,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         edges = grouping.source_edges(conn, sources)
         payload["connected_pairs"] = edges
         stage("answering")
-        reply = ask('Return a JSON object with "answer" (Markdown text with citations [1], [2], etc.) and "grouping". '
+        reply = ask('Return a JSON object with "answer" (Markdown text with citations [1], [2], etc.), "grouping" '
+                    'and "theme". '
                     'Propose one useful named group using {"name":"…","rationale":"…","members":[1,2]} where '
                     'members are distinct one-based excerpt numbers, connected within the group by connected_pairs. '
                     'Name the group as a section ("Reading habits"); do not merge notes about the same thing, and keep '
@@ -912,6 +971,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             return reply, sources, None, None
         if not isinstance(result, dict) or not isinstance(result.get("answer"), str):
             raise ChatError(503, "client_error", "Catalyst did not return an explanation")
+        tail_of(result)
         return result["answer"], sources, None, grouping.proposal(result.get("grouping"), sources, edges)
     stage("searching")
     sources = _search(conn, query, owner, search_provider() if search_provider else None) if query else []
@@ -944,8 +1004,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         key = uuid.UUID(str(key))
     except ValueError as e:
         raise ChatError(400, "bad_request", "a UUID client key is required") from e
-    if (not isinstance(question, str) or not question.strip()
-            or "\x00" in question or any(0xD800 <= ord(c) <= 0xDFFF for c in question)):
+    if not isinstance(question, str) or not question.strip() or _broken(question):
         raise ChatError(400, "bad_request", "send between 1 and 4000 characters")
     if len(question) > 4000:
         raise ChatError(400, "too_long", "send at most 4000 characters")
@@ -975,9 +1034,11 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         else:
             history_rows, turns = [], []
         pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
-        payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in turns
-                               if not t.get("withheld") and all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])],
-                   "question": question,
+        sent = [t for t in turns if not t.get("withheld")
+                and all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])]
+        talk_theme = next((t["theme"] for t in reversed(sent) if t["theme"]), None)
+        payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in sent],
+                   "talk_theme": talk_theme, "question": question,
                    # the keeper's own notes, by this question and the newest (agents.memory)
                    "keeper_memory": memory.recall(conn, question, owner=owner, partition=slot,
                                                   provider=search_provider() if search_provider else None)}
@@ -997,19 +1058,19 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 if not basis.issubset(valid):
                     raise ChatError(409, "context_changed", "the conversation context changed")
 
-        followups, pairs = [], []
+        tail, pairs = Tail(), []
         with tracker as stage:
             answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider,
                                                         complete, stage, check_profile, writes, store, docs,
-                                                        followups, slot, basis, pairs)
+                                                        tail, slot, basis, pairs)
             answer = private.strip(answer).strip()
-            if not answer or "\x00" in answer or any(0xD800 <= ord(c) <= 0xDFFF for c in answer):
+            if not answer or _broken(answer):
                 raise ChatError(503, "client_error", "the agent did not return a visible answer")
             conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
             if memory_policy.scope(owner):
                 basis.update(_revision_ids(conn, sources))
             check_profile()
-            followups = [q for q in (private.strip(q).strip() for q in followups) if q]
+            followups = [q for q in (private.strip(q).strip() for q in tail.followups) if q]
             if thread is None:
                 _prune(conn, login, slot, keep=THREAD_LIMIT - 1)
                 thread = conn.execute("INSERT INTO agent_chat_thread (id, login, slot, title) VALUES (%s,%s,%s,%s) "
@@ -1018,9 +1079,11 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
             row = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,"
                                "statistics,task,grouping,thread,followups,memory_context,policy_epoch,policy_crystals,"
-                               f"duplicates) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
+                               "duplicates,theme) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                               f"RETURNING {TURN_FIELDS}",
                                (login, slot, profile, key, question, answer, Jsonb(sources),
                                 Jsonb(statistics) if statistics is not None else None, task,
-                                Jsonb(group) if group else None, thread, Jsonb(followups), list(basis), epoch, sorted(visibility.current()),
-                                Jsonb(pairs) if pairs else None)).fetchone()
+                                Jsonb(group) if group else None, thread, Jsonb(followups), list(basis),
+                                epoch, sorted(visibility.current()), Jsonb(pairs) if pairs else None,
+                                clean_theme(tail.theme, talk_theme))).fetchone()
             return _turn_now(conn, row, owner)

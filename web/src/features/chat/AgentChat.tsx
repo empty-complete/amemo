@@ -208,7 +208,7 @@ function Conversation({
       qc.setQueryData<History>(keyOf(turn.thread), (old) => ({
         thread: null,
         ...old,
-        turns: [...(old?.turns ?? []).filter((row) => row.id !== turn.id), turn].slice(-40),
+        turns: [...(old?.turns ?? []).filter((row) => row.id !== turn.id), turn].slice(-100),
       }));
       void qc.invalidateQueries({ queryKey: threadsKey });
       setLast(null);

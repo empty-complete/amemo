@@ -545,12 +545,14 @@ def test_an_answer_naming_a_forgotten_record_is_hidden_and_not_sent_again(client
         payload = json.loads(prompt.split("\n", 1)[1])
         prompts.append(payload)
         if "duplicate_pairs" in payload:
-            return "Пары: Пальчиковский В.В. и Лебедев К.Н.\n<followups>\nЧто известно о Лебедеве К.Н.?\n</followups>"
+            return ("Пары: Пальчиковский В.В. и Лебедев К.Н.\n<theme>Лебедев К.Н.</theme>\n"
+                    "<followups>\nЧто известно о Лебедеве К.Н.?\n</followups>")
         return "Noted."
 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=complete)
     found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
     assert found["followups"] == ["Что известно о Лебедеве К.Н.?"]
+    assert found["theme"] == "Duplicates"       # a fixed word: the model's own name could be a record hidden later
     chat.respond(pg, key=uuid.uuid4(), question="Thanks", thread=found["thread"], **args)
     assert any(h["assistant"].startswith("Пары:") for h in prompts[-1]["history"])
     pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", ("person:ann", d))

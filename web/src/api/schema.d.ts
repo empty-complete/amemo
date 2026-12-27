@@ -4246,12 +4246,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the latest 40 exchanges of one chat of this login. Without thread — an empty new chat. */
+        /** Read the exchanges of one chat of this login (up to 100). Without thread — an empty new chat. */
         get: operations["getAgentConversation"];
         put?: never;
         /**
          * Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
-         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions come from the same model turn (a <followups> block that the service removes from the answer).
+         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions and its theme come from the same model turn (a <followups> block and a <theme> line that the service removes from the answer).
          */
         post: operations["askAgent"];
         delete?: never;
@@ -11847,6 +11847,8 @@ export interface components {
             }[] | null;
             /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
             followups: string[];
+            /** @description Theme of the exchange, from the same model turn; exchanges in a row with one theme are one section of the talk. Null when the model gave none and in older exchanges */
+            theme?: string | null;
             /** Format: date-time */
             created_at: string;
             question: string;
