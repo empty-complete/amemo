@@ -103,7 +103,7 @@ LANGUAGE = {"ru": "Тебя зовут «Каталист» (по-английс
                   "языке. В русском тексте называй себя только «Каталист», никогда не Catalyst.",
             "en": "Your name is Catalyst. Answer in English unless the owner writes in another language."}
 _FOLLOWUP_BLOCK = re.compile(r"<followups>(.*?)(?:</followups>|\Z)", re.DOTALL | re.IGNORECASE)
-_THEME_LINE = re.compile(r"<theme>([^<\n]*)(?:</theme>|(?=\n)|\Z)", re.IGNORECASE)
+_THEME_LINE = re.compile(r"<theme>(?:([^<]*)</theme>|([^<\n]*))", re.IGNORECASE)        # the second: never closed
 _SAME = {"same", "the same", "та же", "та же тема"}
 
 
@@ -148,7 +148,7 @@ def split_theme(reply):
     if not isinstance(reply, str):
         return reply, None
     found = _THEME_LINE.findall(reply)
-    return (_THEME_LINE.sub("", reply).strip(), found[-1]) if found else (reply, None)
+    return (_THEME_LINE.sub("", reply).strip(), "".join(found[-1])) if found else (reply, None)
 
 
 def _broken(text):

@@ -52,6 +52,8 @@ def test_the_theme_line_leaves_the_reply_before_the_questions():
         "Да.\n\n\n<followups>\nА ещё?\n</followups>", "Насосы")
     assert chat.split_theme("Да. <theme>Насосы\n<followups>\nА ещё?") == ("Да. \n<followups>\nА ещё?", "Насосы")
     assert chat.split_theme("<theme>one</theme>\nYes.\n<THEME>two</THEME>") == ("Yes.", "two")
+    assert chat.split_theme("Да.\n<theme>\nНасосы\n</theme>") == ("Да.", "\nНасосы\n")
+    assert chat.split_theme("Да.\n<theme>Насосы<followups>\nА ещё?") == ("Да.\n<followups>\nА ещё?", "Насосы")
     assert chat.split_theme("Без строки.") == ("Без строки.", None)
 
 
