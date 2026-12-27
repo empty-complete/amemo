@@ -170,16 +170,21 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 ## Dictation
 
 On the Capture screen, select the microphone beside the thought field. If there is no model yet, **Settings →
-Dictation** opens. Download one of the Whisper models: Tiny (78 MB), Base (148 MB), Small (486 MB) or Large v3 Turbo
-(1.6 GB). In the field **Other Whisper model** you can give a public multilingual CTranslate2 model from Hugging Face,
-for example `Systran/faster-whisper-medium`. Choose the spoken language: automatic, Russian or English. Select the
-microphone again, dictate the thought and finish the recording. The text appears at the cursor, and you can edit it
-before saving. One recording lasts up to three minutes.
+Dictation** opens. Download one of the Whisper models: Base (148 MB), Small (486 MB) or Large v3 Turbo (1.6 GB). A
+model you downloaded before, such as Tiny, stays in the list and keeps working. Choose the spoken language: automatic,
+Russian or English. Select the microphone again, dictate the thought and finish the recording. The text appears at the
+cursor, and you can edit it before saving. One recording lasts up to three minutes.
 
-The speech engine is part of the Windows app and of `amemo[web]`. A model is downloaded only when you select
-**Download**; the files are in `AMEMO_STATE/speech`. Audio is processed in the memory of the computer that runs the
-service and is not saved. The microphone needs localhost or HTTPS and the browser's permission. A server with a cloud
-crystal has no dictation: dictate in your own amemo.
+The field **Other Whisper model** takes a public multilingual model in the faster-whisper (CTranslate2) format: a
+Hugging Face link or its short form, for example `Systran/faster-whisper-medium`, or a link to a GitHub project whose
+release has the model in a zip archive. Before the download amemo asks the site about the model and refuses one that
+does not fit or has no room on the disk. It takes only the files of the model, compares them with the checksums of the
+site if there are any, and starts the model once. A download that fails leaves nothing on the disk.
+
+The speech engine is part of the Windows app and of `amemo[web]`. amemo asks these sites only about a model you name
+and downloads it only when you select **Download**; the files are in `AMEMO_STATE/speech`. Audio is processed in the
+memory of the computer that runs the service and is not saved. The microphone needs localhost or HTTPS and the
+browser's permission. A server with a cloud crystal has no dictation: dictate in your own amemo.
 
 ## Docker compose
 
@@ -270,6 +275,7 @@ names `amemo/<version>` and carries no e-mail.
 | **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
 | **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
 | **More styles** → **Download** in Settings → Styles | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
+| **Download** in Settings → Dictation | `huggingface.co` and its file hosts `*.huggingface.co`, `*.hf.co`; for a GitHub link `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | the name of the model |
 | `/research` or `/literature_review` in the Catalyst chat → **Allow** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the search words you typed |
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
