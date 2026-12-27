@@ -463,7 +463,7 @@ def _fill_known(conn, store, docs, atom_id: uuid.UUID, entry: dict, *, agent: st
 
 def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str | None = None, *,
         agent: str) -> dict:
-    """«Добавить» окна «Импорт»: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
+    """«Добавить» импорта: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
     got = parse(data, name, encoding)
     # one import at a time (read-8 import-second-4): a second press while the first runs would see its cards as new
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:
