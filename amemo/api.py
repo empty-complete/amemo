@@ -348,9 +348,15 @@ def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=N
     """Session: кто вошёл, какая база, есть ли смысловой поиск; person — человек базы owner (amemo.identity), None —
     он здесь ещё не писал."""
     base = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
-    return {"agent": agent, "base": base[0] if base else None, "base_name": db.base_name(conn),
+    return {"agent": agent, "base": base[0] if base else None, "base_name": _base_name(conn),
             "amem_version": __version__, "semantic": recipes.availability(conn, provider)["semantic"],
             "can_write": can_write, "person": identity.find(conn, owner)}
+
+
+def _base_name(conn: psycopg.Connection) -> str | None:
+    """Имя базы — это имя её основного кристалла: агенту, которому он закрыт, оно не называется."""
+    seen = visibility.current()
+    return None if seen is not None and crystals.main_id(conn) not in seen else db.base_name(conn)
 
 
 # --- поиск ---
@@ -662,7 +668,7 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
         raise BadRequest(f"versions: one of {', '.join(rows)}")
     if crystal is None:
         raise BadRequest("versions: give the cloud crystal (crystal=…)")
-    cid, _ = versions_store.require_cloud(conn, crystal)
+    cid, _ = versions_store.require_cloud(conn, _crystal(conn, crystal))
     take = _int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50)
     keys = versions_view.row_keys(conn, cid, row)
     filters = {k: v for k, v in (filters or {}).items() if v not in (None, [], "")}
@@ -1772,7 +1778,7 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
             f"AND {of.format('ri.record_id')} AND state = ANY(%(open)s)) AS review_open",
             {"c": crystal, "open": list(REVIEW_OPEN)}).fetchone()
     review_open = counts.pop("review_open")
-    name = db.base_name(conn)
+    name = _base_name(conn)
     if crystal is not None:
         name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
     return {"base_id": row[0] if row else None, "name": name, "amem_version": __version__,
