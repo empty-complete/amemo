@@ -44,19 +44,27 @@ const link = (rel: string, direction: "in" | "out", ref: string, label: string, 
 
 const headings = (selector: string) => [...document.querySelectorAll(selector)].map((h) => h.textContent);
 
-test("форма: пока нет частей, «Запомнить» недоступна и под ней одна фраза, чего не хватает", async () => {
+test("форма: «Запомнить» говорит под первым пустым полем, чего не хватает, и ставит курсор", async () => {
   const user = userEvent.setup();
   await renderWithApp(<DeviationForm />, "/new");
   const save = await screen.findByRole("button", { name: "Запомнить" });
-  expect(save).toHaveAttribute("aria-disabled", "true");
-  expect(screen.getByText("Укажите, что было.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вписать текстом" }));
+  // ничего не нажато — ничего не сказано
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(save);
+  expect(screen.getByRole("alert")).toHaveTextContent("Напишите, что было");
+  expect(screen.getByLabelText("Было")).toHaveFocus();
+  expect(screen.getByLabelText("Было")).toHaveAccessibleDescription("Напишите, что было");
   await user.type(screen.getByLabelText("Было"), "Анкер М10 по проекту");
-  expect(screen.getByText("Напишите, что не прошло.")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(save);
+  expect(screen.getByRole("alert")).toHaveTextContent("Напишите, что не прошло");
+  expect(screen.getByLabelText("Не прошло")).toHaveFocus();
   await user.type(screen.getByLabelText("Не прошло"), "М10 не держит газобетон.");
-  expect(screen.getByText("Напишите, что решили.")).toBeInTheDocument();
+  await user.click(save);
+  expect(screen.getByRole("alert")).toHaveTextContent("Напишите, что решили");
   await user.type(screen.getByLabelText("Решили"), "Поставили М12 с химической капсулой. Проверили.");
-  expect(save).not.toHaveAttribute("aria-disabled");
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByLabelText("Название")).toHaveValue("Поставили М12 с химической капсулой");
 });
 
@@ -415,7 +423,7 @@ test("отказ проверки: открытая форма показыва�
   expect(screen.getByLabelText("Решили")).toHaveValue("");
 });
 
-test("доступность формы: поиск записи — combobox со стрелками, подпись остаётся на выбранной, «Запомнить» в Tab", async () => {
+test("доступность формы: поиск записи — combobox со стрелками, подпись остаётся на выбранной", async () => {
   const user = userEvent.setup();
   server.use(
     http.get("/api/v1/suggest", () =>
@@ -437,12 +445,6 @@ test("доступность формы: поиск записи — combobox с
   expect(was).toHaveAttribute("aria-expanded", "true");
   await user.keyboard("{ArrowDown}{Enter}");
   expect(screen.getByLabelText("Было")).toHaveTextContent("Анкер М12");
-  const save = screen.getByRole("button", { name: "Запомнить" });
-  save.focus();
-  expect(save).toHaveFocus();
-  expect(save).toHaveAccessibleDescription("Напишите, что не прошло.");
-  // живая строка «чего не хватает» (output выбранной записи — тоже role=status, поэтому по тексту)
-  expect(screen.getByText("Напишите, что не прошло.", { selector: "[aria-live]" })).toBeInTheDocument();
 });
 
 test("«было» не загрузилось — форма говорит об этом, а не молчит на «Запомнить»", async () => {
@@ -458,7 +460,11 @@ test("«было» не загрузилось — форма говорит о�
   );
   await renderWithApp(<DeviationForm was="atm:gone" />, "/new");
   expect(await screen.findByText("«Было» не загрузилось. Выберите запись снова.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+  // сказано до нажатия: курсор идёт в поле только после него
+  const was = screen.getByRole("combobox", { name: "Было" });
+  expect(was).not.toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  expect(was).toHaveFocus();
 });
 
 test("«было» из кристалла, где человек только читает, — форма говорит, что туда писать нельзя", async () => {
@@ -502,7 +508,6 @@ test("«было» из кристалла, где человек только �
   expect(
     await screen.findByText("В кристалл этой записи писать нельзя. Выберите другую."),
   ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
 });
 
 test("«было» текстом в кристалле, где человек только читает, — форма говорит это до «Запомнить»", async () => {
@@ -538,7 +543,6 @@ test("«было» текстом в кристалле, где человек �
     expect(
       await screen.findByText("В этот кристалл писать нельзя. Выберите другой или запись «Было»."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
   } finally {
     rememberTarget(null);
   }
@@ -619,7 +623,6 @@ test("«было» — файл в кристалле, где человек т�
     expect(
       await screen.findByText("В этот кристалл писать нельзя. Выберите другой или запись «Было»."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
   } finally {
     rememberTarget(null);
   }

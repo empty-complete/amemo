@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -26,9 +26,24 @@ function serve() {
 
 test("вид-вещь: под полем — запись того же вида с тем же названием, её можно открыть", async () => {
   serve();
+  server.use(
+    http.get("*/api/v1/records/:ref", ({ params }) =>
+      HttpResponse.json({
+        ref: String(params.ref),
+        target: "atom",
+        revision: 1,
+        payload: { kind: "person", summary_plain: { ru: "Монтажник, участок 3." } },
+        status: "verified",
+        sources: [],
+        open_items: [],
+      }),
+    ),
+  );
   await renderWithApp(<SameNameHint kind="person" label="В.В. Пальчиковский" />);
-  expect(await screen.findByText("Уже есть:")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Пальчиковский В.В." })).toBeInTheDocument();
+  expect(await screen.findByText("Уже есть")).toBeInTheDocument();
+  // вся строка ведёт на запись: название и её первая строка
+  const row = screen.getByRole("link", { name: /^Пальчиковский В\.В\./ });
+  expect(await within(row).findByText("Монтажник, участок 3.")).toBeInTheDocument();
 });
 
 test("заметка вещь не называет — запроса нет и подсказки нет", async () => {
@@ -36,7 +51,7 @@ test("заметка вещь не называет — запроса нет и
   await renderWithApp(<SameNameHint kind="note" label="Совещание" />);
   await new Promise((r) => setTimeout(r, 450));
   expect(asked).toEqual([]);
-  expect(screen.queryByText("Уже есть:")).not.toBeInTheDocument();
+  expect(screen.queryByText("Уже есть")).not.toBeInTheDocument();
 });
 
 test("вид без naming в словаре — по семье", () => {
@@ -59,6 +74,6 @@ test("в другом кристалле «Уже есть» ищет там, к
     }),
   );
   await renderWithApp(<SameNameHint kind="person" label="В.В. Пальчиковский" crystal={LAB} />);
-  expect(await screen.findByText("Уже есть:")).toBeInTheDocument();
+  expect(await screen.findByText("Уже есть")).toBeInTheDocument();
   expect(crystals).toEqual([LAB]);
 });

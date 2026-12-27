@@ -831,7 +831,7 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--ink-2);
   font-size: var(--t-label);
 }
-.uifield > [aria-invalid] {
+.uifield [aria-invalid] {
   border-color: var(--danger);
 }
 .fielderr,

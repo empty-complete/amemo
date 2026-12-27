@@ -62,16 +62,17 @@ test("an open question is answered by a new decision and by a picked one", async
   await expect(page.locator(".tw-state[data-state=closed]")).toContainText("Клей на полиуретане");
   await expect(page.getByRole("button", { name: "Ответить" })).toHaveCount(0);
 
-  // «Ответить» → «Выбрать решение»: the record picker writes the link alone
+  // «Ответить» → «Выбрать решение»: a press on a record writes the link alone
   await page.goto(`./atom/${second}`);
   await page.getByRole("button", { name: "Ответить" }).click();
   await page.getByRole("menuitem", { name: "Выбрать решение" }).click();
-  const dialog = page.getByRole("dialog", { name: "Выбрать решение" });
+  const dialog = page.getByRole("dialog", { name: "Какая запись отвечает?" });
   await dialog.getByRole("combobox").fill("Второй слой");
-  await dialog.getByRole("option", { name: "Второй слой не нужен" }).click();
+  const row = dialog.getByRole("option", { name: "Второй слой не нужен" });
+  await row.waitFor();
   await page.screenshot({ path: testInfo.outputPath("ru-question-pick.png") });
   const linked = submitted(page);
-  await dialog.getByRole("button", { name: "Ответить" }).click();
+  await row.click();
   expect((await linked).status()).toBe(200);
   await expect(page.locator(".tw-state[data-state=closed]")).toContainText("Второй слой не нужен");
   const links = await (await page.request.get(`/api/v1/records/${second}/links`)).json();

@@ -27,6 +27,14 @@
   color: var(--muted, #888);
   white-space: nowrap;
 }
+/* the way to the field that is empty; the padding is for a finger, the line keeps its height */
+.refs__mark a {
+  margin-inline-start: 6px;
+  padding-block: 6px;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .refs__failed,
 .refs__empty {
   color: var(--muted, #888);

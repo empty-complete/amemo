@@ -858,31 +858,34 @@ body:has(.editor__foot--stick) .undo-stack {
 
 /* похожие записи под полем записи (спецификация дубликатов): подсказка, не ошибка */
 .samename {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs) var(--s-xs);
-  margin: 0;
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: var(--field-radius);
-  background: var(--surface-secondary);
-  color: var(--ink-2);
   font-size: var(--t-label);
 }
 .samename ul {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  gap: var(--s-2xs) var(--s-sm);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.samename .firstline {
-  max-width: min(40ch, 100%);
+.samename a {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 44px;
+  padding-block: var(--s-3xs);
+  border-bottom: 1px solid var(--separator);
+  color: inherit;
+  text-decoration: none;
 }
-.samename li {
+.samename a:hover {
+  background: var(--surface-secondary);
+}
+.samename__words {
+  flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.samename a > svg {
+  flex: none;
+  color: var(--muted);
 }
 /* a field another person is in («Вместе»): their dot and name stand under it */
 .heldby {

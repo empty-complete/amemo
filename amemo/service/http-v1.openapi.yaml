@@ -254,7 +254,7 @@ paths:
                 folder: { type: string, description: "A folder: its records and those of the folders below" }
                 tag: { type: string, description: "A tag: the records that carry it" }
                 keys: { type: array, items: { type: string }, maxItems: 20000, description: "Labels of cards (citation keys)" }
-                text: { type: string, maxLength: 2000000, description: "«Из текста»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
+                text: { type: string, maxLength: 2000000, description: "«Вставить текст статьи»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
                 all: { type: boolean, const: true, description: "true — every card of «Документы» («Список» under «Ещё»)" }
                 latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
                 style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
@@ -302,7 +302,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/export:
     post:
-      summary: "«Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server"
+      summary: "«Сохранить файл» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «Указать, где лежат файлы»: only the person of this amemo; without it no path is in the file. Off on a team server"
       operationId: exportReferences
       tags: [references]
       requestBody:
@@ -385,7 +385,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/import:
     post:
-      summary: "«Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo"
+      summary: "«Добавить» of «Импорт» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo"
       operationId: runReferenceImport
       tags: [references]
       parameters:
@@ -1553,7 +1553,7 @@ paths:
     post:
       tags: [zotero]
       operationId: previewZoteroSend
-      summary: "«Отправить»: what a send would do — «Создать 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app"
+      summary: "«Отправить»: what a send would do — «Отправить 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [create, there, files, bytes, linkable, group], properties: { create: { type: integer }, there: { type: integer }, files: { type: integer }, bytes: { type: integer }, linkable: { type: integer }, group: { type: boolean }, waiting: { type: integer, description: "files of items sent before that did not go (an upload failed or was cut off): «Файлы не переданы» with «Ссылками» and «Без файлов» before a new sending" }, remember: { type: boolean, description: "Zotero remembered the last permission: «Передать файлы» stands with the waiting files" } } } } } }
@@ -1562,7 +1562,7 @@ paths:
     post:
       tags: [zotero]
       operationId: sendToZotero
-      summary: "«Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden, zotero_sending (another sending runs); 429 zotero_wait"
+      summary: "«Отправить 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden, zotero_sending (another sending runs); 429 zotero_wait"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSent" } } } }

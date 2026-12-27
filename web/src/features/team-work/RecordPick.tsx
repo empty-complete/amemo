@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { FirstLine, twins } from "../../ui/FirstLine";
+import { FirstLine } from "../../ui/FirstLine";
 import { IconButton } from "../../ui/IconButton";
 import "./parts.css";
 import "./team-work.css";
@@ -47,7 +47,7 @@ export function RecordPick({
   if (value)
     return (
       <div className="tw-form__picked">
-        <output className="tw-form__chip" id={id} aria-describedby={describedBy}>
+        <output className="tw-form__chip" id={id} tabIndex={-1} aria-describedby={describedBy}>
           {value.label || value.ref}
           <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
         </output>
@@ -60,7 +60,6 @@ export function RecordPick({
       label: o.original_name ?? o.url ?? o.id,
     })),
   ];
-  const same = twins(items.map((x) => x.label));
   const open = text.trim().length > 1 && found.isSuccess;
   const list = `${id}-list`;
   const pick = (x: { ref: string; label: string }) => {
@@ -118,7 +117,7 @@ export function RecordPick({
                 }}
               >
                 {x.label}
-                {same.has(x.label) && x.ref.startsWith("atm:") && <FirstLine recordRef={x.ref} />}
+                {x.ref.startsWith("atm:") && <FirstLine recordRef={x.ref} />}
               </div>
             ))
           ) : (

@@ -791,8 +791,8 @@ It is made from the current revision of the record; what each person typed befor
 closes 15 minutes after its last person left, and with every restart of the server; the first one who comes back then
 makes it again from the whole document of their editor. A document that comes back adds each letter once, however old
 it is, and an erased letter does not return. A revision written from outside while a room is open is merged into it; a
-single field in dispute keeps the room's value, and every editor sees «Не вошло: 1» · «Показать»: the value now and the
-one of its author side by side. A press on one sets it for everybody; a save waits for nobody's choice and writes the
+single field in dispute keeps the room's value, and every editor sees «Не вошло: 1» · «Показать»: the value now, marked,
+and the one of its author under it. A press on one sets it for everybody; a save waits for nobody's choice and writes the
 value that stands in the room. Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per
 stream. A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
 
@@ -809,8 +809,9 @@ it. The own amemo keeps the shared text as a draft on this computer (`/api/v1/li
 owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab, a
 restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in the
 editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
-closed record), or the shared text cannot go on, the text stays on the screen with «Своя версия» (an own record made of
-it, only in the own amemo), «Скопировать» and «Скачать».
+closed record), or the shared text cannot go on, the text stays on the screen with «Сохранить своей версией» (an own
+record made of it, only in the own amemo); «Скопировать» and «Скачать» are under «⋯» beside it, and on the server's own
+page they are the two buttons.
 
 ## Documents in a cloud crystal
 

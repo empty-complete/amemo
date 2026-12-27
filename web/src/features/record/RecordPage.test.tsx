@@ -927,7 +927,7 @@ test("a shared text left here is said in reading, and «Продолжить» o
   await waitFor(() => expect(posted).toContainEqual(resumed));
 });
 
-test("«Своя версия» of a shared text whose access is over takes the typed text and its revision (spec-28 live-6)", async () => {
+test("«Сохранить своей версией» takes the typed text and its revision (spec-28 live-6)", async () => {
   const user = userEvent.setup();
   const doc = new Y.Doc();
   doc.getText("body").insert(0, "Хомуты и отвес");
@@ -983,8 +983,8 @@ test("«Своя версия» of a shared text whose access is over takes the 
   // the access ends: the server refuses this person's return
   server.use(http.post("/api/v1/live", () => problem(403, "нет")));
   say("hello", { live: true, open: true, you, editing: [], features: ["together"] });
-  expect(await screen.findByText("Доступ закрыт, текст здесь")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Своя версия" }));
+  expect(await screen.findByText("Доступ закрыт, текст у вас")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Сохранить своей версией" }));
   await waitFor(() => expect(made).toHaveLength(1));
   expect(made[0]).toMatchObject({
     base: REV1,

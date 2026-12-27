@@ -2515,11 +2515,11 @@
   },
   "merge": {
     "menu": "Merge with…",
-    "title": "Merge records",
-    "intro": "“{{label}}” and another record become one. The other leads to this one.",
+    "title": "Which record stays?",
     "find": "Find a record of the same kind",
+    "to_first": "becomes a link to the first",
+    "to_second": "becomes a link to the second",
     "none": "No records of the same kind found.",
-    "keep": "Keep",
     "name": "Name",
     "aliases": "Other names, one per line",
     "text": "Description",
@@ -2540,8 +2540,7 @@
     "choose": "The records hold different values: choose which stays",
     "from_kept": "from the one that stays",
     "from_other": "from the other",
-    "changes": "Changes on the record that stays",
-    "left": "Stays only in the other record's history"
+    "left": "Not carried over"
   },
   "dup": {
     "title": "Duplicate",
@@ -3009,6 +3008,7 @@
       "menu": "Answer",
       "new": "New decision",
       "pick": "Pick a decision",
+      "which": "Which record answers it?",
       "search": "Find a decision"
     },
     "deviation": {
@@ -3031,10 +3031,10 @@
       "save": "Remember",
       "cancel": "Cancel",
       "missing": {
-        "was": "Name what was.",
-        "failed": "Write what did not work.",
-        "decided": "Write what was decided.",
-        "about": "Name what it concerns.",
+        "was": "Say what happened",
+        "failed": "Say what did not work",
+        "decided": "Say what was decided",
+        "about": "Say what it concerns",
         "was_failed": "«Was» did not load. Choose the record again.",
         "was_readonly": "This record's crystal is read-only. Choose another.",
         "here_readonly": "This crystal is read-only. Choose another, or a record for «Was»."
