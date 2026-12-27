@@ -240,6 +240,14 @@ def new_changeset(conn, *, agent: str, reason: str | None, at: datetime | None =
                           at=at or _now())
 
 
+def present_sql(atom: str) -> str:
+    """SQL: действующая ревизия одной записи (то же, что atom_current) — для запроса о немногих записях:
+    JOIN {present_sql('a.id')} c ON true. Соединение с самим представлением читает и сортирует ревизии всей базы:
+    условие на другую таблицу внутрь него не попадает. atom — выражение SQL из кода, не из запроса."""
+    return (f"LATERAL (SELECT r.id, r.n, r.origin, r.payload FROM atom_revision r WHERE r.atom_id = {atom} "
+            "AND r.review_state <> 'declined' ORDER BY (r.review_state = 'pending'), r.n DESC LIMIT 1)")
+
+
 def _last_change_sql(target: Target) -> str:
     """Время последнего изменения записей вида target из массива %(ids)s: статус, ревизия, решение проверки,
     перенос в папку (folder_log, amemo/folders.py). Новое изменение — не раньше его."""
