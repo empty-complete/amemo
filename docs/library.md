@@ -95,7 +95,7 @@ The sections below cover the rest.
   (`amemo/packs/core` is the kernel itself; more packs via the `AMEMO_PACKS`
   environment variable). Codes used by records are enforced by foreign keys.
   A pack may depend on others (`requires`: pack name → version range); packs load
-  in dependency order, the core (version 2.2.1) first, cycles and unmet ranges are errors,
+  in dependency order, the core (version 2.2.2) first, cycles and unmet ranges are errors,
   and a concept's `broader` must lead to a code of the same scheme in a loaded pack. An atom kind
   has a `family`: `source` (knowledge from a document) or `work` (from the work itself); a kind
   without one counts as `work`.
@@ -114,8 +114,8 @@ When the checks reject nothing, each record gets a status:
 
 | Status | Meaning |
 |---|---|
-| `draft` | Passed levels 1–4 without remarks; waits for the semantic review (level 5) |
-| `needs_review` | Has a warning or a high risk; waits for a person |
+| `draft` | Passed levels 1–4; waits for the comparison with its source (level 5) |
+| `needs_review` | A person is asked about it, or it was imported and its source is not confirmed here |
 | `auto_verified` | Passed all five levels with low risk |
 | `verified` | Confirmed by a person against the source. A person's own record is verified at once |
 | `rejected` | Rejected by a person |
@@ -206,23 +206,29 @@ record gets a status: `draft`, `needs_review` or `auto_verified` (an edit of a v
 for a human decision). The answer (`Submitted`) separates what is done from what is only queued:
 `complete` is false when review items were created, `queued` lists them, and level 5 (semantic
 review by another model or a human) is reported as `queued`. Numbers recomputed by an agent must carry
-`role: "derived"` in the source. High risk (`high_risk` in pack templates, `decision` in the core)
-always goes to a human.
+`role: "derived"` in the source. A person is asked only about a contradiction with another record, about a
+`deviation` from a record a person wrote or confirmed, and about a kind whose own template says
+`high_risk: [always]`; such a record is `needs_review`. Any other remark or risk leaves a draft that waits
+for the comparison with its source.
 
-The review queue lives in `amemo.review`. `claim(conn, agent=…)` hands out the oldest items the agent
+The review queue lives in `amemo.review`. `lane(conn, item_id)` says whose an open item is: `person` (a
+question), `catalyst` (Catalyst can compare the record with its source) or `quiet` (there is nothing to
+compare yet); it is computed, so an item moves by itself when its file comes. `claim(conn, agent=…)` hands out the oldest items the agent
 may decide, with a lease (15 minutes by default) so that parallel reviewers never take the same
 item; `release` gives an item back, `items` lists items for interfaces. `resolve(conn, item_id,
 outcome, agent=…)` records a verdict and applies it, also without a prior claim. A model (`model:…`)
-decides only `semantic`, never for its own batch, and gives a `confidence`: `confirmed` at 0.8 or
-more makes an atom `auto_verified`, anything else sends it to a human as `semantic_doubt`; the
-status changes only while the atom is still `draft`, otherwise just the verdict is recorded. A human
+decides only `semantic` (Catalyst in its own pass takes the whole `catalyst` lane), never for its own batch,
+and gives a `confidence`: `confirmed` at 0.8 or more makes an atom `auto_verified`, `refuted` at 0.8 or
+more makes it `needs_review` and asks a human with a `semantic_doubt` item, anything else is not decided and
+leaves a draft; a status a person set stays, then just the verdict is recorded. A human
 (`person:…`) decides everything with `confirmed` or `refuted`: the record becomes `verified` or
 `rejected` and its other open items (except `source_changed`) are closed; for `edit` the edit is
 accepted or declined and the record stays `verified`. `enqueue` lets a human put a record into the
 queue by hand (`calibration`, `audit`), `stats` reports queue sizes, decision times, rejected
 batches and audit results. When a file gets a new version (`objects.ingest`), the current and
-pending revisions citing an older version get a `source_changed` item; `rejected`, `deprecated` and
-`superseded` records are skipped.
+pending revisions citing an older version get a `source_changed` item, unless all their quotes stand in the
+new text; `rejected`, `deprecated` and `superseded` records are skipped. A record written before its file
+came is checked against the file when it comes (`moved.arrived`).
 
 A record written by a person (`person:…`) is `verified` at once, with no risk and no queue
 (only `source_changed` can still queue it); levels 1 to 4 run as usual and their remarks stay in
