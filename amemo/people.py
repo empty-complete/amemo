@@ -1180,10 +1180,10 @@ def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
 
 
 def deny(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None) -> dict:
-    """«Это не я»: своя визитка подписывается заново с `not: true`. Нужна показанная визитка."""
+    """«Это не я»: своя визитка подписывается заново с `not: true`. Нужна показанная визитка: подписанную без показа
+    (sign) это нажатие не показывает."""
     kid = _own_id(conn)
-    if not kid or not conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone",
-                                   (kid,)).fetchone():
+    if not kid or not _stands(conn, kid) or kid in hidden(conn):
         raise PeopleError("show the card first", code="no_card", status=409)
     return show(conn, state, uid, name, opener, denies=True)
 
@@ -1221,11 +1221,114 @@ def _former_n(conn, kid: str, today: date) -> int | None:
     return row[0]
 
 
+# --- подписана, но не показана (a20): «Готово» первого запуска и Профиля подписывает визитку без единого кристалла ---
+
+# визитка c не показана никому: своя, подписанная через sign, или указатель на неё. Список сервера
+# (people_net.listing) и «Передавать» (people_net.candidates) её не берут; своя на сервер едет только по
+# people_there.want, а его ставит show
+HIDDEN = ("EXISTS (SELECT 1 FROM meta h WHERE h.key = 'people_hidden' "
+          "AND ((h.value -> 'ids') ? c.id OR (h.value -> 'ids') ? c.now_id))")
+
+
+def hidden(conn) -> list[str]:
+    """Свои id, чья визитка подписана здесь и ещё никому не показана."""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'people_hidden'").fetchone()
+    return list((row[0] or {}).get("ids") or []) if row else []
+
+
+def _hide(conn, kid: str, yes: bool) -> None:
+    """В транзакции и под блокировкой people_seq: новая версия и пометка о ней появляются вместе."""
+    ids = [*(i for i in hidden(conn) if i != kid), *([kid] if yes else [])]
+    conn.execute("INSERT INTO meta (key, value) VALUES ('people_hidden', %s) ON CONFLICT (key) DO UPDATE "
+                 "SET value = EXCLUDED.value", (Jsonb({"ids": ids}),))
+
+
+def reveal(conn: psycopg.Connection, kid: str) -> None:
+    """Визитку показали («Показать»), или её принёс этой базе тот, у кого она есть. seq — новый: тот, кто читает
+    список, прежний номер мог уже пройти."""
+    if kid not in hidden(conn):
+        return
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('amemo.people_seq'))")
+        _hide(conn, kid, False)
+        conn.execute("UPDATE people_card SET seq = nextval('people_seq') WHERE id = %s OR now_id = %s", (kid, kid))
+
+
+def _stands(conn, kid: str | None) -> bool:
+    """Своя визитка здесь есть: подписана и не отозвана."""
+    return kid is not None and conn.execute(
+        "SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone AND now_id IS NULL",
+        (kid,)).fetchone() is not None
+
+
+def _was(conn, kid: str | None, draft: dict) -> list[str]:
+    """Прежние id новой версии. A former id proven by both cards stays in it, also on a computer whose draft does not
+    know it."""
+    return [*dict.fromkeys([*draft.get("was", []), *(_own_former(conn, kid) if kid else [])])][-WAS_MAX:]
+
+
+def _same_card(conn, kid: str | None, name: str | None, text: dict, was: list[str], *, denies: bool = False) -> bool:
+    """Подписанная своя визитка уже говорит это: ключ не нужен."""
+    held = conn.execute("SELECT signed FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone "
+                        "AND name = %s AND coalesce(about, '') = %s AND coalesce(was, '{}') = %s "
+                        "AND (denies OR NOT %s)",
+                        (kid, (name or "").strip(), text["about"], was, denies)).fetchone() if kid else None
+    return held is not None and more(held[0]) == {f: text[f].strip() or None for f in MORE}
+
+
+def _new_version(conn, state, uid: str, name: str | None, opener, text: dict, was: list[str], *, today: date,
+                 denies: bool = False) -> tuple:
+    """Новая версия своей визитки: (пара ключа, оболочка, поля). Ключ человека делается, если его нет; секрет открыт на
+    одно действие. Ещё не хранится: keep_card и _gone_ready — в транзакции того, кто позвал."""
+    from . import keyfile, keys
+
+    if (keyfile.read(state) or {}).get("person") is None:
+        _no_key_elsewhere(conn, uid)
+        keyfile.make(conn, state, uuid.UUID(uid))
+    pair = keys.derive(keyfile.opened(state, opener), "identity")
+    kid = pair.id()
+    prior = conn.execute("SELECT denies FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone()
+    denied = denies or bool(prior and prior[0])               # «Это не я» остаётся в следующих версиях
+    envelope = sign_own(pair, kid, name=name, **text, was=was, n=next_n(today, _former_n(conn, kid, today)),
+                        today=today, denies=denied)
+    verdict, fields = judge_card(envelope, pair.public(), today=today)
+    if verdict != "fits":
+        raise CardError("the card did not pass its own check")
+    return pair, envelope, fields
+
+
+def sign(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None, *,
+         today: date | None = None) -> dict:
+    """«Готово» без «Показать»: своя визитка подписана черновиком и лежит только здесь (HIDDEN). Кристаллов не
+    спрашивает и не отмечает, наружу не уходит ничего. Тот же текст второй раз не подписывается. Показанную меняет
+    только show: новая версия, о которой серверы не знают, разошлась бы с той, что у людей."""
+    today = today or _utc_today()
+    kid = _own_id(conn)
+
+    def not_shown(kid: str | None) -> None:
+        if _stands(conn, kid) and kid not in hidden(conn):
+            raise PeopleError("the card is shown: change it with show", code="shown", status=409)
+
+    not_shown(kid)
+    draft = _draft(conn, uid)
+    was, text = _was(conn, kid, draft), _draft_text(conn, kid, draft)
+    if not _same_card(conn, kid, name, text, was):
+        pair, envelope, fields = _new_version(conn, state, uid, name, opener, text, was, today=today)
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('amemo.people_seq'))")
+            not_shown(fields["id"])                   # пароль считается секунды: «Показать» могло успеть раньше
+            _hide(conn, fields["id"], True)
+            keep_card(conn, envelope, pair.public(), fields)
+            _gone_ready(conn, pair, fields["id"], fields["n"])
+    return mine(conn, uid, name)
+
+
 def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None, *,
          today: date | None = None, denies: bool = False) -> dict:
-    """«Показать» и «Готово»: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой черновика,
-    новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает обмен."""
-    from . import keyfile, keys, people_net
+    """«Показать» и «Готово» показанной: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой
+    черновика, новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает
+    обмен."""
+    from . import people_net
 
     today = today or _utc_today()
     draft = _draft(conn, uid)
@@ -1233,35 +1336,16 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     if not where:
         raise PeopleError("where: choose a cloud crystal", code="no_crystal", status=409)
     kid = _own_id(conn)
-    # a former id proven by both cards stays in the new version, also on a computer whose draft does not know it
-    was = [*dict.fromkeys([*draft.get("was", []), *(_own_former(conn, kid) if kid else [])])][-WAS_MAX:]
-    text = _draft_text(conn, kid, draft)
-    held = conn.execute("SELECT signed FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone "
-                        "AND name = %s AND coalesce(about, '') = %s AND coalesce(was, '{}') = %s "
-                        "AND (denies OR NOT %s)",
-                        (kid, (name or "").strip(), text["about"], was, denies)).fetchone() if kid else None
-    same = held is not None and more(held[0]) == {f: text[f].strip() or None for f in MORE}
+    was, text = _was(conn, kid, draft), _draft_text(conn, kid, draft)
+    same = _same_card(conn, kid, name, text, was, denies=denies)
     if not same:
-        # новая версия: ключ человека (сделан при первом «Показать»), секрет открыт на одно действие
-        if (keyfile.read(state) or {}).get("person") is None:
-            _no_key_elsewhere(conn, uid)
-            keyfile.make(conn, state, uuid.UUID(uid))
-        secret = keyfile.opened(state, opener)
-        pair = keys.derive(secret, "identity")
-        kid = pair.id()
-        prior = conn.execute("SELECT denies FROM people_card WHERE id = %s AND signed IS NOT NULL",
-                             (kid,)).fetchone()
-        denied = denies or bool(prior and prior[0])           # «Это не я» остаётся в следующих версиях
-        before = _former_n(conn, kid, today)
-        envelope = sign_own(pair, kid, name=name, **text, was=was, n=next_n(today, before), today=today,
-                            denies=bool(denied))
-        verdict, fields = judge_card(envelope, pair.public(), today=today)
-        if verdict != "fits":
-            raise CardError("the card did not pass its own check")
+        pair, envelope, fields = _new_version(conn, state, uid, name, opener, text, was, today=today, denies=denies)
+        kid = fields["id"]
     with conn.transaction():
         if not same:
             keep_card(conn, envelope, pair.public(), fields)
             _gone_ready(conn, pair, kid, fields["n"])
+        reveal(conn, kid)
         # снятая галочка: визитку убирает DELETE /people/cards/me при обмене. Ответа на последнюю версию могло ещё не
         # быть, а прежняя там лежит: убрать просят всегда, где её не было — ничего не изменится
         # (сервер без визиток об этом не спрашивают: строка не ждёт)

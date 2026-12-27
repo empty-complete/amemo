@@ -22,8 +22,9 @@ from .http_v1 import _body
 from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-# moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link)
-PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link")
+# moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link); card — «Готово»
+# своей визитки (a20, http_people.sign)
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link", "card")
 
 
 def _windows(request: Request) -> keyfile.Windows:

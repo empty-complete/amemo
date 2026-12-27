@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .. import identity, keyfile, people
-from . import problems, session
+from . import http_identity, problems, session
 from .app import API, connection
 from .http_v1 import _body
 
@@ -108,9 +108,38 @@ def _sent(conn, uid: str, name: str | None, answer: dict) -> dict:
     return people.mine(conn, uid, name) if people_net.send_in_brief(conn) else answer
 
 
+def _refused(e: keyfile.KeyfileError, opener: dict | None) -> problems.Problem:
+    """Секрет закрыт, и ничего не введено — 409 key_needed: окно спросит пароль, слова или файл."""
+    if opener is None and e.code in ("bad_request", "no_key"):
+        return problems.Problem(409, "key_needed", "the private key is needed to sign the card")
+    return problems.Problem(e.status, e.code, str(e), **e.extra)
+
+
+async def sign(request: Request) -> JSONResponse:
+    """«Готово» без «Показать» (people.sign): {window, opener?}. Дверь и одноразовое значение («card») — как у
+    остальных адресов с секретом; подпись тратит окно. Наружу не уходит ничего, и в кристалл «кратко» тоже."""
+    what = "signing the own card"
+    http_identity._person(request, what)
+    body = await _body(request)
+    http_identity._window(request, body, "card")
+    opener = body.get("opener") if isinstance(body.get("opener"), dict) else None
+    agent = request.app.state.settings.agent
+    state = request.app.state.settings.state
+
+    def run(c, uid):
+        try:
+            return people.sign(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener)
+        except keyfile.KeyfileError as e:
+            raise _refused(e, opener) from None
+    answer = await _run(request, what, run)
+    http_identity._windows(request).spend(body["window"])
+    return JSONResponse(answer, headers=NO_STORE)
+
+
 async def show(request: Request) -> JSONResponse:
-    """«Показать» и «Готово»: тело — пароль, слова или файл ({opener}), если секрет не `open`. Секрета нет и ничего
-    не введено — 409 key_needed, текст остаётся черновиком. Ответ no-store, секрет не попадает в журнал и ошибку."""
+    """«Показать» и «Готово» показанной: тело — пароль, слова или файл ({opener}), если секрет не `open`. Секрета нет и
+    ничего не введено — 409 key_needed, текст остаётся черновиком. Ответ no-store, секрет не попадает в журнал и
+    ошибку."""
     # the body is optional: with nothing to open, «Показать» without a body answers like one with {}
     empty = request.headers.get("content-length", "0").strip() == "0" and "transfer-encoding" not in request.headers
     body = {} if empty else await _body(request)
@@ -123,9 +152,7 @@ async def show(request: Request) -> JSONResponse:
         try:
             return _sent(c, uid, name, people.show(c, state, uid, name, opener))
         except keyfile.KeyfileError as e:
-            if opener is None and e.code in ("bad_request", "no_key"):
-                raise problems.Problem(409, "key_needed", "the private key is needed to sign the card") from None
-            raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
+            raise _refused(e, opener) from None
     return JSONResponse(await _run(request, "showing the own card", run), headers=NO_STORE)
 
 
@@ -141,9 +168,7 @@ async def deny(request: Request) -> JSONResponse:
         try:
             return _sent(c, uid, name, people.deny(c, state, uid, name, opener))
         except keyfile.KeyfileError as e:
-            if opener is None and e.code in ("bad_request", "no_key"):
-                raise problems.Problem(409, "key_needed", "the private key is needed to sign the card") from None
-            raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
+            raise _refused(e, opener) from None
     return JSONResponse(await _run(request, "answering a claim", run), headers=NO_STORE)
 
 
@@ -277,6 +302,7 @@ ROUTES = [
     # me — раньше {who}: иначе «me» читался бы как id человека
     Route(f"{API}/people/me", me, methods=["GET"]),
     Route(f"{API}/people/me", draft, methods=["PUT"]),
+    Route(f"{API}/people/me/sign", sign, methods=["POST"]),
     Route(f"{API}/people/me/show", show, methods=["POST"]),
     Route(f"{API}/people/me/remove", remove_own, methods=["POST"]),
     Route(f"{API}/people/me/deny", deny, methods=["POST"]),

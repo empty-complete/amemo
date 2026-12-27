@@ -9,7 +9,8 @@
 
 Свой amemo: один обмен читает страницы списка после `remote.people_after`, кладёт свою визитку туда, где стоит
 `people_there.want` без ответа, и убирает её там, где её сняли (`result` = `remove` или `unshow`). Ничего о человеке
-не уходит без «Показать»: строки `want` ставит только people.show. Прежняя своя визитка, ставшая указателем
+не уходит без «Показать»: строки `want` ставит только people.show, а подписанную без показа (people.sign) не отдают ни
+список базы, ставшей сервером, ни «Передавать» (people.HIDDEN). Прежняя своя визитка, ставшая указателем
 (people.found), едет следом за своей и только туда, где та уже лежит.
 
 Подпись и проверка — только через amemo/keys.py (people.judge_card зовёт keys.check).
@@ -94,10 +95,12 @@ def server_state(conn: psycopg.Connection) -> dict:
 
 def listing(conn: psycopg.Connection, *, after: int, limit: int) -> dict:
     """GET /people/cards: до 100 визиток по `seq` — своих участников, отзывов и указателей вместе; `next` — с какого
-    места читать дальше. Кто участник, список не говорит; пороги (убранные) он не называет."""
+    места читать дальше. Кто участник, список не говорит; пороги (убранные) он не называет, и свою непоказанную визитку
+    владельца базы, ставшей сервером, — тоже (people.HIDDEN)."""
     limit = max(1, min(limit or PAGE, PAGE))
-    rows = conn.execute("SELECT id, signed, sig, public, proof, seq FROM people_card WHERE seq > %s "
-                        "AND signed IS NOT NULL ORDER BY seq LIMIT %s", (after, limit + 1)).fetchall()
+    rows = conn.execute("SELECT c.id, c.signed, c.sig, c.public, c.proof, c.seq FROM people_card c WHERE c.seq > %s "
+                        f"AND c.signed IS NOT NULL AND NOT {people.HIDDEN} ORDER BY c.seq LIMIT %s",
+                        (after, limit + 1)).fetchall()
     more = len(rows) > limit
     rows = rows[:limit]
     cards = [envelope_of(signed, sig, public, kid, proof) for kid, signed, sig, public, proof, _ in rows]
@@ -191,10 +194,12 @@ def take(conn: psycopg.Connection, principal, body: Any, *, crystal: uuid.UUID,
     foreign = [c for c in claims if c is not None and c["id"] not in mine]
     if foreign and principal.role == "reader":
         raise CardsRefused("a reader brings no cards of others", code="forbidden", status=403)
-    words = []
+    words, hidden = [], people.hidden(conn)
     for env, claim in zip(cards, claims):
         words.append(_take_one(conn, env, claim, ids, mine, today, principal.person, crystal=crystal,
                                token_id=getattr(principal, "token_id", None)))
+        if words[-1] in ("kept", "same") and claim["id"] in hidden:
+            people.reveal(conn, claim["id"])      # визитку владельца этой базы принесли сюда: она уже показана
     return {"results": words}
 
 
@@ -688,7 +693,8 @@ def _take_home(conn, remote, env, *, page: int, verdict: list | None = None) -> 
     if people.aged(fields, date.today()):
         return 0
     _keep_losing_text(conn, kid, env, fields)
-    people.keep_card(conn, env, public, fields, source=remote.id)
+    if people.keep_card(conn, env, public, fields, source=remote.id) != "older":
+        people.reveal(conn, kid)          # своя, показанная с другого компьютера
     conn.execute("INSERT INTO people_there (remote, id, n, page) VALUES (%s, %s, %s, %s) ON CONFLICT (remote, id) "
                  "DO UPDATE SET n = EXCLUDED.n, page = EXCLUDED.page, aside = NULL, at = current_date",
                  (remote.id, kid, fields["n"], page))
@@ -885,13 +891,14 @@ def _server_note(conn, remote_id, **values) -> dict:
 def candidates(conn, remote_id, own: list[str], *, today: date | None = None) -> list[dict]:
     """Что нести на этот сервер: отзывы — первыми; дальше до 50 визиток, которых там нет, не больше 13 от одного
     источника; только лежащие здесь 7 дней или есть на двух моих серверах, не старше 365 дней (указатель — любой,
-    people.aged). Свою и своих прежних id amemo не несёт, убранных мной — тоже."""
+    people.aged). Свою и своих прежних id amemo не несёт, убранных мной — тоже; непоказанную — и когда own пуст (id без
+    своей строки: база из копии)."""
     import random
 
     today = today or date.today()
     rows = conn.execute(
         "SELECT c.id, c.signed, c.sig, c.public, c.proof, c.gone, c.source FROM people_card c "
-        "WHERE c.signed IS NOT NULL AND NOT (c.id = ANY(%(own)s::text[])) "
+        f"WHERE c.signed IS NOT NULL AND NOT (c.id = ANY(%(own)s::text[])) AND NOT {people.HIDDEN} "
         "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND n.removed_at IS NOT NULL) "
         "AND NOT EXISTS (SELECT 1 FROM people_there t WHERE t.remote = %(r)s AND t.id = c.id AND t.n >= c.n) "
         "AND (c.gone OR ((c.at >= %(year)s OR c.now_id IS NOT NULL) "

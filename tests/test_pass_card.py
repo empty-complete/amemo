@@ -217,3 +217,134 @@ def test_a_version_of_an_older_computer_leaves_the_site_in_the_draft(kb, me):
     page = people.mine(kb, me, "Анна")
     assert page["card"]["site"] is None
     assert (page["draft"]["about"], page["draft"]["site"]) == ("Лаборатория", "lab.example.org")
+
+
+# --- подпись без показа: три дороги, которыми визитка могла бы уйти ---
+
+class _Answer:
+    def __init__(self, body):
+        self.status, self._body = 200, body
+
+    def json(self):
+        return self._body
+
+
+class _Server:
+    """Сервер с пустым списком: берёт всё и помнит, чьи визитки ему принесли."""
+
+    def __init__(self):
+        self.brought: list[str] = []
+
+    def request(self, method, path, json_body=None):
+        if method != "PUT":
+            return _Answer({"cards": [], "next": 0, "more": False})
+        self.brought += [keys.parse_signed(c["signed"])["id"] for c in json_body["cards"]]
+        return _Answer({"results": ["kept"] * len(json_body["cards"])})
+
+
+def _keep(kb, pair, **kw) -> dict:
+    """Визитка чужого человека (или прежнего id) лежит здесь; ответ — её оболочка."""
+    today = date.today()
+    env = people.sign_own(pair, pair.id(), **({"n": people.next_n(today, None), "today": today} | kw))
+    people.keep_card(kb, env, pair.public(), people.judge_card(env, pair.public())[1])
+    return env
+
+
+def _listed(kb, after: int = 0) -> list[str]:
+    from amemo import people_net
+    return [keys.parse_signed(c["signed"])["id"] for c in people_net.listing(kb, after=after, limit=100)["cards"]]
+
+
+def test_the_exchange_carries_no_card_that_was_only_signed(kb, me, monkeypatch):
+    """Дороги «своя визитка» и «Передавать»: кристалл в черновике отмечен, «Передавать» включено, визитка лежит здесь
+    больше недели — на сервер едет только чужая. После «Показать» едет и своя, без новой подписи."""
+    from amemo import ids, keyfile, people_net
+    monkeypatch.setattr(keyfile, "works", lambda: True)
+    rid, server = _remote(kb), _Server()
+    remote = type("R", (), {"id": uuid.UUID(rid), "name": "lab"})()
+    state = {"features": ["keys", "people"], "key_sets": [keys.SET], "people": 0}
+    boris = keys.derive(bytes([44]) * 16, "identity")
+    _keep(kb, boris, name="Борис")
+    people_net.set_settings(kb, {"pass": True})
+    people.save_draft(kb, me, {"about": "Лаборатория", "where": [rid]})
+    page = people.sign(kb, None, me, "Анна", OPEN)
+    assert page["card"]["about"] == "Лаборатория" and [c["want"] for c in page["crystals"]] == [False]
+    kb.execute("UPDATE people_card SET got_at = now() - interval '8 days'")
+    people_net.exchange(kb, remote, server, state)
+    assert server.brought == [boris.id()]
+    with kb.transaction(force_rollback=True):                     # база из копии: строки своего ключа ещё нет
+        kb.execute("DELETE FROM person_key")
+        assert [c["id"] for c in people_net.candidates(kb, ids.uuid7(), [])] == [boris.id()]
+    people.show(kb, None, me, "Анна")                                # the same text: no password, the same signature
+    people_net.exchange(kb, remote, server, state)
+    assert server.brought == [boris.id(), ID]
+
+
+@pytest.mark.parametrize("road", ["show", "a member brings it"])
+def test_a_base_that_became_a_server_does_not_list_the_card_of_its_owner_that_was_not_shown(kb, me, world, road):
+    """Третья дорога: список сервера отдал бы визитку каждому участнику. Не отдаёт ни её, ни указатель прежнего id на
+    неё — до «Показать» или пока её не принёс тот, у кого она есть; тогда её видит и тот, кто список уже дочитал."""
+    from amemo import people_net, sync_docs
+    from test_people_cards import _member
+    boris, member = _member(kb, world)
+    former = keys.derive(bytes([46]) * 16, "identity")
+    people.sign(kb, None, me, "Анна", OPEN)
+    _keep(kb, former, now=ID)
+    _keep(kb, boris.pair, name="Борис")
+    assert _listed(kb) == [boris.id]
+    read = people_net.listing(kb, after=0, limit=100)["next"]
+    if road == "show":
+        people.save_draft(kb, me, {"where": [_remote(kb)]})
+        people.show(kb, None, me, "Анна")
+    else:
+        signed, sig, public = kb.execute("SELECT signed, sig, public FROM people_card WHERE id = %s", (ID,)).fetchone()
+        body = {"cards": [people_net.envelope_of(signed, sig, public, ID)], "mine": []}
+        assert people_net.take(kb, member, body, crystal=sync_docs.team_crystal(kb))["results"] == ["same"]
+    assert set(_listed(kb, after=read)) == {ID, former.id()}
+
+
+def test_signing_asks_for_the_key_once_and_leaves_a_shown_card_alone(kb, me):
+    """Тот же текст второй раз не подписывается. «Это не я» непоказанную не показывает. Показанную меняет только
+    «Показать»; после «Убрать» подпись снова остаётся здесь; версия, пришедшая с сервера, — показанная."""
+    from amemo import keyfile, people_net
+    rid = _remote(kb)
+
+    def refused(call) -> str:
+        with pytest.raises(people.PeopleError) as e:
+            call()
+        return e.value.code
+    people.save_draft(kb, me, {"about": "раз", "site": "lab.example.org", "where": [rid]})
+    with pytest.raises(keyfile.KeyfileError):
+        people.sign(kb, None, me, "Анна")
+    assert _text(people.sign(kb, None, me, "Анна", OPEN)["card"]) == ("раз", "lab.example.org", None)
+    n = kb.execute("SELECT n FROM people_card WHERE id = %s", (ID,)).fetchone()[0]
+    assert people.sign(kb, None, me, "Анна")["revocable"] is True
+    assert kb.execute("SELECT n FROM people_card WHERE id = %s", (ID,)).fetchone()[0] == n
+    assert refused(lambda: people.deny(kb, None, me, "Анна", OPEN)) == "no_card"
+    people.show(kb, None, me, "Анна")
+    assert refused(lambda: people.sign(kb, None, me, "Анна", OPEN)) == "shown"
+    people.remove_own(kb, None, me, "Анна")
+    assert people.sign(kb, None, me, "Анна", OPEN)["card"]["gone"] is False and people.hidden(kb) == [ID]
+    today = date.today()
+    newer = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(today, None) + 50, today=today)
+    remote = type("R", (), {"id": uuid.UUID(rid), "name": "lab"})()
+    assert people_net._take_home(kb, remote, {**newer, "public": {ID: keys.b64url(PAIR.public())}}, page=1) == 1
+    assert people.hidden(kb) == [] and refused(lambda: people.sign(kb, None, me, "Анна", OPEN)) == "shown"
+
+
+def test_the_card_is_signed_through_the_service_with_a_window_of_its_own(start, kb):
+    """Ключа ещё нет: его делает само «Готово». Подпись тратит окно; без окна, без двери и модели — 403."""
+    import contract
+    from test_keyfile import window
+    from test_service_write import V1, problem
+    path, person = "/people/me/sign", start(person=True)
+    assert person.put(f"{V1}/people/me", json={"about": "Лаборатория", "link": "@anna"}).status_code == 200
+    problem(person.post(f"{V1}{path}", json={"window": window(person, "save")}), 403, "window", path, "post")
+    w = window(person, "card")
+    problem(person.post(f"{V1}{path}", json={"window": w}, headers={"X-Amemo-Door": "x"}), 403, "door", path, "post")
+    signed = person.post(f"{V1}{path}", json={"window": w})
+    body = contract.check(signed, path, "post")
+    assert signed.headers["cache-control"] == "no-store" and _text(body["card"]) == ("Лаборатория", None, "@anna")
+    assert contract.check(person.get(f"{V1}/identity"), "/identity", "get")["key"]["state"] == "open"
+    problem(person.post(f"{V1}{path}", json={"window": w}), 403, "window", path, "post")
+    assert start().post(f"{V1}{path}", json={"window": w}).status_code == 403
