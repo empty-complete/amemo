@@ -3359,6 +3359,44 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordsMoved" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/away:
+    post:
+      tags: [write]
+      operationId: putRecordsAway
+      summary: "Put records away: they leave the lists, the counts, the search and the map, their text, versions and links stay. refs — at most 2000. Each record on its own: what cannot be put away stays as it was and is named in skipped. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team. Undo — POST /records/back with done"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              additionalProperties: false
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1, maxItems: 2000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordsAway" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/back:
+    post:
+      tags: [write]
+      operationId: bringRecordsBack
+      summary: "Bring back records that were put away: the status each had before returns, and so do the links that left with it. A record joined with another is separated again, as POST /records/{ref}/merge/undo does. refs — at most 2000, each record on its own; the rest is named in skipped. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              additionalProperties: false
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1, maxItems: 2000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordsAway" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/folder:
     patch:
       tags: [write]
@@ -11329,6 +11367,7 @@ components:
               reason: { type: string }
               agent: { type: string }
               by_person: { type: boolean }
+        away_at: { type: string, format: date-time, description: "Since when the record is put away; absent on a record in use and on a joined one" }
         redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
         versions: { $ref: "#/components/schemas/RecordVersions" }
 
@@ -12631,6 +12670,19 @@ components:
             reason: { type: string, description: "Ошибка установки как есть (текст службы или приложения)" }
             by: { type: string, enum: [app, service] }
 
+    RecordsAway:
+      type: object
+      required: [done, skipped]
+      properties:
+        done: { type: array, items: { type: string }, description: "The records the request changed (atm:…)" }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [ref, why]
+            properties:
+              ref: { type: string }
+              why: { type: string, enum: [missing, already, cloud, joined, busy], description: "missing — no such record here; already — it stands so already; cloud — a record of a connected cloud crystal; joined — joined with another record: it is separated by «back» only, or its separation was refused; busy — a writer holds it, ask again" }
     RecordsMoved:
       type: object
       required: [moved, count]
