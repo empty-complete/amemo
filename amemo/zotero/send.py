@@ -1,7 +1,7 @@
 """«Отправить» в Zotero (литература, lit-37; спецификация 9.6). Только создание: amemo не правит и не удаляет ничего,
 что в Zotero есть, и не заменяет файл (If-None-Match: *). Запрос записи уходит только по нажатию человека.
 
-  preview(conn, store, records=…, library=…) — «Создать 28» и «Уже есть: 12», число и размер файлов.
+  preview(conn, store, records=…, library=…) — «Отправить 28» и «Уже есть: 12», число и размер файлов.
   send(conn, store, records=…, files=…, library=…) — элементы (и файлы, когда Zotero запомнил разрешение); files:
     stored («С файлами»), linked («Ссылками», только личная библиотека и путь Windows), none («Без файлов»).
   files(conn, store, mode=…, library=…) — «Передать файлы» (stored) и выходы «Ссылками» и «Без файлов» для файлов,
@@ -276,7 +276,7 @@ def _stop(e: WriteError) -> ReadError:
 
 def send(conn: psycopg.Connection, store, *, records: list | None = None, files: str = "stored",
          library: str = "user", base: str | None = None) -> dict:
-    """«Создать 28»: элементы и, когда можно, их файлы. Ответ: {created, there, not_sent, not_linked, remember}."""
+    """«Отправить 28»: элементы и, когда можно, их файлы. Ответ: {created, there, not_sent, not_linked, remember}."""
     if files not in MODES:
         raise ReadError("bad_request", f"files: one of {', '.join(MODES)}", 400)
     if library != "user" and files == "linked":
@@ -289,7 +289,7 @@ def send(conn: psycopg.Connection, store, *, records: list | None = None, files:
 
 @contextmanager
 def _alone(conn):
-    """Одна отправка за раз (repairs-docs-0): окно разрешения ждёт до 5 минут, и вторая «Создать» с той же старой
+    """Одна отправка за раз (repairs-docs-0): окно разрешения ждёт до 5 минут, и вторая «Отправить» с той же старой
     картиной сделала бы каждый элемент дважды. Занято — zotero_sending."""
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (SEND_LOCK,)).fetchone()[0]:
         raise ReadError("zotero_sending", "a sending to Zotero runs already")

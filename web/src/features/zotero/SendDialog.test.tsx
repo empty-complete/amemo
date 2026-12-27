@@ -34,7 +34,8 @@ test("окно снова: «Передать файлы» досылает жд
   const user = userEvent.setup();
   await renderWithApp(<SendDialog records={[CARD]} onClose={() => {}} />);
   expect(await screen.findByText("Файлы не переданы: 2.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Создать 0" })).toBeDisabled();
+  // nothing new to send: no button that says 0
+  expect(screen.queryByRole("button", { name: /Отправить/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Передать файлы" }));
   await waitFor(() => expect(sent).toEqual([{ records: [CARD], library: "user", files: "stored" }]));
   expect(await screen.findByRole("status")).toHaveTextContent("Файлы не переданы: 2.");
@@ -68,4 +69,26 @@ test.each([
   expect(await screen.findByText(line)).toBeInTheDocument();
   expect(sent).toEqual([{ library: "user", files }]);
   expect(screen.queryByText(/^Файлы не/)).toBeNull();
+});
+
+test("«Отправить 28» sends with the files as chosen in the rows; the choice waits for the press", async () => {
+  localStorage.clear();
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/zotero/send/preview", () =>
+      HttpResponse.json({ create: 28, there: 12, files: 28, bytes: 1024, linkable: 3, group: false }),
+    ),
+    http.post("*/api/v1/zotero/send", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ created: 28, there: 12, not_sent: 0, not_linked: 0, remember: false });
+    }),
+  );
+  await renderWithApp(<SendDialog onClose={() => {}} />);
+  const send = await screen.findByRole("button", { name: "Отправить 28" });
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
+  await userEvent.click(screen.getByRole("radio", { name: "Без файлов" }));
+  expect(sent).toEqual([]);
+  await userEvent.click(send);
+  expect(await screen.findByText("Создано: 28.")).toBeInTheDocument();
+  expect(sent).toEqual([{ library: "user", files: "none" }]);
 });
