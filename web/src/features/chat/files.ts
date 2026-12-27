@@ -47,9 +47,10 @@ async function shrink(file: File) {
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", quality / 100));
       if (!blob) return file;
-      if (blob.size <= TARGET || quality <= 30) return new File([blob], "picture", { type: blob.type });
+      if (blob.size <= TARGET || length <= 1) return new File([blob], "picture", { type: blob.type });
       if (length > 1568) length = Math.max(1568, Math.floor(length * 0.8));
-      else quality -= 10;
+      else if (quality > 30) quality -= 10;
+      else length = Math.floor(length * 0.8);
     }
   } finally {
     bitmap.close();
@@ -186,7 +187,8 @@ export function useAttachments(pictures: boolean, room = "") {
     session.sending = true;
     const identity = auth.generation();
     if (!repeat) set([]);
-    async function attempt(batch: Chip[], recover: boolean): Promise<void> {
+    const recovered = new Set<number>();
+    async function attempt(batch: Chip[]): Promise<void> {
       const staged: string[] = [];
       const ids: string[] = [];
       let posting = false;
@@ -220,7 +222,8 @@ export function useAttachments(pictures: boolean, room = "") {
         if (repeated) await request(ids, true);
         else await request(ids);
         for (const id of ids) session.retries.delete(id);
-        if (session.live && !scoped) session.last = batch.filter((c) => c.kind === "image");
+        const images = batch.filter((c) => c.kind === "image");
+        if (session.live && images.length) session.last = images;
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;
         const reason = code && errors.has(code) ? code : posting ? undefined : "upload_failed";
@@ -229,8 +232,9 @@ export function useAttachments(pictures: boolean, room = "") {
         for (const id of staged) session.previews.delete(id);
         if (!session.live && identity === auth.generation()) discard(staged);
         if (!session.live || identity !== auth.generation()) return;
-        if (posting && recover && batch[gone]?.blob) {
-          // A refusal consumes pictures. Restage them and expired text before retrying once.
+        if (posting && !recovered.has(gone) && batch[gone]?.blob) {
+          // A refusal consumes pictures. Restage them and each expired text at most once.
+          recovered.add(gone);
           const again = batch.map((chip, i) => {
             const id = ids[i];
             if (chip.kind === "image" || !id) return chip;
@@ -242,7 +246,7 @@ export function useAttachments(pictures: boolean, room = "") {
             return { ...chip, uploaded: id };
           });
           discard(staged.filter((id) => !session.retries.has(id)));
-          return attempt(again, false);
+          return attempt(again);
         }
         if (!repeat) {
           const image =
@@ -268,7 +272,7 @@ export function useAttachments(pictures: boolean, room = "") {
       }
     }
     try {
-      await attempt(chosen, true);
+      await attempt(chosen);
     } finally {
       session.sending = false;
       if (session.live) setPending(undefined);

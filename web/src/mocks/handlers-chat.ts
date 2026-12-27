@@ -152,19 +152,32 @@ export function chatHandlers(sample?: Talk) {
   const uploads = new Map<string, { meta: Upload; file: File; sent: boolean }>();
   function receipts(ids: string[] = []) {
     const files: components["schemas"]["ChatAttachment"][] = [];
+    let bytes = 0;
+    let missing: string | undefined;
     for (const id of ids) {
       const row = uploads.get(id);
-      if (!row) return null;
+      if (!row) {
+        missing ??= id;
+        continue;
+      }
       const { meta } = row;
       if (meta.kind === "image") {
         uploads.delete(id);
+        bytes += meta.size;
         files.push({ id, kind: "image" });
       } else {
-        row.sent = true;
         files.push({ ...meta, read: meta.pages, total: meta.pages });
       }
     }
+    if (missing) return problem(404, "file_gone", { file_id: missing });
+    if (bytes > 7_000_000) return problem(413, "pictures_too_large");
     return files;
+  }
+  function markSent(ids: string[] = []) {
+    for (const id of ids) {
+      const row = uploads.get(id);
+      if (row) row.sent = true;
+    }
   }
   let browserPolicy: components["schemas"]["BrowserPolicy"] = {
     enabled: true,
@@ -326,10 +339,7 @@ export function chatHandlers(sample?: Talk) {
         return problem(409, "connection_required");
       }
       const files = receipts(b.context.files);
-      if (!files) {
-        const missing = b.context.files?.find((id) => !uploads.has(id));
-        return problem(404, "file_gone", { file_id: missing ?? "" });
-      }
+      if (!Array.isArray(files)) return files;
       if (files.some((f) => f.kind === "image")) return problem(422, "file_scoped");
       const id = crypto.randomUUID(),
         thread = b.thread ?? crypto.randomUUID(),
@@ -340,6 +350,7 @@ export function chatHandlers(sample?: Talk) {
           turns: [],
           unanswered: [],
         });
+      markSent(b.context.files);
       dialogues.set(thread, [
         ...(dialogues.get(thread) ?? []),
         {
@@ -546,9 +557,7 @@ export function chatHandlers(sample?: Talk) {
       }
       if (files.length > 5) return problem(409, "too_many_files");
       const attached = receipts(files);
-      if (!attached) {
-        return problem(404, "file_gone", { file_id: files.find((id) => !uploads.has(id)) ?? "" });
-      }
+      if (!Array.isArray(attached)) return attached;
       if (repeat_pictures) {
         if (!thread || !attached.length || attached.some((f) => f.kind !== "image")) {
           return problem(400, "bad_request");
@@ -590,6 +599,7 @@ export function chatHandlers(sample?: Talk) {
         followups: ["Next? / Дальше?"],
       };
       target.turns.push(turn);
+      markSent(files);
       return HttpResponse.json(turn);
     }),
     http.post(`${path}/stop`, async ({ request }) => {

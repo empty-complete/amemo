@@ -162,6 +162,34 @@ test("drop, pick and paste stay in the page until Send, then only ids travel wit
   expect(URL.revokeObjectURL).toHaveBeenCalled();
 }, 15_000);
 
+test("an intervening document keeps the carried picture in the same room only", async () => {
+  const { result, rerender } = renderHook((room: string) => useAttachments(true, room), {
+    initialProps: "one",
+  });
+  const post = vi.fn().mockResolvedValue({});
+  let number = 0;
+  vi.spyOn(auth, "apiFetch").mockImplementation(async () => {
+    number++;
+    return HttpResponse.json({ id: String(number), kind: number === 2 ? "text" : "image" });
+  });
+  for (const file of [picture(), new File(["text"], "test.txt")]) {
+    act(() => result.current.add([file]));
+    await waitFor(() => expect(result.current.chips[0]?.checking).toBe(false));
+    await act(async () => {
+      await result.current.send("Read", false, post);
+    });
+  }
+  await act(async () => {
+    await result.current.send("Again", false, post);
+  });
+  expect(post).toHaveBeenLastCalledWith(["3"], true);
+  rerender("two");
+  await act(async () => {
+    await result.current.send("Elsewhere", false, post);
+  });
+  expect(post).toHaveBeenLastCalledWith([]);
+});
+
 test("the combined picture limit clears when a picture is removed", async () => {
   const { result } = renderHook(() => useAttachments(true));
   const large = new File([picture(), new Uint8Array(4_000_000)], "large.png");
@@ -186,17 +214,15 @@ test("pictures reach the minimum edge before reducing quality", async () => {
     type,
     quality,
   ) {
-    sizes.push([this.width, quality]);
-    callback(new Blob([new Uint8Array(quality < 0.9 ? 100 : 1_500_000)], { type }));
+    sizes.push([this.width, Number(quality)]);
+    callback(new Blob([new Uint8Array(Number(quality) < 0.9 ? 100 : 1_500_000)], { type }));
   });
   const { result } = renderHook(() => useAttachments(true));
   const large = new File([picture(), new Uint8Array(2_000_000)], "large.png");
   act(() => result.current.add([large]));
   await waitFor(() => expect(result.current.chips[0]?.size).toBe(100));
-  expect(sizes.slice(-2)).toEqual([
-    [1568, 0.9],
-    [1568, 0.8],
-  ]);
+  expect(sizes.at(-2)).toEqual([1568, 0.9]);
+  expect(sizes.at(-1)).toEqual([1568, 0.8]);
   expect(bitmap.close).toHaveBeenCalled();
 });
 
@@ -234,7 +260,7 @@ test("the first-page refusal stays on the selected file", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("The first pages do not fit in this request");
 });
 
-test("a refusal recovers expired text without uploading its neighbour twice", async () => {
+test("a refusal recovers each expired text once without uploading its neighbour twice", async () => {
   const { result } = renderHook(() => useAttachments(false));
   const names: string[] = [];
   vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) => {
@@ -248,6 +274,7 @@ test("a refusal recovers expired text without uploading its neighbour twice", as
     .fn()
     .mockRejectedValueOnce(new ApiError(409, "", "", "selection_changed"))
     .mockRejectedValueOnce(missing)
+    .mockRejectedValueOnce(new ApiError(404, "", "", "file_gone", [], { file_id: "2" }))
     .mockResolvedValueOnce({});
   for (const name of ["A", "B"]) {
     act(() => result.current.add([new File([name], name)]));
@@ -256,8 +283,8 @@ test("a refusal recovers expired text without uploading its neighbour twice", as
       await result.current.send("Read", true, post);
     });
   }
-  expect(names).toEqual(["A", "B", "A"]);
-  expect(post.mock.calls).toEqual([[["1"]], [["1", "2"]], [["3", "2"]]]);
+  expect(names).toEqual(["A", "B", "A", "B"]);
+  expect(post.mock.calls.map(([ids]) => ids.join())).toEqual(["1", "1,2", "3,2", "3,4"]);
   expect(result.current.chips).toHaveLength(0);
 });
 
