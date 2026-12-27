@@ -50,6 +50,7 @@ import hashlib
 import importlib.resources
 import json
 import os
+import re
 import time
 import uuid
 from email.utils import formatdate
@@ -1000,6 +1001,21 @@ async def submit(request: Request) -> JSONResponse:
         release(room)
 
 
+# 0.1.0a19 sends no `resent`: the reason alone, always in these words, tells a revision the server lost from an edit
+_LOST_REASON = re.compile(r"sent again after the server lost revision [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def _resent(body: dict) -> bool:
+    """A revision this server lost and gets again (sync.resend_lost): an exchange, not a new text of a program."""
+    if body.get("resent") is True:
+        return True
+    reason, proposals = body.get("reason"), body.get("proposals")
+    if not isinstance(reason, str) or not _LOST_REASON.fullmatch(reason):
+        return False
+    return isinstance(proposals, list) and len(proposals) == 1 and isinstance(proposals[0], dict) \
+        and None not in (proposals[0].get("record_id"), proposals[0].get("base_revision"))
+
+
 async def _write(request: Request, body: dict, room, shared: bool) -> dict:
     """The write of POST /submit; room — what http_live.save gave for a shared text."""
     state, team = request.app.state, getattr(request.state, "team", None)
@@ -1009,8 +1025,7 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
-        # the entrance for programs; a revision the server lost and gets again is an exchange (sync.resend_lost)
-        outside=not (state.team and body.get("resent") is True),
+        outside=not (state.team and _resent(body)),                    # the entrance for programs
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
