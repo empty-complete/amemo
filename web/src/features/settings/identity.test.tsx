@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
 import { SettingsView } from "./SettingsView";
 
@@ -33,6 +34,21 @@ test("on the local service the name is the service's: saved on Enter, «Вы в�
   await vi.waitFor(() => expect(db.person.name).toBe("Анна Петрова"));
   expect(field).toHaveValue("Анна Петрова");
   expect(await within(region).findByText("Анна Петрова", { selector: ".setvalue" })).toBeInTheDocument();
+});
+
+test("a saved name is compared with the one on the Pass Card at once: «Имя изменилось» needs no reload", async () => {
+  asLocal();
+  server.use(
+    http.get("*/api/v1/people/me", () =>
+      HttpResponse.json({ ...peopleMock.own, name_changed: db.person.name !== "anna" }),
+    ),
+  );
+  const user = userEvent.setup();
+  const region = await profile();
+  const field = within(region).getByRole("textbox", { name: "Имя" });
+  await vi.waitFor(() => expect(field).toHaveValue("anna"));
+  await user.type(field, " П.{Enter}");
+  expect(await within(region).findByText("Имя изменилось")).toBeInTheDocument();
 });
 
 test("a name kept in this browser is never sent by itself: it waits in the field until Enter", async () => {

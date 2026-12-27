@@ -45,8 +45,19 @@ function writeLocal(key: string, name: string | null) {
   window.dispatchEvent(new Event(changed));
 }
 
-/** Queries that show who made a record: read again after the name changes. */
-const AUTHORSHIP = ["session", "record", "records", "changes", "history", "search", "news", "review-item"];
+/** Queries that show who made a record, and the own Pass Card, which says «Имя изменилось»: read again after the
+ * name changes. */
+const AUTHORSHIP = [
+  "session",
+  "record",
+  "records",
+  "changes",
+  "history",
+  "search",
+  "news",
+  "review-item",
+  "people",
+];
 
 export const identityApi = {
   /** everywhere — the line «Имя изменится везде.» was on the screen: the name goes to the servers too. */
