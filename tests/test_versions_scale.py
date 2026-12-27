@@ -33,6 +33,7 @@ FIRST = "summary, first (finds the pairs)"
 FIND_LIMIT = 0.3
 FIND = "search window"
 WINDOW = 10_000
+DOCUMENTS = 3_000                              # files with a card, beside them; 300 more have none
 PERSON = "person:ann"
 INITIALS = "АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭ"                # 25: with a second one, 625 people of one surname
 
@@ -86,22 +87,39 @@ def plan(kb, monkeypatch, name: str, call, having: str = "") -> None:
         print(f"  {line[:160]}")
 
 
+def library(kb) -> None:
+    """Files and their cards, as an import of a folder leaves them; 300 of the files have no card."""
+    kb.execute("INSERT INTO object (id, kind, original_name, created_at) SELECT uuidv7(), 'file', "
+               "'Отчёт ' || i || '.pdf', now() FROM generate_series(1, %s) i", (DOCUMENTS + 300,))
+    kb.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) SELECT id, 'file', 1, "
+               "'sha256:' || encode(sha256(id::text::bytea), 'hex'), 100000, now() FROM object")
+    files = kb.execute("SELECT object_id, digest FROM object_version ORDER BY object_id LIMIT %s", (DOCUMENTS,))
+    many(kb, [{"kind": "document", "label": {"ru": f"Отчёт {i}"}, "bib": {"type": "report", "title": f"Отчёт {i}"},
+               "tags": [f"t{i % 50}"], "sources": [{"object": f"obj:{o}", "object_version": 1, "digest": d}]}
+              for i, (o, d) in enumerate(files.fetchall())])
+
+
 @pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_the_search_window_answers_a_letter_in_time(scale_kb, monkeypatch):
-    """GET /find at 10 000 records: a title, one letter, words that stand only in the text of every record, a word of
-    no record (every step runs), a filter. The plans of the titles and of the words are printed: an index is made only
-    when they show the need."""
+    """GET /find of the own app at 10 000 records, a mark on each, and 3 000 documents: a title, one letter, words that
+    stand only in the text of every record, a word of no record (every step runs), a document, a filter. The plans of
+    the titles, the words and the documents are printed: an index is made only when they show the need."""
     kb, times = scale_kb, {}
-    many(kb, [note(i) for i in range(WINDOW)], check_report=package_report())
+    many(kb, [{**note(i), "codes": [f"МК-{i}"]} for i in range(WINDOW)], check_report=package_report())
+    library(kb)
     kb.execute("ANALYZE")                      # a living base has its statistics from autovacuum
     for name, asked in (("a title", {"q": "Запись 12"}), ("one letter", {"q": "з"}), ("words", {"q": "порядок обх"}),
-                        ("nothing", {"q": "насосная"}), ("a filter", {"q": "обх", "tag": ["t7"]}),
-                        ("a filter alone", {"tag": ["t7"]})):
-        found = timed(name, lambda: find.find(kb, **asked), times)
-        assert bool(found["records"]["items"]) == (name != "nothing"), name
+                        ("nothing", {"q": "насосная"}), ("a document", {"q": "Отчёт 12"}),
+                        ("documents alone", {"q": "Отчёт 12", "groups": ["documents"]}),
+                        ("documents under a filter", {"q": "Отчёт", "tag": ["t7"]}),
+                        ("a filter", {"q": "обх", "tag": ["t7"]}), ("a filter alone", {"tag": ["t7"]})):
+        found = timed(name, lambda: find.find(kb, documents=True, **asked), times)
+        group = "documents" if "document" in name else "records"
+        assert bool(found[group]["items"]) == (name != "nothing"), name
     plan(kb, monkeypatch, "the titles", lambda: find.find(kb, "Запись 12"), "search_code")
     plan(kb, monkeypatch, "the words", lambda: find.find(kb, "порядок обх"), "ts_rank_cd")
-    print(f"\nsearch window at {WINDOW} records (seconds):")
+    plan(kb, monkeypatch, "the documents", lambda: find.find(kb, "Отчёт 12", documents=True), "x.label")
+    print(f"\nsearch window at {WINDOW} records and {DOCUMENTS} documents (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
     assert max(times.values()) < FIND_LIMIT, times
