@@ -30,7 +30,8 @@ def find(conn: psycopg.Connection, q=None, *, groups=None, limit=None, offset=No
          author=None, tag=None, since=None, owner: str | None = None, documents: bool = False) -> dict:
     """{exact, records, documents, tags}: группа — {items, more}. Группы, которую не просили или к которой вопрос не
     относится, в ответе нет: теги отбор не сужает, у документа нет вида, а без текста спрашивают только записи.
-    documents — документы этому вызову можно (их страница — только человеку своего приложения)."""
+    documents — документы этому вызову можно (их страница — только человеку своего приложения); иначе карточка, чей
+    номер, DOI или ISBN равен тексту, стоит среди записей, как в /search."""
     raw = unicodedata.normalize("NFC", private.strip(api._str(q, "q") or ""))
     text = " ".join(raw.split())
     typing = len(text) > TEXT_MAX or not raw[-1:].isspace()
@@ -50,7 +51,7 @@ def find(conn: psycopg.Connection, q=None, *, groups=None, limit=None, offset=No
         raise api.BadRequest("q: a text or a filter is required")
     out: dict = {}
     if "records" in named:
-        rows = _records(conn, text, typing, limit + offset + 1, kinds=kinds, owner=owner, **chosen)
+        rows = _records(conn, text, typing, limit + offset + 1, kinds=kinds, owner=owner, cards=not documents, **chosen)
         exact = next((record_id for record_id, step in rows if step in (EQUAL_TITLE, EQUAL_MARK)), None)
         if exact is not None:
             out["exact"] = f"atm:{exact}"
@@ -72,10 +73,13 @@ def _page(rows: list, limit: int, offset: int, shown) -> dict:
     return {"items": shown(rows[offset:offset + limit]), "more": len(rows) > offset + limit}
 
 
-def _records(conn, text: str, typing: bool, want: int, *, kinds, owner, crystal, tags, since, author) -> list[tuple]:
-    """Не больше want записей по порядку: [(id, шаг)]."""
+def _records(conn, text: str, typing: bool, want: int, *, kinds, owner, cards: bool, crystal, tags, since,
+             author) -> list[tuple]:
+    """Не больше want записей по порядку: [(id, шаг)]. cards — и карточка документа, чей ключ равен тексту."""
     where = ["d.target = 'atom'", "rec.status = ANY(%(statuses)s)"]
     params: dict = {"statuses": list(search._DEFAULT_STATUSES), "take": want * api.FOLD_WIDER}
+    if cards:
+        search._card_keys(conn, text, params)
     search._kind_conditions("atom", search._codes(kinds, "kind"), None, where, params)
     authorship.scope_condition(conn, "atom", "d.record_id", author, owner, where, params)
     search._crystal_condition(crystal, where, params)
@@ -95,7 +99,8 @@ def _records(conn, text: str, typing: bool, want: int, *, kinds, owner, crystal,
         step(_newest)
         return rows[:want]
     like = search._like_prefix(text)
-    step(_titles, text=text, begins=like, like=f"%{like}", **_mark(text))
+    step(lambda conditions: _titles(conditions, "card_keys" in params), text=text, begins=like, like=f"%{like}",
+         **_mark(text))
     head, _, last = text.rpartition(" ")
     # «-слово» исключает его, а закрытая кавычка — конец фразы: такое последнее слово дописано
     typing = typing and not last.startswith("-") and not last.endswith('"')
@@ -129,16 +134,18 @@ def _newest(where: str) -> str:
             "ORDER BY d.updated_at DESC, d.record_id LIMIT %(take)s")
 
 
-def _titles(where: str) -> str:
+def _titles(where: str, keys: bool) -> str:
     """Названия и марки за одно чтение названий, без учёта регистра. OFFSET 0 держит подзапросы раздельно: тело записи
-    читается из строки и название приводится к нижнему регистру один раз, а не в каждом сравнении."""
+    читается из строки и название приводится к нижнему регистру один раз, а не в каждом сравнении. keys — ключ карточки
+    (search._card_keys) равен запросу, как марка."""
     title = lang.unicode_lower(lang.sql("label", lang.current()))
     text, begins, like, mark, mark_begins = (lang.unicode_lower(f"%({name})s") for name in (
         "text", "begins", "like", "mark", "mark_begins"))
     marks = ("id IN (SELECT m.record_id FROM search_code m WHERE m.target = 'atom' "
              f"AND {lang.unicode_lower('m.code')}")
+    known = " OR " + search._CARD_KEY_MATCH.replace("d.record_id", "titles.id") if keys else ""
     return (f"SELECT id, step FROM (SELECT id, at, CASE WHEN title = {text} THEN {EQUAL_TITLE} "
-            f"WHEN {marks} = {mark}) THEN {EQUAL_MARK} WHEN title LIKE {begins} THEN 2 "
+            f"WHEN {marks} = {mark}){known} THEN {EQUAL_MARK} WHEN title LIKE {begins} THEN 2 "
             f"WHEN title LIKE {like} THEN 3 WHEN {marks} LIKE {mark_begins}) THEN 4 END AS step FROM ("
             f"SELECT id, at, {title} AS title FROM ("
             f"SELECT d.record_id AS id, d.updated_at AS at, c.payload->'label' AS label {_FROM} "

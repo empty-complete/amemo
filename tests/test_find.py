@@ -182,6 +182,11 @@ def test_the_route_answers_by_groups_and_writes_nothing(start, kb, store, docs, 
         ("СП 20.13330.2016 Нагрузки и воздействия", None), ("СП 99.pdf", "pdf")}
     # документы — страница человека: у агента этой группы нет, и это не отказ
     assert set(ask(agent, q="нагрузк")) == {"records", "tags"}
+    # поэтому карточку он находит по её номеру среди записей, как в /search; у человека она — в своей группе
+    number, ref = "СП 20.13330.2016", f"atm:{card['record_id']}"
+    known = ask(agent, q=number)
+    assert known["exact"] == ref and [i["ref"] for i in known["records"]["items"]] == [ref]
+    assert ask(person, q=number)["records"]["items"] == []
     assert set(ask(person, q="нагрузк", kind="fact")) == {"records"}
     answer = person.get(f"{V1}/find")
     assert answer.status_code == 400 and contract.check(answer, "/find")["code"] == "bad_request"
