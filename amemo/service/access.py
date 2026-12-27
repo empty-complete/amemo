@@ -404,7 +404,7 @@ HTTP: dict[tuple[str, str], Rule] = {
         ("POST", "/oauth/revoke"), ("GET", f"{V}/cloud-access"), ("POST", f"{V}/cloud-access/start"),
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
-        ("GET", f"{V}/cloud-access/grants"), ("PATCH", f"{V}/cloud-access/grants/{{id}}"),
+        ("GET", f"{V}/cloud-access/grants"),
         ("DELETE", f"{V}/cloud-access/grants/{{id}}"), ("POST", f"{V}/cloud-access/keys"),
         ("POST", f"{V}/cloud-access/keys/check"))},
 }
@@ -569,8 +569,8 @@ def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
         return Refusal(403, "off_for_cloud", f"the tool {name} is not available to an app that signed in or uses a key")
     if need == CLOUD_WRITE and not write:
         return Refusal(403, "insufficient_scope", f"the tool {name} writes, and this app only reads. The person allows "
-                       "it in amemo, without a new sign-in or key: Settings → Apps, «Read and write» at this app "
-                       "(«Настройки → Приложения», «Читать и писать»)")
+                       "it in amemo, without a new sign-in or key: Settings → Apps → this app → Crystals, «Read and "
+                       "write» (Настройки → Приложения → это приложение → Кристаллы, «Читать и писать»)")
     return None
 
 

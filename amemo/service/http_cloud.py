@@ -7,8 +7,8 @@ request.state.cloud_request; иначе 404): описание ресурса и
 
 Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с мастером
 «Подключения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
-решение, выданный доступ, смена его прав и его отзыв, ключи доступа для приложений без входа (create_key). Всё, что
-меняет доступ, — только человек (session.person_only).
+решение, выданный доступ и его отзыв, ключи доступа для приложений без входа (create_key). Права выданного доступа
+меняет PUT /api/v1/rights (http_rights). Всё, что меняет доступ, — только человек (session.person_only).
 
 Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location,
 ключ доступа — один раз в ответе create_key и потом в заголовке Authorization приложения.
@@ -27,7 +27,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from .. import lang, mcp_bridge, oauth
+from .. import lang, mcp_bridge, oauth, rights
 from . import access, gate, problems, session
 
 log = logging.getLogger("amemo.service")
@@ -869,10 +869,23 @@ async def check(request: Request) -> JSONResponse:
 
 
 async def list_requests(request: Request) -> JSONResponse:
+    """Кто просит доступ; rights — что получит вошедший, если человек ничего не меняет: права в каждом кристалле, в
+    том же виде, что и у выданного доступа (rights.listing). Их же показывает окно нового ключа."""
     available(request)
+    owner = request.app.state.settings.agent
     def both(conn):
-        return {"requests": oauth.waiting(conn), "crystals": oauth.crystal_choices(conn)}
+        return {"requests": oauth.waiting(conn), "rights": rights.proposal(conn, owner)}
     return JSONResponse(await _db(request, both), headers=NO_STORE)
+
+
+def _chosen(body: dict) -> dict:
+    """own, cloud и crystals из тела — права, как они стояли на экране (oauth.given)."""
+    found = {k: body[k] for k in ("own", "cloud", "crystals") if k in body}
+    if any(found.get(sort, "deny") not in rights.MODES for sort in rights.SORTS) \
+            or not isinstance(found.get("crystals", {}), dict):
+        raise problems.Problem(400, "bad_request", "own and cloud: deny, read or service; crystals: each crystal id "
+                               "with its right")
+    return found
 
 
 async def decide(request: Request) -> JSONResponse:
@@ -880,17 +893,12 @@ async def decide(request: Request) -> JSONResponse:
     session.person_only(request, "letting an app in")
     from .http_v1 import _body
     body = await _body(request)
-    decision = body.get("decision")
-    write = body.get("write", False)
-    chosen = body.get("crystals")
-    if decision not in ("approve", "deny") or not isinstance(write, bool) \
-            or (chosen is not None and not isinstance(chosen, list)):
-        raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false; crystals: a "
-                               "list of crystal ids")
+    decision, chosen = body.get("decision"), _chosen(body)
+    if decision not in ("approve", "deny") or body.keys() - chosen.keys() != {"decision"}:
+        raise problems.Problem(400, "bad_request", "decision: approve or deny; with approve — own, cloud and crystals")
     try:
         done = await _db(request, lambda conn: oauth.decide(conn, request.path_params["id"],
-                                                            approve=decision == "approve", write=write,
-                                                            crystals=chosen))
+                                                            approve=decision == "approve", **chosen))
     except oauth.TooOld as e:
         raise problems.Problem(409, "too_old", str(e)) from None
     except ValueError as e:
@@ -908,7 +916,7 @@ async def list_grants(request: Request) -> JSONResponse:
     return JSONResponse(await _db(request, both), headers=NO_STORE)
 
 
-KEY_FIELDS = {"name": str, "write": bool, "crystals": list, "outside": bool, "replaces": str}
+KEY_FIELDS = {"name": str, "outside": bool, "replaces": str}
 
 
 async def create_key(request: Request) -> JSONResponse:
@@ -919,9 +927,11 @@ async def create_key(request: Request) -> JSONResponse:
     session.person_only(request, "making an access key")
     from .http_v1 import _body
     body = await _body(request)
-    if body.keys() - KEY_FIELDS.keys() or any(not isinstance(body[k], KEY_FIELDS[k]) for k in body):
-        raise problems.Problem(400, "bad_request", "name: text; write and outside: true or false; crystals: a list of "
-                               "crystal ids; replaces: the id of a key switched off by a restore")
+    chosen = _chosen(body)
+    rest = body.keys() - chosen.keys()
+    if rest - KEY_FIELDS.keys() or any(not isinstance(body[k], KEY_FIELDS[k]) for k in rest):
+        raise problems.Problem(400, "bad_request", "name: text; outside: true or false; own, cloud and crystals: the "
+                               "rights; replaces: the id of a key switched off by a restore")
     fields = {**body, **({"replaces": _uuid(body["replaces"])} if "replaces" in body else {})}
     try:
         grant, key = await _db(request, lambda conn: oauth.create_key(conn, **fields))
@@ -988,28 +998,6 @@ def _uuid(text: str) -> uuid.UUID:
 
 def _grant_id(request: Request) -> uuid.UUID:
     return _uuid(request.path_params["id"])
-
-
-async def change_grant(request: Request) -> JSONResponse:
-    """Права приложения на месте — и вошедшего, и с ключом: чтение или чтение и запись, его кристаллы; действует со
-    следующего вызова (oauth.change_grant)."""
-    available(request)
-    session.person_only(request, "changing the access of an app")
-    from .http_v1 import _body
-    grant = _grant_id(request)
-    body = await _body(request)
-    if not body or body.keys() - {"write", "crystals"} or not isinstance(body.get("write", False), bool) \
-            or not isinstance(body.get("crystals", []), list):
-        raise problems.Problem(400, "bad_request", "name what changes — write: true or false, crystals: a list of "
-                               "crystal ids")
-    try:
-        changed = await _db(request, lambda conn: oauth.change_grant(conn, grant, write=body.get("write"),
-                                                                     crystals=body.get("crystals")))
-    except ValueError as e:
-        raise problems.Problem(400, "bad_crystals", str(e)) from None
-    if changed is None:
-        raise problems.Problem(404, "not_found", "no such access")
-    return JSONResponse(changed)
 
 
 async def revoke_grant(request: Request) -> Response:
@@ -1105,7 +1093,6 @@ ROUTES = [
     Route(f"{API}/requests", list_requests, methods=["GET"]),
     Route(f"{API}/requests/{{id}}", decide, methods=["POST"]),
     Route(f"{API}/grants", list_grants, methods=["GET"]),
-    Route(f"{API}/grants/{{id}}", change_grant, methods=["PATCH"]),
     Route(f"{API}/grants/{{id}}", revoke_grant, methods=["DELETE"]),
     Route(f"{API}/keys", create_key, methods=["POST"]),
     Route(f"{API}/keys/check", check_key, methods=["POST"]),

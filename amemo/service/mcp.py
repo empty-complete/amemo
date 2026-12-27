@@ -126,6 +126,7 @@ class Caller:
     run_principal: Any = None      # maintenance.runs.RunPrincipal, only from a verified one-run credential
     owner: str | None = None       # для кого пишет модель (amemo.identity): человек базы; по токену — никто
     scope: Any = None              # облачный чат: кристаллы выдачи (amemo.cloud_scope.Scope); иначе None
+    grant: uuid.UUID | None = None      # его же выданный доступ (oauth_grant): по нему права в каждом кристалле
     # своя сессия у этого клиента (Mcp-Session-Id или процесс amemo mcp): только тогда служба помнит привязку проекта
     # (amemo.binding) — метка клиента без сессии общая для его входа и меняется после простоя
     bindable: bool = False
@@ -369,7 +370,7 @@ def _scoped(conn, scope, ctx, work, caller, *, cloud_grant):
             # agent cannot see must neither fail the hook nor tell that such a record exists.
             cloud_scope.check_inputs(conn, scope, check_name, {} if name == "amemo_hook" else arguments or {})
             if cloud_grant is not None and name in GRAPH_TOOLS:
-                cloud_scope.require_every_crystal(conn, cloud_grant)
+                cloud_scope.require_every_crystal(conn, scope)
             try:
                 result = work(conn, caller)
             except api.Ambiguous as e:
@@ -411,10 +412,9 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
             raise api.Forbidden("this tool is unavailable to a maintenance run")
         boundary = scope.run_operation(conn, owner, principal.run_id)
     else:
-        # a site or a key — by its grant; a program of this computer — by its own right in each crystal (amemo/rights)
-        grant = caller.scope.crystals if cloud else None
-        boundary = scope.operation(conn, owner, who=rights.program_of(caller.agent, _client_name(ctx)), granted=grant,
-                                   grant=grant, service=write)
+        # a site or a key — by its access, a program of this computer — by its name; both crystal by crystal (rights)
+        who = rights.grant_of(caller.grant) if cloud else rights.program_of(caller.agent, _client_name(ctx))
+        boundary = scope.operation(conn, owner, who=who, service=write)
     with boundary:
         visible = cloud_scope.Scope(visibility.current())
         if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS \
@@ -1313,12 +1313,12 @@ class ServiceRuntime(Runtime):
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
             scope = _cloud_scope(state)
             return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner,
-                          bindable=scope is None, scope=scope)
+                          bindable=scope is None, scope=scope, grant=_grant_id(state))
         principal = _principal(state, agent)
         # A mounted widget can poll for hours while the agent is idle.
         touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
         return Caller(agent, can_write, self.open_label(principal, touch=touch), issued_to=self.issued_to(principal),
-                      run_principal=run, owner=owner, scope=_cloud_scope(state))
+                      run_principal=run, owner=owner, scope=_cloud_scope(state), grant=_grant_id(state))
 
 
 def _cloud_scope(state: dict):
@@ -1329,6 +1329,11 @@ def _cloud_scope(state: dict):
     from .. import cloud_scope
 
     return cloud_scope.Scope(frozenset(principal.crystals))
+
+
+def _grant_id(state: dict) -> uuid.UUID | None:
+    principal = state.get("cloud")
+    return None if principal is None else principal.grant_id
 
 
 

@@ -1,4 +1,5 @@
 """What each agent may do in each crystal (amemo/rights.py): the choice belongs to the signed-in person alone."""
+import re
 import uuid
 
 from starlette.responses import JSONResponse
@@ -10,8 +11,9 @@ from . import session
 from .app import API
 from .http_v1 import _body, _call
 
-# the sites (kind cloud) have a grant of their own, not a right of a program
+# the sites (kind cloud) come in with an access of their own, as the keys do: grant:<id>, not the name of a program
 AGENTS = frozenset({rights.CATALYST, rights.OTHERS, *(p.id for p in connections.PROGRAMS if p.kind == "agent")})
+_GRANT = re.compile(rights.GRANT + r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def _owner(request) -> str:
@@ -23,9 +25,16 @@ def _owner(request) -> str:
 
 
 def _who(value) -> str:
-    if value not in AGENTS:
-        raise api.BadRequest(f"who: one of {', '.join(sorted(AGENTS))} is required")
+    if value not in AGENTS and not (isinstance(value, str) and _GRANT.fullmatch(value)):
+        raise api.BadRequest(f"who: one of {', '.join(sorted(AGENTS))} or {rights.GRANT}<id> is required")
     return value
+
+
+def _crystal(value) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        raise api.BadRequest("expected a crystal UUID") from None
 
 
 async def listing(request):
@@ -39,12 +48,7 @@ async def choose(request):
     if set(body) not in ({"version", "who", "sort", "mode"}, {"version", "who", "crystal", "mode"}) \
             or type(body["version"]) is not int or not isinstance(body["who"], str):
         raise api.BadRequest("expected version, who, one of sort and crystal, and mode")
-    who, crystal = _who(body["who"]), None
-    if "crystal" in body:
-        try:
-            crystal = uuid.UUID(str(body["crystal"]))
-        except ValueError:
-            raise api.BadRequest("expected a crystal UUID") from None
+    who, crystal = _who(body["who"]), _crystal(body["crystal"]) if "crystal" in body else None
     value = await _call(request, lambda conn: rights.choose(conn, owner, who, seen=body["version"],
                                                             sort=body.get("sort"), crystal=crystal, mode=body["mode"]))
     return JSONResponse(value, headers={"Cache-Control": "no-store"})

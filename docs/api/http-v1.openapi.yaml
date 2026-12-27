@@ -1437,14 +1437,14 @@ paths:
       tags: [maintenance]
       summary: "What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server"
       parameters:
-        - { name: who, in: query, required: true, schema: { type: string }, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+        - { name: who, in: query, required: true, schema: { type: string }, description: "catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: setRight
       tags: [maintenance]
-      summary: "Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only"
+      summary: "Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. For a site or a key it works from its next call, without a new sign-in or key; an access that was deleted — 404. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only"
       requestBody:
         required: true
         content:
@@ -7484,27 +7484,19 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [requests, crystals]
+                required: [requests, rights]
                 properties:
                   requests: { type: array, items: { $ref: "#/components/schemas/CloudSignIn" } }
-                  crystals:
-                    type: array
-                    description: "The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records"
-                    items:
-                      type: object
-                      required: [id, name, main, team]
-                      properties:
-                        id: { type: string }
-                        name: { type: string }
-                        main: { type: boolean }
-                        team: { type: boolean }
+                  rights:
+                    description: "What an app gets if the person changes nothing: own crystals — read and write, cloud ones — read; who is grant:new. The screen of a new key starts with the same"
+                    allOf: [{ $ref: "#/components/schemas/Rights" }]
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/requests/{id}:
     post:
       tags: [cloud]
       operationId: decideCloudSignIn
-      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person"
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). The person sends the right in every crystal as the screen showed it, whatever the chat asked for: this is what is granted, and the token answer names the scope that follows from it. A request decided or expired — 404. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -7513,11 +7505,13 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [decision]
               properties:
                 decision: { type: string, enum: [approve, deny] }
-                write: { type: boolean }
-                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed" }
+                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "Each crystal id with its right. Approve must name them: missing, all deny, unknown or retired — 400 bad_crystals. A crystal that is not named is closed; one that differs from own or cloud, the rights of all own and of all cloud crystals (service and read without a word), is chosen by name" }
       responses:
         "200":
           description: OK
@@ -7531,7 +7525,7 @@ paths:
                   decision: { type: string, enum: [approved, denied] }
                   confirm: { type: string, description: "On approve: the code to type on the sign-in page" }
                   scope: { type: string }
-                  crystals: { type: array, items: { type: string } }
+                  crystals: { type: array, items: { type: string }, description: "The crystals the app will see" }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants:
@@ -7553,25 +7547,6 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
-    patch:
-      tags: [cloud]
-      operationId: changeCloudGrant
-      summary: "Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person"
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              minProperties: 1
-              properties:
-                write: { type: boolean, description: "true — read and write; false — read only" }
-                crystals: { type: array, items: { type: string }, description: "The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals" }
-      responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudGrant" } } } }
-        default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [cloud]
       operationId: revokeCloudGrant
@@ -7596,10 +7571,11 @@ paths:
               additionalProperties: false
               properties:
                 name: { type: string, minLength: 1, maxLength: 60, description: "The name the person gives the app" }
-                write: { type: boolean, description: "true (default) — read and write; false — read only" }
-                crystals: { type: array, items: { type: string }, description: "The crystals the app may read (and write to), by id. A crystal made later is not added" }
+                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "Each crystal id with its right, as in POST /cloud-access/requests/{id}. A crystal made later is closed until the person opens it" }
                 outside: { type: boolean, description: "true — the key works from the internet too; false (default) — on this computer only" }
-                replaces: { type: string, description: "The id of a key from restored: what is not named is taken from it, and it leaves the list" }
+                replaces: { type: string, description: "The id of a key from restored: what is not named is taken from it — without crystals all its rights —, and it leaves the list" }
       responses:
         "201":
           description: Created
@@ -9439,7 +9415,7 @@ components:
       required: [version, who, own, cloud, crystals]
       properties:
         version: { type: integer, minimum: 0, description: Settings version for optimistic updates }
-        who: { type: string, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+        who: { type: string, description: "catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own" }
         own:
           type: object
           required: [mode]
@@ -9523,8 +9499,8 @@ components:
         known: { type: boolean }
         name_unverified: { type: boolean }
         agent: { type: string, description: "model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records" }
-        write: { type: boolean }
-        crystals: { type: array, items: { type: string }, description: "The crystals this app may read and write" }
+        write: { type: boolean, description: "It writes in some crystal; in which — GET /rights with who grant:{id}" }
+        crystals: { type: array, items: { type: string }, description: "The crystals given to this app" }
         key_tail: { type: [string, "null"], description: "The last 4 characters of the key; null for a sign-in" }
         outside: { type: boolean, description: "false — a key that works on this computer only" }
         outdated: { type: boolean, description: "The sign-in was made for an earlier public address and no longer works: the app has to sign in again" }
