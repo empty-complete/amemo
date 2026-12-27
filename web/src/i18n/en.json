@@ -2139,6 +2139,7 @@
   "maintenance": {
     "result": {
       "done": "Finished",
+      "partial": "Finished in part",
       "failed": "Failed; the notes are read again",
       "skipped": "Skipped; the same notes are read again next time",
       "refused": "Did not start: check the Catalyst connection",
@@ -2172,6 +2173,10 @@
       "auth_required": "The program needs you to sign in.",
       "usage_limit": "The program reached its usage limit.",
       "runs_limit": "No runs left for today; the work continues later.",
+      "week_share": "Catalyst used its part of the week; it goes on after the reset.",
+      "week_full": "The weekly limit is almost used; the work goes on after the reset.",
+      "stopped": "You stopped the pass; the next one goes on.",
+      "links_weekly": "Catalyst looks for links once a week.",
       "interrupted": "The run was interrupted before it finished.",
       "text_only": "Search by meaning was unavailable; text search was used.",
       "lease_held": "Another pass was already running; nothing new started.",

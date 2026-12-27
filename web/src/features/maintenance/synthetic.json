@@ -45,7 +45,11 @@
       "open_other": 0,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "idle": {
     "allow_clarity": false,
@@ -133,7 +137,11 @@
       "open_other": 310,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "running": {
     "allow_clarity": false,
@@ -198,7 +206,11 @@
       "open_other": 310,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "paused": {
     "allow_clarity": false,
@@ -286,7 +298,11 @@
       "open_other": 310,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "waiting": {
     "allow_clarity": false,
@@ -362,7 +378,11 @@
       "open_other": 310,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   },
   "failed": {
     "allow_clarity": false,
@@ -434,6 +454,10 @@
       "open_other": 310,
       "last_handled": 0,
       "last_runs": 0
-    }
+    },
+    "when": "day",
+    "week_share": 10,
+    "offers": true,
+    "held": null
   }
 }

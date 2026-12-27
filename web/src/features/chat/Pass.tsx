@@ -144,7 +144,7 @@ export function PassStatus() {
   const last = s?.last_run;
   const finished = last?.finished_at ? Date.parse(last.finished_at) : 0;
   if (!asked || !last || finished < asked - 5_000) return null;
-  if (last.result === "done") {
+  if (last.result === "done" || last.result === "partial") {
     const waiting = Object.values(s?.pending ?? {}).reduce((a, b) => a + b, 0);
     return (
       <div className="chat-passline" role="status">

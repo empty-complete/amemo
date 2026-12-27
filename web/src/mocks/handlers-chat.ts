@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { type LangString, pickText, slotOf } from "../ui/lang";
+import { catalystNotices, type NoticeAnswer } from "./catalystNotices";
 import { catalystUsage, emptyUsage } from "./catalystUsage";
 import { db, MAIN_CRYSTAL } from "./db";
 import graph from "./fixtures/graph-base.json";
@@ -174,6 +175,7 @@ export function chatHandlers(sample?: Talk) {
     },
   };
   let usageErased = false;
+  const notices = catalystNotices();
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
     version: 0,
@@ -337,6 +339,13 @@ export function chatHandlers(sample?: Talk) {
     http.delete("*/api/v1/catalyst/usage", () => {
       usageErased = true;
       return HttpResponse.json(emptyUsage());
+    }),
+    http.get("*/api/v1/catalyst/notices", () => HttpResponse.json(notices.list())),
+    http.post("*/api/v1/catalyst/notices/:id", async ({ params, request }) => {
+      const { answer } = (await request.json()) as { answer: NoticeAnswer };
+      return notices.answer(String(params.id), answer)
+        ? HttpResponse.json(notices.list())
+        : problem(404, "not_found");
     }),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(agents())),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),

@@ -2,6 +2,7 @@
 // (amemo.maintenance.status.synthetic), /link-proposals и /link-vetoes — пустая история. Тесты подставляют свои ответы.
 import { HttpResponse, http } from "msw";
 import type { MaintenanceProgress } from "../api/queries";
+import type { MaintenanceChange } from "../features/maintenance/api";
 import synthetic from "../features/maintenance/synthetic.json";
 import { db } from "./db";
 
@@ -60,7 +61,7 @@ export const resetMaintenance = () => {
 // каждой третьей — у кристалла Каталиста в режиме моков настоящие названия и настоящий ход, а не круг
 const STEP_MS = 900;
 let pass: { started: number; refs: { ref: string; label: string }[] } | null = null;
-let lastPass: { finished: number; links: number } | null = null;
+let lastPass: { finished: number; links: number; stopped?: boolean } | null = null;
 
 function progress(): MaintenanceProgress {
   const idle = {
@@ -74,8 +75,8 @@ function progress(): MaintenanceProgress {
     proposed: null,
     last: lastPass
       ? {
-          result: "done",
-          reasons: [],
+          result: lastPass.stopped ? "partial" : "done",
+          reasons: lastPass.stopped ? ["stopped"] : [],
           finished_at: new Date(lastPass.finished).toISOString(),
           proposed: { links: lastPass.links, groups: 0, other: 0, verdicts: 0 },
         }
@@ -154,10 +155,12 @@ export const handlersLinking = [
     HttpResponse.json({ ref: params.ref, decision: "kept" }),
   ),
   http.put("/api/v1/maintenance", async ({ request }) => {
-    const body = (await request.json()) as { enabled?: boolean; paused?: boolean; allow_clarity?: boolean };
+    const body = (await request.json()) as MaintenanceChange;
     if (typeof body.enabled === "boolean") state.enabled = body.enabled;
     if (typeof body.allow_clarity === "boolean") state.allow_clarity = body.allow_clarity;
     if (typeof body.paused === "boolean") state.paused = body.paused;
+    for (const key of ["when", "week_share", "offers"] as const)
+      if (key in body) Object.assign(state, { [key]: body[key] });
     state.state = state.paused ? "paused" : state.enabled ? "idle" : "off";
     return HttpResponse.json(state);
   }),
@@ -168,6 +171,23 @@ export const handlersLinking = [
         refs: db.records.slice(0, 18).map((r) => ({ ref: r.ref, label: String(r.label ?? r.ref) })),
       };
     return HttpResponse.json(state, { status: 202 });
+  }),
+  http.post("/api/v1/maintenance/stop", () => {
+    const { running, proposed } = progress();
+    if (running) {
+      const at = new Date().toISOString();
+      lastPass = { finished: Date.now(), links: proposed?.links ?? 0, stopped: true };
+      pass = null;
+      Object.assign(state.last_run, {
+        started_at: at,
+        finished_at: at,
+        result: "partial",
+        label: "The pass was stopped; the next one goes on from there.",
+        reasons: ["stopped"],
+        reason_labels: ["You stopped the pass; the next one goes on from there."],
+      });
+    }
+    return HttpResponse.json(state);
   }),
   http.get("/api/v1/maintenance/progress", () => HttpResponse.json(progress())),
   // у записи образца «история» связь ln-1 прошла независимую проверку — для вида «Почему?» в режиме моков
