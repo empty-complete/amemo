@@ -163,8 +163,11 @@ def test_a_command_of_a_program_sees_and_writes_only_what_is_open_to_it(kb, run,
     choose(kb, "codex", "deny", crystal=crystals.main_id(kb))
     shown = submit({"target": "atom", "payload": fact()})
     assert WHERE in shown["detail"] and str(crystals.main_id(kb)) not in json.dumps(shown)
-    base = told("base")                       # the id of the base is the one of its main crystal, which is closed now
-    assert base["base_id"] == str(crystals.main_id(kb)) and base["name"] is None
+    # the id of the base is the one of its main crystal, which is closed now, and its name is the name of that crystal
+    assert run("base", "name", "Рабочая")[0] == 0
+    for command in (["base"], ["init"], ["doctor", "--project", str(tmp_path)]):
+        shown = json.dumps(told(*command), ensure_ascii=False)
+        assert str(crystals.main_id(kb)) in shown and "Рабочая" not in shown, command
 
     for who in ("codex", "*"):                                   # the person's own command knows no limit
         choose(kb, who, "deny", sort="own")

@@ -106,6 +106,7 @@ def prepare(ctx, *, new_store: bool = False) -> tuple[list[str], dict, Path]:
         _forget_lost_copies(conn, store)
     objects._store_made(conn)
     Path(ctx.settings.state).mkdir(parents=True, exist_ok=True)
+    ctx.limit(conn)
     return applied, api.base(conn), root
 
 
@@ -153,7 +154,7 @@ def run_init(ctx, args) -> int:
             got = [x["language"] for x in r["ocr"]["installed"]] + r["ocr"]["already"]
             lines.append(f"OCR languages: {', '.join(got)} ({r['ocr']['data']})")
         return "\n".join(lines)
-    ctx.emit(result, text)
+    ctx.emit(result, text, clean=False)                       # the id of the base stays
     return 0
 
 
@@ -378,6 +379,7 @@ def run_doctor(ctx, args) -> int:
             else:
                 check("migrations", "ok", "all applied")
                 ready = True
+                ctx.limit(conn)
         if ready:
             info = api.base(conn)
             if info["base_id"]:
@@ -417,7 +419,7 @@ def run_doctor(ctx, args) -> int:
     _check_agents(ctx, args, check)
     _check_service(ctx, settings, check)
     ok = all(c["status"] != "fail" for c in checks)
-    ctx.emit({"ok": ok, "checks": checks}, "\n".join(lines))
+    ctx.emit({"ok": ok, "checks": checks}, "\n".join(lines), clean=False)       # the id of the base stays
     return 0 if ok else ENV
 
 

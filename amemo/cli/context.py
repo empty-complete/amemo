@@ -89,7 +89,7 @@ class Context:
         self._settings = None
         self._agent = None
         self._conns = []
-        self._limited = None                    # соединение, на котором стоит предел программы (connect)
+        self._limited = None                    # соединение, на котором стоит предел программы (limit)
         self._limits = contextlib.ExitStack()
 
     # --- настройки и агент ---
@@ -153,13 +153,19 @@ class Context:
                 raise CliError(f"the database is not prepared: migrations are not applied: {', '.join(pending)}", exit=ENV,
                                code="not_ready")
             db.seed_ids(conn)
-            if limited and not self.is_person:
-                from .. import rights
-
-                program = rights.of(conn, self.settings.agent, rights.program_of(self.agent))
-                self._limits.enter_context(rights.using(conn, program))
-                self._limited = conn
+            if limited:
+                self.limit(conn)
         return conn
+
+    def limit(self, conn) -> None:
+        """Дальше на этом соединении команда программы — в её правах (база уже подготовлена); у человека предела нет."""
+        if self.is_person:
+            return
+        from .. import rights
+
+        program = rights.of(conn, self.settings.agent, rights.program_of(self.agent))
+        self._limits.enter_context(rights.using(conn, program))
+        self._limited = conn
 
     def store(self):
         from ..ocfl_store import ObjectStore

@@ -318,7 +318,7 @@ def run_setup(ctx, args) -> int:
         lines.append("Run amemo serve to open the web interface at http://127.0.0.1:8767/ui/. "
                      "After a reboot, run amemo pg start.")
         return "\n".join(lines)
-    ctx.emit(result, text)
+    ctx.emit(result, text, clean=False)                       # the id of the base stays
     return 0
 
 
