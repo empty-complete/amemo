@@ -1453,6 +1453,24 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
         default: { $ref: "#/components/responses/Problem" }
+  /rights/agents:
+    get:
+      operationId: listRightsAgents
+      tags: [maintenance]
+      summary: "One line about every agent: how many crystals it sees and in how many it writes. Catalyst, the programs amemo knows, every site and key that was let in, last — every other program"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RightsAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /rights/crystals/{id}:
+    get:
+      operationId: getCrystalRights
+      tags: [maintenance]
+      summary: "What every agent may do in one crystal; a choice is made with PUT /rights. Of the programs only those that use amemo here or have a choice of their own"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalRights" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /rights/notice:
     get:
       operationId: getRightsNotice
@@ -9454,6 +9472,53 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CatalystPolicyMode"
+    RightsAgent:
+      type: object
+      required: [who, kind, name]
+      properties:
+        who: { type: string, description: "The name for GET and PUT /rights" }
+        kind: { type: string, enum: [catalyst, program, site, key, other] }
+        name: { type: [string, "null"], description: "null for catalyst and other" }
+    RightsAgents:
+      type: object
+      required: [version, total, own, agents]
+      properties:
+        version: { type: integer, minimum: 0 }
+        total: { type: integer, description: "Crystals there are to see: without those whose server lets nobody in" }
+        own: { type: integer, description: "How many of them are own" }
+        agents:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RightsAgent"
+              - type: object
+                required: [seen, writes]
+                properties:
+                  seen: { type: integer, description: "Crystals it reads, the limits of the servers counted in" }
+                  writes: { type: integer, description: "Crystals it writes in too" }
+    CrystalRights:
+      type: object
+      required: [version, crystal, agents]
+      properties:
+        version: { type: integer, minimum: 0, description: "For PUT /rights" }
+        crystal:
+          type: object
+          required: [id, name, sort, server]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            sort: { type: string, enum: [own, cloud] }
+            server: { $ref: "#/components/schemas/CatalystPolicyMode" }
+        agents:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RightsAgent"
+              - type: object
+                required: [mode, effective]
+                properties:
+                  mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                  effective: { $ref: "#/components/schemas/CatalystPolicyMode" }
     RightsNotice:
       type: object
       required: [due]
@@ -10050,7 +10115,7 @@ components:
           description: "waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off"
         does: { type: [string, "null"], enum: [plugin, settings, ask, link, command, address, look, null], description: "What the press does: installs the plugin, writes the settings, makes the program ask the person, gives a link or a command, opens the internet address, looks into the distribution" }
         action: { type: [string, "null"], enum: [connect, show, retry, repair, choose, look, renew, null], description: "The button. connect, retry and repair — POST /connections/connect for local places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again" }
-        menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
+        menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
         reason: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, not_here, parts, old_plugin, twice, two_servers, no_command, looking, nothing_found, address_closed, address_wait, address_down, address_changed, null] }
         detail: { type: [string, "null"], description: "What the system said about the reason, in English" }
         last_seen: { type: [string, "null"] }

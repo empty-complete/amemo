@@ -90,7 +90,7 @@ def test_only_found_programs_give_places_and_a_press_goes_through_its_states(env
     assert brief(failed) == ("failed", "retry", "no_write") and failed["detail"] == "no"
     assert connections.connect("cursor", env, state_dir=state).changed
     waits = shown(env, state)["cursor"]
-    assert brief(waits) == ("waiting", None, None) and waits["menu"] == ["check", "disconnect"]
+    assert brief(waits) == ("waiting", None, None) and waits["menu"] == ["check", "crystals", "disconnect"]
     assert seen.record(state, "model:cursor")
     assert brief(shown(env, state)["cursor"]) == ("connected", None, None)
 
@@ -115,7 +115,7 @@ def test_a_file_with_comments_leaves_one_step_until_the_person_adds_the_entry(en
     assert place["step"]["kind"] == "paste" and place["step"]["file"] == str(config)
     config.write_text('{"mcpServers": {' + place["step"]["text"] + '}} // mine\n')
     place = shown(env)["cursor"]
-    assert place["state"] == "waiting" and place["menu"] == ["check"]        # the entry is the person's own
+    assert place["state"] == "waiting" and place["menu"] == ["check", "crystals"]      # the entry is the person's own
 
 
 def test_two_descriptions_wait_for_a_choice_and_an_old_plugin_for_a_repair(env, home, claude):
@@ -222,6 +222,8 @@ def test_only_the_press_looks_into_a_distribution_and_only_a_call_connects(env, 
     assert seen.record(state, "model:cowork", 2, client="claude-code", place="wsl:Debian")
     after = shown(env, state)
     assert after["claude-code@wsl:Debian"]["state"] == "connected" and not after["claude-code"]["last_seen"]
+    assert after["claude-code@wsl:Debian"]["menu"] == ["look", "crystals", "disconnect"]
+    assert "claude-code" in connections.in_use(env, state)                   # its rights are one, wherever it stands
     left = connections.disconnect("claude-code@wsl:Debian", env, state)      # it came by the plugin
     assert left.command == "claude plugin uninstall amemo@amemo --scope user"
     place = shown(env, state)["claude-code@wsl:Debian"]

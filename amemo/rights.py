@@ -479,6 +479,57 @@ def _choose_given(conn, owner, who: str, *, sort: str | None, crystal: uuid.UUID
                   f"{READ} {WRITE}" if written else READ, who))
 
 
+# --- every agent at once ---
+
+def agents(conn, programs: Iterable[tuple[str, str]]) -> list[dict]:
+    """Who can be given a right: Catalyst, these programs (id, name), every site and key that was let in, and last
+    «every other program». Catalyst and the last have no name here: the interface has its own words for them."""
+    given = conn.execute("SELECT id, kind, client_name FROM oauth_grant WHERE revoked_at IS NULL "
+                         "ORDER BY created_at DESC, id").fetchall()
+    return [{"who": CATALYST, "kind": "catalyst", "name": None},
+            *({"who": name, "kind": "program", "name": title} for name, title in programs),
+            *({"who": grant_of(gid)[0], "kind": "key" if kind == "key" else "site", "name": title}
+              for gid, kind, title in given),
+            {"who": OTHERS, "kind": "other", "name": None}]
+
+
+def summary(conn, owner, programs: Iterable[tuple[str, str]]) -> dict:
+    """One line about every agent: how many crystals it sees and how many it writes in. total and own — how many there
+    are, without those whose server lets nobody in: that is not about the agent."""
+    found = agents(conn, programs)
+    total, own = conn.execute(
+        "SELECT count(*), count(*) FILTER (WHERE amemo_crystal_sort(c.id) = 'own') FROM crystal c "
+        "WHERE c.retired_at IS NULL AND amemo_right_server(c.id) <> 'deny'").fetchone()
+    counts = {who: (seen, writes) for who, seen, writes in conn.execute(
+        "SELECT w.who, count(*) FILTER (WHERE r.mode <> 'deny'), count(*) FILTER (WHERE r.mode = 'service') "
+        "FROM unnest(%s::text[]) AS w(who) CROSS JOIN crystal c "
+        "CROSS JOIN LATERAL (SELECT amemo_right(%s, w.who, c.id) AS mode) r WHERE c.retired_at IS NULL GROUP BY w.who",
+        ([a["who"] for a in found], _owner(owner)))}
+    for agent in found:
+        agent["seen"], agent["writes"] = counts.get(agent["who"], (0, 0))
+    return {"version": version(conn, owner), "total": total, "own": own, "agents": found}
+
+
+def of_crystal(conn, owner, crystal: uuid.UUID, programs: Iterable[tuple[str, str]]) -> dict:
+    """The page «Agents» of one crystal: every agent with its right here. mode — the choice, effective — with the limit
+    of the server."""
+    from . import api
+
+    row = conn.execute("SELECT c.name, amemo_crystal_sort(c.id), amemo_right_server(c.id) FROM crystal c "
+                       "WHERE c.id = %s AND c.retired_at IS NULL", (crystal,)).fetchone()
+    if row is None:
+        raise api.Missing("no such crystal")
+    found = agents(conn, programs)
+    here = {who: (mode, effective) for who, mode, effective in conn.execute(
+        "SELECT w.who, amemo_right_chosen(%(owner)s, w.who, %(crystal)s), amemo_right(%(owner)s, w.who, %(crystal)s) "
+        "FROM unnest(%(who)s::text[]) AS w(who)",
+        {"owner": _owner(owner), "crystal": crystal, "who": [a["who"] for a in found]})}
+    for agent in found:
+        agent["mode"], agent["effective"] = here[agent["who"]]
+    return {"version": version(conn, owner), "agents": found,
+            "crystal": {"id": str(crystal), "name": row[0], "sort": row[1], "server": row[2]}}
+
+
 def proposal(conn, owner) -> dict:
     """The page «Crystals» of a site that asks to be let in, or of a new key, before anything is given: the rule for
     every crystal of this minute. What the person leaves on the screen goes back crystal by crystal (oauth.given)."""

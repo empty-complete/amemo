@@ -7,9 +7,10 @@ import psycopg
 import pytest
 
 import contract
-from amemo import api, binding, bundle, crystals, db, folders, rights
+from amemo import api, binding, bundle, crystals, db, folders, oauth, rights
 from amemo.agents import hooks
-from amemo.service import access, http_find_all, http_v1
+from amemo.ids import uuid7
+from amemo.service import access, http_find_all, http_rights, http_v1
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
 from test_service_write import ORIGIN, V1, fact
@@ -391,6 +392,33 @@ def test_the_person_chooses_and_is_never_bound(start, kb):
     body = {"proposals": [{"target": "atom", "payload": fact()}], "crystal": home}
     assert client.post(f"{V1}/submit", json=body).status_code == 200
     assert client.get(f"{V1}/rights", params={"who": "*"}, headers={"X-Amemo-Agent": CODEX}).status_code == 403
+
+
+def test_the_page_of_a_crystal_names_its_agents_and_the_page_of_apps_what_each_sees(start, kb, monkeypatch):
+    lab, home = cloud_crystal(kb, "lab"), crystals.main_id(kb)
+    key = f"grant:{oauth.create_key(kb, name='n8n', crystals={str(home): 'read'})[0]['id']}"
+    choose(kb, "gemini", "deny", crystal=home)
+    monkeypatch.setattr(http_rights.connections, "in_use", lambda env, state: {"codex"})
+    client = start(person=True)
+    page = contract.check(client.get(f"{V1}/rights/crystals/{home}"), "/rights/crystals/{id}")
+    assert (page["crystal"]["id"], page["crystal"]["sort"], page["crystal"]["server"]) == (str(home), "own", "service")
+    assert [(a["who"], a["kind"], a["name"], a["effective"]) for a in page["agents"]] == [
+        ("catalyst", "catalyst", None, "service"), ("codex", "program", "Codex", "service"),
+        ("gemini", "program", "Gemini CLI", "deny"), (key, "key", "n8n", "read"), ("*", "other", None, "service")]
+    there = contract.check(client.get(f"{V1}/rights/crystals/{lab}"), "/rights/crystals/{id}")
+    assert {a["who"]: a["mode"] for a in there["agents"]} == {
+        "catalyst": "read", "codex": "read", "gemini": "read", key: "deny", "*": "read"}
+
+    every = contract.check(client.get(f"{V1}/rights/agents"), "/rights/agents")
+    counts = {a["who"]: (a["seen"], a["writes"]) for a in every["agents"]}
+    n, = kb.execute("SELECT count(*) FROM crystal WHERE retired_at IS NULL").fetchone()
+    assert (every["total"], every["own"]) == (n, n - 1)
+    assert counts["codex"] == counts["catalyst"] == (n, n - 1)
+    assert counts["gemini"] == (n - 1, n - 2) and counts[key] == (1, 0)
+    for path, status in ((f"crystals/{uuid7()}", 404), ("crystals/lab", 400)):
+        assert client.get(f"{V1}/rights/{path}").status_code == status
+    for path in (f"crystals/{home}", "agents"):
+        assert client.get(f"{V1}/rights/{path}", headers={"X-Amemo-Agent": CODEX}).status_code == 403
 
 
 def test_the_notice_is_told_once_and_only_to_who_let_a_program_in(start, kb):
