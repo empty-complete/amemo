@@ -304,11 +304,12 @@
   .decide__note {
     flex-basis: 100%;
   }
-  /* the three decisions share one row, the main one included */
+  /* the three decisions share one row, each as wide as its words, the main one included */
   fieldset.decide > button {
-    flex: 1 1 0;
-    min-width: 0;
-    padding-inline: var(--s-sm);
+    flex: 1 1 auto;
+    min-height: 2.5rem;
+    padding-inline: var(--s-xs);
+    white-space: nowrap;
   }
   .vers {
     grid-template-columns: minmax(0, 1fr);

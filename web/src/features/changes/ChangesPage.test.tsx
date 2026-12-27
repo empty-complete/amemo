@@ -17,9 +17,9 @@ test("лента по дням: сегодня сверху; каждая стр
     for (const n of c.querySelectorAll('[aria-hidden="true"]')) n.remove();
     return c.textContent;
   });
-  expect(spoken.some((s) => s?.startsWith("Записал: "))).toBe(true);
-  expect(spoken).toContain("Статус «Ждёт проверки» поставил: Checker, AI");
-  expect(spoken).toContain("Связь снял: Linker, AI");
+  expect(spoken.some((s) => s?.startsWith("Новая запись: "))).toBe(true);
+  expect(spoken).toContain("Статус «Ждёт проверки»: Checker, AI");
+  expect(spoken).toContain("Связь снята: Linker, AI");
   expect(within(yesterday).getAllByText("AI").length).toBeGreaterThan(0);
 });
 

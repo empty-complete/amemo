@@ -80,6 +80,12 @@
   padding: 0;
   list-style: none;
 }
+/* on a phone the list stands under its label, from the left edge of the row */
+@media (max-width: 40rem) {
+  .settings__row > .keycomp {
+    flex-basis: 100%;
+  }
+}
 .keycomp__row {
   display: flex;
   flex-wrap: wrap;

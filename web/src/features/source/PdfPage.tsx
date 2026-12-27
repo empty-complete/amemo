@@ -243,7 +243,7 @@ export default function PdfPage({
   const onScroll = () => {
     const el = view.current;
     if (!el) return;
-    const mid = el.scrollTop + el.clientHeight / 3;
+    const mid = el.scrollTop + el.clientHeight / 2;
     const sheets = el.querySelectorAll<HTMLElement>("[data-page]");
     let at = 1;
     for (const s of sheets) if (s.offsetTop <= mid) at = Number(s.dataset.page);

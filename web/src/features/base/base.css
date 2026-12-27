@@ -88,6 +88,10 @@
 .vault-details th[scope="col"] {
   overflow-wrap: normal;
 }
+/* the name of a row keeps its words whole beside a long digest */
+.vault-details th[scope="row"] {
+  overflow-wrap: break-word;
+}
 .vault-details caption {
   margin-bottom: var(--s-xs);
   font-weight: 500;

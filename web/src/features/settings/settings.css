@@ -115,6 +115,9 @@
     display: flex;
     flex-wrap: wrap;
   }
+  .settings__row--flush {
+    padding-block: var(--s-xs);
+  }
   .settings__row > span:first-child {
     flex: 999 1 8rem;
   }
@@ -482,8 +485,8 @@
   flex-wrap: nowrap;
 }
 .tags-set .cryrow:not(.cryrow--edit) .cryrow__acts {
+  flex: 0 0 auto;
   flex-wrap: nowrap;
-  flex-shrink: 0;
 }
 .tags-set__outcome {
   display: grid;

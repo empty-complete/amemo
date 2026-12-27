@@ -23,7 +23,7 @@ export interface SceneProps {
   onStop: () => void;
 }
 
-export const SCENE_HEIGHT = 200; // the scene grows over what is below the card, to this height
+export const SCENE_HEIGHT = 208; // the scene grows over what is below the card, to this height
 const TOP = 18; // above the ring
 const GAP = 12; // between the ring and the text line
 const EDGE = 12; // the microphone's distance from the scene's corner
@@ -70,8 +70,8 @@ export default function DictationSceneLive(p: SceneProps) {
         mic = { x: m.left - box.left, y: m.top - box.top, w: m.width, h: m.height };
       }
       setHome(mic);
-      // the ring is large and centred, with room for the text line under it and the microphone in the corner
-      const ring = Math.max(18, Math.min(height * 0.3, width * 0.2, 96));
+      // the ring is large and centred, with room for two lines of text under it and the microphone in the corner
+      const ring = Math.max(18, Math.min(height * 0.28, width * 0.2, 96));
       const cy = TOP + ring;
       setGeo({
         width,

@@ -399,6 +399,10 @@
     flex-wrap: wrap;
     padding: var(--s-2xs) 0;
   }
+  /* the name keeps its words whole: a role that does not fit beside it goes to the next line */
+  .teamrow__main {
+    flex-basis: 12.5rem;
+  }
   .teamrow__meta {
     white-space: normal;
   }

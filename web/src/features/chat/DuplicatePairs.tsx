@@ -61,7 +61,7 @@ function PairCard({ pair }: { pair: Pair }) {
         {at && (
           <>
             {" "}
-            <span className="muted chatdup__date">· {formatDate(at, i18n.language, true)}</span>
+            <span className="muted chatdup__date">{formatDate(at, i18n.language, true)}</span>
           </>
         )}
       </span>

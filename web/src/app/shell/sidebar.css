@@ -309,6 +309,11 @@
   .sidebar[data-open] {
     height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
   }
+  /* the library is as tall as its tree: the whole menu scrolls, and what stands below it never lies on its rows */
+  .library {
+    flex: none;
+    min-height: 0;
+  }
   .sidebar__top,
   .sidebargrip {
     display: none;

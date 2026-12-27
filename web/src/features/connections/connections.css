@@ -123,6 +123,10 @@
   .conn__row {
     flex-wrap: wrap;
   }
+  /* the words take the whole line beside the mark, the action stands under them */
+  .conn__main {
+    flex-basis: calc(100% - 32px - var(--s-sm));
+  }
   .conn__acts {
     margin-left: calc(32px + var(--s-sm));
   }

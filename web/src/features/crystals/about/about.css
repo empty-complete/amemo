@@ -35,6 +35,16 @@
   list-style: none;
   padding: 0;
 }
+/* each topic on its own mark: a topic of two words is one topic */
+.about__topics > li {
+  padding: 0 var(--s-xs);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+}
+.about h2 {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
 .about__edit,
 .about__add,
 .about__links form {

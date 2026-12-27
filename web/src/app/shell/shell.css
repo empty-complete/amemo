@@ -568,13 +568,14 @@ kbd {
   align-items: center;
   gap: var(--s-xs);
 }
-/* on a phone the copy icon stays in the row of the two buttons */
+/* on a phone the copy icon stays in the row of the two buttons; the words of a button never break in two */
 @media (max-width: 40rem) {
   .signin__row {
-    flex-wrap: nowrap;
+    gap: var(--s-2xs);
   }
   .signin__row > .pillbtn {
-    padding-inline: var(--s-sm);
+    padding-inline: var(--s-xs);
+    white-space: nowrap;
   }
 }
 /* an editor with unsaved text is open: the sign-in waits in a corner and leaves the editor usable */

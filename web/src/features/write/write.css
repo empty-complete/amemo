@@ -397,6 +397,8 @@ textarea.fld {
 }
 .modal__in {
   display: grid;
+  /* a long line inside is cut or wrapped, it never pushes the fields to the edge of the window */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
   padding: var(--s-lg);
   outline: none;

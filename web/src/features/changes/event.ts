@@ -4,7 +4,7 @@ import { agentName, creditName } from "../../ui/format";
 
 export type ChangeEvent = components["schemas"]["ChangeEvent"];
 
-/** Событие одной строкой с действующим лицом: «Вы перенесли в «Архив»», «Записал: Extractor»,
+/** Событие одной строкой с действующим лицом: «Вы перенесли в «Архив»», «Новая запись: Extractor»,
  * «Проверено автоматически». me — агент сессии: свои действия — «Вы …». */
 export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string | null, whoText?: string) {
   // у решения проверки свой автор (reviewed_by): человек пакета к нему не относится

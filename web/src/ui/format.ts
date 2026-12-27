@@ -109,7 +109,8 @@ export function formatSize(bytes: number | null | undefined, lang = "ru") {
     n /= 1024;
     i++;
   }
-  return `${new Intl.NumberFormat(en ? "en" : "ru", { maximumFractionDigits: i ? 1 : 0 }).format(n)} ${units[i]}`;
+  // the unit never leaves its number for the next line
+  return `${new Intl.NumberFormat(en ? "en" : "ru", { maximumFractionDigits: i ? 1 : 0 }).format(n)}\u00a0${units[i]}`;
 }
 
 export function formatDate(at: string, lang = "ru", withTime = false) {

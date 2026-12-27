@@ -131,6 +131,9 @@
 .chatdups {
   margin-top: var(--s-xs);
   min-width: 0;
+  /* the conversation scrolls: a pair is never hidden in a list of its own */
+  max-height: none;
+  overflow-y: visible;
 }
 .chatdup {
   display: grid;
