@@ -43,6 +43,9 @@ test("only the programs of this computer are offered, and a connected one says s
   expect(asked.map((c) => c.agents)).toEqual([["claude-code", "claude-desktop", "cursor"]]);
   expect(screen.getByText("Not connected: Cursor. Connect in Settings.")).toBeVisible();
   expect(screen.getByText("Restart the programs that are open now.")).toBeVisible();
+  // the last screen asks one thing
+  expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  expect(screen.getByRole("checkbox", { name: "Start when I sign in to Windows" })).toBeChecked();
 });
 
 test("without programs there is nothing to tick and nothing to restart", async () => {

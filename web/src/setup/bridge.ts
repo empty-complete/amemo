@@ -5,11 +5,6 @@
 
 export type Lang = "ru" | "en";
 
-/** Языки распознавания сканов, которые предлагает мастер (коды tesseract). Документы — только на русском и
- * английском (решение 11.11.2026): другие языки не предлагаются и не скачиваются. */
-export const OCR_LANGS = ["rus", "eng"] as const;
-export type OcrLang = (typeof OCR_LANGS)[number];
-
 /** Программы, которые подключает мастер, и их имена на экране: места этого компьютера на странице «Приложения»
  * (amemo/agents/families.py) в её порядке и Orca IDE — у неё свой шаг. */
 export const PROGRAMS = {
@@ -69,12 +64,11 @@ export interface Choices {
   lang: Lang;
   dataDir: string;
   docsDir: string | null;
-  ocr: OcrLang[];
   agents: AgentId[];
 }
 
-/** Шаги экрана установки, по порядку. */
-export const STAGES = ["download", "database", "store", "search", "ocr", "agents"] as const;
+/** Шаги экрана установки, по порядку. Шага ocr здесь нет: распознавание сканов включают в настройках. */
+export const STAGES = ["download", "database", "store", "search", "agents"] as const;
 export type Stage = (typeof STAGES)[number];
 
 export type StageState = "waiting" | "running" | "done" | "skipped" | "failed";
@@ -129,7 +123,6 @@ export interface UpdateProgress {
 }
 
 export interface Finish {
-  desktopShortcut: boolean;
   autostart: boolean;
 }
 
@@ -143,7 +136,7 @@ export interface Bridge {
   /** установка по выбору; onProgress — каждое изменение шага; ошибка шага — отказ промиса */
   install(choices: Choices, onProgress: (p: Progress) => void): Promise<void>;
   installOrca(approval: string | null): Promise<OrcaInstall>;
-  /** ярлык, автозапуск и переход в окно amemo */
+  /** автозапуск и переход в окно amemo */
   finish(options: Finish): Promise<void>;
   /** экран запуска: дождаться базы и службы — окно само перейдёт в amemo. resume — снять паузу. Отказ — текст
    * ошибки или PAUSED (фон на паузе из значка в области уведомлений) */

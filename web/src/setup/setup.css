@@ -137,7 +137,6 @@ li[data-state="done"] .wz__num-dot {
   color: var(--success);
 }
 .wz__num-dot svg,
-.wz__tick svg,
 .wz__mark svg {
   width: 14px;
   height: 14px;
@@ -273,7 +272,7 @@ li[data-state="done"] .wz__num-dot {
   margin-top: var(--s-xs);
 }
 
-/* списки возможностей и агентов */
+/* список программ */
 .wz__list {
   display: flex;
   flex-direction: column;
@@ -303,10 +302,6 @@ li[data-state="done"] .wz__num-dot {
   margin: 0;
   font-weight: 500;
 }
-.wz__tick {
-  color: var(--success);
-  padding-top: 2px;
-}
 /* программа, в которой amemo уже есть */
 .wz__found {
   margin-left: var(--s-2xs);
@@ -315,35 +310,6 @@ li[data-state="done"] .wz__num-dot {
   background: var(--fam-object-wash);
   font-size: var(--t-meta);
   font-weight: 400;
-}
-.wz__langs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  margin: var(--s-sm) 0 0;
-  padding: 0;
-  border: 0;
-}
-.wz__langs legend {
-  width: 100%;
-  margin-bottom: var(--s-xs);
-}
-.wz__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  padding: var(--s-2xs) var(--s-sm) var(--s-2xs) var(--s-xs);
-  border-radius: 999px;
-  background: var(--surface-secondary);
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.wz__pill[data-checked] {
-  background: var(--select);
-}
-.wz__pill input {
-  margin: 0;
-  accent-color: var(--press);
 }
 
 /* установка: шаги слева, знакомство справа */
@@ -521,17 +487,6 @@ li[data-state="done"] .wz__num-dot {
 }
 
 /* готово */
-.wz__tips {
-  margin-bottom: var(--s-lg);
-}
-.wz__tip {
-  margin: 0;
-  padding-top: 1px;
-}
-.wz__tip .wz__meta {
-  font-size: var(--t-body);
-  color: var(--ink-2);
-}
 .wz__checks {
   display: flex;
   flex-direction: column;

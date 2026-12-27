@@ -5,7 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
  * на обоих языках — в web/setup-shots (артефакт CI setup-shots), их смотрят глазами; проверки — по содержимому и
  * axe. */
 
-const STEPS = ["lang", "data", "docs", "features", "agents", "install", "orca", "done"] as const;
+const STEPS = ["lang", "data", "docs", "agents", "install", "orca", "done"] as const;
 
 async function open(page: Page, query: string, theme: "light" | "dark") {
   await page.addInitScript((t) => window.localStorage.setItem("amemo.theme", t), theme);
@@ -87,14 +87,6 @@ test("мастер от языка до «Готово»", async ({ page }) => {
   await expect(page.getByText(/Not chosen/)).toBeVisible();
   await page.getByRole("button", { name: "Skip" }).click();
 
-  await expect(page.getByRole("heading", { name: "Features" })).toBeVisible();
-  await page.getByLabel("Recognise scans").check();
-  await expect(page.getByRole("checkbox", { name: "English" })).toBeChecked();
-  await page.getByRole("checkbox", { name: "English" }).uncheck();
-  await expect(page.getByRole("button", { name: "Next" })).toBeDisabled();
-  await page.getByRole("checkbox", { name: "Russian" }).check();
-  await page.getByRole("button", { name: "Next" }).click();
-
   await expect(page.getByRole("heading", { name: "Connect programs" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Claude Code connected" })).toBeDisabled();
   await expect(page.getByRole("checkbox", { name: "Claude", exact: true })).toBeChecked();
@@ -103,7 +95,7 @@ test("мастер от языка до «Готово»", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
   await expect(page.getByText("Restart the programs that are open now.")).toBeVisible();
-  await expect(page.getByLabel("Desktop shortcut")).toBeChecked();
+  await expect(page.getByRole("checkbox")).toHaveCount(1); // the last question is the start with Windows
   await expect(page.getByLabel("Start when I sign in to Windows")).toBeChecked();
   await page.getByRole("button", { name: "Open amemo" }).click();
 });
@@ -117,7 +109,7 @@ test("программа не подключилась: установка ко�
 
 test("папка с символами вне кодировки Windows: подсказка и запасной путь", async ({ page }) => {
   await open(page, "step=data&nonansi=1&fast=1", "light");
-  await expect(page.getByRole("alert")).toContainText("PostgreSQL не откроет этот путь");
+  await expect(page.getByRole("alert")).toContainText("Путь не подойдёт");
   await expect(page.getByRole("button", { name: "Далее" })).toBeDisabled();
   await page.getByRole("button", { name: "Использовать C:\\amemo-data" }).click();
   await expect(page.getByText("C:\\amemo-data", { exact: true })).toBeVisible();
@@ -200,11 +192,11 @@ test("Orca IDE requires consent", async ({ page }) => {
   await page.getByRole("button", { name: "Install" }).click();
 
   await expect(page.getByRole("heading", { name: "Connect Orca IDE" })).toBeVisible();
-  await expect(page.getByText("Permission requested by Orca")).toHaveCount(0);
-  await page.getByRole("button", { name: "Check plugin access" }).click();
-  await expect(page.getByText("Permission requested by Orca")).toBeVisible();
+  await expect(page.getByText("Orca asks for permission")).toHaveCount(0);
+  await page.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByText("Orca asks for permission")).toBeVisible();
   await axe(page);
-  await page.getByRole("button", { name: "Approve and install" }).click();
+  await page.getByRole("button", { name: "Allow" }).click();
   await expect(page.getByRole("status")).toContainText("amemo is in Orca IDE");
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();

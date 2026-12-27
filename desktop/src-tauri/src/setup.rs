@@ -58,6 +58,8 @@ pub struct Choices {
     pub lang: String,
     pub data_dir: String,
     pub docs_dir: Option<String>,
+    /// языки распознавания сканов: мастер о них не спрашивает (Настройки → Документы), их задаёт файл
+    /// `--setup-unattended`
     #[serde(default)]
     pub ocr: Vec<String>,
     #[serde(default)]
@@ -90,7 +92,6 @@ impl Progress {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Finish {
-    pub desktop_shortcut: bool,
     pub autostart: bool,
 }
 
@@ -467,48 +468,10 @@ pub async fn setup_install(app: AppHandle, choices: Choices) -> Result<(), Strin
     install(&paths, &version, &choices, &emit).await
 }
 
-fn shortcut(enabled: bool) -> Result<(), String> {
-    let Some(desktop) = dirs::desktop_dir() else { return Ok(()) };
-    let link = desktop.join("amemo.lnk");
-    if !enabled {
-        if link.exists() {
-            fs::remove_file(&link).map_err(|e| format!("{}: {e}", link.display()))?;
-        }
-        return Ok(());
-    }
-    if link.exists() {
-        return Ok(()); // его кладёт NSIS
-    }
-    let exe = env::current_exe().map_err(|e| e.to_string())?;
-    // ярлык — через WScript.Shell; пути — переменными окружения, без подстановки в текст команды
-    let mut command = Command::new("powershell");
-    command
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AMEMO_LNK); \
-             $s.TargetPath = $env:AMEMO_EXE; $s.WorkingDirectory = $env:AMEMO_DIR; $s.Save()",
-        ])
-        .env("AMEMO_LNK", &link)
-        .env("AMEMO_EXE", &exe)
-        .env("AMEMO_DIR", exe.parent().unwrap_or(Path::new(".")));
-    no_window(&mut command);
-    let status = command.status().map_err(|e| format!("ярлык: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("ярлык {}: powershell, код {}", link.display(), status.code().unwrap_or(-1)))
-    }
-}
-
 #[tauri::command]
 pub async fn setup_finish(app: AppHandle, options: Finish) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
 
-    if let Err(e) = shortcut(options.desktop_shortcut) {
-        crate::log!("{e}"); // ярлык — не повод останавливать запуск amemo
-    }
     let autolaunch = app.autolaunch();
     let switched = if options.autostart { autolaunch.enable() } else { autolaunch.disable() };
     if let Err(e) = switched {

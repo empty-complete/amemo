@@ -16,7 +16,7 @@ const MB = 1024 ** 2;
 
 /** Заглушка моста для браузера, тестов и снимков. Параметры адреса:
  * - `lang=ru|en` — ранее выбранный язык;
- * - `step=data|docs|features|agents|install|done` — начать с шага (снимки);
+ * - `step=data|docs|agents|install|orca|done` — начать с шага (снимки);
  * - `freeze=<шаг установки>` — установка останавливается на этом шаге (снимок экрана установки);
  * - `fail=<шаг установки>` — шаг завершается ошибкой;
  * - `nonansi=1` — папка данных не открывается программами PostgreSQL (кириллица в английской Windows);
@@ -74,9 +74,7 @@ export function mockBridge(params: URLSearchParams): Bridge {
     },
     async install(choices: Choices, onProgress: (p: Progress) => void) {
       for (const stage of STAGES) {
-        const skip =
-          (stage === "ocr" && choices.ocr.length === 0) || (stage === "agents" && !choices.agents.length);
-        if (skip) {
+        if (stage === "agents" && !choices.agents.length) {
           onProgress({ stage, state: "skipped" });
           continue;
         }
