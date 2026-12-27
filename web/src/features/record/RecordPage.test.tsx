@@ -232,6 +232,20 @@ test.each([
   await waitFor(() => expect(attributes(".bodyedit .cm--edit")).toEqual(expected));
 });
 
+test("тот, кто только читает, ради вида текста описания видов не запрашивает", async () => {
+  const asked: string[] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, can_write: false })),
+    http.get("/api/v1/templates", ({ request }) => {
+      asked.push(request.url);
+      return HttpResponse.json(templates);
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await waitFor(() => expect(document.querySelector(".note > .prose")).not.toBeNull());
+  expect(asked).toEqual([]);
+});
+
 test("нет записи — 404 словами", async () => {
   await renderWithApp(<RecordPage recordRef="atm:нет" view="human" />, "/atom/atm:нет");
   expect(await screen.findByRole("alert")).toHaveTextContent("Записи atm:нет нет");

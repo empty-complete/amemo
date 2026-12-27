@@ -25,12 +25,13 @@ const FIELDS = [
 ] as const;
 
 /** Запись в кеше под адресом страницы (он бывает по ключу), вид — из показанного текста, даже у черновика.
- * Чужой записи и версии местный шаблон не подходит. */
+ * Чужой записи и версии местный шаблон не подходит. Описания видов читает страница тому, кто пишет; ради вида текста
+ * никто ничего не запрашивает. */
 function useTextStyle(payload: unknown, place?: PicturePlace) {
   const client = useQueryClient();
   const { ref } = useParams({ strict: false });
   const record = place?.own ? client.getQueryData(q.record(ref ?? place.id).queryKey) : undefined;
-  const templates = useQuery({ ...q.templates("atom", record?.crystal?.id), enabled: !!record });
+  const templates = useQuery({ ...q.templates("atom", record?.crystal?.id), enabled: false });
   const kind = (payload as { kind?: string } | null)?.kind;
   return record ? templates.data?.find((x) => x.code === kind)?.style : undefined;
 }
