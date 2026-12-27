@@ -167,9 +167,11 @@ amemo показывает ключ один раз, вместе с этими 
 
 - **Каталог вручную.** `/plugin marketplace add empty-complete/amemo#plugin-stable`, затем `/plugin install amemo@amemo`.
   Ветку `plugin-stable` двигает только выпуск amemo, поэтому плагин обновляется с выпусками.
-- **Приложение Claude и Cowork.** `amemo install cowork` собирает `~/amemo-plugin.zip` (`--out ФАЙЛ` — другой путь).
-  Загружает его человек, один раз, в приложении Claude или на claude.ai: **Customize → Plugins → Add → Upload plugin**.
-  Добавить плагин в аккаунт из командной строки нельзя.
+- **Приложение Claude и Cowork — по желанию.** Приложению Claude плагин не нужен: amemo подключает его через его же
+  файл настроек. Берите одно из двух, вместе они подключают amemo дважды. Плагин для аккаунта собирает
+  `amemo install cowork` — `~/amemo-plugin.zip` (`--out ФАЙЛ` — другой путь). Загружает его человек, один раз, в
+  приложении Claude или на claude.ai: **Customize → Plugins → Add → Upload plugin**. Добавить плагин в аккаунт из
+  командной строки нельзя.
 - **Где работает.** В сессиях Cowork на вашем компьютере, в приложении Claude, и в Claude Code. amemo должен быть
   запущен. Облачные сессии и чат на claude.ai до этого компьютера не достают: для них есть «Облачные чаты».
 - **И в Claude Code.** Плагин из аккаунта синхронизируется и в Claude Code (`amemo@synced` в `claude plugin list`).

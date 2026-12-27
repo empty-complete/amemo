@@ -233,8 +233,7 @@ docker compose --profile web up -d --wait amemo-web   # the same with the web UI
 A scanned PDF page is an image without a text layer: a quote from it can be checked only after the page is recognised.
 Recognition (OCR) is optional. Without it everything works, and scanned pages are reported as having no text.
 
-The simplest way to turn it on is the Windows setup wizard ("Recognise scans") or the app: Settings → Documents →
-Scan recognition. From the terminal:
+The simplest way to turn it on is the app: Settings → Documents → Scan recognition. From the terminal:
 
 ```bash
 amemo ocr install rus eng            # download languages and turn OCR on (or: amemo init --ocr rus,eng)

@@ -273,8 +273,10 @@ For each agent present in the environment where amemo is installed:
 ```bash
 amemo install claude-code      # Claude Code: MCP server, hooks and skills
 amemo install codex            # Codex CLI: MCP server, skills and a block in AGENTS.md
+amemo install claude-desktop   # the Claude app: MCP server in claude_desktop_config.json
 ```
 
+`opencode`, `gemini`, `cursor` and `kimi` are installed the same way, VS Code with `amemo connect vscode`.
 `--dry-run` shows the changes first. The installer edits only its own entries and keeps a copy of each file it
 changes (`<file>.amemo-backup`). Restart the agent afterwards so it loads the MCP server.
 
@@ -300,8 +302,9 @@ Hooks and skills need the agent inside WSL; tell the user that this setup gives 
 memory hooks.
 
 
-**Claude Cowork** (the Claude desktop app). Ask the user whether they use Cowork. If they do, build the plugin
-(the file holds no path of this computer, so it can be built anywhere amemo is installed):
+**The Claude app** needs only `amemo install claude-desktop`; ask the user to quit it fully and open it again.
+Build a plugin for their Claude account only if they ask for one: it goes in place of that entry, both together
+connect amemo twice. The file holds no path of this computer, so it can be built anywhere amemo is installed:
 
 ```bash
 amemo install cowork           # writes ~/amemo-plugin.zip (on Windows %USERPROFILE%\amemo-plugin.zip)
@@ -367,7 +370,7 @@ Tell the user, briefly:
 - where PostgreSQL runs (Docker container, system service or their server), its port, the role and the database
   (not the password: it is in `~/.config/amemo/amemo.toml`, on Windows under `%USERPROFILE%`);
 - where the config, the object store and the documents folder are;
-- which agents are connected, and that they need a restart; for Cowork, whether the user uploaded the plugin;
+- which agents are connected, and that they need a restart;
 - how to open the web UI: `amemo serve`, then <http://127.0.0.1:8767/ui/>;
 - the last `amemo doctor` output, and anything you skipped and why.
 

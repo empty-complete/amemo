@@ -6,14 +6,19 @@ one program that is the installer wizard, the amemo window and the tray icon.
 - **First start — the wizard** (`web/src/setup`, built into `web/dist-setup`; Rust side — `src-tauri/src/setup.rs`):
   it downloads the runtime and the semantic search model of this version from the GitHub release (resumes a broken
   download, checks SHA-256), unpacks the runtime into `runtime\<version>` and runs `amemo setup --progress` from it —
-  PostgreSQL in the chosen data folder, the base, semantic search, OCR languages, agents. The wizard checks that
-  PostgreSQL can open the data folder (8.3 short names for paths outside the ANSI code page) and offers
-  `C:\amemo-data` otherwise. "Finish" sets the desktop shortcut and autostart and opens amemo.
-- **Claude** (part D6): when the wizard has the Claude app checked, `amemo setup` connects Claude Code directly and
-  builds the plugin zip (`Downloads\amemo-plugin.zip`: MCP server, hooks, skills, all through `bin\amemo.exe`). The
-  "Plugin" step tells where to upload it (Customize → Plugins → Add → Upload plugin), opens the Claude app and
-  shows the file. Once the plugin from the account shows up in Claude Code (`amemo@synced`), the app removes the
-  direct install there — at the plugin step, at start and hourly (`amemo install claude-code --unless-synced`).
+  PostgreSQL in the chosen data folder, the base, semantic search, programs. A person decides four things: the
+  language, the folders, the programs and the start with Windows. Scan recognition is turned on in Settings →
+  Documents; the desktop icon is a tick of the NSIS installer. The wizard checks that PostgreSQL can open the data
+  folder (8.3 short names for paths outside the ANSI code page) and offers `C:\amemo-data` otherwise.
+- **Programs** (`src-tauri/src/programs.rs`): the wizard offers the programs of Settings → Apps found on this
+  computer — Claude Code, Claude, Codex, VS Code, Cursor, OpenCode, Gemini CLI, Kimi Code — and Orca IDE, which has a
+  step of its own. A program connected already is shown as connected. `amemo setup --agents …` connects the ticked
+  ones; one that refuses does not stop the setup, the last screen names it.
+- **Claude**: the Claude app gets amemo in its own settings file, so the wizard builds no plugin: a plugin of the
+  account beside it would connect amemo twice. `amemo install cowork` still builds the zip for those who want one.
+  Claude Code is connected directly. If it has an amemo plugin (from the account, `amemo@synced`, or from the
+  marketplace), the app removes the direct install there, and puts it back when the plugin goes away — at start and
+  hourly (`amemo install claude-code --unless-synced`).
 - **Background** (`src-tauri/src/service.rs`): PostgreSQL (`amemo pg start`) and `amemo serve` run as child processes
   of the app; the window switches to the web UI of the service (`http://127.0.0.1:8767/ui/`) once `/health` answers.
   A service that exits by itself is restarted (more than three times in 10 minutes — an error on the start screen).
@@ -35,8 +40,8 @@ one program that is the installer wizard, the amemo window and the tray icon.
   (migrations), start; if the service does not come up, the copy is put back and the previous runtime runs. When the
   backup or the download fails, the previous runtime runs too and the app tries again at its next start. Settings
   name the reason in both cases. Tray: `Update automatically`.
-- **Uninstall** stops the background, removes the Claude Code and Codex connections, the runtime, logs and state;
-  the data folder and `amemo.toml` stay.
+- **Uninstall** stops the background, removes the connections of all programs, the runtime, logs and state; the data
+  folder and `amemo.toml` stay.
 - Commands of the app are allowed to its own pages only (`capabilities/main.json`, `build.rs`); the amemo web UI on
   `http://127.0.0.1:*` may use window commands only (`capabilities/service.json`) — it draws the window buttons in its
   top bar (`web/src/app/shell/WindowControls.tsx`).

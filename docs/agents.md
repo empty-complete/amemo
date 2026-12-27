@@ -170,9 +170,11 @@ computers, and an old plugin keeps working with a new amemo.
 - **Marketplace by hand.** `/plugin marketplace add empty-complete/amemo#plugin-stable`, then
   `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stable` branch, so the plugin updates with
   releases.
-- **Claude app and Cowork.** `amemo install cowork` builds `~/amemo-plugin.zip` (`--out FILE` picks another path).
-  A person uploads it once in the Claude app or on claude.ai: **Customize → Plugins → Add → Upload plugin**. Claude
-  cannot add a plugin to your account from the command line.
+- **Claude app and Cowork, on request.** The Claude app does not need the plugin: amemo connects it in its own
+  settings file. Take one of the two, both together connect amemo twice. For the plugin on your account,
+  `amemo install cowork` builds `~/amemo-plugin.zip` (`--out FILE` picks another path). A person uploads it once in the
+  Claude app or on claude.ai: **Customize → Plugins → Add → Upload plugin**. Claude cannot add a plugin to your account
+  from the command line.
 - **Where it works.** In Cowork sessions on your computer in the Claude app, and in Claude Code. amemo must be running.
   Cloud sessions and chat on claude.ai cannot reach this computer; for them there are cloud chats.
 - **Claude Code too.** A plugin on your account also syncs into Claude Code (`amemo@synced` in `claude plugin list`).
