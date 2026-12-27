@@ -43,6 +43,17 @@ const siteOf = (url: string) => {
   }
 };
 
+/** Only https on its own port is ever asked (amemo/pictures.py, _target): for another address no press is of help. */
+function askable(url: string) {
+  if (url.startsWith("obj:")) return true;
+  try {
+    const { protocol, port, username, password } = new URL(url);
+    return protocol === "https:" && !port && !username && !password;
+  } catch {
+    return false;
+  }
+}
+
 /** By site: a slow one keeps back only its own pictures. Any other address stays its words, as does a document of
  * another crystal: what this base has under that number is not it. */
 function bySite(nodes: readonly HTMLElement[], here: boolean) {
@@ -232,9 +243,11 @@ function Place({
           <span className="pic__says" aria-live="polite">
             {row === "failed" ? t("text.picture_failed") : address}
           </span>
-          <Button size="sm" variant="tertiary" isPending={busy || state === "here"} onPress={onPress}>
-            {t(row === "failed" ? "region.retry" : "text.picture_show")}
-          </Button>
+          {askable(url) && (
+            <Button size="sm" variant="tertiary" isPending={busy || state === "here"} onPress={onPress}>
+              {t(row === "failed" ? "region.retry" : "text.picture_show")}
+            </Button>
+          )}
         </span>
       )}
       {src && (

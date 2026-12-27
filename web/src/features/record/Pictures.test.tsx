@@ -84,6 +84,12 @@ test("не открылась: так и сказано, «Повторить» 
   await waitFor(() => expect(states()).toEqual(["failed", "here"]));
 });
 
+test("http служба не спрашивает: картинка не открылась, и «Повторить» не предложено", async () => {
+  await show(note("![План](http://example.org/plan.png)"), PAGE);
+  await waitFor(() => expect(rows()).toEqual([ru.text.picture_failed]));
+  expect(screen.queryByRole("button", { name: ru.region.retry })).toBeNull();
+});
+
 test("набранное сейчас названо службе и рисуется без нажатия, то, что уже было в записи, ждёт", async () => {
   await show(note(`![План](${PLAN})`, `![Вид](${VIEW})`), { ...PAGE, stored: note(`![План](${PLAN})`) });
   await waitFor(() => expect(images()).toHaveLength(1));

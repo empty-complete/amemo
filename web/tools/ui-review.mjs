@@ -6162,8 +6162,9 @@ const scenes = {
     await page.locator(".cm--edit .cm-lp-co-head").last().scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-callouts");
   },
-  // pictures of a text by their address: the rows that wait, the whole address in each; after a press the picture with
-  // its words under it, and one that did not open. No site is asked: the scene answers for the service
+  // pictures of a text by their address: the rows that wait, the whole address in each, and one that is never asked;
+  // after a press the picture with its words under it, and one that did not open. No site is asked: the scene answers
+  // for the service
   async "68-text-pictures"(page) {
     await page.setContent(
       '<svg width="340" height="190" style="display:block"><path fill="#e8efe3" d="M0 0h340v190H0z"/>' +
@@ -6178,9 +6179,9 @@ const scenes = {
       (route) => {
         const { urls, load } = route.request().postDataJSON();
         const items = urls.map((url) => {
-          if (load && !url.includes("gone")) here.add(url);
+          if (load && !/gone|^http:/.test(url)) here.add(url);
           if (here.has(url)) return { url, state: "here", src: "/api/v1/pictures/plan" };
-          return { url, state: load ? "failed" : "ask", src: null };
+          return { url, state: load || url.startsWith("http:") ? "failed" : "ask", src: null };
         });
         return json(route, { items });
       },
@@ -6195,6 +6196,7 @@ const scenes = {
       "Мачту ставим у павильона, подъезд с востока.",
       `![План площадки с местом мачты](${address})`,
       "![](https://gone.example/photo.jpg)",
+      "![Прежний план](http://example.org/old.png)",
       "Основание проверить до монтажа.",
     ].join("\n\n");
     await page.route(
@@ -6208,9 +6210,10 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
     await page.locator(".pic__row").nth(1).waitFor();
     await shot(page, "68-text-pictures");
-    for (const place of await page.locator(".pic").all()) await place.getByRole("button").click();
+    const places = await page.locator(".pic").all();
+    for (const place of places.slice(0, 2)) await place.getByRole("button").click();
     await page.locator('.pic[data-state="here"]').waitFor();
-    await page.locator('.pic[data-state="failed"]').waitFor();
+    await page.locator('.pic[data-state="failed"]').nth(1).waitFor();
     await page.waitForTimeout(400);
     await shot(page, "68-text-pictures-shown");
   },

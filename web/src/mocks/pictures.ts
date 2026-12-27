@@ -1,5 +1,5 @@
 // Pictures of a text by their address (amemo/service/http_pictures.py). A press brings a picture here, save from a site
-// with «gone» in its name: it does not answer.
+// with «gone» in its name: it does not answer. An http address is not asked at all.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 
@@ -31,9 +31,10 @@ export const handlersPictures = [
     picturesMock.asked.push({ ref, urls, typed, load, broken });
     const items = urls.map((url): S["Picture"] => {
       const asks = load || typed.includes(url);
-      const answers = !/^https:\/\/[^/]*gone/.test(url);
+      const answers = !/^(http:|https:\/\/[^/]*gone)/.test(url);
       if (asks && answers) picturesMock.here.add(url);
-      if (!picturesMock.here.has(url)) return { url, state: asks ? "failed" : "ask", src: null };
+      const lost = asks || url.startsWith("http:");
+      if (!picturesMock.here.has(url)) return { url, state: lost ? "failed" : "ask", src: null };
       if (load && broken?.includes(url)) picturesMock.again.set(url, (picturesMock.again.get(url) ?? 0) + 1);
       const src = `/api/v1/pictures/${encodeURIComponent(url)}?v=${picturesMock.again.get(url) ?? 0}`;
       return { url, state: "here", src };
