@@ -1,7 +1,7 @@
 import type { Progress } from "./bridge";
 import { mockBridge } from "./mock";
 
-const choices = { lang: "ru" as const, dataDir: "C:\\amemo-data", docsDir: null, agents: [] };
+const choices = { lang: "ru" as const, dataDir: "C:\\amemo-data", docsDir: null, restore: null, agents: [] };
 
 test("заглушка: невыбранные шаги пропущены, остальные завершены", async () => {
   const seen: Progress[] = [];

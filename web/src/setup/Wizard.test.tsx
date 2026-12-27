@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Choices } from "./bridge";
 import { setupI18n } from "./i18n";
@@ -7,8 +7,8 @@ import { Wizard } from "./Wizard";
 
 vi.mock("./Carousel", () => ({ Carousel: () => null }));
 
-/** The wizard opened on the step of programs; the answer — what it asks to install. */
-async function programs(query: string) {
+/** The wizard opened on a step; the answer — its bridge and what it asks to install. */
+async function open(step: string, query: string) {
   const bridge = mockBridge(new URLSearchParams(`fast=1&${query}`));
   const asked: Choices[] = [];
   const install = bridge.install;
@@ -18,15 +18,17 @@ async function programs(query: string) {
   };
   await setupI18n("en");
   const defaults = await bridge.defaults();
-  window.history.replaceState(null, "", "?step=agents");
+  window.history.replaceState(null, "", `?step=${step}`);
   render(<Wizard bridge={bridge} defaults={defaults} />);
   window.history.replaceState(null, "", "/");
-  return asked;
+  return { bridge, asked };
 }
+
+const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 
 test("only the programs of this computer are offered, and a connected one says so and stays", async () => {
   const user = userEvent.setup();
-  const asked = await programs("left=1");
+  const { asked } = await open("agents", "left=1");
   const names = screen.getAllByRole("listitem").filter((row) => row.querySelector("input"));
   expect(names.map((row) => row.textContent?.trim())).toEqual([
     "Claude Code connected",
@@ -50,11 +52,67 @@ test("only the programs of this computer are offered, and a connected one says s
 
 test("without programs there is nothing to tick and nothing to restart", async () => {
   const user = userEvent.setup();
-  const asked = await programs("none=1");
+  const { asked } = await open("agents", "none=1");
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByText("No programs found. Connect them later in Settings.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Install" }));
   expect(await screen.findByRole("heading", { name: "amemo is ready" })).toBeVisible();
   expect(asked.map((c) => c.agents)).toEqual([[]]);
   expect(screen.queryByText(/Restart/)).toBeNull();
+});
+
+test("a crystal begins with the chosen backup, and nothing goes on before it is read", async () => {
+  const { bridge, asked } = await open("data", "");
+  let answer = () => {};
+  const answered = new Promise<void>((done) => {
+    answer = done;
+  });
+  const look = bridge.checkBackup;
+  bridge.checkBackup = async (path) => {
+    await answered;
+    return look(path);
+  };
+  const next = screen.getByRole("button", { name: "Next" });
+  await waitFor(() => expect(next).toBeEnabled());
+  await press("Restore from a backup");
+  expect(next).toBeDisabled(); // else a new crystal would begin without a word
+  answer();
+  expect(await screen.findByRole("status")).toHaveTextContent("Backup of 26 December, 21:40");
+  expect(screen.getByText("212 GB free, about 1.7 GB needed")).toBeVisible(); // the backup counts too
+  await press("Next");
+  await press("Next");
+  await press("Install");
+  expect(await screen.findByRole("heading", { name: "amemo is ready" })).toBeVisible();
+  expect(asked.map((c) => c.restore)).toEqual(["D:\\amemo-1"]);
+});
+
+test("the person can change their mind about the backup", async () => {
+  await open("data", "");
+  await press("Restore from a backup");
+  await screen.findByRole("status");
+  await press("Do not restore");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("button", { name: "Restore from a backup" })).toBeVisible();
+});
+
+test.each([
+  ["none", "No backup in this folder"],
+  ["taken", "There are records here already"],
+])("a backup that is not taken says why in its place, and the step goes on: %s", async (why, words) => {
+  const { asked } = await open("data", `backup=${why}`);
+  await press("Restore from a backup");
+  if (why === "taken") {
+    // only the installation can see it, and it comes back to the step of the folder
+    await screen.findByRole("status");
+    await press("Next");
+    await press("Next");
+    await press("Install");
+  }
+  expect(await screen.findByRole("alert")).toHaveTextContent(words);
+  expect(screen.getByRole("heading", { name: "Where to keep the crystal" })).toBeVisible();
+  await press("Next");
+  await press("Next");
+  await press("Install");
+  expect(await screen.findByRole("heading", { name: "amemo is ready" })).toBeVisible();
+  expect(asked.map((c) => c.restore)).toEqual(why === "taken" ? ["D:\\amemo-1", null] : [null]);
 });

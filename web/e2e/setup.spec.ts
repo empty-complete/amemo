@@ -41,6 +41,56 @@ for (const lang of ["ru", "en"] as const) {
   }
 }
 
+const BACKUP = {
+  ru: {
+    link: "Восстановить из бэкапа",
+    found: "Бэкап от 26 декабря, 21:40",
+    none: "В папке нет бэкапа",
+    next: "Далее",
+    install: "Установить",
+    stage: "Восстановление из бэкапа",
+  },
+  en: {
+    link: "Restore from a backup",
+    found: "Backup of 26 December, 21:40",
+    none: "No backup in this folder",
+    next: "Next",
+    install: "Install",
+    stage: "Restoring from the backup",
+  },
+} as const;
+
+// первый запуск из бэкапа: отказ, найденная копия и её шаг установки (сама ссылка — на снимке шага data)
+for (const lang of ["ru", "en"] as const) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`снимки бэкапа: ${lang}, ${theme}`, async ({ page }, info) => {
+      const words = BACKUP[lang];
+      const press = (name: string) => page.getByRole("button", { name }).click();
+      const shoot = async (name: string) => {
+        await axe(page);
+        const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-${name}.png` });
+        await info.attach(`${lang}-${theme}-${name}`, { body: shot, contentType: "image/png" });
+      };
+      await open(page, `lang=${lang}&step=data&backup=none&fast=1`, theme);
+      await press(words.link);
+      await expect(page.getByRole("alert")).toHaveText(words.none);
+      await expect(page.getByRole("button", { name: words.next })).toBeEnabled();
+      await shoot("2-data-no-backup");
+
+      await open(page, `lang=${lang}&step=data&freeze=restore&fast=1`, theme);
+      await press(words.link);
+      await expect(page.getByRole("status")).toHaveText(words.found);
+      await shoot("2-data-backup");
+      await press(words.next);
+      await press(words.next);
+      await press(words.install);
+      await expect(page.locator('.wz__stage[data-state="running"]')).toContainText(words.stage);
+      await expect(page.locator(".car__img")).toBeVisible();
+      await shoot("5-install-restore");
+    });
+  }
+}
+
 // окно до мастера (первый запуск): проверка обновления и его загрузка с ходом
 for (const lang of ["ru", "en"] as const) {
   for (const theme of ["light", "dark"] as const) {

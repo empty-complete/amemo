@@ -36,7 +36,19 @@
     "low": "Low space: {{free}} free, about {{need}} needed.",
     "notEmpty": "The folder has files: an empty one is better.",
     "ansi": "This path will not work: choose a folder with Latin letters.",
-    "useFallback": "Use {{path}}"
+    "useFallback": "Use {{path}}",
+    "restore": "Restore from a backup",
+    "noRestore": "Do not restore",
+    "backup": "Backup of {{at}}",
+    "refusal": {
+      "none": "No backup in this folder",
+      "several": "Choose the folder of one computer",
+      "check": "The backup did not pass the check",
+      "newer": "The backup is from a newer amemo",
+      "away": "Folder not available",
+      "full_here": "This computer is out of space",
+      "taken": "There are records here already"
+    }
   },
   "docs": {
     "title": "Documents folder",
@@ -58,6 +70,7 @@
     "stages": {
       "download": "Downloading the program and model",
       "database": "Database",
+      "restore": "Restoring from the backup",
       "store": "File copies",
       "search": "Search by meaning",
       "agents": "Connecting programs"
