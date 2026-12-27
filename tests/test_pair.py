@@ -224,15 +224,50 @@ def test_an_id_no_crystal_confirms_is_not_taken(kb, home, monkeypatch, named):
     assert _press(kb) == ["connected"] and _shown(kb, home) == ("none", None)
 
 
-def test_an_id_without_its_secret_gives_way_to_the_new_one_of_the_first_computer(kb, home, monkeypatch):
-    uid = uuid.UUID(identity.show(kb, PERSON)["uid"])
-    keyfile.take(kb, home, uid, _id(4))
-    _press(kb)
-    assert _shown(kb, home) == ("absent", _id(4))                    # no crystal has replaced it
-    monkeypatch.setattr(pair, "_there", lambda conn, crystal: [{"id": _id(4), "state": "replaced"},
+def test_a_link_never_changes_an_id_held_here_without_its_secret(kb, home, monkeypatch):
+    """read-20 keys-0: the server of a link somebody sent says «replaced»; a new id of one's own comes with the question
+    of the next exchange, where the full id is shown."""
+    keyfile.take(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]), _id(4))
+    monkeypatch.setattr(pair, "_there", lambda conn, crystal: [{"id": _id(4), "state": "barred"},
                                                                {"id": _id(3), "state": "bound"}])
-    _press(kb)
+    assert _press(kb) == ["connected"] and _shown(kb, home) == ("absent", _id(4))
+
+
+def test_with_a_crystal_connected_before_only_its_word_counts(kb, home):
+    """The crystal that came in the same link names whatever the author of the link wants."""
+    old = str(_remote(kb, "lab", "https://lab.example"))
+    assert _press(kb) == ["connected"] and _shown(kb, home) == ("none", None)
+    _press(kb, crystals=[{"url": "https://lab.example", "crystal": old, "name": "Лаб", "code": "c"}])
     assert _shown(kb, home) == ("absent", _id(3))
+
+
+def test_a_crystal_that_knows_no_id_yet_leaves_a_question(kb, home, monkeypatch):
+    """A server of an older amemo, or the key of the first computer has not come there: the question waits, or the next
+    exchange would make a second key by itself. It never takes the place of a question the server has asked."""
+    monkeypatch.setattr(pair, "_there", lambda conn, crystal: [])
+    _press(kb)
+    assert [(q["id"], q["ids"]) for q in person_keys.asked_by(kb).values()] == [(_id(3), [_id(3)])]
+    ((crystal, _),) = person_keys.asked_by(kb).items()
+    kb.execute("UPDATE meta SET value = %s WHERE key = %s", (Jsonb({"ids": [_id(4)], "id": _id(4)}),
+                                                              f"keys_ask:{crystal}"))
+    _press(kb, crystals=[{"url": "https://a.example", "crystal": crystal, "name": "A", "code": "c"}])
+    assert person_keys.asked_by(kb)[crystal]["id"] == _id(4)
+
+
+@pytest.mark.parametrize("answer", ["<html>", "[1, 2]", '{"ids": 5}', '{"ids": ["x"]}', None])
+def test_a_crystal_that_answers_nonsense_names_no_ids(kb, monkeypatch, answer):
+    crystal = str(_remote(kb, "lab", "https://lab.example"))
+
+    class Odd(sync.Transport):
+        timeout = 60.0
+
+        def request(self, method, path, **kw):
+            assert self.timeout <= 10
+            if answer is None:
+                raise OSError("reset")
+            return sync.Answer(200, answer.encode(), "application/json")
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: Odd())
+    assert pair._there(kb, crystal) == []
 
 
 def test_a_refused_link_gives_no_id(kb, home):

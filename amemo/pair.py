@@ -28,6 +28,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from . import identity, keys, remote
 
@@ -37,6 +38,7 @@ PREFIX = "amemo-add:"
 MAX_LINK = 8192
 MAX_CRYSTALS = 20
 HOURS = 24
+ASK_SECONDS = 10.0             # a crystal that hangs does not hold «Подключить» for a minute
 
 
 class PairError(remote.RemoteError):
@@ -131,23 +133,32 @@ def _id_here(conn, uid: str) -> str | None:
 
 
 def _there(conn, crystal: str) -> list[dict]:
-    """The ids of this person a connected crystal names, by the token of this computer. No answer, or a server without
-    keys — none."""
+    """The ids of this person a connected crystal names, by the token of this computer. No answer, an answer that is not
+    ours, or a server without keys — none: one crystal does not stop the others (read-20 keys-4)."""
     from . import person_keys, sync
 
     row = conn.execute("SELECT name FROM remote WHERE crystal::text = %s AND token <> ''", (crystal,)).fetchone()
     if row is None:
         return []
-    got = person_keys._call(sync.transport_for(conn, row[0]), "GET", "/api/v1/sync/keys") or {}
-    return [i for i in got.get("ids") or [] if isinstance(i, dict)]
+    try:
+        transport = sync.transport_for(conn, row[0])
+        transport.timeout = min(getattr(transport, "timeout", ASK_SECONDS), ASK_SECONDS)
+        got = person_keys._call(transport, "GET", "/api/v1/sync/keys")
+        return [i for i in got["ids"] if isinstance(i, dict)] if got else []
+    except Exception as e:                           # noqa: BLE001 — a page of another site, a list for an object
+        log.info("pair: %s names no ids: %s", row[0], type(e).__name__)
+        return []
 
 
-def _take_id(conn, doc: dict, agent: str, crystal: str) -> bool:
+def _take_id(conn, doc: dict, agent: str, crystal: str, before: set[str]) -> bool:
     """The id of the link becomes the id of this computer («Подключить» is the press): only under the uid of the link,
-    only where there is no key yet (or an id without its secret that this crystal has replaced by the one of the
-    link), and never past a server that names other ids of this person (then the question «Ваш id сделан …» stays).
-    The link alone is no proof, every member knows the uid: the crystal, just joined, must name this id for this
-    person too (read-18 keys-3). True — taken now."""
+    only where there is no id yet, and never past a server that names other ids of this person (then the question
+    «Ваш id сделан …» stays). The link alone is no proof, every member knows the uid, and a server that came with the
+    link is no proof either (read-18 keys-3, read-20 keys-0): a crystal of this computer must name this id for this
+    person too, one connected before the link when there was one. An id held here without its secret is never changed
+    by a link: the next exchange brings the question with the full id to the Profile. No crystal names an id yet (the
+    key of the first computer has not come there): the question waits too, and no second key is made by itself. True —
+    taken now."""
     from . import keyfile, person_keys
 
     state = person_keys.HOME[0]
@@ -158,16 +169,18 @@ def _take_id(conn, doc: dict, agent: str, crystal: str) -> bool:
         own = keyfile.settle(conn, state, uuid.UUID(uid))
     except keyfile.KeyfileError:
         return False
-    if own["id"] == doc["id"] or own["state"] not in ("none", "absent"):
+    if own["state"] != "none":
         return False
     named = _there(conn, crystal)
-    if own["state"] == "absent":
-        if person_keys.moved_on(named, own["id"]) != doc["id"]:
-            return False
-    elif not any(i.get("id") == doc["id"] and i.get("state") in ("bound", "waiting") for i in named):
+    if not named:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING", (
+            f"keys_ask:{crystal}", Jsonb({"ids": [doc["id"]], "id": doc["id"], "computers": []})))
         return False
-    if any(doc["id"] not in (value.get("ids") or []) for (value,) in conn.execute(
-            "SELECT value FROM meta WHERE key LIKE 'keys_ask:%%'").fetchall()):
+    if before and crystal not in before:
+        return False
+    if not any(i.get("id") == doc["id"] and i.get("state") in ("bound", "waiting") for i in named):
+        return False
+    if any(doc["id"] not in (value.get("ids") or []) for value in person_keys.asked_by(conn).values()):
         return False
     try:
         return keyfile.take(conn, state, uuid.UUID(uid), doc["id"])
@@ -236,15 +249,15 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None, key
     key_join.offer([(c["url"], c["crystal"]) for c in doc["crystals"]], uid=doc["uid"])
     rows, made = [], []
     taken = known = False
+    before = {r[0] for r in conn.execute("SELECT crystal::text FROM remote WHERE crystal IS NOT NULL AND token <> '' "
+                                         "AND coalesce(sync_state, '') <> ALL(%s)", (list(sync.STOPPED),)).fetchall()}
     for c in doc["crystals"]:
         name = c.get("name") if isinstance(c.get("name"), str) else None
         # a revoked or detached connection is joined again (remote.preview counts it as not connected)
-        here = conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> '' "
-                            "AND coalesce(sync_state, '') <> ALL(%s)", (c["crystal"], list(sync.STOPPED))).fetchone()
-        if here:
+        if c["crystal"] in before:
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected"})
             known = True
-            taken = _take_id(conn, doc, agent, c["crystal"]) or taken
+            taken = _take_id(conn, doc, agent, c["crystal"], before) or taken
             continue
         try:
             if not c.get("code"):
@@ -262,7 +275,7 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None, key
                     if done is None:
                         raise
             made.append(done)
-            taken = _take_id(conn, doc, agent, c["crystal"]) or taken
+            taken = _take_id(conn, doc, agent, c["crystal"], before) or taken
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected", "remote": done.get("name")})
         except remote.RemoteError as e:              # one crystal does not stop the others
             log.info("pair: %s refused: %s", c["url"], getattr(e, "code", type(e).__name__))
@@ -278,4 +291,6 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None, key
     if taken and known:        # the crystals connected before have no first exchange: they get the key now
         from . import person_keys
         person_keys._push_all(conn)
-    return {"name": doc.get("name"), "crystals": rows, "remotes": [m["name"] for m in made if m.get("name")]}
+    # remotes — whose first exchange starts now; a crystal kept in brief gets none (net-9)
+    return {"name": doc.get("name"), "crystals": rows,
+            "remotes": [m["name"] for m in made if m.get("name") and m.get("keep") != "brief"]}

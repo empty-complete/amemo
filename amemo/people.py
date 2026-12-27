@@ -900,9 +900,10 @@ def key_elsewhere(conn, uid: str) -> bool:
     """A computer without the person's key, while a server already names an id of this uid (or the exchange asked
     for the key, keys_ask): it makes no key of its own — a second id would bar the real one at the server. «Ввести
     ключ» brings the key here. Used by «Показать» and by «Сделать» of the Profile (repairs-net-1)."""
+    from .person_keys import asked_by
+
     return bool(conn.execute("SELECT 1 FROM person_key WHERE person::text = %s AND crystal IS NOT NULL "
-                             "AND by <> 'import'", (uid,)).fetchone()
-                or conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%'").fetchone())
+                             "AND by <> 'import'", (uid,)).fetchone() or asked_by(conn))
 
 
 def _no_key_elsewhere(conn, uid: str) -> None:

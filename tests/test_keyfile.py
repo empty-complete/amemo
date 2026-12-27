@@ -997,11 +997,21 @@ def test_take_gives_the_id_without_the_secret_and_never_over_an_own_key(kb, stat
     person = doc(state)["person"]
     assert "secret" not in person and person["locked"] is None and doc(state)["computer"]["id"]
     assert keyfile.take(kb, state, me, other_id()) is False            # тот же id — уже взят
-    for id_, code in ((other_id(8), "key_exists"), ("не id", "bad_request")):
-        with pytest.raises(keyfile.KeyfileError) as refused:
-            keyfile.take(kb, state, me, id_)
-        assert refused.value.code == code
-    assert doc(state)["person"]["id"] == other_id()
+    with pytest.raises(keyfile.KeyfileError) as refused:
+        keyfile.take(kb, state, me, "не id")
+    assert refused.value.code == "bad_request" and doc(state)["person"]["id"] == other_id()
+    # «Новый ключ» на первом компьютере: id без секрета сменяется по новому «Да», прежний остаётся в «Раньше»
+    assert keyfile.take(kb, state, me, other_id(8)) is True
+    shown = keyfile.view(kb, state, me)
+    assert (shown["id"], shown["key"]["state"], [w["id"] for w in shown["was"]]) == (other_id(8), "absent", [other_id()])
+
+
+def test_take_never_replaces_a_key_that_is_here(kb, state, me):
+    keyfile.make(kb, state, me)
+    own = doc(state)["person"]["id"]
+    with pytest.raises(keyfile.KeyfileError) as refused:
+        keyfile.take(kb, state, me, other_id())
+    assert refused.value.code == "key_exists" and doc(state)["person"]["id"] == own
 
 
 def test_the_words_open_the_key_of_a_taken_id(kb, state, me):

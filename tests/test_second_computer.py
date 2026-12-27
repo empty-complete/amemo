@@ -162,6 +162,66 @@ def test_a_new_key_on_the_first_computer_asks_the_laptop_again(home):
     assert home.on_the_server()[0] == {home.id: "barred", new: "bound"}
 
 
+def test_a_new_key_asks_about_the_laptop_again_on_the_first_computer(home):
+    """read-20 keys-1: the laptop stands there under both ids; the older signed row must not hide the unsigned one, or
+    the laptop waits for a «Да» that no screen offers."""
+    laptop = home.second()
+    home.exchange(laptop)
+    key = home.yes(laptop)
+    home.exchange(home.work)
+    home.vouch(key)
+    assert [c["state"] for c in home.view(home.work)["computers"]] == ["this", "other"]
+    new = keyfile.renew(home.work.conn, home.at(home.work), home.uid)["id"]
+    home.exchange(home.work)
+    assert home.on_the_server()[0] == {home.id: "bound", new: "waiting"}
+    person_keys.decide(home.server, laptop.crystal, home.uid, new, True, actor=uuid.UUID(home.world["admin"]["uid"]))
+    home.exchange(laptop)
+    person_keys.answer(laptop.conn, home.at(laptop), home.uid, str(laptop.crystal), new)
+    home.exchange(home.work)
+    (_, row) = home.view(home.work)["computers"]                          # one row for the laptop, with its name
+    assert (row["key"], row["label"], row["state"]) == (key, "Ноутбук", "ask")
+    home.vouch(key)
+    assert [c["state"] for c in home.view(home.work)["computers"]] == ["this", "other"]
+    home.exchange(laptop)
+    assert person_keys.vouched(laptop.conn, new, key) and "waits_for" not in home.view(laptop)["computers"][0]
+
+
+def test_a_crystal_that_keeps_the_present_id_speaks_against_a_new_one(home):
+    """read-20 keys-2: one connected server names another id in place of the present one, while another server counts
+    the present one and never saw the new: both are shown, and there is no «Да»."""
+    laptop = home.second()
+    home.exchange(laptop)
+    home.yes(laptop)
+    home.exchange(laptop)
+    other, new = uuid.uuid4(), keys.derive(bytes([80]) * 16, "identity").id()
+    laptop.conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (f"keys_ask:{other}", Jsonb(
+        {"ids": [home.id, new], "id": new, "computers": ["Рабочий"]})))
+    asks = home.view(laptop)["asks"]
+    assert [(a["crystal"], a["id"]) for a in asks] == [(str(other), new), (str(laptop.crystal), home.id)]
+    with pytest.raises(person_keys.KeysRefused) as refused:
+        person_keys.answer(laptop.conn, home.at(laptop), home.uid, str(other), new)
+    assert refused.value.code == "changed" and home.view(laptop)["id"] == home.id
+    # the first computer showed the new id there too: it waits, and the question can be answered
+    laptop.conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'waiting', "
+                        "'server')", (home.uid, laptop.crystal, new))
+    assert [a["id"] for a in home.view(laptop)["asks"]] == [new]
+    person_keys.answer(laptop.conn, home.at(laptop), home.uid, str(other), new)
+    assert home.view(laptop)["id"] == new
+
+
+def test_a_crystal_that_is_no_longer_connected_asks_nothing(home):
+    """read-20 keys-5: its question would refuse «Да» for ever, for no exchange takes it back."""
+    laptop = home.second()
+    home.exchange(laptop)
+    assert [a["id"] for a in home.view(laptop)["asks"]] == [home.id]
+    laptop.conn.execute("UPDATE remote SET sync_state = 'revoked'")
+    assert home.view(laptop)["asks"] == []
+    laptop.conn.execute("UPDATE remote SET sync_state = 'in_sync'")
+    assert [a["id"] for a in home.view(laptop)["asks"]] == [home.id]
+    remote.remove(laptop.conn, laptop.name, opener=lambda *a, **k: (_ for _ in ()).throw(OSError("no server")))
+    assert laptop.conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%'").fetchone() is None
+
+
 def test_an_access_revoked_but_not_closed_keeps_the_question(home):
     """A restored server and «Отключить» revoke the token of the first computer; it comes back by its key, so its id is
     alive and the laptop makes none of its own."""

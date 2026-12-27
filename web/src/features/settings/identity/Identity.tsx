@@ -50,7 +50,10 @@ function MadeOn({ asks, busy, onYes }: { asks: Ask[]; busy: boolean; onYes: (ask
       </span>
       {one && (
         <>
-          <code>{one.shown}</code>
+          <span className="keycomp__code">
+            <code>{one.shown}</code>
+            {one.crystal_name && <span className="muted">{one.crystal_name}</span>}
+          </span>
           <Button size="sm" isPending={busy} onPress={() => onYes(one)}>
             {t("identity.yes")}
           </Button>

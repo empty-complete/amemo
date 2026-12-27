@@ -1113,6 +1113,9 @@ def remove(conn: psycopg.Connection, name: str, *, opener=None) -> dict:
             revoked = True
         except RemoteError:
             revoked = False
+    # its question «Ваш id сделан …» goes with it: no exchange would take it back
+    conn.execute("DELETE FROM meta WHERE key = (SELECT 'keys_ask:' || crystal::text FROM remote WHERE name = %s)",
+                 (name,))
     copy = conn.execute(
         "SELECT EXISTS (SELECT 1 FROM atom a JOIN remote r ON r.crystal = a.crystal WHERE r.name = %s)",
         (name,)).fetchone()[0] if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] else False

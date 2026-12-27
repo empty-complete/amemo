@@ -832,6 +832,31 @@ def _put_meta(conn, key: str, value) -> None:
                  "EXCLUDED.value WHERE meta.value IS DISTINCT FROM EXCLUDED.value", (key, Jsonb(value)))
 
 
+def asked_by(conn) -> dict[str, dict]:
+    """The questions «Ваш id сделан …» that wait, by crystal. A crystal that is disconnected or whose exchange stopped
+    has no say: nobody would ever take its question back, and it would refuse «Да» for ever (read-20 keys-5)."""
+    from . import sync
+
+    return {key.split(":", 1)[1]: value for key, value in conn.execute(
+        "SELECT m.key, m.value FROM meta m WHERE m.key LIKE 'keys_ask:%%' AND NOT EXISTS (SELECT 1 FROM remote r "
+        "WHERE 'keys_ask:' || r.crystal::text = m.key AND (r.token = '' OR r.sync_state = ANY(%s))) ORDER BY m.key",
+        (list(sync.STOPPED),)).fetchall()}
+
+
+def still_own(conn, uid: uuid.UUID, own: str | None, id_: str) -> list[str]:
+    """Connected crystals where the present own id counts and id_ was never shown. The first computer shows its new id
+    to every server, so a crystal that does not know it speaks against the one that asks (read-20 keys-2)."""
+    from . import sync
+
+    if own is None or own == id_:
+        return []
+    return [str(r[0]) for r in conn.execute(
+        "SELECT p.crystal FROM person_key p JOIN remote r ON r.crystal = p.crystal WHERE p.person = %s AND p.id = %s "
+        "AND p.state = 'bound' AND p.by = 'server' AND r.token <> '' AND coalesce(r.sync_state, '') <> ALL(%s) "
+        "AND NOT EXISTS (SELECT 1 FROM person_key o WHERE o.person = p.person AND o.crystal = p.crystal "
+        "AND o.id = %s) ORDER BY p.crystal", (uid, own, list(sync.STOPPED), id_)).fetchall()]
+
+
 def _owner(conn, remote) -> uuid.UUID | None:
     """uid человека этого компьютера, под которым его знает сервер (тот же, что в своём Профиле)."""
     row = conn.execute("SELECT p.uid FROM remote r JOIN person p ON p.uid = r.member WHERE r.id = %s "
@@ -955,6 +980,9 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
                 _put_meta(conn, f"keys_ask:{crystal}", {"ids": [i.get("id") for i in got["ids"]], "id": id_,
                                                          "computers": [label]})
             return {"made": False, "ask": True}
+        # the server knows no id yet, but the link of the first computer named one (pair._take_id): the question waits
+        if not got.get("ids") and str(crystal) in asked_by(conn):
+            return {"made": False, "ask": True}
         keyfile.make(conn, state, uid)
     with conn.transaction():
         items, pub = own_statements(conn, state, uid)
@@ -1031,9 +1059,7 @@ def _lost(conn, state, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> bool:
     if got.get("live") != 0 or isinstance(got.get("live"), bool) \
             or not any(isinstance(i, dict) and i.get("state") == "bound" for i in got["ids"]):
         return False
-    other = conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%' AND key <> %s LIMIT 1",
-                         (f"keys_ask:{crystal}",)).fetchone()
-    return other is None and keyfile.settle(conn, state, uid)["state"] == "none"
+    return not (asked_by(conn).keys() - {str(crystal)}) and keyfile.settle(conn, state, uid)["state"] == "none"
 
 
 def _take_mine(conn, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> None:
@@ -1110,14 +1136,15 @@ def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
                      "since": doc["computer"].get("made"), "state": "this"})
     ids = [r[0] for r in conn.execute("SELECT id FROM person_key WHERE person = %s AND crystal IS NULL",
                                       (uid,)).fetchall()]
-    seen = {mine}
+    # one computer may stand under several ids («Новый ключ»): a closed one stays closed, else the row under the present
+    # id decides — unsigned there means «Ноутбук ваш?» again (read-20 keys-1)
     for key, id_, label, first, signed, cancelled, csigned, closing in conn.execute(
-            "SELECT key, id, label, first_seen, signed IS NOT NULL, cancelled, cancel_signed IS NOT NULL, closing "
-            "FROM computer_key WHERE (person = %s OR id = ANY(%s)) AND key <> %s ORDER BY first_seen, key",
-            (uid, ids, mine or "")).fetchall():
-        if key in seen:
-            continue
-        seen.add(key)
+            "SELECT * FROM (SELECT DISTINCT ON (key) key, id, coalesce(label, max(label) OVER same) AS label, "
+            "min(first_seen) OVER same AS first, signed IS NOT NULL AS signed, cancelled, "
+            "cancel_signed IS NOT NULL AS csigned, closing "
+            "FROM computer_key WHERE (person = %s OR id = ANY(%s)) AND key <> %s WINDOW same AS (PARTITION BY key) "
+            "ORDER BY key, (cancelled IS NOT NULL OR closing IS NOT NULL) DESC, (id IS NOT DISTINCT FROM %s) DESC, "
+            "first_seen) c ORDER BY first, key", (uid, ids, mine or "", own_id)).fetchall():
         if cancelled is not None:
             state_ = "revoked" if csigned else "closed"
         elif closing is not None:
@@ -1137,12 +1164,15 @@ def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
     # есть свой id — вопрос «Это вы?» уже отвечен; id без секрета (absent) — сервер принял другой вместо него (_send)
     asks = []
     called = {str(crystal): name for crystal, name in names.items()}
-    for key, value in conn.execute("SELECT key, value FROM meta WHERE key LIKE 'keys_ask:%%' ORDER BY key"
-                                   ).fetchall() if own_id is None or kept == "absent" else []:
-        crystal, id_ = key.split(":", 1)[1], value.get("id")
+    against = {}                                     # they name the present id: with them «Да» is not offered
+    for crystal, value in asked_by(conn).items() if own_id is None or kept == "absent" else []:
+        id_ = value.get("id") if keys.valid_id(value.get("id")) else None
         asks.append({"kind": "made_on", "crystal": crystal, "crystal_name": called.get(crystal),
-                     "name": (value.get("computers") or [None])[0],
-                     "id": id_, "shown": keys.shown(id_) if keys.valid_id(id_) else None})
+                     "name": (value.get("computers") or [None])[0], "id": id_, "shown": id_ and keys.shown(id_)})
+        if id_ is not None:
+            against |= dict.fromkeys(still_own(conn, uid, own_id, id_))
+    asks += [{"kind": "made_on", "crystal": crystal, "crystal_name": called.get(crystal), "name": None,
+              "id": own_id, "shown": keys.shown(own_id)} for crystal in against]
     return {"waiting": waiting, "computers": rows, "asks": asks}
 
 
@@ -1159,13 +1189,14 @@ def answer(conn, state, uid: uuid.UUID, crystal: Any, id_: Any, transports: dict
     называет другой id: какой из них свой, знает только ключ («Ввести»)."""
     from . import keyfile
 
-    held = _meta(conn, f"keys_ask:{crystal}") if isinstance(crystal, str) else None
+    asked = asked_by(conn)
+    held = asked.get(crystal) if isinstance(crystal, str) else None
     if held is None or not keys.valid_id(held.get("id")):
         raise KeysRefused("no server asks about an id here", code="not_found", status=404)
     if id_ != held["id"]:
         raise KeysRefused("the server names another id now: look again", code="changed", status=409)
-    if conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%' AND value->>'id' <> %s LIMIT 1",
-                    (id_,)).fetchone():
+    if any(value.get("id") not in (None, id_) for value in asked.values()) \
+            or still_own(conn, uid, (keyfile._own(conn) or (None,))[0], id_):
         raise KeysRefused("another crystal names another id of yours: enter the key", code="changed", status=409)
     keyfile.take(conn, state, uid, id_)
     _push_all(conn, transports)
