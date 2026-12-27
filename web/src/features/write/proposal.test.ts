@@ -1,7 +1,9 @@
 import recs from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
 import {
+  type Draft,
   emptyDraft,
+  type FieldValue,
   fromPayload,
   issuesToFields,
   type Template,
@@ -96,6 +98,36 @@ test("each of several values of one property stays as it is stored", () => {
   expect(save({ ...d, extra: d.extra.slice(1), removed: ["height"] }).qualifiers).toEqual(all.slice(1));
   const added = { property: "height", label: "Высота", value: "" };
   expect(save({ ...d, extra: [...d.extra, added] }).qualifiers).toEqual(all);
+});
+
+test("two values of one parameter: a new title keeps both, a new value replaces the shown one", () => {
+  const load = (amount: number) => ({ property: "load", amount, unit: "kN" });
+  const base = { kind: "parameter", label: { ru: "Нагрузка" }, content: { values: [load(5), load(4)] } };
+  const d = fromPayload(base, T("parameter"), "atom");
+  const save = (x: typeof d) => toProposal(x, T("parameter"), { recordId: "atm:1", base }).proposal.payload;
+  expect(save({ ...d, label: "Нагрузка 2" }).content).toEqual(base.content);
+  const values = (value: FieldValue) => save({ ...d, values: { ...d.values, value } }).content;
+  expect(values(load(6))).toEqual({ values: [load(6), load(4)] });
+  expect(values({ property: "load" })).toEqual({ values: [load(4)] });
+  expect(values(null)).toBeUndefined(); // a merged text has none
+});
+
+test("the same for a text field of an own kind, an amount in its place, and a draft of 0.1.0a18", () => {
+  const form = [{ key: "status", path: "qualifiers[property=status]", type: "text" }];
+  const t = { ...T("note"), form } as unknown as Template;
+  const status = (over: object) => ({ property: "status", label: { ru: "Статус" }, ...over });
+  const save = (qualifiers: object[], over: Partial<Draft>, by = t) => {
+    const base = { kind: "note", label: { ru: "Мачта" }, qualifiers };
+    const d = { ...fromPayload(base, by, "atom"), ...over };
+    return toProposal(d, by, { recordId: "atm:1", base }).proposal.payload.qualifiers;
+  };
+  const [two, amount] = [[status({ value_text: "а" }), status({ value_text: "б" })], [status({ amount: 3 })]];
+  expect(save(two, { label: "Мачта 2" })).toEqual(two);
+  expect(save(two, { values: { status: "в" } })).toEqual([status({ value_text: "в" }), two[1]]);
+  expect(save(amount, { label: "Мачта 2" })).toEqual(amount);
+  const row = { property: "status", label: "Статус", value: "" };
+  const amounts = [...amount, status({ amount: 5 })];
+  expect(save(amounts, { extra: [row, row] }, T("note"))).toEqual(amounts);
 });
 
 test("× on a row takes nothing from the field of the kind that names the same property", () => {

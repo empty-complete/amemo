@@ -15,6 +15,7 @@ import {
   textLang,
   withText,
 } from "../../ui/lang";
+import { same } from "../live/fields";
 
 export type Template = components["schemas"]["TemplateView"];
 export type FormField = components["schemas"]["FormField"];
@@ -133,7 +134,16 @@ export const wikiKey = (label: string) => label.trim().toLowerCase();
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
 const propOf = (f: FormField) => propIn(f.path) ?? f.key;
 
-/** Значение формы — в тело записи по пути FormField.path. */
+/** The form shows one value of a property, the first one: that one is replaced (null: taken away), and the others the
+ * record has stay as they are. */
+function replaced<T>(all: T[], at: number, next: T | null): T[] {
+  const own = next ? [next] : [];
+  if (at < 0) return [...all, ...own];
+  const others = (part: T[]) => part.filter((x) => !next || !same(x, next));
+  return [...others(all.slice(0, at)), ...own, ...others(all.slice(at + 1))];
+}
+
+/** Значение формы — в тело записи по пути FormField.path. null — a text merged without the field: every value goes. */
 function put(payload: Record<string, unknown>, f: FormField, v: FieldValue) {
   const empty = v == null || v === "" || (Array.isArray(v) && v.length === 0);
   if (f.path.startsWith("content.values")) {
@@ -142,21 +152,24 @@ function put(payload: Record<string, unknown>, f: FormField, v: FieldValue) {
       q.amount != null || q.lower_bound != null || q.upper_bound != null || q.value_text || q.value_state;
     const content = (payload.content ?? {}) as { values?: Quantity[] };
     const property = q.property ?? f.property ?? propIn(f.path) ?? "value";
-    const rest = (content.values ?? []).filter((x) => x.property !== property);
-    content.values = has
-      ? [...rest, { property, ...strip(q), unit: q.unit ?? f.unit ?? undefined } as Quantity]
-      : rest;
+    const all = content.values ?? [];
+    const next = has ? ({ property, ...strip(q), unit: q.unit ?? f.unit ?? undefined } as Quantity) : null;
+    const own = all.findIndex((x) => x.property === property);
+    const named = f.property ?? propIn(f.path);
+    if (v !== null) content.values = replaced(all, own, next);
+    else content.values = named ? all.filter((x) => x.property !== named) : [];
     if (content.values.length) payload.content = content;
     else delete payload.content;
     return;
   }
   if (f.path.startsWith("qualifiers")) {
     const property = propOf(f);
-    const qs = ((payload.qualifiers ?? []) as { property: string; value_text?: string }[]).filter(
-      (q) => q.property !== property,
-    );
-    if (!empty) qs.push({ property, value_text: String(v) });
-    payload.qualifiers = qs;
+    const all = (payload.qualifiers ?? []) as Qualifier[];
+    const own = all.findIndex((q) => q.property === property);
+    const label = all[own]?.label;
+    const next = empty ? null : { property, ...(label ? { label } : {}), value_text: String(v) };
+    if (v !== null) payload.qualifiers = replaced(all, own, next);
+    else payload.qualifiers = all.filter((q) => q.property !== property);
     return;
   }
   if (f.type === "period") {
@@ -198,7 +211,11 @@ export function toProposal(
   putText(payload, "body", t?.body !== "none" ? d.body : "", lang, d.slots?.body);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
-  for (const f of form) if (f.key in d.values) put(payload, f, d.values[f.key]);
+  // a field that stands as the stored record fills it is not touched: the record may have more than the form shows
+  const shown: Draft["values"] = opts.base ? fromPayload(opts.base, t, d.target, lang, d.slots).values : {};
+  const asStored = (f: FormField) =>
+    f.key in shown && d.values[f.key] !== null && same(d.values[f.key], shown[f.key]);
+  for (const f of form) if (f.key in d.values && !asStored(f)) put(payload, f, d.values[f.key]);
   // a field of the form that names the same property and is filled has written its value above: a row of that name
   // (left from the kind of before) or its × takes nothing away from it
   const filled = new Set(form.filter((f) => f.path.startsWith("qualifiers") && d.values[f.key]).map(propOf));
@@ -208,13 +225,16 @@ export function toProposal(
     const own = new Set([...rows.map((x) => x.property), ...removed]);
     const all = (payload.qualifiers ?? []) as Qualifier[];
     const carried = rows.map((x) => JSON.stringify(x.was));
-    const before = new Map(
-      all.filter((q) => !carried.includes(JSON.stringify(q))).map((q) => [q.property, q]),
-    );
+    const free = all.filter((q) => !carried.includes(JSON.stringify(q)));
+    // a row of a draft that does not say its stored value: the next one of its property
+    const nextOf = (property: string) => {
+      const at = free.findIndex((q) => q.property === property);
+      return at < 0 ? undefined : free.splice(at, 1)[0];
+    };
     const next = [
       ...all.filter((q) => !own.has(q.property)),
       ...rows.flatMap((x) => {
-        const was = x.was ?? before.get(x.property);
+        const was = x.was ?? nextOf(x.property);
         // not touched: as it is stored; the form shows only the text of a property, never its amount
         if (was && x.value.trim() === (was.value_text ?? "").trim()) return [was];
         if (!x.value.trim()) return [];

@@ -442,6 +442,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   });
   const kindCode = String((view.payload as { kind?: string }).kind ?? "");
   const tpl = templates.data?.find((x) => x.code === kindCode);
+  // a draft may have another kind than the stored text: its fields are those of its own form
+  const formOf = (code: string) => templates.data?.find((x) => x.code === code) ?? tpl;
   const editKey = draftKey("edit", view.ref);
   // the newest text first: a refused save opens with its own draft, and what is typed after it is only in the browser
   const draft = editing ? (loadDraft(editKey) ?? rejected?.draft ?? null) : null;
@@ -939,7 +941,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               <DraftConflict
                 view={saved}
                 draft={conflict}
-                template={tpl}
+                template={formOf(conflict.kind)}
                 // never stamp the stale draft with the new revision: the next save would replace the other change
                 resume={(merged) => {
                   const current = merged
@@ -947,13 +949,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                       {
                         ...fromPayload(
                           merged as never,
-                          tpl,
+                          formOf(String(merged.kind)),
                           view.target,
                           undefined,
                           typedSlots(conflict),
                           saved.payload as never,
                         ),
                         wiki: conflict.wiki,
+                        links: conflict.links,
                         revision: saved.revision,
                       }
                     : { ...conflict, revision: saved.revision };
