@@ -143,6 +143,25 @@ def test_an_edit_from_an_older_text_takes_out_only_what_its_author_saw(desk, kb,
     assert {k: bib[k] for k in home if k in bib} == ({"abstract": ABSTRACT} if page else home)
 
 
+def test_a_program_behind_the_main_card_takes_no_field_from_the_person(desk, world, kb):
+    """A program's edit is a patch over the card of now, whatever text it began from: the title Anna wrote meanwhile
+    stays hers in the waiting text, and nobody is asked about it."""
+    j, anna = desk, world["admin"]["agent"]
+    save_card(j, "anna")
+    save_card(j, "anna", 1, title="Метеостанции России")
+    one = {"target": "atom", "record_id": str(j["id"]), "base_revision": 1,
+           "payload": {"kind": "document", "bib": {"volume": "12"}}}
+    got = j["client"].post(f"{V1}/submit", json={"proposals": [one]},
+                           headers={**j["boris"], "X-Amemo-Agent": "model:bot"})
+    assert got.status_code == 200, got.text
+    [item] = open_proposals(kb, j["id"])
+    text = kb.execute("SELECT payload FROM atom_revision WHERE id = %s", (item["revision"],)).fetchone()[0]
+    assert (text["bib"]["title"], text["bib"]["volume"]) == ("Метеостанции России", "12")
+    assert (text["bib_by"]["title"], text["bib_by"]["volume"]) == (anna, "agent")
+    seen = preview(j["client"], j["id"], item["id"], j["anna"])
+    assert seen.status_code == 200 and seen.json()["places"] == [], seen.text
+
+
 def test_an_accepted_sent_version_leaves_what_a_card_never_sends(desk, world, kb):
     """Boris's computer sent the card without its abstract and cite key: he did not take them out. The second version
     goes on from the first, and nobody else wrote: it is accepted without a question too."""

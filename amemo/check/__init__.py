@@ -398,9 +398,11 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
         plan.item.payload = {**payload, **({"bib_by": row[0]} if row and row[0] is not None else {})}
         return
     if plan.item.record_id is not None:
-        # a stale edit is read against the text it began from: a field its author never touched keeps its origin
+        # a person's stale edit is read against the text it began from: a field its author never touched keeps its
+        # origin. A program's is a patch over the text of now, whatever its base (_card_patches): read against that one
         row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
-                           (plan.item.record_id, plan.diverged[0])).fetchone() if plan.diverged else None
+                           (plan.item.record_id, plan.diverged[0])).fetchone() \
+            if plan.diverged and plan.person else None
         row = row or conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                                   (plan.item.record_id,)).fetchone()
         old = row[0] if row else None
