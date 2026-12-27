@@ -76,12 +76,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable, 2026-12-10
+      - name: The lock file of today
+        working-directory: desktop/src-tauri
+        run: cargo generate-lockfile
+      # RUSTSEC-2026-0724: zbus talks to D-Bus of Linux and stands in the lock file only for that system; the version
+      # without the fault is not taken by the packages of Tauri yet. The program is built for Windows; the step fails
+      # when zbus gets into that build.
+      - name: The program for Windows has no zbus
+        working-directory: desktop/src-tauri
+        run: |
+          cargo tree --target x86_64-pc-windows-msvc --edges normal,build --prefix none > /tmp/tree.txt
+          grep -q '^tauri v' /tmp/tree.txt
+          if grep '^zbus v' /tmp/tree.txt; then exit 1; fi
       - name: cargo audit
         working-directory: desktop/src-tauri
         run: |
           cargo install cargo-audit --locked
-          cargo generate-lockfile
-          cargo audit
+          cargo audit --ignore RUSTSEC-2026-0724
   go:
     runs-on: ubuntu-latest
     timeout-minutes: 10
