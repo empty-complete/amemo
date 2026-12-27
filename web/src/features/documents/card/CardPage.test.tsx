@@ -418,3 +418,36 @@ test("«Добавить» opens the form of the card that is already on the scr
     await waitFor(() => expect(router.state.location.search).toEqual({}));
   }
 });
+
+test("a save that ends after the person has left does not take them back to the card", async () => {
+  yearless();
+  let answer = () => {};
+  const written = new Promise<void>((done) => {
+    answer = done;
+  });
+  server.use(
+    http.post("/api/v1/submit", async () => {
+      await written;
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref: B, record_id: B.slice(4) }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  const { router, client } = await renderWithApp(
+    <RecordPage recordRef={B} view="human" />,
+    `/atom/${B}?field=issued`,
+  );
+  await user.type(await screen.findByLabelText(ru.docs.field.issued), "2024");
+  await user.click(save());
+  expect(client.isMutating()).toBe(1);
+  await act(() => router.history.push("/drafts"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/drafts"));
+  answer();
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(router.history.location.pathname).toBe("/drafts");
+});

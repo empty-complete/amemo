@@ -175,10 +175,7 @@ export default function CardPage({
       if (!result.complete) throw new Error(t("edit.object_unconfirmed"));
       return result;
     },
-    onSuccess: () => {
-      closeForm();
-      refresh();
-    },
+    onSuccess: refresh,
     // a refusal (the card got a revision meanwhile): the record is read again, the form stays open with the text
     onError: () => void client.invalidateQueries({ queryKey: ["record", view.ref] }),
   });
@@ -291,7 +288,8 @@ export default function CardPage({
         busy={save.isPending}
         cloud={info.cloud}
         focus={field}
-        onSave={(next, latin) => save.mutate({ bib: next, en: latin })}
+        // the form closes only on this page: who has left it before the answer is not brought back
+        onSave={(next, latin) => save.mutate({ bib: next, en: latin }, { onSuccess: closeForm })}
         onCancel={closeForm}
       />
       {isCard && <Proposals card={id} code={info.type} onChanged={refresh} />}
