@@ -9,7 +9,7 @@ import pytest
 import contract
 from amemo import api, binding, bundle, crystals, db, folders, rights
 from amemo.agents import hooks
-from amemo.service import access, http_v1
+from amemo.service import access, http_find_all, http_v1
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
 from test_service_write import ORIGIN, V1, fact
@@ -264,6 +264,24 @@ def test_a_request_without_the_cookie_is_held_to_the_rights_of_its_program(start
     assert moved.status_code == 200, moved.text
 
 
+def test_the_search_window_finds_for_a_program_only_what_is_open_to_it(start, kb):
+    shut = own_crystal(kb, "shut")
+    seen = f"atm:{write(kb, note('Рама прогибается', tags=['ремонт']))}"
+    hidden = f"atm:{write(kb, note('Рама', tags=['ремонт', 'ремень']), crystal=shut)}"
+    choose(kb, "codex", "deny", crystal=shut)
+    client = start()
+
+    def rows(q, **program):
+        found = asked(client, "/find", {"q": q}, **program)
+        assert "documents" not in found
+        return [i["ref"] for i in found["records"]["items"]], found.get("exact"), found["tags"]["items"]
+
+    assert rows("рама") == ([seen], None, []) and rows("рем")[2] == ["ремонт"]
+    assert rows("рама", who=None) == ([hidden, seen], hidden, [])                # another program: nothing is closed
+    refused = asked(client, "/find", {"q": "рама", "crystal": str(shut)}, status=404)
+    assert refused["code"] == "crystal_not_found" and str(shut) not in json.dumps(refused)
+
+
 def test_a_choice_of_the_person_holds_for_a_write_begun_before_it_and_then_waits_for_it(start, kb, told, monkeypatch):
     """By HTTP and by a command, as by a tool of MCP: the rights are read again, and held until the write is done."""
     client, home = start(), crystals.main_id(kb)
@@ -341,7 +359,7 @@ def test_a_program_sees_the_file_it_brought_and_then_only_through_a_record(start
 
 
 def test_every_route_open_to_a_program_is_a_real_one():
-    real = {(method, route.path) for route in http_v1.ROUTES for method in route.methods}
+    real = {(method, route.path) for route in (*http_v1.ROUTES, *http_find_all.ROUTES) for method in route.methods}
     assert access.PROGRAM_HTTP <= real
 
 

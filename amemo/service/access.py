@@ -541,8 +541,8 @@ CLOUD_NEVER_VISIBLE = frozenset({
 # (programs.refusal): what is not listed is closed, not open
 PROGRAM_HTTP: frozenset[tuple[str, str]] = frozenset({
     *(("GET", f"{V}/{path}") for path in (
-        "session", "updates", "base", "crystals", "crystals/{id}/news", "folders", "search", "similar", "suggest",
-        "records", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
+        "session", "updates", "base", "crystals", "crystals/{id}/news", "folders", "find", "search", "similar",
+        "suggest", "records", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
         "records/{ref}/properties", "records/{ref}/replacements", "entities/{ref}/card", "graph", "graph/roles",
         "graph/roles/bridge", "changes", "tags", "vocab/{scheme}", "templates", "objects", "objects/{id}",
         "objects/{id}/versions/{n}/content", "objects/{id}/versions/{n}/text", "objects/{id}/versions/{n}/sheet",
