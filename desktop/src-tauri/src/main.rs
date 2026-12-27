@@ -26,6 +26,8 @@ mod drafts;
 mod log;
 mod orca;
 mod paths;
+#[cfg(all(windows, feature = "probe"))]
+mod probe;
 mod service;
 mod setup;
 mod update;
@@ -668,6 +670,8 @@ fn main() {
                 .on_new_window(|url, _features| new_window(url))
                 .build()?;
             let handle = app.handle().clone();
+            #[cfg(all(windows, feature = "probe"))]
+            probe::start(&handle);
             tray(&handle)?;
             follow_status(handle.clone());
             if configured(&handle) {
