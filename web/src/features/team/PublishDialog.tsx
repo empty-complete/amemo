@@ -142,6 +142,8 @@ function Publish({
     !refused &&
     !person &&
     !(effective === "hand" && (missing.length > 0 || check.isFetching));
+  // the service did not answer about the chosen set: said with «Повторить», the button has nothing to send yet
+  const unchecked = effective === "hand" && hand.size > 0 && check.isError && !seen.isError;
   // why the button does not work: beside it, not above
   let why = "";
   if (p && person) why = t("team.publish.person_block");
@@ -316,6 +318,13 @@ function Publish({
       )}
       {/* a record that may not leave says why before anything is confirmed */}
       {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
+      {unchecked && (
+        <RegionState
+          state="error"
+          message={errorText(check.error, t("region.offline"))}
+          retry={() => check.refetch()}
+        />
+      )}
       {failure && (
         <p className="crymerge__error" role="alert">
           {failure}

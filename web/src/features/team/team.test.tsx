@@ -603,6 +603,36 @@ test("publish: nothing is chosen beforehand, the button says why it waits, the l
   await waitFor(() => expect(db.placement["atm:p3"]).toBe(TEAM));
 });
 
+test("publish by hand: no answer about the choice is said, and «Повторить» asks again", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  team.start = [OTHER];
+  team.chain = [{ ref: OTHER, label: "Метеостанция МС-1", kind: "object", person: false, refers: [] }];
+  let down = true;
+  server.use(
+    http.post("/api/v1/crystals/:id/publish/preview", async ({ request }) => {
+      const { refs } = (await request.clone().json()) as { refs: string[] };
+      if (!down || refs.length < 2) return undefined;
+      return HttpResponse.json(
+        { type: "about:blank", title: "x", status: 503, code: "unreachable" },
+        { status: 503, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  await user.click(await within(dialog).findByRole("radio", { name: ru.team.publish.hand }));
+  await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
+  const refusal = await within(dialog).findByRole("alert");
+  expect(refusal).toHaveTextContent("Нет связи с сервером.");
+  const next = within(dialog).getByRole("button", { name: "Опубликовать…" });
+  expect(next).toBeDisabled();
+  down = false;
+  await user.click(within(refusal).getByRole("button", { name: ru.region.retry }));
+  await waitFor(() => expect(next).toBeEnabled());
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+});
+
 test("publish of a record without personal references goes straight to the confirmation", async () => {
   const user = userEvent.setup();
   connectTeam();

@@ -3848,6 +3848,15 @@ const scenes = {
     await asked;
     await dialog.getByText(t("team.publish.missing_one", { count: 1 })).waitFor();
     await shot(page, "44-team-publish-hand");
+    // no answer about the choice: said, with «Повторить»
+    await page.route(
+      (u) => u.pathname.endsWith("/publish/preview"),
+      (route) => route.fulfill(problemJson(503, "unreachable")),
+      { times: 1 },
+    );
+    await dialog.locator(".teampub__pick").nth(1).click();
+    await dialog.getByRole("alert").waitFor();
+    await shot(page, "44-team-publish-hand-failed");
     await linked.click({ force: true });
     await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
     await dialog.locator(".teamdlg__confirm").waitFor();
