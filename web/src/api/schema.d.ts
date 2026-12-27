@@ -11205,6 +11205,7 @@ export interface components {
             verdict: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
             /** @description Где сверка нашла цитату */
             page?: number;
+            /** @description The words of the document at the place the check found. With fuzzy they are the nearest ones and differ from the quote, so they can be taken instead of it; with not_found there are none: the check keeps no place for a quote it did not find */
             anchor?: string;
             /** @description ent: редакции документа */
             edition?: string;
