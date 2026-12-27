@@ -349,6 +349,8 @@ a.pill:hover {
 
 .widgets {
   display: grid;
+  /* no wider than the page: a wide table and a long line of code scroll in their own box */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-lg);
   margin-top: var(--s-xl);
 }

@@ -8,14 +8,6 @@
   min-width: 0;
   max-width: 100%;
 }
-/* колонка виджетов записи — неявная auto-дорожка: с раскрытой историей она бралась по собственной ширине
-   содержимого (681 px при окне 375). Дорожка не шире колонки. */
-.widgets:has(.lev) {
-  grid-template-columns: minmax(0, 1fr);
-}
-.widgets > .widget:has(.lev) {
-  min-width: 0;
-}
 .lev__toggle {
   font: inherit;
   font-size: var(--t-meta);

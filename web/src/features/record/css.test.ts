@@ -21,3 +21,16 @@ test("название части и слова окна не задают ви�
   for (const tag of ["h2", "p"])
     expect(src("write/write.css")).toContain(`\n.modal__in ${tag}:not(:where(.prose *)) {`);
 });
+
+test("сетка, в которой стоит текст, не шире своей страницы", () => {
+  for (const [f, name] of [
+    ["record/record.css", ".widgets"],
+    ["crystals/far/far.css", ".far"],
+    ["review/review.css", ".ritem"],
+    ["versions/versions.css", ".vwhole"],
+  ] as const) {
+    const css = `\n${src(f)}`;
+    const at = css.indexOf(`\n${name} {`);
+    expect(css.slice(at, css.indexOf("}", at)), name).toContain("grid-template-columns: minmax(0, 1fr);");
+  }
+});
