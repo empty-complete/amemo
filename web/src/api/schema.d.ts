@@ -2932,6 +2932,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Record counts for each filter value */
+        get: operations["recordCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}": {
         parameters: {
             query?: never;
@@ -11786,6 +11803,24 @@ export interface components {
             crystal?: components["schemas"]["CrystalRef"];
             other_version?: components["schemas"]["OtherVersion"];
         };
+        RecordCount: {
+            id: string;
+            name?: string;
+            n: number;
+        };
+        RecordCountList: {
+            items: components["schemas"]["RecordCount"][];
+            more: boolean;
+        };
+        RecordCounts: {
+            author?: components["schemas"]["RecordCountList"];
+            tag?: components["schemas"]["RecordCountList"];
+            project?: components["schemas"]["RecordCountList"];
+            subject?: components["schemas"]["RecordCountList"];
+            kind?: components["schemas"]["RecordCountList"];
+            status?: components["schemas"]["RecordCountList"];
+            crystal?: components["schemas"]["RecordCountList"];
+        };
         RecordList: {
             items: components["schemas"]["RecordSummary"][];
             next_cursor?: string | null;
@@ -20332,6 +20367,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecordList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    recordCounts: {
+        parameters: {
+            query: {
+                /** @description Comma-separated fields (author, tag, project, subject, kind, status, crystal). Each omits its own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated */
+                by: string;
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object
+                 */
+                target?: "atom" | "entity";
+                /** @description scope.folder или его начало; «-» — без папки; пусто — все */
+                folder?: string;
+                kind?: components["parameters"]["Kind"];
+                status?: components["parameters"]["StatusFilter"];
+                /** @description Теги; у записи должны быть все */
+                tag?: string[];
+                /** @description С папкой — и вложенные папки; false — только сама папка */
+                nested?: boolean;
+                /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
+                about?: string;
+                /** @description Direct mentions of any named record (atm:… or ent:…), like about */
+                subject?: string[];
+                /** @description Any of these text writers (person:…, model:… or unknown) within the author scope */
+                writer?: string[];
+                /** @description Shown revision recorded at or after this instant */
+                since?: string;
+                /** @description Shown revision recorded before this instant */
+                until?: string;
+                /** @description Part of the displayed title, ignoring case */
+                words?: string;
+                /** @description Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection */
+                project?: string[];
+                limit?: number;
+                cursor?: string;
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystals"];
+                /** @description Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing */
+                versions?: "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCounts"];
                 };
             };
             default: components["responses"]["Problem"];

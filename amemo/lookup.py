@@ -31,7 +31,7 @@ from . import authorship, folders, lang as lang_, search, visibility
 from .catalyst import credits
 from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
 from .objects import object_uuid
-from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, parse_ref, resolve
+from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, in_use_sql, parse_ref, resolve
 
 from .vocab import OBJECT_CODES_FOR_RECORD
 
@@ -258,17 +258,34 @@ def project_params(conn: psycopg.Connection, projects: Iterable[uuid.UUID]) -> d
             "project_refs": [f"{prefix}:{root}" for root in roots for prefix in ("atm", "ent")]}
 
 
-def _about_ids(conn, ids: list[uuid.UUID], crystal: bool) -> list[uuid.UUID]:
-    """О записи — и о записях, объединённых с ней; во всех кристаллах — и о её версиях в облачном кристалле.
-    Списком, чтобы записи о них находил индекс atom_about по about_id."""
-    from .versions import view as versions_view
-    if not ids:
-        return []
-    merged = conn.execute("SELECT src_atom FROM link WHERE rel = 'merged_into' "
-                          f"AND {visibility.record_sql('src_atom')} AND dst_atom = ANY(%s::uuid[]) "
-                          "AND retired_at IS NULL", (ids,))
-    versions = {} if crystal else versions_view.versions_of(conn, ids)
-    return list(dict.fromkeys([*ids, *(r[0] for r in merged), *versions]))
+def _roots_sql(roots: str, *, versions: bool) -> str:
+    """Пары (выбранная запись, её версия): сама запись и, для общего списка, видимые версии."""
+    sql = "SELECT id AS root, id FROM chosen"
+    if versions:
+        from .versions import view as versions_view
+        sql += (" UNION ALL SELECT c.id, other.id FROM chosen c CROSS JOIN LATERAL "
+                f"{versions_view.same_record_sql('c.id')} other "
+                "WHERE EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family)")
+    return f"chosen AS ({roots}), roots AS ({sql})"
+
+
+def _projects_sql(roots: str) -> str:
+    """Как project_sql у подборки, с номером проекта у каждой ревизии для группировки."""
+    return (f"WITH RECURSIVE {_roots_sql(roots, versions=True)}, tree(root, id) AS ("
+            "SELECT root, id FROM roots UNION SELECT t.root, l.src_atom FROM tree t JOIN link l ON l.dst_atom = t.id "
+            f"WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')}) "
+            "SELECT t.root, pr.id AS revision FROM tree t JOIN atom_revision pr ON pr.atom_id = t.id "
+            "UNION ALL SELECT t.root, ab.revision_id FROM tree t JOIN atom_about ab ON ab.about_id = t.id "
+            "UNION ALL SELECT p.root, pr.id FROM roots p CROSS JOIN (VALUES ('atm:'), ('ent:')) prefix(code) "
+            "JOIN atom_revision pr ON pr.payload->'scope'->>'project' = prefix.code || p.id::text")
+
+
+def _subjects_sql(roots: str, *, versions: bool) -> str:
+    """О записи — и о записях, объединённых с ней. Номер темы сохраняется для группировки."""
+    return (f"WITH {_roots_sql(roots, versions=versions)}, topics AS (SELECT root, id FROM roots "
+            "UNION ALL SELECT c.id, m.src_atom FROM chosen c JOIN link m ON m.dst_atom = c.id "
+            f"WHERE m.rel = 'merged_into' AND m.retired_at IS NULL AND {visibility.record_sql('m.src_atom')}) "
+            "SELECT t.root, ab.revision_id AS revision FROM topics t JOIN atom_about ab ON ab.about_id = t.id")
 
 
 def _revision_filters(r: str, params: dict, lang: str | None) -> list[str]:
@@ -277,12 +294,14 @@ def _revision_filters(r: str, params: dict, lang: str | None) -> list[str]:
     if params["tag"] is not None:
         where.append(f"{r}.payload->'tags' @> %(tag)s")
     if params["about"] is not None:
-        where.append(f"{r}.id IN (SELECT ab.revision_id FROM atom_about ab WHERE ab.about_id = ANY(%(about)s::uuid[]))")
+        topics = _subjects_sql("SELECT unnest(%(about)s::uuid[]) AS id", versions=not params["crystal"])
+        where.append(f"{r}.id IN (SELECT revision FROM ({topics}) mentions)")
     if params["object"]:
         where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.atom_revision_id = {r}.id "
                      "AND so.object_id = %(object)s)")
-    if params.get("project_tree") is not None:
-        where.append(project_sql(r))
+    if params.get("projects") is not None:
+        projects = _projects_sql("SELECT unnest(%(projects)s::uuid[]) AS id")
+        where.append(f"{r}.id IN (SELECT revision FROM ({projects}) members)")
     if params["since"]:
         where.append(f"{r}.recorded_at >= %(since)s::timestamptz")
     if params["until"]:
@@ -294,7 +313,7 @@ def _revision_filters(r: str, params: dict, lang: str | None) -> list[str]:
 
 
 def _list_conditions(conn, params: dict, *, nested: bool, objects_only: bool, author, owner, lang,
-                     cards: bool = False) -> tuple[list[str], list[str]]:
+                     cards: bool = False, fold: bool = True) -> tuple[list[str], list[str]]:
     """Условия списка, его размера и чисел в меню. Если фильтр не требует ревизии, размер считаем по atom."""
     from .versions import view as versions_view
 
@@ -312,7 +331,7 @@ def _list_conditions(conn, params: dict, *, nested: bool, objects_only: bool, au
     where = [visibility.sql("rec"), *row("rec")]
     if params["crystal"]:
         where.append("rec.crystal = ANY(%(crystal)s::uuid[])")
-    else:
+    elif fold:
         # Облачная строка уступает своей, только если та проходит те же фильтры.
         own = row("vpo")
         revision = _revision_filters("vpr", params, lang)
@@ -366,6 +385,59 @@ def _list_from(where: list[str], revision: list[str], *, need_revision: bool = F
     return f"FROM atom rec WHERE {' AND '.join(where)}"
 
 
+COUNT_FIELDS = {"kind": "kinds", "tag": "tag", "author": "writers", "crystal": "crystal",
+                "status": "statuses", "project": "projects", "subject": "about"}
+
+
+def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
+    """Одно поле — один запрос. Версии складываются внутри значения: тег одной только облачной версии тоже виден."""
+    from .versions import view as versions_view
+
+    statuses = params["statuses"]
+    params[COUNT_FIELDS[field]] = params["count_kinds"] if field == "kind" else None
+    if field == "status":
+        # Убранные видны лишь по явно названным статусам; обычные статусы не сужают своё меню.
+        params["statuses"] = list(dict.fromkeys([*search._DEFAULT_STATUSES, *(statuses or [])]))
+    elif not statuses:
+        params["statuses"] = list(search._DEFAULT_STATUSES)
+    where, revision = _list_conditions(conn, params, **scope, cards=field == "kind", fold=False)
+    source = _list_from(where, revision, need_revision=field in ("author", "tag", "project", "subject"))
+    record = "rec.id"
+    if not params["crystal"] and field != "crystal":
+        # У личной базы без пар не нужен поиск версии для каждой строки.
+        record = ("CASE WHEN EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family) "
+                  f"THEN {versions_view.shown_as_sql('rec')} ELSE rec.id END")
+    if field == "author":
+        writers = credits.shown_writers_sql(
+            f"SELECT {record} AS record, r.id, r.atom_id, r.n, r.changeset_id, r.review_state {source}")
+        values = ("SELECT w.record, coalesce(w.writer, 'unknown') AS id, "
+                  f"CASE WHEN left(w.writer, 7) = 'person:' THEN w.name END AS name FROM ({writers}) w")
+    elif field == "tag":
+        values = (f"SELECT {record} AS record, jsonb_array_elements_text(r.payload->'tags') AS id, "
+                  f"NULL::text AS name {source}")
+    elif field in ("project", "subject"):
+        label = lang_.sql("label_row.payload->'label'", scope["lang"])
+        roots = f"SELECT a.id FROM atom a WHERE {visibility.sql('a')} AND {in_use_sql('a')}"
+        if field == "project":
+            members = _projects_sql(roots + " AND a.kind = 'project'")
+        else:
+            members = _subjects_sql(roots, versions=not params["crystal"])
+        values = (f"SELECT f.record, 'atm:' || m.root::text AS id, {label} AS name "
+                  f"FROM (SELECT {record} AS record, r.id AS revision {source}) f "
+                  f"JOIN ({members}) m ON m.revision = f.revision "
+                  f"JOIN atom_revision label_row ON label_row.atom_id = m.root AND {_shown('atom', 'label_row')}")
+    elif field == "crystal":
+        values = (f"SELECT f.record, c.id::text AS id, c.name FROM (SELECT rec.id AS record, rec.crystal {source}) f "
+                  "JOIN crystal c ON c.id = f.crystal")
+    else:
+        values = f"SELECT {record} AS record, rec.{field} AS id, NULL::text AS name {source}"
+    rows = conn.execute(f"SELECT id, max(name), count(DISTINCT record) AS n FROM ({values}) grouped "
+                        "WHERE id IS NOT NULL AND id <> '' GROUP BY id ORDER BY n DESC, id LIMIT %(top)s",
+                        {**params, "top": LIST_LIMIT + 1}, prepare=False).fetchall()
+    return {"items": [{"id": key, **({"name": name} if name else {}), "n": n}
+                      for key, name, n in rows[:LIST_LIMIT]], "more": len(rows) > LIST_LIMIT}
+
+
 KIND_WORDS = 3                      # слов после счёта в закрытой строке упоминаний
 
 
@@ -383,7 +455,7 @@ def _about_kinds(conn, about_id: uuid.UUID, where: list[str], params: dict) -> l
     linked |= set(versions_view.versions_of(conn, linked))
     tags = conn.execute(f"SELECT r.payload->'tags' FROM atom_revision r WHERE r.atom_id = %s AND {_shown('atom')}",
                         (about_id,)).fetchone()
-    params = {**params, "linked": list(linked), "words": KIND_WORDS, "own_tags": (tags and tags[0]) or []}
+    params = {**params, "linked": list(linked), "word_limit": KIND_WORDS, "own_tags": (tags and tags[0]) or []}
     rows = conn.execute(
         "WITH found AS (SELECT rec.id, rec.kind, r.payload->'tags' AS tags FROM atom_revision r "
         f"JOIN atom rec ON rec.id = r.atom_id WHERE {' AND '.join([_shown('atom'), *where])} "
@@ -392,7 +464,7 @@ def _about_kinds(conn, about_id: uuid.UUID, where: list[str], params: dict) -> l
         "jsonb_array_elements_text(coalesce(f.tags, '[]')) x(tag) WHERE x.tag <> ALL(%(own_tags)s::text[]) "
         "GROUP BY f.kind, x.tag HAVING count(DISTINCT f.id) > 1) "
         "SELECT f.kind, count(*), ARRAY(SELECT s.tag FROM said s WHERE s.kind = f.kind ORDER BY s.n DESC, s.tag "
-        "LIMIT %(words)s) FROM found f GROUP BY f.kind ORDER BY count(*) DESC, f.kind", params, prepare=False)
+        "LIMIT %(word_limit)s) FROM found f GROUP BY f.kind ORDER BY count(*) DESC, f.kind", params, prepare=False)
     return [{"kind": kind, "count": count, "tags": words} for kind, count, words in rows]
 
 
@@ -413,8 +485,9 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  about: str | None = None, nested: bool = True, target: Target | None = None,
                  limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
                  owner: str | None = None, crystal: uuid.UUID | list[uuid.UUID] | None = None,
-                 with_credit: bool = False,
-                 ids: Iterable[uuid.UUID] | None = None, projects: Iterable[str] | None = None,
+                 with_credit: bool = False, ids: Iterable[uuid.UUID] | None = None,
+                 projects: Iterable[str] | None = None, count_by: list[str] | None = None,
+                 count_kinds: list[str] | None = None,
                  with_kinds: bool = False, subjects: Iterable[str] | None = None, writers: Iterable[str] | None = None,
                  since: datetime | None = None, until: datetime | None = None, words: str | None = None) -> dict:
     """ids — only these records (the rows of a summary of versions, api._version_list); the other filters add up.
@@ -477,6 +550,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     params = {"folder": path, "kinds": kinds, "statuses": statuses, "tag": Jsonb(tags) if tags else None,
               "take": limit + 1, "after_at": after[0] if after else None, "after_id": after[1] if after else None,
               "crystal": crystal if isinstance(crystal, list) or crystal is None else [crystal],
+              "count_kinds": count_kinds,
               "writers": writers, "since": _moment(since), "until": _moment(until), "words": words,
               "ids": [str(i) for i in ids] if ids is not None else None}
 
@@ -495,7 +569,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                 topic_ids.append(resolve(conn, ref)[1])
             except RecordNotFound:
                 continue
-        params["about"] = _about_ids(conn, topic_ids, bool(crystal)) if topics else None
+        params["about"] = topic_ids if topics else None
         params["object"] = source_id
         if projects:
             roots = []
@@ -504,8 +578,11 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                     roots.append(resolve(conn, ref)[1])
                 except RecordNotFound:
                     continue
-            params |= project_params(conn, roots)
+            params["projects"] = roots
         scope = dict(nested=nested, objects_only=objects_only, author=author, owner=owner, lang=lang)
+        if count_by:
+            result = {field: _count_field(conn, field, params.copy(), scope) for field in count_by}
+            return visibility.clean(conn, result)
         where, revision = _list_conditions(conn, params, **scope)
         # prepare=False: план под значения фильтров. Редкому тегу нужен другой путь, чем частому.
         with conn.cursor(row_factory=dict_row) as cur:

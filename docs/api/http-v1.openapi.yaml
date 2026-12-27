@@ -2834,6 +2834,35 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/counts:
+    get:
+      tags: [read]
+      operationId: recordCounts
+      summary: Record counts for each filter value
+      parameters:
+        - { name: by, in: query, required: true, schema: { type: string }, description: "Comma-separated fields (author, tag, project, subject, kind, status, crystal). Each omits its own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated" }
+        - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object" }
+        - { name: folder, in: query, schema: { type: string }, description: "scope.folder или его начало; «-» — без папки; пусто — все" }
+        - { $ref: "#/components/parameters/Kind" }
+        - { $ref: "#/components/parameters/StatusFilter" }
+        - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Теги; у записи должны быть все" }
+        - { name: nested, in: query, schema: { type: boolean, default: true }, description: "С папкой — и вложенные папки; false — только сама папка" }
+        - { name: about, in: query, schema: { type: string }, description: "Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта)" }
+        - { name: subject, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Direct mentions of any named record (atm:… or ent:…), like about" }
+        - { name: writer, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Any of these text writers (person:…, model:… or unknown) within the author scope" }
+        - { name: since, in: query, schema: { type: string, format: date-time }, description: "Shown revision recorded at or after this instant" }
+        - { name: until, in: query, schema: { type: string, format: date-time }, description: "Shown revision recorded before this instant" }
+        - { name: words, in: query, schema: { type: string }, description: "Part of the displayed title, ignoring case" }
+        - { name: project, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/AuthorScope" }
+        - { $ref: "#/components/parameters/Crystals" }
+        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordCounts" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}:
     get:
       tags: [read]
@@ -11576,6 +11605,32 @@ components:
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         other_version: { $ref: "#/components/schemas/OtherVersion" }
+
+    RecordCount:
+      type: object
+      required: [id, n]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        n: { type: integer, minimum: 1 }
+
+    RecordCountList:
+      type: object
+      required: [items, more]
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/RecordCount" } }
+        more: { type: boolean }
+
+    RecordCounts:
+      type: object
+      properties:
+        author: { $ref: "#/components/schemas/RecordCountList" }
+        tag: { $ref: "#/components/schemas/RecordCountList" }
+        project: { $ref: "#/components/schemas/RecordCountList" }
+        subject: { $ref: "#/components/schemas/RecordCountList" }
+        kind: { $ref: "#/components/schemas/RecordCountList" }
+        status: { $ref: "#/components/schemas/RecordCountList" }
+        crystal: { $ref: "#/components/schemas/RecordCountList" }
 
     RecordList:
       type: object

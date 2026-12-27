@@ -100,6 +100,23 @@ def library(kb) -> None:
 
 
 @pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
+def test_each_record_filter_answers_in_200_ms(scale_kb, monkeypatch):
+    kb, times = scale_kb, {}
+    [project] = many(kb, [{"kind": "project", "label": {"ru": "Участок"}}])
+    many(kb, [{**note(i), "about": [f"atm:{project}"]} for i in range(N - 1)])
+    kb.execute("ANALYZE")
+    for field in ("author", "tag", "project", "subject", "kind", "status", "crystal"):
+        def count(by=field):
+            return api.record_counts(kb, by=by, author="library", owner=PERSON)
+        result = timed(field, count, times)
+        assert result[field]["items"]
+        print(f"record counts ({field}): {times[field]:.3f} s")
+        if times[field] >= 0.2:
+            plan(kb, monkeypatch, field, count, "GROUP BY id")
+    assert max(times.values()) < 0.2, times
+
+
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_the_search_window_answers_a_letter_in_time(scale_kb, monkeypatch):
     """GET /find of the own app at 10 000 records, a mark on each, and 3 000 documents: a title, one letter, words that
     stand only in the text of every record, a word of no record (every step runs), a document, a filter. The plans of

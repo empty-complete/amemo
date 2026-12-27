@@ -59,6 +59,9 @@ def test_a_tag_only_in_the_cloud_lists_the_cloud_row_and_counts_once(kb):
     assert listed(page) == [ref(cloud)] and page["total"] == 1
     counts = {t["tag"]: t["count"] for t in api.tag_counts(kb, all=True)}
     assert counts["срочно"] == 1 and counts["общий"] == 1          # a tag on both versions counts the record once
+    choices = api.record_counts(kb, by="tag,crystal")
+    assert {x["id"]: x["n"] for x in choices["tag"]["items"]} == {"срочно": 1, "общий": 1}
+    assert [x["n"] for x in choices["crystal"]["items"]] == [1, 1]
     page = api.record_list(kb, tag="общий")
     assert listed(page) == [ref(mine)] and page["total"] == 1
 
