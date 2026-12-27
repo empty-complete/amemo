@@ -1154,15 +1154,21 @@ class Updater:
 
 
 class Activity:
-    """Сколько запросов HTTP идёт и когда закончился последний — для простоя (watch). Считает слой Track."""
+    """Сколько запросов HTTP идёт и когда закончился последний — для простоя (watch). Считает слой Track.
+
+    working и worked — то же, но только о запросах, в которых кто-то работает (не GET): открытая страница сама всё
+    время читает, и по чтению не видно, занят ли человек. По ним выбирает минуту работа в фоне (capture_work)."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.clock = clock
-        self.inflight = 0
-        self.last = clock()
+        self.inflight = self.working = 0
+        self.last = self.worked = clock()
 
     def quiet_for(self, seconds: float) -> bool:
         return self.inflight == 0 and self.clock() - self.last >= seconds
+
+    def calm_for(self, seconds: float) -> bool:
+        return self.working == 0 and self.clock() - self.worked >= seconds
 
 
 class Track:
@@ -1182,12 +1188,17 @@ class Track:
         if scope["type"] != "http" or (scope["method"], scope["path"]) in self.QUIET:
             await self.app(scope, receive, send)
             return
+        work = scope["method"] not in ("GET", "HEAD") and scope["path"] != "/api/v1/live"     # канал бьётся сам
         self.activity.inflight += 1
+        self.activity.working += work
         try:
             await self.app(scope, receive, send)
         finally:
             self.activity.inflight -= 1
+            self.activity.working -= work
             self.activity.last = self.activity.clock()
+            if work:
+                self.activity.worked = self.activity.last
 
 
 def pool_idle(pool) -> bool:
