@@ -10732,7 +10732,7 @@ export interface components {
             origin: "linker" | "counter";
             parent_id?: string | null;
             /**
-             * @description published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored.
+             * @description published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a connected cloud crystal, not_written — the database did not take it, placeholder_reason — its reason said nothing.
              * @enum {string}
              */
             state: "pending" | "published" | "rejected" | "stale" | "withdrawn" | "countered";
@@ -12532,7 +12532,7 @@ export interface components {
             op: "classify" | "split" | "group" | "define" | "clarify";
             /** @enum {string} */
             state: "pending" | "applied" | "rejected" | "stale" | "withdrawn";
-            /** @description same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, owner_rejected, template_unmet, reviewer_rejected, … */
+            /** @description same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, owner_rejected, template_unmet, reviewer_rejected, cloud_record, not_written, … */
             pending_reason?: string | null;
             /** @description the pinned inputs: {atom, revision} per atom, {kind, version} for a definition (version null for a new kind), or {kind, alias, version, generation} for an alias */
             inputs: {
