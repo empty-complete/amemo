@@ -90,6 +90,7 @@ def test_the_last_word_may_be_unfinished_in_both_languages(kb):
         assert refs(kb, q) == [found], q
     assert refs(kb, "порывы вет ") == []                                     # пробел: слово целое, такого нет
     assert refs(kb, "порывы ветра ") == [wind]
+    assert refs(kb, "порывы щук") == []                                      # короткое слово требуется, как всякое
     assert refs(kb, "ветра -усиливаются") == [] == refs(kb, "п")             # одна буква — только в названиях
     assert refs(kb, "н") == [wind]
 

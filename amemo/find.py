@@ -104,8 +104,8 @@ def _records(conn, text: str, typing: bool, want: int, *, kinds, owner, crystal,
     if len(rows) < want and len(text) > 1:
         query, words = unfinished if typing else whole
         step(lambda conditions: _words(conditions, query), **words, listed=[row[0] for row in rows])
-        if not rows and typing:
-            step(lambda conditions: _words(conditions, query), head=head, last=lang.stems(last), listed=[])
+        if not rows and typing and (shorter := lang.stems(last)):
+            step(lambda conditions: _words(conditions, query), head=head, last=shorter, listed=[])
     return rows[:want]
 
 
