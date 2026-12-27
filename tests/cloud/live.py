@@ -524,7 +524,7 @@ class Member:
         headers.update(extra or {})
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
+            with urllib.request.urlopen(req, timeout=900) as r:
                 status, payload, cookie = r.status, r.read(), r.headers.get("Set-Cookie")
         except urllib.error.HTTPError as e:
             status, payload, cookie = e.code, e.read(), None

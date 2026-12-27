@@ -24,6 +24,10 @@ services:
     mem_limit: 640m
     memswap_limit: 640m
   db:
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements,auto_explain",
+              "-c", "auto_explain.log_min_duration=25", "-c", "auto_explain.log_analyze=on",
+              "-c", "auto_explain.log_timing=off", "-c", "auto_explain.log_nested_statements=on",
+              "-c", "pg_stat_statements.track=all"]
     mem_limit: 288m
     memswap_limit: 288m
   caddy:
