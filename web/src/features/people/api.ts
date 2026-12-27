@@ -1,7 +1,8 @@
 // The addresses of «Люди» in the own service (net-4): only the person of their own app reaches them.
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
-import { shownId } from "../settings/identity/api";
+import { shownId, withWindow } from "../settings/identity/api";
+import type { PassCardProps } from "./PassCard";
 
 export type PersonRow = components["schemas"]["PersonRow"];
 export type PeopleList = components["schemas"]["PeopleList"];
@@ -11,7 +12,7 @@ export const PEOPLE = ["people"] as const;
 export const PAGE = 200;
 
 export const people = {
-  /** The service searches the name, «Имя у меня» and «О себе» of everybody, not only of the rows that came. */
+  /** The service searches the name, «Имя у меня» and «Чем занимаетесь» of everybody, not only the rows that came. */
   list: (q = "", limit = PAGE) => ({
     queryKey: [...PEOPLE, "list", q, limit],
     queryFn: async () =>
@@ -76,9 +77,23 @@ export const ownCard = {
   queryFn: async () => data(await api.GET("/people/me")),
 };
 
-/** site, link and was stay as they are when the body does not carry them. */
+/** The own card that stands: signed here and not removed. */
+export const signedCard = (own: OwnCard) => (own.card && !own.card.gone ? own.card : null);
+/** It is shown in some cloud crystal; otherwise «Видите только вы». */
+export const isShown = (own: OwnCard) => !!signedCard(own) && own.crystals.some((c) => c.want);
+
+/** The own card as PassCard draws it: the signed one, else the words that still wait for «Готово». */
+export function ownFace(own: OwnCard, name: string): PassCardProps {
+  const { id, draft, card } = own;
+  if (card && !card.gone)
+    return { ...card, name: card.name ?? name, id, issued: card.at, verified: !!card.verified };
+  const { about = card?.about, site = card?.site, link = card?.link } = draft;
+  return { name, about, site, link, id, draft: true };
+}
+
+/** A line, and was, stay as they are when the body does not carry them. */
 export async function keepDraft(body: {
-  about: string;
+  about?: string;
   site?: string;
   link?: string;
   where: string[];
@@ -86,13 +101,23 @@ export async function keepDraft(body: {
 }) {
   return data(await api.PUT("/people/me", { body }));
 }
+/** «Готово»: the card is signed and stays on this computer; the first signature makes the key. */
+export async function signCard(opener?: KeyOpener) {
+  return withWindow("card", async (win) =>
+    data(await api.POST("/people/me/sign", { body: { window: win, ...(opener ? { opener } : {}) } })),
+  );
+}
+/** The person goes on from the first step without a key: it cannot be made here, or not today. */
+export async function goOn() {
+  return data(await api.POST("/people/me/step"));
+}
 export async function showCard(opener?: KeyOpener) {
   return data(await api.POST("/people/me/show", { body: opener ? { opener } : {} }));
 }
 export async function removeCard(opener?: KeyOpener) {
   return data(await api.POST("/people/me/remove", opener ? { body: { opener } } : {}));
 }
-/** «Убрать» at «старая визитка»: the card of a former id leaves this one crystal. */
+/** «Убрать» at «Старая карточка»: the card of a former id leaves this one crystal. */
 export async function removeFormer(remote: string) {
   return data(await api.DELETE("/people/me/former", { body: { remote } }));
 }

@@ -220,8 +220,8 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - A device invitation pasted into the amemo of another computer that still has its own id takes the member's id only
   with the person's yes: the window shows «Вы там: <name>» before «Подключить», and `amemo remote add` refuses with
   `409 identity_mismatch` before the code is used unless `--this-is-me` is given; it then prints the new id. The own
-  records of that computer move to the id. Or, in Settings there, enter the key file of the first device first
-  («Ввести ключ», Enter key: the file carries the member's id), then connect with the same code.
+  records of that computer move to the id. Or enter the key file of the first device there first (Settings → Profile →
+  «Личный ключ» → «Ввести», Private key → Enter: the file carries the member's id), then connect with the same code.
 - One amemo has one person id. A computer already connected to a cloud crystal under its own id keeps it: a link of
   «Добавить компьютер» (Add a computer) and an invitation made for another id are refused there («другой id», another
   id) before a code is used, and nothing changes. Make an ordinary invitation and connect with it: that computer joins
@@ -294,42 +294,48 @@ older.") instead of these buttons.
 
 ### The private key of a member
 
-A member makes their private key in their own amemo (Settings → Profile → «Личный ключ» → «Сделать»), saves it as a
-password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the server:
-the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is entered in
-your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the member enters
-the key file or the words (`«Ввести ключ»`); a lost key is replaced with «Новый ключ», and old records keep their id.
-A backup of the member's own amemo does not contain the key (`amemo backup create` says so): keep the file.
+The first launch of a member's own amemo asks for their name on «Ваша Pass Card» ("Your Pass Card"), and «Готово» makes
+their private key; without that step it is made in Settings → Profile → «Личный ключ» → «Сделать». The member saves it
+as a password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the
+server: the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is
+entered in your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the
+member enters the key file or the words («Личный ключ» → «Ввести»); a lost key is replaced with «Новый ключ», and old
+records keep their id. A backup of the member's own amemo does not contain the key (`amemo backup create` says so):
+keep the file.
 
 ### People of the crystals
 
-Each member's own amemo has Settings → Profile → «Люди» ("People"): the people who wrote in the cloud crystals of
-this computer («Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared
-here). The search reads the name, «Имя у меня» and «О себе» of all of them; the command «Люди» opens the page. A press on
-an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides them from
-the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of it stays
-on that computer: records, the names at them and signatures do not change, nothing goes to the server, and models, tokens of
-agents and the server page never see these names or numbers. Text written by an agent carries a small «агент» bubble at the
-person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
+Each member's own amemo has Settings → Profile → «Люди» ("People"): the people who wrote in the cloud crystals of this
+computer («Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared
+here). The search reads the name, «Имя у меня» and «Чем занимаетесь» of all of them; the command «Люди» opens the page.
+A press on an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides
+them from the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of
+it stays on that computer: records, the names at them and signatures do not change, nothing goes to the server, and
+models, tokens of agents and the server page never see these names or numbers. Text written by an agent carries a small
+«агент» bubble at the person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
 
-A member may write a Pass Card (Profile → «Pass Card»): the name of the Profile and a few words «О себе», signed by the
-member's own key, and also a site and a link, up to 80 characters each. An older server or member keeps such a card
-and passes it on, but does not show these two. A card may be signed before it is shown to anybody: it then stays in the
-member's own base, also when that base becomes a server. It reaches a server only after «Показать» for that crystal;
-the server keeps it only for an id it knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and
-every member's amemo checks the signature and keeps the card, so it stays when the server is gone; a changed or foreign
-card is not kept. «Убрать» lays a revocation, which reaches the others too. It is signed together with the card, and
-until then lies only in the member's own base, so no password is asked. A card shown by an older amemo or changed on
-another computer has none there: when the key is saved with a password, the window offers a field for it; without it
-the servers drop the card by the token and copies others hold may stay. After «Новый ключ» the card shown with the
-former id stays where the new one is not shown: the Profile names it («Кухня · старая Pass Card»), and «Убрать» beside it
-takes it off that server only. Without a connection the line is «Убрать: Кухня · ждёт связи», and the same «Убрать»
-sends it again. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's
-page, `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
-`people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in `GET
-/api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the person's
-page; a press opens «Команда». Readers lay their own card only; agents' tokens get 403 on every card address, and cards are
-not in search, MCP or the Catalyst.
+A member has a Pass Card (on top of the Profile): the name, a few words «Чем занимаетесь» ("What you do"), and a site
+and a link, up to 80 characters each, signed by the member's own key. Its portrait is drawn from the id of that key on
+every computer; no picture is sent or loaded. An older server or member keeps a card with a site and a link and passes
+it on, but does not show these two. A card may be signed before it is shown to anybody: it then stays in the member's
+own base, also when that base becomes a server. It reaches a server only after «Показать» for that crystal; the server
+keeps it only for an id it knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every
+member's amemo checks the signature and keeps the card, so it stays when the server is gone; a changed or foreign card
+is not kept. «Изменить» signs the changed card again with the same key, and «Обновить у всех» sends it where the card is
+shown: each server is asked first, so a card taken off there with another computer of the member stays off. It is signed
+again in the last month of its year too, since a card older than a year is not taken. Turned off for every crystal, it
+is removed: «Убрать» lays a revocation, which reaches the others too. It is signed together with the card, and until
+then lies only in the member's own base, so no password is asked. A card shown by an older amemo or changed on another
+computer has none there: when the key is saved with a password, the window offers a field for it;
+without it the servers drop the card by the token and copies others hold may stay. After «Новый ключ» the card shown
+with the former id stays where the new one is not shown: the Profile names it («Старая карточка: Кухня»), and «Убрать»
+beside it takes it off that server only. Without a connection the line is «Уйдёт при связи: Кухня», and the same
+«Убрать» sends it again. An administrator removes a card from the server and closes its id («Убрать с сервера» on the
+person's page, `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`;
+access log `people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand
+in `GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
+person's page; a press opens «Команда». Readers lay their own card only; agents' tokens get 403 on every card address,
+and cards are not in search, MCP or the Catalyst.
 
 Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
 member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
@@ -339,10 +345,10 @@ with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards
 they are «Не встречались» until the person meets them; «Очистить» removes them, and «Получать» off reads no new ones
 (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
 the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
-old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
-the old key and enters it («Ввести ключ») needs no such press: the old card is signed as a pointer to the new id, the
-shown new card names the old one, and everybody who has both cards sees one row. «Разделить» parts it again on one's
-own computer.
+old card and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
+the old key and enters it («Ввести другой ключ» in the menu of «Личный ключ») needs no such press: the old card is
+signed as a pointer to the new id, the shown new card names the old one, and everybody who has both cards sees one row.
+«Разделить» parts it again on one's own computer.
 
 ### Signatures of texts
 

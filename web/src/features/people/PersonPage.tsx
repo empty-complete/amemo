@@ -1,6 +1,7 @@
-// Страница человека (net-4): из «Людей» и по нажатию на имя у записи. «Знакомы» — где писал; «Имя у меня» — своё имя
-// для него, только здесь; «Похожее имя» · «Разные люди»; меню «Один человек с…» и «Убрать»; убранный — «Вернуть».
-// Строки «Id», «раньше», «по словам» стоят, только когда кристалл назвал id (net-6); визитка — с net-12.
+// Страница человека (net-4): из «Людей» и по нажатию на имя у записи. Сверху его Pass Card, та же, что у него дома.
+// «Знакомы» — где писал; «Имя у меня» — своё имя для него, только здесь; «Похожее имя» · «Разные люди»; меню «Один
+// человек с…» и «Убрать»; убранный — «Вернуть». Строки «Id», «раньше», «по словам» стоят, только когда кристалл
+// назвал id (net-6); карточки других его id — словами: чужой рисунок рядом сошёл бы за второго человека.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -19,6 +20,7 @@ import {
   apart,
   closeOnServer,
   crystalsOf,
+  isShown,
   keepDraft,
   nameOf,
   ownCard,
@@ -31,12 +33,16 @@ import {
   separate,
   setLabel,
   shortId,
+  signedCard,
 } from "./api";
 import { Claim } from "./Claim";
 import { CopyId } from "./CopyId";
+import { PassCard } from "./lazy";
 import { personPage, usePersonPage } from "./store";
 import "./i18n/load";
 import "./people.css";
+
+const LINES = ["about", "site", "link"] as const;
 
 const day = (iso: string | null | undefined, lang: string) => (iso ? dayText(`${iso}T00:00:00`, lang) : "");
 
@@ -133,11 +139,7 @@ function OldId({ page }: { page: Page }) {
   const take = async () => {
     const d = own.data;
     if (!d) return;
-    await keepDraft({
-      about: d.draft.about ?? d.card?.about ?? "",
-      where: d.draft.where ?? [],
-      was: [...was, id].slice(-3),
-    });
+    await keepDraft({ where: d.draft.where ?? [], was: [...was, id].slice(-3) });
     await qc.invalidateQueries({ queryKey: PEOPLE });
   };
   return (
@@ -272,6 +274,14 @@ function SameId({ who, twin }: { who: string; twin: NonNullable<Page["same_id"]>
   );
 }
 
+/** «Видите только вы»: the own card is signed and no crystal has it. */
+function OnlyYou() {
+  const { t } = useTranslation();
+  const own = useQuery(ownCard).data;
+  if (!own || !signedCard(own) || isShown(own)) return null;
+  return <p className="people__muted">{t("people.card.only_you")}</p>;
+}
+
 /** The title and the cross: they stand while the answer is on its way and when it did not come, too. */
 function Bar({ title }: { title: string }) {
   const { t } = useTranslation();
@@ -304,36 +314,47 @@ function Body({ who }: { who: string }) {
       </>
     );
   const where = crystalsOf(p.met);
+  const card = p.card && !p.card.gone ? p.card : null;
   return (
     <>
       <Bar title={p.me ? t("people.you") : nameOf(p)} />
       <div className="people__page">
-        {p.me && <p>{nameOf(p)}</p>}
-        {p.me && !p.card && <p className="people__muted">{t("people.card_gone")}</p>}
+        {card && (
+          <div className="people__own">
+            <PassCard
+              name={card.name ?? p.name ?? ""}
+              about={card.about}
+              site={card.site}
+              link={card.link}
+              id={card.id}
+              issued={card.at}
+              verified={!!card.verified}
+              sig={card.sig}
+            />
+          </div>
+        )}
+        {p.me && !card && <p>{nameOf(p)}</p>}
+        {!card && (p.me || p.card) && <p className="people__muted">{t("people.card_gone")}</p>}
+        {p.me && card && <OnlyYou />}
         {p.label && <p className="people__muted">{nameOf({ ...p, label: null })}</p>}
         {/* about oneself «Не встречались» says nothing */}
         {(where || !p.me) && <p>{where ? t("people.met_in", { crystals: where }) : t("people.not_met")}</p>}
-        {p.card &&
-          (p.card.gone ? (
-            <p className="people__muted">{t("people.card_gone")}</p>
-          ) : (
-            <div className="people__about">
-              {p.card.name && p.card.name !== p.name && (
-                <p className="people__muted">{t("people.on_card", { name: p.card.name })}</p>
-              )}
-              {p.card.about && <p className="people__abouttext">{p.card.about}</p>}
-              <p className="people__muted">
-                {t("people.of", { date: day(p.card.at, i18n.language) })}
-                {p.card.others?.length && p.card.by ? ` · ${t("people.by", { crystal: p.card.by })}` : ""}
-              </p>
-            </div>
-          ))}
+        {card?.by && !!card.others?.length && (
+          <p className="people__muted">{t("people.by", { crystal: card.by })}</p>
+        )}
         {p.card?.others?.map((o) => (
           <div key={`${o.by}-${o.at}`} className="people__about">
             {o.gone ? (
               <p className="people__muted">{t("people.card_gone")}</p>
             ) : (
-              o.about && <p className="people__abouttext">{o.about}</p>
+              LINES.map(
+                (line) =>
+                  o[line] && (
+                    <p key={line} className="people__abouttext">
+                      {o[line]}
+                    </p>
+                  ),
+              )
             )}
             <p className="people__muted">
               {o.at ? `${t("people.of", { date: day(o.at, i18n.language) })} · ` : ""}
@@ -406,7 +427,7 @@ function Body({ who }: { who: string }) {
           </p>
         )}
         {!p.me && (
-          <div className="crymerge__actions">
+          <div className="people__acts">
             {p.removed ? (
               <>
                 <span className="people__muted">{t("people.removed")}</span>

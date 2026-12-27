@@ -1,8 +1,5 @@
-/* «Мой id», «Личный ключ» and their windows (net-5) */
-/* the id is one long word: it wraps beside its button, and the button keeps the right edge */
-.settings__ctl.settings__id {
-  flex-wrap: nowrap;
-}
+/* «Личный ключ» and its windows (net-5) */
+/* the command is one long word: it wraps beside its button */
 .settings__id code {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -31,6 +28,13 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  font-size: var(--t-label);
+}
+.keydlg__line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: -6px;
   font-size: var(--t-label);
 }
 .keydlg__words {

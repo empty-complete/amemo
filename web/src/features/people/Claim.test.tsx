@@ -71,14 +71,15 @@ test("both cards name each other: the line itself offers «Один челове
   expect(said).toEqual([`same ${OLD}`, `no ${OLD}`]);
 });
 
-test("«Проверить» shows the old card, the new id as the Profile shows it, one line and two buttons; «Один человек» joins", async () => {
+test("«Проверить» draws the old card, the new id as the Profile shows it, one line and two buttons; «Один человек» joins", async () => {
   const user = userEvent.setup();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   const joined: string[] = [];
   await renderWithApp(<Claim page={page({})} onSame={(o) => joined.push(o)} onNo={() => {}} />);
   await user.click(screen.getByRole("button", { name: c.check }));
   const dialog = await screen.findByRole("dialog", { name: c.check });
-  expect(within(dialog).getByText("anna.example.org")).toBeInTheDocument();
+  const card = await within(dialog).findByRole("article", { name: "Pass Card: Анна" });
+  expect(within(card).getByText("anna.example.org")).toBeInTheDocument();
   expect(within(dialog).getByText(`Новый id: ${shownId(NEW)}`)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Скопировать" }));
   expect(write).toHaveBeenCalledWith(shownId(NEW));

@@ -2486,7 +2486,7 @@ export interface paths {
         };
         /** The own Pass Card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server */
         get: operations["getOwnCard"];
-        /** The draft of the own card {about, site, link, where, was}: nothing is signed or sent; site, link and was stay when the body does not carry them. Only the person of the app; off on a team server */
+        /** The draft of the own card {about, site, link, where, was}: nothing is signed or sent; about, site, link and was stay when the body does not carry them. What a signature put on the card leaves the draft. Only the person of the app; off on a team server */
         put: operations["keepCardDraft"];
         post?: never;
         delete?: never;
@@ -2504,7 +2504,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that is shown already — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server */
+        /** «Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key, except in the last month of the year a card is taken for. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that stands in a crystal of this computer — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server */
         post: operations["signOwnCard"];
         delete?: never;
         options?: never;
@@ -10091,6 +10091,7 @@ export interface components {
             label?: string | null;
         };
         CardDraft: {
+            /** @description Not there — the one of the card stays */
             about?: string;
             /** @description Not there — the one of the card stays */
             site?: string;
@@ -10175,9 +10176,10 @@ export interface components {
             /** @description Only when two crystals here have the same name */
             host: string | null;
         };
-        /** @description One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…» */
+        /** @description One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…»; portrait — the id the portrait of the Pass Card is drawn from, null without a card that stands */
         PersonRow: {
             who: string;
+            portrait?: string | null;
             name: string | null;
             num: number | null;
             label: string | null;
@@ -10226,7 +10228,7 @@ export interface components {
                 num: number | null;
                 crystal: string | null;
                 /**
-                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе», site or link (net-12)
+                 * @description name — «Похожее имя»; address — «Тот же адрес» in «Чем занимаетесь», site or link (net-12)
                  * @enum {string}
                  */
                 why: "name" | "address";
@@ -10296,6 +10298,10 @@ export interface components {
                     link?: string | null;
                     /** Format: date */
                     at: string;
+                    /** @description The signature of the former card, as in card */
+                    sig?: string;
+                    /** @description It was checked on this computer for this answer and is right */
+                    verified?: boolean;
                 };
                 /** Format: date */
                 denied: string | null;

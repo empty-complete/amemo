@@ -438,6 +438,11 @@ def _with_cards(everyone: list[dict], met: dict) -> dict:
     return met
 
 
+def _portrait(card: dict | None) -> str | None:
+    """id, из которого рисуется портрет: только у визитки, которая стоит. Здесь лежат лишь проверенные."""
+    return card["id"] if card and not card["gone"] else None
+
+
 def _row(group: list[dict], met: dict) -> dict:
     """Одна строка: имя позднего (новейшее), «Знакомы» — всех вместе; прежние — в `also`."""
     main = group[-1]
@@ -448,7 +453,7 @@ def _row(group: list[dict], met: dict) -> dict:
                 seen.add((m["crystal"], m["host"]))
                 places.append(m)
     return {**_shown(main), "met": places, "removed": all(p["removed"] for p in group),
-            "also": [_shown(p) for p in group[:-1]]}
+            "also": [_shown(p) for p in group[:-1]], "portrait": _portrait(main.get("card"))}
 
 
 def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, group: str | None = None,
@@ -539,7 +544,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
             "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met, me),
             "same_id": _same_id(conn, uid, everyone), "signed": _signed(conn, uid),
-            "card": {**_card_view(card), **_sealed(conn, card["id"])} if card else None,
+            "card": {**_card_view(card), **_sealed(conn, card["id"])} if card else None, "portrait": _portrait(card),
             "claim": None if p["who"] == me else _claim(conn, p, everyone, met, [i["id"] for i in ids]),
             "claims": _claims_on(conn, [i["id"] for i in ids], p)}
 
@@ -579,8 +584,8 @@ def _claim(conn, p: dict, everyone: list[dict], met: dict, own_ids: list[str]) -
                 # обе визитки называют друг друга, но этот человек пишет и там, где его прежний id не назван
                 # (_owners): само не соединяется, «Один человек» и «Нет» стоят у строки
                 "both": bool(known and was in both), "old": here is not None,
-                "before": {"name": before[0], "about": before[1], **more(before[5]), "at": before[2].isoformat()}
-                if before else None,
+                "before": {"name": before[0], "about": before[1], **more(before[5]), "at": before[2].isoformat(),
+                           **_sealed(conn, was)} if before else None,
                 "denied": before[2].isoformat() if before and before[3] else None,
                 "writes": before[2].isoformat() if before and not before[3] and row[1] and before[2] > row[1]
                 else None}
@@ -821,6 +826,7 @@ CARD_MAX = 16384                         # байт всей оболочки
 NAME_MAX, ABOUT_MAX, ABOUT_LINES = 80, 500, 10
 EPOCH = date(2026, 1, 1)
 YEAR = 365
+RENEW = 30                               # дней до конца года, когда и тот же текст подписывается заново
 
 
 def card_day(n: int) -> date:
@@ -1035,25 +1041,45 @@ _OLD_CARD = ("f.id <> %(own)s AND f.want AND coalesce(f.result, '') NOT IN ('wai
 _OLD_LEAVES = "f.id <> %(own)s AND NOT f.want AND f.result IN ('remove', 'unshow')"
 
 
+# people_there.result, которого сервер не говорит: нажали там, где визитка уже стояла. Снять её мог другой свой
+# компьютер или администратор, а список сервера о снятых молчит: обмен спросит раньше, чем положит (people_net._still)
+CHECK = "check"
+# t — строка своей визитки в people_there. Показана отсюда (want) или с другого своего компьютера: там её назвал сервер
+# (n), а нажатий здесь не было
+_SHOWN = f"(t.want OR t.n IS NOT NULL AND coalesce(t.result, '{CHECK}') = '{CHECK}')"
+# по последнему слову сервера она там стоит, и есть место, с которого о ней спросить
+LIES = (f"(CASE WHEN t.want THEN t.page IS NOT NULL AND coalesce(t.result, '') IN ('kept', 'same', 'seen', 'old', "
+        f"'{CHECK}') ELSE {_SHOWN} END)")
+
+
 def _clouds(conn) -> list[dict]:
     """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]; former — новой там
     нет, а лежит визитка прежнего id (result unshow — её уход ждёт связи). У отключённого (токена нет) «Убрать» уже не
-    ждёт: повторить его нечем."""
+    ждёт: повторить его нечем. Показал другой свой компьютер, а здесь её назвал сервер (n) — тоже показана: иначе
+    Профиль сказал бы «Видите только вы»."""
     from . import people_net
 
     kid = _own_id(conn)
     rows = conn.execute(
         "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), CASE WHEN t.want OR r.token <> '' "
         "THEN t.result END, r.crystal, (SELECT bool_or(NOT f.want) FROM people_there f WHERE f.remote = r.id "
-        f"AND r.token <> '' AND NOT coalesce(t.want, false) AND ({_OLD_CARD} OR {_OLD_LEAVES})) FROM remote r "
+        f"AND r.token <> '' AND NOT coalesce(t.want, false) AND ({_OLD_CARD} OR {_OLD_LEAVES})), "
+        f"CASE WHEN {_SHOWN} THEN t.n END FROM remote r "
         "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %(own)s ORDER BY 2", {"own": kid or ""}).fetchall()
     has = people_net.servers_with_cards(conn)
+    stands = conn.execute("SELECT n FROM people_card WHERE id = %s", (kid,)).fetchone()[0] if (
+        _stands(conn, kid) and kid not in hidden(conn)) else None
     out = []
-    for rid, name, want, result, cid, leaves in rows:
+    for rid, name, want, result, cid, leaves, there in rows:
+        asked = result == CHECK                    # «ждёт связи», как у только что показанной
+        if stands and there and not want:
+            want, result = True, "seen" if there >= stands else "old"
+        if asked:
+            result = None
         older = has.get(str(rid)) is False
         row = {"remote": str(rid), "crystal": name, "want": want, "result": result, "older": older,
                "crystal_id": str(cid) if cid else None}
-        if kid and leaves is not None and not older:
+        if kid and leaves is not None and not older and not want:
             row |= {"former": True, "result": result or ("unshow" if leaves else None)}
         out.append(row)
     return out
@@ -1189,14 +1215,22 @@ def _draft_text(conn, kid: str | None, draft: dict) -> dict:
     return {f: draft[f] if isinstance(draft.get(f), str) else card.get(f) or "" for f in ("about", *MORE)}
 
 
+def _spent(conn, uid: str, text: dict) -> None:
+    """Текст подписан и стоит на визитке: из черновика он уходит, набранное за это время остаётся. Останься он и здесь,
+    версия с другого своего компьютера ждала бы под ним, и следующая подпись вернула бы старые слова."""
+    draft = _draft(conn, uid)
+    waits = {k: v for k, v in draft.items() if k not in text or v != text[k]}
+    if waits != draft:
+        conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(waits), uid))
+
+
 def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
-    """PUT /people/me: черновик {about, site, link, where, was}; не подписывает и не шлёт. Тело без was, site или link
-    (окно прежней сборки) оставляет то, что было."""
-    about = body.get("about", "")
+    """PUT /people/me: черновик {about, site, link, where, was}; не подписывает и не шлёт. Тело без about, site,
+    link или was оставляет то, что было."""
     where = body.get("where", [])
     kept = _draft(conn, uid)
     was = body["was"] if "was" in body else kept.get("was") if isinstance(kept.get("was"), list) else []
-    texts = {"about": about, **{f: body.get(f, kept.get(f)) for f in MORE if f in body or f in kept}}
+    texts = {f: body.get(f, kept.get(f)) for f in ("about", *MORE) if f in body or f in kept}
     for field, text in texts.items():
         if not isinstance(text, str):
             raise PeopleError(f"{field}: a text")
@@ -1314,18 +1348,28 @@ def _stands(conn, kid: str | None) -> bool:
         (kid,)).fetchone() is not None
 
 
+def _placed(conn, kid: str | None) -> bool:
+    """Своя визитка стоит в кристалле этой базы: показана отсюда (want) или её назвал сервер (n), а показал другой свой
+    компьютер. Кристалл отключили и убрали — строки нет."""
+    return conn.execute("SELECT 1 FROM people_there WHERE id = %s AND (want OR n IS NOT NULL) LIMIT 1",
+                        (kid,)).fetchone() is not None
+
+
 def _was(conn, kid: str | None, draft: dict) -> list[str]:
     """Прежние id новой версии. A former id proven by both cards stays in it, also on a computer whose draft does not
     know it."""
     return [*dict.fromkeys([*draft.get("was", []), *(_own_former(conn, kid) if kid else [])])][-WAS_MAX:]
 
 
-def _same_card(conn, kid: str | None, name: str | None, text: dict, was: list[str], *, denies: bool = False) -> bool:
-    """Подписанная своя визитка уже говорит это: ключ не нужен."""
+def _same_card(conn, kid: str | None, name: str | None, text: dict, was: list[str], *, today: date,
+               denies: bool = False) -> bool:
+    """Подписанная своя визитка уже говорит это: ключ не нужен. В последний месяц своего года (aged) она уже не та же:
+    тот же текст подписывается заново, иначе другие перестали бы её получать."""
     held = conn.execute("SELECT signed FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone "
                         "AND name = %s AND coalesce(about, '') = %s AND coalesce(was, '{}') = %s "
-                        "AND (denies OR NOT %s)",
-                        (kid, (name or "").strip(), text["about"], was, denies)).fetchone() if kid else None
+                        "AND (denies OR NOT %s) AND at > %s",
+                        (kid, (name or "").strip(), text["about"], was, denies,
+                         today - timedelta(days=YEAR - RENEW))).fetchone() if kid else None
     return held is not None and more(held[0]) == {f: text[f].strip() or None for f in MORE}
 
 
@@ -1358,18 +1402,19 @@ def sign(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
          today: date | None = None) -> dict:
     """«Готово» без «Показать»: своя визитка подписана черновиком и лежит только здесь (HIDDEN). Кристаллов не
     спрашивает и не отмечает, наружу не уходит ничего. Тот же текст второй раз не подписывается. Показанную меняет
-    только show: новая версия, о которой серверы не знают, разошлась бы с той, что у людей."""
+    только show: новая версия, о которой серверы не знают, разошлась бы с той, что у людей. Показанная, а кристалла
+    здесь уже нет (_placed), меняется и так: показать её негде, а данные человек меняет когда угодно."""
     today = today or _utc_today()
     kid = _own_id(conn)
 
     def not_shown(kid: str | None) -> None:
-        if _stands(conn, kid) and kid not in hidden(conn):
+        if _stands(conn, kid) and kid not in hidden(conn) and _placed(conn, kid):
             raise PeopleError("the card is shown: change it with show", code="shown", status=409)
 
     not_shown(kid)
     draft = _draft(conn, uid)
     was, text = _was(conn, kid, draft), _draft_text(conn, kid, draft)
-    if not _same_card(conn, kid, name, text, was):
+    if not _same_card(conn, kid, name, text, was, today=today):
         pair, envelope, fields = _new_version(conn, state, uid, name, opener, text, was, today=today)
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('amemo.people_seq'))")
@@ -1378,6 +1423,7 @@ def sign(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
             _keep_leaving(conn, fields["id"])
             keep_card(conn, envelope, pair.public(), fields)
             _gone_ready(conn, pair, fields["id"], fields["n"])
+    _spent(conn, uid, text)
     return mine(conn, uid, name)
 
 
@@ -1385,20 +1431,23 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
          today: date | None = None, denies: bool = False) -> dict:
     """«Показать» и «Готово» показанной: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой
     черновика, новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает
-    обмен. Ключ, о котором никто не знает (keyfile.loose), пока сервер называет другой id этого человека, — тоже «Ключ
-    на другом компьютере»: показанная визитка оставила бы у одного человека два id."""
+    обмен; где визитка уже стояла, он сначала спросит, стоит ли ещё (CHECK). Ключ, о котором никто не знает
+    (keyfile.loose), пока сервер называет другой id этого человека, — тоже «Ключ на другом компьютере»: показанная
+    визитка оставила бы у одного человека два id."""
     from . import keyfile, people_net
 
     today = today or _utc_today()
     draft = _draft(conn, uid)
-    where = [w for w in draft.get("where", []) if w in {c["remote"] for c in _clouds(conn) if not c["older"]}]
+    clouds = [c for c in _clouds(conn) if not c["older"]]
+    # «Это не я» жмут, не видя черновика: визитка остаётся там, где показана
+    where = [c["remote"] for c in clouds if (c["want"] if denies else c["remote"] in draft.get("where", []))]
     if not where:
         raise PeopleError("where: choose a cloud crystal", code="no_crystal", status=409)
     if keyfile.loose(conn) is not None:
         _no_key_elsewhere(conn, uid)
     kid = _own_id(conn)
     was, text = _was(conn, kid, draft), _draft_text(conn, kid, {} if denies else draft)
-    same = _same_card(conn, kid, name, text, was, denies=denies)
+    same = _same_card(conn, kid, name, text, was, today=today, denies=denies)
     if not same:
         pair, envelope, fields = _new_version(conn, state, uid, name, opener, text, was, today=today, denies=denies)
         kid = fields["id"]
@@ -1412,18 +1461,21 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
         # быть, а прежняя там лежит: убрать просят всегда, где её не было — ничего не изменится
         # (сервер без визиток об этом не спрашивают: строка не ждёт)
         none = [rid for rid, has in people_net.servers_with_cards(conn).items() if not has]
-        conn.execute("UPDATE people_there SET want = false, result = CASE WHEN remote::text = ANY(%s) THEN NULL "
-                     "ELSE 'unshow' END WHERE id = %s AND want AND NOT (remote::text = ANY(%s))", (none, kid, where))
+        conn.execute("UPDATE people_there t SET want = false, result = CASE WHEN t.remote::text = ANY(%s) THEN NULL "
+                     f"ELSE 'unshow' END WHERE t.id = %s AND {_SHOWN} AND NOT (t.remote::text = ANY(%s))",
+                     (none, kid, where))
         for remote in where:
             # ответ пуст и у той же подписи: обмен положит визитку ещё раз — администратор мог убрать её и вернуть id
-            # («Вернуть на сервер»), а этому компьютеру об этом никто не скажет (read-18 people-records-1)
-            conn.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, id) "
-                         "DO UPDATE SET want = true, result = NULL, n = CASE WHEN %s THEN people_there.n END",
-                         (remote, kid, same))
+            # («Вернуть на сервер»), а этому компьютеру об этом никто не скажет (read-18 people-records-1). Где она уже
+            # стоит (LIES), её меняют, а не показывают заново: снятую с другого своего компьютера нажатие не вернёт
+            conn.execute("INSERT INTO people_there AS t (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, "
+                         f"id) DO UPDATE SET want = t.want OR NOT {LIES}, result = CASE WHEN {LIES} THEN '{CHECK}' "
+                         f"END, n = CASE WHEN %s OR {LIES} THEN t.n END", (remote, kid, same))
         # my pointers go there after it once more: «Убрать» took them off the server together with the card
         conn.execute("UPDATE people_there t SET n = NULL, result = NULL FROM people_card c WHERE c.id = t.id "
                      "AND (c.now_id = %s OR c.id = ANY(%s::text[])) AND t.remote::text = ANY(%s)",
                      (kid, _own_former(conn, kid), where))
+        _spent(conn, uid, text)
     return mine(conn, uid, name)
 
 
@@ -1486,11 +1538,11 @@ def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = No
 
 def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, today: date | None = None,
                opener: dict | None = None) -> dict:
-    """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека: подписанный сейчас, если
-    секрет открыт или введён (opener), иначе подписанный вместе с визиткой (_gone_ready). Нет и его — здесь остаётся
-    порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки сняты. Повтор, пока сервер не ответил, шлёт
-    тот же отзыв. Старые визитки прежних id уходят этим же нажатием. repairs-net-4: a server that kept the card
-    (`held`) gets the removal again, now with a revocation."""
+    """«Убрать» свою визитку, без пароля: её текст — в черновик, а набранный там остаётся; отзыв ключом человека:
+    подписанный сейчас, если секрет открыт или введён (opener), иначе подписанный вместе с визиткой (_gone_ready). Нет и
+    его — здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки сняты. Повтор, пока сервер
+    не ответил, шлёт тот же отзыв. Старые визитки прежних id уходят этим же нажатием. repairs-net-4: a server
+    that kept the card (`held`) gets the removal again, now with a revocation."""
     from . import keyfile, keys
 
     today = today or _utc_today()
@@ -1504,10 +1556,10 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
     with conn.transaction():
         _former_leave(conn, kid)
         draft = _draft(conn, uid)
-        rest = {field: text for field, text in more(row[4]).items() if text}
+        rest = {f: draft.get(f) or text for f, text in {"about": row[1], **more(row[4])}.items() if text}
         conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
         conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(
-            {**draft, "about": row[1] or draft.get("about", ""), **rest, "where": []}), uid))
+            {**draft, **rest, "where": []}), uid))
         person = (keyfile.read(state) or {}).get("person") or {}
         can_sign, revoked, held = person.get("state") == "open" or opener is not None, row[2], row[3]
         if revoked and not (can_sign and held):
@@ -1520,8 +1572,8 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
             keep_card(conn, *ready)
         else:
             threshold(conn, kid, today=today)
-        conn.execute("UPDATE people_there SET want = false, result = 'remove' WHERE id = %s "
-                     "AND (want OR result = 'held')", (kid,))
+        conn.execute("UPDATE people_there t SET want = false, result = 'remove' WHERE t.id = %s "
+                     f"AND (t.want OR t.result = 'held' OR NOT %s AND {_SHOWN})", (kid, revoked))
     return mine(conn, uid, name)
 
 
