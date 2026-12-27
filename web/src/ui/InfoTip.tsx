@@ -1,5 +1,6 @@
 // Пояснение за кружком «i»: всплывает по наведению, фокусу и нажатию, закрывается уходом, Esc и повторным нажатием.
 // Текст всегда в DOM (role=tooltip) и связан с кнопкой aria-describedby, так что чтец слышит его и без всплытия.
+import { useExitAnimation } from "@react-aria/utils";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "./icons";
@@ -30,16 +31,18 @@ export function InfoTip({
   const root = useRef<HTMLSpanElement>(null);
   const open = hover || pinned || focus;
   const bubble = useRef<HTMLSpanElement>(null);
+  // the bubble stays until it has faded out
+  const leaving = useExitAnimation(bubble, open);
   // keep the bubble inside the window and inside the nearest clipping box (a scrolling dialog), with a margin:
   // narrower when the room is narrower, then moved sideways. It moves by left, not by a transform: the scrolling box
   // counts the untransformed place, which would add a horizontal scrollbar. Set on the element, before paint.
   useLayoutEffect(() => {
     const el = bubble.current;
-    if (!el) return;
+    // closed, it keeps the place it had: it leaves from there
+    if (!el || !open) return;
     el.style.maxWidth = "";
     el.style.left = "";
     el.style.right = "";
-    if (!open) return;
     const margin = 16;
     let lo = margin;
     let hi = document.documentElement.clientWidth - margin;
@@ -101,7 +104,7 @@ export function InfoTip({
       >
         <Icon name="info" size={15} />
       </button>
-      <span ref={bubble} id={id} role="tooltip" className="infotip__text">
+      <span ref={bubble} id={id} role="tooltip" className="infotip__text" data-exiting={leaving || undefined}>
         {children}
       </span>
     </span>

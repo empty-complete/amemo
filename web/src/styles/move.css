@@ -122,3 +122,38 @@
   transition: none !important;
   animation: none !important;
 }
+
+/* ---- menus, selects, search lists and tips: out of what opened them. React Aria takes data-entering away at once
+   and keeps the element with data-exiting until its transition ends: both are only the far ends of one. ---- */
+:is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip) {
+  animation: none;
+  transform-origin: var(--trigger-anchor-point, 50% 0);
+  transition:
+    opacity var(--dur-micro) ease-out,
+    scale 320ms var(--sp-pop);
+}
+:is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip)[data-entering] {
+  opacity: 0;
+  scale: var(--mv-pop);
+}
+:is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip)[data-exiting] {
+  opacity: 0;
+  scale: calc((1 + var(--mv-pop)) / 2);
+  transition:
+    opacity var(--dur-micro) var(--mv-out),
+    scale var(--dur-micro) var(--mv-out);
+  pointer-events: none;
+}
+/* the search list is as wide as its field from the first frame */
+.palette--search[data-entering] {
+  scale: 1 var(--mv-pop);
+}
+.palette--search[data-exiting] {
+  scale: 1 calc((1 + var(--mv-pop)) / 2);
+}
+/* on touch HeroUI shows its menu before React Aria reports the opening: a late growth would shake it */
+@media (hover: none) and (pointer: coarse) {
+  .dropdown__popover[data-entering] {
+    scale: 1;
+  }
+}

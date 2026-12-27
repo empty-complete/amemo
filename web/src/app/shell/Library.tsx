@@ -37,6 +37,7 @@ import { stateText } from "../../features/team/words";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { Icon } from "../../ui/icons";
+import { useHeld } from "../../ui/motion/useHeld";
 import { useFolderMove } from "./FolderMove";
 import {
   collapseAll,
@@ -151,9 +152,15 @@ function PointMenu({
   onClose: () => void;
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const { point, name, entries } = useHeld({ point: at, name: label, entries: items }, !!at);
   return (
     <>
-      <span ref={anchorRef} aria-hidden="true" className="ctx__anchor" style={{ left: at?.x, top: at?.y }} />
+      <span
+        ref={anchorRef}
+        aria-hidden="true"
+        className="ctx__anchor"
+        style={{ left: point?.x, top: point?.y }}
+      />
       <Popover
         triggerRef={anchorRef}
         isOpen={!!at}
@@ -163,7 +170,7 @@ function PointMenu({
         className="palette ctxmenu"
       >
         <Menu
-          aria-label={label}
+          aria-label={name}
           autoFocus="first"
           className="palette__list"
           onAction={(k) => {
@@ -171,7 +178,7 @@ function PointMenu({
             onAction(String(k));
           }}
         >
-          {items.map((it, i) =>
+          {entries.map((it, i) =>
             it === "-" ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: разделители без своих ключей, порядок не меняется
               <Separator key={`sep${i}`} className="ctxmenu__sep" />

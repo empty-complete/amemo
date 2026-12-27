@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { langString, pickText } from "../../ui/lang";
+import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
@@ -164,6 +165,7 @@ function FormatMenu({
 }) {
   const { t } = useTranslation();
   const anchor = useRef<HTMLSpanElement>(null);
+  const { point, selected } = useHeld({ point: at, selected: hasSelection }, !!at);
   const item = (c: Cmd) => (
     <MenuItem key={c.key} id={c.key} textValue={t(c.label)} className="palette__opt ctxmenu__opt">
       <span className="palette__label">{t(c.label).replace(/, .*$/, "")}</span>
@@ -187,7 +189,12 @@ function FormatMenu({
   );
   return (
     <>
-      <span ref={anchor} aria-hidden="true" className="ctx__anchor" style={{ left: at?.x, top: at?.y }} />
+      <span
+        ref={anchor}
+        aria-hidden="true"
+        className="ctx__anchor"
+        style={{ left: point?.x, top: point?.y }}
+      />
       <Popover
         triggerRef={anchor}
         isOpen={!!at}
@@ -200,7 +207,7 @@ function FormatMenu({
           aria-label={t("edit.toolbar")}
           autoFocus="first"
           className="palette__list"
-          disabledKeys={hasSelection ? [] : ["cut", "copy"]}
+          disabledKeys={selected ? [] : ["cut", "copy"]}
           onAction={(k) => onPick(String(k))}
         >
           <MenuItem id="wiki" textValue={t("edit.m_link")} className="palette__opt ctxmenu__opt">
@@ -903,6 +910,8 @@ export function RecordEditor(p: RecordEditorProps) {
                   hasSelection={!!menu && !!editor.current?.selection()}
                   onClose={() => setMenu(null)}
                   onPick={(k) => {
+                    // a second key while the menu leaves does nothing
+                    if (!menu) return;
                     setMenu(null);
                     if (k === "cut") {
                       setCutFailed(false);
