@@ -86,17 +86,21 @@ test("every place keeps the grid: one right edge, two widths of a button, no sid
 
 test("the table of keys has one line between two rows", async ({ page }) => {
   const keys = await openPlace(page, "general/keys");
-  const cells = await keys.locator(".settings__keys tr").evaluateAll((trs) =>
-    trs.map((tr) =>
-      [...tr.children].map((td) => {
-        const s = getComputedStyle(td);
-        return `${s.borderTopWidth}/${s.borderBottomWidth}`;
-      }),
+  const groups = await keys.locator(".settings__keys").evaluateAll((tables) =>
+    tables.map((table) =>
+      [...table.querySelectorAll("tr")].map((tr) =>
+        [...tr.children].map((td) => {
+          const s = getComputedStyle(td);
+          return `${s.borderTopWidth}/${s.borderBottomWidth}`;
+        }),
+      ),
     ),
   );
-  expect(cells.length).toBeGreaterThan(1);
-  expect(cells[0]).toEqual(["0px/0px", "0px/0px"]);
-  for (const row of cells.slice(1)) expect(row).toEqual(["1px/0px", "1px/0px"]);
+  expect(groups.length).toBeGreaterThan(1);
+  for (const [first, ...rows] of groups) {
+    expect(first).toEqual(["0px/0px", "0px/0px"]);
+    for (const row of rows) expect(row).toEqual(["1px/0px", "1px/0px"]);
+  }
 });
 
 test("the mark of the menu goes to the chosen row", async ({ page, isMobile }) => {

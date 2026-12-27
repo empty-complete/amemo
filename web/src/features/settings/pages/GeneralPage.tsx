@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { changeLocale, type Locale } from "../../../app/i18n";
 import { registry } from "../../../app/registry-instance";
+import { inApp } from "../../../app/shell/WindowControls";
 import { applyTheme, readTheme, type Theme } from "../../../app/theme";
 import {
   EFFECTS_LEVELS,
@@ -156,32 +157,61 @@ export function keyChords(keys: string): string[][] {
     });
 }
 
+/** Сочетание и то, что оно делает. */
+type KeyRow = [keys: string, what: string];
+
 /** «Клавиши»: команды плагинов и клавиши редактора — справкой. */
 function Keys() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
-  const editor: [string, string][] = [
-    [`${MOD}E`, t("settings.key_edit")],
-    [`${MOD}Enter`, t("settings.key_save")],
-    [`${MOD}K`, t("settings.key_search")],
-    ["Shift+C", t("settings.key_collapse")],
+  const groups: [string, KeyRow[]][] = [
+    [
+      t("settings.keys_everywhere"),
+      [
+        [`${MOD}K`, t("nav.find")],
+        // размер и меню окна есть только у программы: у браузера свои
+        ...(inApp
+          ? ([
+              ["F10", t("nav.menu")],
+              [`${MOD}+ − 0`, t("settings.key_sizes")],
+            ] as KeyRow[])
+          : []),
+        ...[...registry.commands.values()].flatMap(
+          (c): KeyRow[] => (c.keys ? [[c.keys, c.title[lang]]] : []),
+        ),
+      ],
+    ],
+    [
+      t("settings.keys_record"),
+      [
+        [`${MOD}E`, t("settings.key_edit")],
+        [`${MOD}Enter`, t("settings.key_save")],
+      ],
+    ],
+    [
+      t("settings.keys_review"),
+      [
+        ["J", t("settings.key_review_next")],
+        ["K", t("settings.key_review_previous")],
+        ["Y", t("settings.key_review_accept")],
+        ["N", t("settings.key_review_refuse")],
+        ["A", t("settings.key_review_advice")],
+        ["S", t("settings.key_review_skip")],
+      ],
+    ],
   ];
-  // the keys of «Проверка» work only on its page
-  const review: [string, string][] = [
-    ["J", t("settings.key_review_next")],
-    ["K", t("settings.key_review_previous")],
-    ["Y", t("settings.key_review_accept")],
-    ["N", t("settings.key_review_refuse")],
-    ["A", t("settings.key_review_advice")],
-    ["S", t("settings.key_review_skip")],
-  ];
-  const rows: [string, string][] = [
-    ...[...registry.commands.values()]
-      .filter((c) => c.keys)
-      .map((c) => [c.keys ?? "", c.title[lang]] as [string, string]),
-    ...editor,
-    ...review,
-  ];
+  return (
+    <>
+      {groups.map(([title, rows]) => (
+        <Group key={title} title={title}>
+          <KeyTable rows={rows} />
+        </Group>
+      ))}
+    </>
+  );
+}
+
+function KeyTable({ rows }: { rows: KeyRow[] }) {
   return (
     <table className="settings__keys">
       <tbody>
