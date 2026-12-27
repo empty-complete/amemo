@@ -25,6 +25,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   URL.createObjectURL = create;
   URL.revokeObjectURL = revoke;
   await i18n.changeLanguage("ru");
@@ -124,6 +125,15 @@ test("a reply lost after upload retries with the original text id", async () => 
   expect(post.mock.calls).toEqual([[[id]], [[id]]]);
   expect(upload).toHaveBeenCalledTimes(1);
   expect(result.current.chips).toHaveLength(0);
+});
+
+test("a sent document saves through the signed-in desktop window", async () => {
+  const save = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
+  const file = { id: crypto.randomUUID(), kind: "text" as const, name: "Sheet.pdf" };
+  await renderWithApp(<Attachments files={[file]} />);
+  vi.stubGlobal("__TAURI__", {});
+  expect(fireEvent.click(screen.getByRole("link", { name: /Sheet/ }))).toBe(false);
+  expect(save).toHaveBeenCalledWith(`/api/v1/chat/files/${file.id}`, undefined);
 });
 
 test("pictures are refused on the chip and old turns have a word or a muted missing file", async () => {

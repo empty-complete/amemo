@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { FileLink } from "../../ui/FileLink";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import type { Chip, Receipt } from "./files";
@@ -66,9 +67,9 @@ export function Attachments({
             ) : file.blob || file.missing ? (
               content
             ) : (
-              <a href={`/api/v1/chat/files/${file.id}`} target="_blank" rel="noreferrer">
+              <FileLink href={`/api/v1/chat/files/${file.id}`} target="_blank" rel="noreferrer">
                 {content}
-              </a>
+              </FileLink>
             )}
             {file.problem && (
               <span role="alert">{t(`chat.file.${file.problem}`, { size: image ? 5 : 20 })}</span>
