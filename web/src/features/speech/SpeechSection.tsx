@@ -48,15 +48,15 @@ export function SpeechSection() {
       {t(`speech.errors.${code}`)}
     </span>
   );
-  const listed = (id: string | null | undefined) => s.models.some((m) => m.id === id);
-  // a model named by hand has no row until it is downloaded: its state stands by the field
-  const named =
-    download.variables && !listed(download.variables)
-      ? download.variables
-      : s.failure && !listed(s.failure.model)
-        ? s.failure.model
-        : "";
-  const wrong = named ? failure(named) : "";
+  // a model named by hand gets its row when it downloads or has failed: for a person who comes back the fold with
+  // the field is closed
+  const named = [s.downloading, s.failure?.model].find((id) => id && !s.models.some((m) => m.id === id));
+  const models: SpeechSettings["models"] = named
+    ? [...s.models, { id: named, label: named, installed: false, size_mb: null }]
+    : s.models;
+  // a name the service did not take has no row: the field says why
+  const refused =
+    download.error && !models.some((m) => m.id === download.variables) ? errorCode(download.error) : "";
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!blocked && custom.trim()) download.mutate(custom.trim());
@@ -88,7 +88,7 @@ export function SpeechSection() {
           </p>
         )}
         <ul className="setlist" aria-label={t("speech.models")}>
-          {s.models.map((m) => {
+          {models.map((m) => {
             const code = failure(m.id);
             return (
               <Item
@@ -128,7 +128,7 @@ export function SpeechSection() {
         </ul>
         <Fold className="setblock" level={4} summary={t("speech.custom")}>
           <form onSubmit={submit}>
-            <Row label={t("speech.repository")} long hint={wrong ? bad(wrong) : undefined}>
+            <Row label={t("speech.repository")} long hint={refused ? bad(refused) : undefined}>
               <input
                 className="fld"
                 aria-label={t("speech.repository")}
@@ -144,11 +144,6 @@ export function SpeechSection() {
             </Row>
           </form>
         </Fold>
-        {s.downloading && !listed(s.downloading) && (
-          <p className="muted speech__line" role="status">
-            {s.downloading} · {t("speech.downloading")}
-          </p>
-        )}
       </Group>
     </>
   );

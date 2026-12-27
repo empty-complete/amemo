@@ -163,6 +163,28 @@ it("says what went wrong in the row of its model, with one button to try again",
   expect(within(tiny).queryByRole("alert")).toBeNull();
 });
 
+it("a model named by hand that did not download keeps a row with the reason and «Retry»", async () => {
+  let value: SpeechSettings = {
+    ...initial,
+    failure: { model: "other/voice", code: "speech_download_failed" },
+  };
+  server.use(
+    http.get("/api/v1/speech", () => HttpResponse.json(value)),
+    http.post("/api/v1/speech/models", async ({ request }) => {
+      const { model: downloading } = (await request.json()) as { model: string };
+      value = { ...initial, downloading };
+      return HttpResponse.json(value, { status: 202 });
+    }),
+  );
+  await renderWithApp(<SpeechSection />);
+  // the person comes back after the download: «Another model» is closed, the row is in the list
+  const row = within((await screen.findByText("other/voice")).closest("li") as HTMLElement);
+  expect(row.getByRole("alert")).toHaveTextContent(en.speech.errors.speech_download_failed);
+  await userEvent.click(row.getByRole("button", { name: "Retry" }));
+  expect(await row.findByRole("status")).toHaveTextContent("Downloading…");
+  expect(row.queryByRole("alert")).toBeNull();
+});
+
 it("records and transcribes when the dictation scene fails", async () => {
   resetCanvas2DProbe(true);
   vi.spyOn(console, "error").mockImplementation(() => {});
