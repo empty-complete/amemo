@@ -268,6 +268,23 @@ def test_claude_code_plugin_and_direct_install_at_once(env, home, claude):
     assert row.state == "never_called"
 
 
+def test_without_the_claude_command_the_plugin_is_judged_by_its_files(env, home):
+    """Claude Code inside the Claude app has no command in PATH: a direct installation beside the plugin of the account
+    connected amemo twice."""
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "01abc" / "amemo", cowork.PLUGIN_API)
+    code, settings = connections.BY_ID["claude-code"], home / ".claude" / "settings.json"
+    row = connections.row(code, env)
+    assert (row.state, row.way, row.problems) == ("never_called", "plugin", [])
+    assert install.prefer_plugin(env)[1] and not connections.connect("claude-code", env).changed
+    assert install.inspect("claude-code", env) is None and not settings.exists()
+    settings.write_text(json.dumps({"enabledPlugins": {"amemo@synced": False}}))        # the person turned it off
+    assert not install.prefer_plugin(env)[1] and connections.row(code, env).way == "direct"
+    kept = json.loads(settings.read_text())
+    settings.write_text(json.dumps({**kept, "enabledPlugins": {"amemo@amemo": True}}))  # the one of the catalogue
+    assert "plugin_and_direct" in connections.row(code, env).problems
+    assert install.prefer_plugin(env)[1] and install.inspect("claude-code", env) is None
+
+
 def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the_direct_install(env, home, claude):
     install.install("claude-code", env)
     settings = home / ".claude" / "settings.json"

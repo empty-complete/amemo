@@ -128,7 +128,7 @@ row.
 
 | Program | How amemo connects it |
 |---|---|
-| Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation |
+| Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation, unless a plugin of your account already works there |
 | Claude app (Claude Desktop) | a command in `claude_desktop_config.json` (on Windows from the Microsoft Store, the copy the app reads); quit the app fully and open it again. An app that already calls amemo through a plugin of your account is left as it is; while such a plugin has not called yet, only **Connect** in the row of the app adds the command |
 | Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60` |
 | OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |

@@ -315,7 +315,7 @@ def test_setup_never_connects_a_program_twice(run, env, tmp_path, monkeypatch, w
 
 def test_the_wizard_offers_the_programs_amemo_connects():
     """Один список у страницы «Приложения», amemo setup и мастера: в Rust — что искать, на странице — имена."""
-    from amemo.agents import connections, families
+    from amemo.agents import connections, cowork, families
 
     here = [p for _, programs in families.FAMILIES for p in programs if p in connections.AUTO]
     assert local.AGENTS == tuple(here) and set(here) == set(connections.AUTO)
@@ -323,6 +323,7 @@ def test_the_wizard_offers_the_programs_amemo_connects():
     rust = (root / "desktop" / "src-tauri" / "src" / "programs.rs").read_text(encoding="utf-8")
     listed = re.search(r"pub const PROGRAMS: &\[&str\] =\s*&\[(.+?)\];", rust, re.S).group(1)
     assert re.findall(r'"([\w-]+)"', listed) == here
+    assert f"const MIN_PLUGIN_API: u32 = {cowork.MIN_PLUGIN_API};" in rust       # an older plugin is not «подключено»
     page = (root / "web" / "src" / "setup" / "bridge.ts").read_text(encoding="utf-8")
     listed = re.search(r"export const PROGRAMS = \{(.+?)\} as const;", page, re.S).group(1)
     assert re.findall(r'^\s*"?([\w-]+)"?: "', listed, re.M) == [*here, "orca"]

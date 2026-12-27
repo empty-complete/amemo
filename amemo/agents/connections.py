@@ -173,12 +173,13 @@ _PLUGINS: dict = {}
 PLUGINS_FOR = 60.0                    # с: список плагинов Claude Code читается не чаще (это запуск программы)
 
 
-def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
-    """Включённые плагины amemo в Claude Code (`claude plugin list --json`); None — команды claude нет. Ответ
-    помнится PLUGINS_FOR секунд (GET /connections зовут часто, а claude отвечает до минуты); connect его забывает."""
+def claude_plugins(env: Mapping[str, str]) -> list[dict]:
+    """Включённые плагины amemo в Claude Code (`claude plugin list --json`), без команды claude — по файлам
+    (plugins_by_files). Ответ claude помнится PLUGINS_FOR секунд (GET /connections зовут часто, а claude отвечает до
+    минуты); connect его забывает."""
     claude = _which("claude", env)
     if claude is None:
-        return None
+        return plugins_by_files(env)
     import time
 
     key = (claude, env.get("HOME"), env.get("CLAUDE_CONFIG_DIR"))
@@ -191,6 +192,26 @@ def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
 
 
 SYNCED = f"{cowork.NAME}@synced"      # в списке плагинов Claude Code — копия из аккаунта claude.ai
+
+
+def plugins_by_files(env: Mapping[str, str]) -> list[dict]:
+    """Плагины amemo в Claude Code, когда команды claude нет (он внутри приложения Claude или редактора): плагин из
+    каталога amemo, включённый в settings.json (его версии оттуда не видно), и годные копии из аккаунта, если человек не
+    выключил их там же (code.claude.com/docs/en/plugins/loading). По тому же правилу мастер приложения для Windows
+    пишет «подключено» (desktop/src-tauri/src/programs.rs)."""
+    path = _claude_settings(env)
+    try:
+        switched = install._load_json(path, install._read(path)).get("enabledPlugins")
+    except (install.InstallError, OSError):
+        switched = None
+    if not isinstance(switched, dict):
+        switched = {}
+    found: list[dict] = []
+    if switched.get(cowork.MARKETPLACE_ID) is True:
+        found.append({"id": cowork.MARKETPLACE_ID, "version": None, "api": cowork.MIN_PLUGIN_API})
+    if switched.get(SYNCED) is not False:
+        found += [{**p, "id": SYNCED} for p in account_plugins(env) if not _old(p)]
+    return found
 
 
 def loaded_plugins(plugins: list[dict]) -> list[dict]:
@@ -474,7 +495,7 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
     if other is not None:                         # the person's own marketplace source for amemo: kept, shown
         out.problems.append("other_marketplace")
         out.detail = f"extraKnownMarketplaces.amemo: {json.dumps(other, ensure_ascii=False)}"
-    plugins = claude_plugins(env) or []
+    plugins = claude_plugins(env)
     try:
         direct = install.inspect("claude-code", env)
     except (OSError, install.InstallError):
@@ -688,9 +709,11 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     установки нет, ставится она. changed — изменилось ли что-нибудь на самом деле."""
     claude = _which("claude", env)
     if claude is None:
-        report = install.install("claude-code", env, dry_run=dry_run)
+        there = bool(plugins_by_files(env))       # рядом с плагином прямая установка — amemo дважды
+        report = (install.uninstall if there else install.install)("claude-code", env, dry_run=dry_run)
         return Result("claude-code", True, bool(report.changes or report.commands),
-                      notes=["claude is missing from PATH: amemo used the direct installation."])
+                      notes=["Claude Code already has the amemo plugin: a direct installation is unnecessary." if there
+                             else "claude is missing from PATH: amemo used the direct installation."])
     path = _claude_settings(env)
     plugins = claude_plugins(env)
     own = _own(plugins)
@@ -967,7 +990,7 @@ def remove_plugin(env: Mapping[str, str]) -> tuple[bool, str | None, list[str]]:
     добавил amemo, а не человек (`claude plugin marketplace remove`). Плагин, пришедший из аккаунта claude.ai, другой —
     его убирает человек. Ответ: (убран ли плагин, ошибка или None, заметки)."""
     claude = _which("claude", env)
-    if claude is None or not any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or []):
+    if claude is None or not any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env)):
         return False, None, []
     code, text = _run([claude, "plugin", "uninstall", cowork.MARKETPLACE_ID, "--scope", "user"], env)
     if code != 0:

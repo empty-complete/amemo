@@ -1065,10 +1065,13 @@ def synced_plugin(env: Mapping[str, str]) -> dict | None:
     """Плагин amemo из аккаунта claude.ai (amemo/agents/cowork.py), который Claude Code этой машины загрузил и
     включил: `claude plugin list --json`, id `amemo@synced`. Годится, если его сервер MCP задан адресом или запускает
     команду, которая есть на этой машине: старый плагин, собранный на другом компьютере, ведёт к чужому пути. Нет
-    команды claude, плагина или его сервера — None."""
+    плагина или его сервера — None. Без команды claude (Claude Code внутри приложения Claude или редактора) плагин
+    судят по файлам: connections.plugins_by_files."""
     claude = _claude(env)
     if not claude:
-        return None
+        from . import connections                  # connections сам стоит на этом модуле
+
+        return next(iter(connections.plugins_by_files(env)), None)
     try:
         done = subprocess.run([claude, "plugin", "list", "--json"], env=dict(env), capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=CLAUDE_TIMEOUT, stdin=subprocess.DEVNULL)

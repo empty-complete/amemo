@@ -2,8 +2,9 @@
 //!
 //! Комплекта с Python на этом шаге ещё нет, поэтому правила повторены здесь: «стоит» — `_found` в
 //! amemo/agents/connections.py, файлы настроек — amemo/agents/platforms.py (`layout`, `desktop_configs`) и vscode.py.
-//! Файлы только читаются. Подключает `amemo setup --agents`: он проходит и программы, где amemo уже есть, поэтому
-//! отметка «подключено» по записи прежней установки ничего не портит — запись обновится.
+//! Файлы только читаются. Подключает `amemo setup --agents`: он проходит и программы, где amemo уже есть. Запись
+//! прежней установки он обновит, а рядом с описанием человека и с годным плагином ничего не напишет — поэтому
+//! «подключено» здесь и там судят одинаково (`plugins_by_files` в connections.py, `prefer_plugin` в install.py).
 
 use crate::{orca, paths};
 use serde::Serialize;
@@ -21,6 +22,9 @@ const ORCA: &str = "orca";
 /// Приложение Claude из Microsoft Store: семейство пакета (`MSIX_FAMILY` в platforms.py).
 const CLAUDE_PACKAGE: &str = "Claude_pzs8sxrjxfjjc";
 const CLAUDE_CONFIG: &str = "claude_desktop_config.json";
+/// Плагин с обвязкой старее этой (или совсем без её версии) — не подключение: `MIN_PLUGIN_API` в cowork.py (сверяет
+/// tests/test_local_setup.py).
+const MIN_PLUGIN_API: u32 = 2;
 
 #[derive(Serialize)]
 pub struct Program {
@@ -70,9 +74,11 @@ impl Machine<'_> {
             "claude-code" => {
                 let own = (self.var)("CLAUDE_CONFIG_DIR");
                 let servers = own.clone().unwrap_or_else(|| self.home.clone()).join(".claude.json");
-                let settings = own.unwrap_or_else(|| self.home.join(".claude")).join("settings.json");
-                let plugin = json(&settings).and_then(|v| v.pointer("/enabledPlugins/amemo@amemo")?.as_bool());
-                has(&servers, "/mcpServers/amemo") || plugin == Some(true) || self.account_plugin()
+                let settings = json(&own.unwrap_or_else(|| self.home.join(".claude")).join("settings.json"));
+                let switched = |plugin: &str| settings.as_ref()?.get("enabledPlugins")?.get(plugin)?.as_bool();
+                has(&servers, "/mcpServers/amemo")
+                    || switched("amemo@amemo") == Some(true)
+                    || (switched("amemo@synced") != Some(false) && self.account_plugin())
             }
             "claude-desktop" => {
                 // приложение из пакета читает свою копию, как только она есть
@@ -99,12 +105,13 @@ impl Machine<'_> {
         }
     }
 
-    /// Плагин amemo из аккаунта Claude на этом компьютере (`account_plugins` в connections.py): его загружали в
-    /// 0.1.0a19 и раньше, и с ним amemo есть и в приложении Claude, и в Claude Code.
+    /// Годный плагин amemo из аккаунта Claude на этом компьютере (`account_plugins` в connections.py): его загружали в
+    /// 0.1.0a19 и раньше, и с ним amemo есть и в приложении Claude, и в Claude Code. Плагин до тонкого ведёт к команде
+    /// того компьютера, где его собрали: он не в счёт.
     fn account_plugin(&self) -> bool {
         entries(&self.home.join(".claude/plugins/synced")).iter().flat_map(|account| entries(account)).any(|plugin| {
             let name = plugin.file_name().unwrap_or_default().to_string_lossy();
-            (name == "amemo" || name.starts_with("amemo~")) && plugin.join(".claude-plugin/plugin.json").is_file()
+            (name == "amemo" || name.starts_with("amemo~")) && plugin_api(&plugin) >= Some(MIN_PLUGIN_API)
         })
     }
 
@@ -125,6 +132,16 @@ fn json(file: &Path) -> Option<Value> {
 /// Есть ли в файле JSON объект по этому пути. Файла нет или он не читается — нет: причину назовёт подключение.
 fn has(file: &Path, pointer: &str) -> bool {
     json(file).is_some_and(|v| v.pointer(pointer).is_some_and(Value::is_object))
+}
+
+/// Версия обвязки плагина amemo в папке plugin (`_plugin_info` в connections.py); None — это не плагин amemo или
+/// версии в нём нет.
+fn plugin_api(plugin: &Path) -> Option<u32> {
+    if json(&plugin.join(".claude-plugin/plugin.json"))?.get("name")?.as_str() != Some("amemo") {
+        return None;
+    }
+    let servers = json(&plugin.join(".mcp.json"))?;
+    servers.pointer("/mcpServers/amemo/headers/X-Amemo-Plugin")?.as_str()?.trim().parse().ok()
 }
 
 /// Есть ли в config.toml Codex таблица сервера amemo (её так пишет amemo). Полный разбор TOML для отметки не нужен.
@@ -195,9 +212,20 @@ mod tests {
         ];
         assert_eq!(seen(&home, &[]), first);
 
-        // плагин, загруженный в аккаунт при 0.1.0a19: amemo уже и в Claude Code, и в приложении Claude
-        write(home.join(".claude/plugins/synced/01abc/amemo~g2/.claude-plugin/plugin.json"), "{}");
+        // плагин 0.1.0a11 в аккаунте ведёт к команде другого компьютера: программы ещё не подключены
+        let account = home.join(".claude/plugins/synced/01abc");
+        write(account.join("amemo/.claude-plugin/plugin.json"), r#"{"name": "amemo"}"#);
+        write(account.join("amemo/.mcp.json"), r#"{"mcpServers": {"amemo": {"command": "D:\\amemo.exe"}}}"#);
+        assert_eq!(seen(&home, &[]), first);
+
+        // тонкий плагин: amemo уже и в Claude Code, и в приложении Claude
+        let thin = r#"{"mcpServers": {"amemo": {"url": "http://x/mcp", "headers": {"X-Amemo-Plugin": "2"}}}}"#;
+        write(account.join("amemo~g2/.claude-plugin/plugin.json"), r#"{"name": "amemo"}"#);
+        write(account.join("amemo~g2/.mcp.json"), thin);
         assert_eq!(seen(&home, &[])[..2], [("claude-code", true), ("claude-desktop", true)]);
+        // в Claude Code человек его выключил, приложения Claude это не касается
+        write(home.join(".claude/settings.json"), r#"{"enabledPlugins": {"amemo@synced": false}}"#);
+        assert_eq!(seen(&home, &[])[..2], [("claude-code", false), ("claude-desktop", true)]);
         let _ = fs::remove_dir_all(&home);
     }
 
