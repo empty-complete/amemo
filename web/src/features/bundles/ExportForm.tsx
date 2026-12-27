@@ -88,7 +88,11 @@ export function ExportForm({
   refs,
   share = false,
   onBuilt,
-}: { refs?: string[]; share?: boolean; onBuilt?: () => void } = {}) {
+}: {
+  refs?: string[];
+  share?: boolean;
+  onBuilt?: () => void;
+} = {}) {
   const { t, i18n } = useTranslation();
   const kinds = useKindVocab();
   const projects = useQuery({

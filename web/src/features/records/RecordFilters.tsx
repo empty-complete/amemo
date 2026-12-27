@@ -395,12 +395,14 @@ export function RecordFilters({
                   } else enter(key as Field);
                 }}
               >
-                {names.filter((n) => n !== "versions" || cloud).map((n) => (
-                  <ListBoxItem className="palette__opt" key={n} id={n} textValue={title(n)}>
-                    <span className="palette__label">{title(n)}</span>
-                    <Icon name="chev" />
-                  </ListBoxItem>
-                ))}
+                {names
+                  .filter((n) => n !== "versions" || cloud)
+                  .map((n) => (
+                    <ListBoxItem className="palette__opt" key={n} id={n} textValue={title(n)}>
+                      <span className="palette__label">{title(n)}</span>
+                      <Icon name="chev" />
+                    </ListBoxItem>
+                  ))}
                 {!versions && (!!gone.total || gone.partial || value.away) ? (
                   <ListBoxItem
                     className="palette__opt record-filter__away"

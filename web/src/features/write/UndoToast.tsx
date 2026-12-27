@@ -49,6 +49,7 @@ export function UndoToasts() {
         </div>
       ))}
       {pending.map((p) => (
+        // biome-ignore lint/a11y/noStaticElementInteractions: a pointer or the focus on it only holds its time
         <div
           key={p.id}
           className="undo"
