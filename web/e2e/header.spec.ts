@@ -149,7 +149,8 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
     };
     Object.assign(window, { __TAURI__: { core: { invoke }, window: { getCurrentWindow: () => ({}) } } });
   });
-  const place = await openPlace(page, "updates");
+  // not over «Запись»: the bar has no «Запомнить» there, the page itself is the field
+  const place = await openPlace(page, "updates", "./records");
   await place.getByRole("button", { name: "Обновить", exact: true }).click();
   await expect(place.getByText("amemo ставит новую версию и перезапустится")).toBeVisible();
   await closeSettings(page);

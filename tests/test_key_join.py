@@ -153,6 +153,9 @@ class _NoRows:
     def fetchone(self):
         return None
 
+    def fetchall(self):
+        return []
+
     def transaction(self):
         import contextlib
         return contextlib.nullcontext()

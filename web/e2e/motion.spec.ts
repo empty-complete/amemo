@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 test.skip(({ isMobile }) => isMobile, "the button that opens the settings is in the side bar");
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Разделы" });
-const opener = (page: Page) => nav(page).getByRole("button", { name: /Профиль$/ });
+const opener = (page: Page) => nav(page).getByRole("button", { name: /, Профиль$/ });
 
 /** The page moves as it does for a person; the returned call makes everything on it faster or slower. */
 async function open(page: Page) {
