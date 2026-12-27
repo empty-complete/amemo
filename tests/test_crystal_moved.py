@@ -70,8 +70,8 @@ def test_an_old_a_foreign_a_plain_or_a_future_statement_is_refused(change, code)
     assert e.value.code == code
 
 
-@pytest.mark.parametrize("n", [0, 2**31, 3_000_000_000])
-def test_read6_a_move_number_outside_an_integer_is_refused(n):
+@pytest.mark.parametrize("n", [0, 2**31 - 1, 2**31, 3_000_000_000])
+def test_read6_a_move_number_outside_an_integer_or_ahead_of_its_time_is_refused(n):
     owner = _pair()
     with pytest.raises(about.AboutError) as e:
         about.judge_moved(statement(owner, n=n), owner_id=owner.id(), crystal=CRYSTAL, moved_n=None)

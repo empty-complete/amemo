@@ -55,7 +55,7 @@ def test_a_signed_step_leads_to_the_new_owner_and_two_lead_on():
     {**(one := step(ANNA, BORIS, 1)), "signed": one["signed"].replace(BORIS.id(), MALLORY.id())},
     step(ANNA, BORIS, 1, crystal=OTHER),
     step(ANNA, BORIS, 1, at=_at(3)),
-    step(ANNA, BORIS, 0), step(ANNA, BORIS, 2**31), step(ANNA, ANNA, 1), step(ANNA, "x", 1),
+    step(ANNA, BORIS, 0), step(ANNA, BORIS, owner_chain.N_MAX), step(ANNA, ANNA, 1), step(ANNA, "x", 1),
     address(ANNA, 1),                                                                        # not a hand-over
     {"signed": 1, "sig": "", "public": ""}, {"signed": "x" * 20_000, "sig": "", "public": ""}, "step", None,
 ], ids=["stranger", "forged-id", "forged-key", "changed-text", "other-crystal", "future", "n-0", "n-big", "to-self",
@@ -147,9 +147,24 @@ def test_a_new_member_starts_behind_every_step_of_the_past():
     assert owner_chain.behind(None, owner_id=BORIS.id(), crystal=CRYSTAL) == (0, [])
 
 
+def test_a_step_of_a_stranger_does_not_stop_a_new_member_at_the_owner_they_met():
+    """A seized server shows steps of made-up keys with the largest number, one of them to this very owner: the
+    later hand-over of the owner still leads the member on."""
+    top = owner_chain.latest(datetime.now(timezone.utc))
+    shown = [step(ANNA, BORIS, 2), step(MALLORY, VERA, top), step(MALLORY, BORIS, top)]
+    n, _ = owner_chain.behind(shown, owner_id=BORIS.id(), crystal=CRYSTAL)
+    assert n == 0 and follow([*shown, step(BORIS, VERA, 3)], BORIS, n) == (VERA.id(), 3, [])
+
+
 def test_a_number_a_server_only_says_does_not_use_the_counter_up():
     assert owner_chain.next_n([]) == 1
     assert owner_chain.next_n([None, 3], [7, None, "9", True, 2**31 - 1]) == 8
+    # the largest one that counts was heard yesterday, so Anna signed right above it: Boris still hears her number on
+    # a new computer, and there is room above it
+    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    one = step(ANNA, BORIS, owner_chain.latest(yesterday) + 1, at=_at(-1))
+    n = owner_chain.next_n([], [owner_chain.latest(yesterday) + 1])
+    assert follow([one, step(BORIS, VERA, n)]) == (VERA.id(), owner_chain.latest(yesterday) + 2, [])
 
 
 def test_the_newest_steps_go_where_there_is_little_room():

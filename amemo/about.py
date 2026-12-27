@@ -25,7 +25,7 @@ from psycopg.types.json import Jsonb
 
 from . import crystals, limits, owner_chain, team
 from .ids import uuid7
-from .owner_chain import AHEAD, N_MAX, moment
+from .owner_chain import AHEAD, moment
 
 TOPICS_MAX = 20
 ABOUT_MAX = 500
@@ -430,8 +430,9 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
                 former=()) -> dict:
     """The claim of a statement `crystal` {crystal, url, was, n, id}, or AboutError: signed by the owner's id (its
     public key comes with it and must give that id), fits, names this crystal (or it in was), n greater than the
-    known one, an https address (equal to the pasted one when given), dated no later than tomorrow. former — what the
-    owners before left valid (owner_chain): the one statement each of them named in the step to the next owner."""
+    known one and not ahead of its time, an https address (equal to the pasted one when given), dated no later than
+    tomorrow. former — what the owners before left valid (owner_chain): the one statement each of them named in the
+    step to the next owner."""
     from . import keys
     from .remote import base_url
     if not isinstance(envelope, dict) or not all(isinstance(envelope.get(k), str) for k in ("signed", "sig",
@@ -456,9 +457,13 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
         raise AboutError("the owner changed before this statement", code="not_owner", status=403)
     if str(crystal) not in (claim.get("crystal"), claim.get("was")):
         raise AboutError("the statement is about another crystal", code="other_crystal", status=409)
-    if not 1 <= claim["n"] <= N_MAX:
-        # kept in an integer column (moved_n): a larger number would break every later list (read-6 live-moved-6)
-        raise AboutError("n: 1 to 2147483647", code="bad_request")
+    at = moment(claim)
+    if at is None or at > datetime.now(timezone.utc) + AHEAD:
+        raise AboutError("the statement is dated in the future", code="clock", status=409)
+    if not 1 <= claim["n"] <= owner_chain.latest(at) + 1:
+        # a larger number would not fit the integer column moved_n (read-6 live-moved-6), and the next owner could not
+        # number a statement above it
+        raise AboutError("n: from 1 and not ahead of its time", code="bad_request")
     if moved_n is not None and claim["n"] <= moved_n:
         raise AboutError("an older statement", code="moved_old", status=409)
     try:
@@ -469,9 +474,6 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
         raise AboutError("url: an https address is required", code="bad_address")
     if url is not None and base_url(url) != address:
         raise AboutError("the statement names another address", code="other_address", status=409)
-    at = moment(claim)
-    if at is None or at > datetime.now(timezone.utc) + AHEAD:
-        raise AboutError("the statement is dated in the future", code="clock", status=409)
     return {**claim, "url": address}
 
 
