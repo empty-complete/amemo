@@ -6579,7 +6579,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code */
+        /** Sign-ins of cloud chats that wait for the person's decision; the confirm code comes only with the approval */
         get: operations["listCloudSignIns"];
         put?: never;
         post?: never;

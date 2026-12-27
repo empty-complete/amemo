@@ -6809,7 +6809,7 @@ paths:
     get:
       tags: [cloud]
       operationId: listCloudSignIns
-      summary: "Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code"
+      summary: "Sign-ins of cloud chats that wait for the person's decision; the confirm code comes only with the approval"
       responses:
         "200":
           description: OK
