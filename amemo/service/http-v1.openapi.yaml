@@ -2492,6 +2492,26 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /drafts/deliver:
+    post:
+      tags: [write]
+      operationId: deliverDrafts
+      summary: "Deliver this vault's pending drafts as at the start of the service; the app asks for it once when a page loads. A text still being typed (typing) stays a draft; two pages at once make one record (the key of the draft); only the person of the local service"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivered, held, failed]
+                properties:
+                  delivered: { type: array, items: { type: string }, description: "IDs of the drafts that became records" }
+                  held: { type: object, additionalProperties: { type: string }, description: "what stays on the device: draft → state or held reason (typing, private, unbound, other_vault, conflict)" }
+                  failed: { type: object, additionalProperties: { type: string }, description: "what the check or the crystal refused: draft → message; its text stays on the device in held/" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /drafts/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{32}$" }, description: "Stable draft ID" }
@@ -2511,6 +2531,7 @@ paths:
                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
                 about: { type: [string, "null"], description: "Record the thought is about" }
                 crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox" }
+                typing: { type: [boolean, "null"], description: "The text is still being typed: the copy keeps the words and is not delivered as a record by itself. Saving the thought sends it without this mark" }
       responses:
         "404": { $ref: "#/components/responses/Problem" }
         "200":
@@ -11462,7 +11483,7 @@ components:
         about: { type: [string, "null"] }
         updated: { type: [string, "null"], format: date-time }
         file: { type: string, description: "<id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE" }
-        state: { type: string, description: "pending, private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed" }
+        state: { type: string, description: "pending, typing (never delivered by itself), private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed" }
         held: { type: object, description: "held/ only: reason, at, and key and record for a conflict" }
 
     Submitted:

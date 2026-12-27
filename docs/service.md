@@ -96,6 +96,9 @@ uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` p
 records go to the documents folder and are not deleted; PDFs and other documents are not copied. The query log is
 `AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to stderr.
 
+A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A text you
+did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it.
+
 ## Updates
 
 The service watches the [GitHub releases](https://github.com/empty-complete/amemo/releases) of amemo: at start and

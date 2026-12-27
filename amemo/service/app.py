@@ -334,8 +334,8 @@ def _sweep(settings: Settings) -> None:
 
 def _deliver_drafts(app: Starlette) -> None:
     """Quick-capture drafts left on the device (a stopped service, a crash, a lost response, the shell's offline
-    screen) go to the base once, as the person of the local service (amemo/drafts.py). A failure is logged and the
-    files stay for the next start: it never stops the service."""
+    screen) go to the base once, as the person of the local service (amemo/drafts.py); a text still being typed stays a
+    draft. A failure is logged and the files stay for the next start: it never stops the service."""
     settings = app.state.settings
     from .. import keyfile, person_keys
     person_keys.set_home(settings.state)                 # ключи уходят серверам только из своей службы (net-6)
@@ -352,7 +352,7 @@ def _deliver_drafts(app: Starlette) -> None:
         log.warning("drafts in %s are not delivered: %s: %s", drafts.folder(settings.state), type(e).__name__, e)
         return
     if report["delivered"] or report["held"] or report["failed"]:
-        log.info("drafts: delivered %d, kept private %d, failed %d %s", len(report["delivered"]),
+        log.info("drafts: delivered %d, kept %d, failed %d %s", len(report["delivered"]),
                  len(report["held"]), len(report["failed"]), report["failed"] or "")
 
 

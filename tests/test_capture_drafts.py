@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -286,6 +287,50 @@ def test_other_vault_and_unbound_drafts_are_never_delivered(kb, store, docs, tmp
     assert [d["state"] for d in drafts.load_all(tmp_path, vault="base-a")] == ["unbound"]
 
 
+def typed(state, id_, text):
+    return drafts.save(state, {**draft(id_, text), "typing": True}, vault=VAULT)
+
+
+def kept(state):
+    return [(d["text"], d["state"], d["file"]) for d in drafts.load_all(state, vault=VAULT)]
+
+
+def test_a_text_being_typed_stays_until_it_is_saved(kb, store, docs, tmp_path):
+    typed(tmp_path, ID1, "полмысли")
+    save(tmp_path, ID2, "мысль")
+    report = drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)
+    assert report["delivered"] == [ID2] and report["held"] == {ID1: "typing"}
+    assert atom_texts(kb) == {"мысль"} and kept(tmp_path) == [("полмысли", "typing", f"{ID1}.json")]
+    save(tmp_path, ID1, "вся мысль")                 # «Сохранить» writes the copy without the mark
+    assert drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)["delivered"] == [ID1]
+    assert atom_texts(kb) == {"мысль", "вся мысль"} and drafts.load_all(tmp_path) == []
+
+
+def test_typing_is_a_mark_only_when_true(tmp_path):
+    path = tmp_path / "drafts" / f"{ID1}.json"
+    typed(tmp_path, ID1, "полмысли")
+    assert json.loads(path.read_text("utf-8"))["typing"] is True
+    for no in (False, None):
+        drafts.save(tmp_path, {**draft(ID1, "мысль"), "typing": no}, vault=VAULT)
+        assert "typing" not in json.loads(path.read_text("utf-8")) and kept(tmp_path)[0][1] == "pending"
+    with pytest.raises(ValueError, match="typing"):
+        drafts.save(tmp_path, {**draft(ID1), "typing": "yes"}, vault=VAULT)
+    typed(tmp_path, ID1, "полмысли")
+    assert drafts.load_all(tmp_path, vault="base-b")[0]["state"] == "other_vault"
+
+
+def test_a_text_typed_on_while_it_was_claimed_goes_back(tmp_path):
+    typed(tmp_path, ID1, "полмысли")
+    drafts._claim(tmp_path, ID1)
+    report = drafts.deliver(None, None, None, tmp_path, agent=OWNER, vault=VAULT)
+    assert report == {"delivered": [], "held": {ID1: "typing"}, "failed": {}}
+    assert kept(tmp_path) == [("полмысли", "typing", f"{ID1}.json")]
+    drafts._claim(tmp_path, ID1)
+    typed(tmp_path, ID1, "полмысли и ещё")
+    drafts.deliver(None, None, None, tmp_path, agent=OWNER, vault=VAULT)
+    assert kept(tmp_path) == [("полмысли и ещё", "typing", f"{ID1}.json")]
+
+
 def test_lone_closing_tag_is_public_text(kb, store, docs, tmp_path):
     """The editor keeps an unmatched </private> as text (publicText); the service must agree."""
     text = "О разметке: тег </private> без пары — просто текст"
@@ -337,7 +382,7 @@ def test_http_submit_lost_response(serve, pg):
 def test_http_drafts_human_only(serve, tmp_path):
     client = serve({"AMEMO_STATE": str(tmp_path / "state")})
     model = client.put(f"/api/v1/drafts/{ID1}", json={"text": TEXT, "slot": "ru", "about": None})
-    assert model.status_code == 403
+    assert model.status_code == 403 and client.post("/api/v1/drafts/deliver").status_code == 403
     person(client)
     saved = client.put(f"/api/v1/drafts/{ID1}", json={"text": TEXT, "slot": "ru", "about": None})
     assert saved.status_code == 200 and saved.json() == {"id": ID1, "saved": "device",
@@ -374,6 +419,22 @@ def test_service_start_binds_and_delivers_pending(serve, pg, tmp_path):
     assert atom_texts(pg) == {TEXT, unicodedata.normalize("NFC", UNICODE)}
     serve({"AMEMO_STATE": str(state)})
     assert atom_count(pg) == 2
+
+
+def test_two_pages_deliver_once(serve, pg, tmp_path):
+    """The start screen left a draft after the service had started; two pages load at the same moment."""
+    state = tmp_path / "state"
+    client = person(serve({"AMEMO_STATE": str(state)}))
+    save(state, ID1, vault=client.app.state.base_id)
+    typing = client.put(f"/api/v1/drafts/{ID2}", json={"text": "полмысли", "slot": "ru", "typing": True})
+    assert typing.status_code == 200
+    with ThreadPoolExecutor(2) as pool:
+        pages = [p.json() for p in pool.map(lambda _: client.post("/api/v1/drafts/deliver"), range(2))]
+    assert sorted(p["delivered"] for p in pages) == [[], [ID1]]
+    assert all(p["held"] == {ID2: "typing"} and p["failed"] == {} for p in pages)
+    assert atom_count(pg) == 1 and atom_agents(pg) == {"person:ann"}
+    [left] = client.get("/api/v1/drafts").json()["drafts"]
+    assert (left["text"], left["state"]) == ("полмысли", "typing") and "typing" not in left
 
 
 def test_service_on_another_vault_keeps_the_drafts(serve, pg, pg2, tmp_path):

@@ -2576,6 +2576,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/drafts/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deliver this vault's pending drafts as at the start of the service; the app asks for it once when a page loads. A text still being typed (typing) stays a draft; two pages at once make one record (the key of the draft); only the person of the local service */
+        post: operations["deliverDrafts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/drafts/{id}": {
         parameters: {
             query?: never;
@@ -11192,7 +11209,7 @@ export interface components {
             updated: string | null;
             /** @description <id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE */
             file: string;
-            /** @description pending, private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed */
+            /** @description pending, typing (never delivered by itself), private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed */
             state: string;
             /** @description held/ only: reason, at, and key and record for a conflict */
             held?: Record<string, never>;
@@ -17942,6 +17959,39 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    deliverDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description IDs of the drafts that became records */
+                        delivered: string[];
+                        /** @description what stays on the device: draft → state or held reason (typing, private, unbound, other_vault, conflict) */
+                        held: {
+                            [key: string]: string;
+                        };
+                        /** @description what the check or the crystal refused: draft → message; its text stays on the device in held/ */
+                        failed: {
+                            [key: string]: string;
+                        };
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     saveDraft: {
         parameters: {
             query?: never;
@@ -17969,6 +18019,8 @@ export interface operations {
                      * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox
                      */
                     crystal?: string | null;
+                    /** @description The text is still being typed: the copy keeps the words and is not delivered as a record by itself. Saving the thought sends it without this mark */
+                    typing?: boolean | null;
                 };
             };
         };

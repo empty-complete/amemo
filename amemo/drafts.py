@@ -3,10 +3,14 @@ service (PUT /api/v1/drafts for the web editor) and the Windows shell (desktop/s
 screen while the service is stopped). Format version 1:
 
     {"v": 1, "id": "<32 lowercase hex>", "text": "<verbatim>", "slot": "ru" | "en", "about": null | "<ref>",
-     "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"[, "crystal": "<crystal UUID>"]}
+     "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"[, "crystal": "<crystal UUID>"][, "typing": true]}
 
 "crystal" (optional) is the crystal chosen in the editor (amemo.crystals): the delivered note goes there; a crystal
 that is gone by then leaves the draft held for a new decision. An unaddressed personal draft goes to the inbox.
+
+"typing" (optional) says that the person is still typing: the file only keeps the words, it is a draft and never becomes
+a record by itself. Saving the thought writes the file without it, as does the button of the start screen. The shell and
+the service of 0.1.0a19 do not know the field: they show and deliver such a file as any other.
 
 Layout:
 - `drafts/<id>.json` — the editor's current version. Only editors write it (temporary file, fsync, rename).
@@ -17,11 +21,11 @@ Layout:
 - `drafts/held/<id>.<nonce>.json` — a claimed generation that could not be cleared: kept with "held": {reason, …}
   until the person recovers or discards it. Nothing here is deleted automatically.
 
-Delivery (service start) clears a claim only when the base holds that exact thought for the same principal: a new
-write, a replay of the same key and body, or a receipt of the same agent whose record keeps the same text in the same
-slot. A key reused for another text keeps the original in held/ ("conflict"). Drafts without a vault ("unbound",
-written before any binding) or of another vault stay where they are and are never delivered automatically. A text
-with a private span is never written by the service (PrivateDraft) and never delivered.
+Delivery (service start, and a page of the app when it loads) clears a claim only when the base holds that exact
+thought for the same principal: a new write, a replay of the same key and body, or a receipt of the same agent whose
+record keeps the same text in the same slot. A key reused for another text keeps the original in held/ ("conflict").
+Drafts without a vault ("unbound", written before any binding) or of another vault stay where they are and are never
+delivered automatically. A text with a private span is never written by the service (PrivateDraft) and never delivered.
 """
 from __future__ import annotations
 
@@ -31,6 +35,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import unicodedata
 import uuid
 from datetime import datetime, timezone
@@ -47,6 +52,7 @@ FILE = re.compile(r"(?:(claims|held)/)?([0-9a-f]{32})(?:\.([0-9a-f]{8}))?\.json"
 SLOTS = ("ru", "en")
 MAX_TEXT = 1_000_000
 BINDING = "vault.json"
+_delivering = threading.Lock()         # two pages that load at once: the second finds the work of the first done
 
 
 class PrivateDraft(ValueError):
@@ -108,8 +114,11 @@ def _validate(draft: dict) -> dict:
             crystal = None
         if crystal is None:
             raise ValueError("draft crystal: a crystal UUID or null is required")
+    typing = draft.get("typing")
+    if typing is not None and not isinstance(typing, bool):
+        raise ValueError("draft typing: true, false or null is required")
     return {"v": VERSION, "id": draft["id"], "text": text, "slot": slot, "about": about, "vault": vault,
-            **({"crystal": crystal} if crystal else {})}
+            **({"crystal": crystal} if crystal else {}), **({"typing": True} if typing else {})}
 
 
 def _write(path: Path, data: dict) -> None:
@@ -193,12 +202,12 @@ def _status(draft: dict, vault: str | None) -> str:
         return "unbound"
     if vault is not None and draft["vault"] != vault:
         return "other_vault"
-    return "pending"
+    return "typing" if draft.get("typing") else "pending"
 
 
 def load_all(state: Path | str, *, vault: str | None = None) -> list[dict]:
-    """Every readable draft with "file" (its token for DELETE) and "state": pending, private, unbound, other_vault
-    (current versions), delivering (claims) or the held reason (conflict, rejected, …). Oldest first."""
+    """Every readable draft with "file" (its token for DELETE) and "state": pending, typing, private, unbound,
+    other_vault (current versions), delivering (claims) or the held reason (conflict, rejected, …). Oldest first."""
     base = folder(state)
     found = []
     for sub in ("", "claims", "held"):
@@ -232,7 +241,7 @@ def public_listing(state: Path | str, *, vault: str | None) -> list[dict]:
     shown = []
     for d in load_all(state, vault=vault):
         if vault is not None and d.get("vault") == vault and not is_private(d["text"]):
-            shown.append({k: v for k, v in d.items() if k != "vault"})
+            shown.append({k: v for k, v in d.items() if k not in ("vault", "typing")})     # typing: in state
         else:
             shown.append({k: d[k] for k in METADATA if k in d})
     return shown
@@ -397,6 +406,16 @@ def _hold(state: Path | str, claim: Path, draft: dict, reason: str, **extra) -> 
     _drop(claim)
 
 
+def _put_back(state: Path | str, claim: Path, id_: str) -> None:
+    """A claimed generation that is being typed goes back to the editor; a newer save of it already stands there."""
+    try:
+        os.link(claim, folder(state) / f"{id_}.json")
+    except FileExistsError:
+        pass
+    _sync_dir(folder(state))
+    _drop(claim)
+
+
 def _receipt(conn, client_key: str):
     return conn.execute("SELECT agent, response FROM submit_receipt WHERE client_key = %s", (client_key,)).fetchone()
 
@@ -423,6 +442,10 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
         return
     id_ = draft["id"]
     status = _status(draft, vault)
+    if status == "typing":                          # the person went on typing just before the claim
+        _put_back(state, claim, id_)
+        report["held"][id_] = status
+        return
     if status != "pending":                         # the claimed generation turned private or is not this vault's
         _hold(state, claim, draft, status)
         report["held"][id_] = status
@@ -454,9 +477,14 @@ def deliver(conn, store, docs, state: Path | str, *, agent: str, vault: str | No
     """Deliver this vault's pending drafts once: {"delivered": [id…], "held": {id: reason}, "failed": {id: msg}}.
     Claims left by an interrupted delivery are finished first. Without a vault nothing is delivered."""
     report: dict = {"delivered": [], "held": {}, "failed": {}}
+    if vault is not None and folder(state).is_dir():
+        with _delivering:
+            _deliver_all(conn, store, docs, state, agent=agent, vault=vault, report=report)
+    return report
+
+
+def _deliver_all(conn, store, docs, state, *, agent: str, vault: str, report: dict) -> None:
     base = folder(state)
-    if vault is None or not base.is_dir():
-        return report
     claims = base / "claims"
     for claim in sorted(claims.glob("*.json")) if claims.is_dir() else []:
         if FILE.fullmatch(f"claims/{claim.name}"):
@@ -474,4 +502,3 @@ def deliver(conn, store, docs, state: Path | str, *, agent: str, vault: str | No
         claim = _claim(state, draft["id"])
         if claim is not None:
             _deliver_claim(conn, store, docs, state, claim, agent=agent, vault=vault, report=report)
-    return report
