@@ -4,6 +4,7 @@ JSON и ждёт закрытия stdin. Проверка адреса снар�
 import json
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +24,7 @@ PERSON = {"Sec-Fetch-Site": "same-origin"}
 ADDRESS = "https://amemo.tail0000.ts.net"
 SIGN_IN = "https://login.tailscale.com/a/0123456789"
 APPROVE = "https://login.tailscale.com/f/funnel?node=n0123"
+NOT_COVERED = "the permission has not reached this computer: the Tailscale policy may not cover it"     # gate/main.go
 
 FAKE = """#!{python}
 import json, os, sys, time
@@ -170,6 +172,31 @@ def test_one_button_signs_in_approves_and_gives_a_checked_address(svc, tmp_path)
     assert port == "8768" and "8767" not in args
     assert args[args.index("--dir") + 1] == str(tmp_path / "state" / "gate" / "node")
     assert args[args.index("--hostname") + 1] == "amemo"
+
+
+def test_every_wait_of_the_helper_is_told_and_none_asks_for_an_address(tmp_path):
+    """A helper that says starting again after the permission and names what holds it; the older one says neither
+    (the test above): its wait simply ends with ready."""
+    fake = Fake(tmp_path, [{"state": "starting", "detail": "cannot reach Tailscale yet"},
+                           {"state": "needs_approval", "url": APPROVE, "detail": NOT_COVERED}, {"state": "starting"},
+                           {"state": "ready", "address": ADDRESS}], steps=True)
+    helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
+    app = SimpleNamespace(state=SimpleNamespace(gate=helper, gate_wanted=True,
+                                                settings=SimpleNamespace(cloud_port=8768)))
+    told = lambda: http_cloud.state_of(app, oauth.Cloud(enabled=True, public_url=None, instance="x"))  # noqa: E731
+    helper.start(8768, 8767)
+    try:
+        for state, url, detail in (("starting", None, "cannot reach Tailscale yet"),
+                                   ("needs_approval", APPROVE, NOT_COVERED), ("starting", None, None)):
+            _wait(lambda: helper.status == gate_.Status(state=state, url=url, detail=detail))
+            body = told()
+            assert (body["state"], body["action_url"], body["detail"]) == (state, url, detail), body
+            fake.next()
+        _wait(lambda: helper.status.state == "ready")
+        body = told()                       # ready, the address is not written yet: no «no public address yet»
+        assert (body["state"], body["detail"]) == ("starting", None), body
+    finally:
+        helper.stop()
 
 
 def test_the_helper_never_starts_without_the_persons_click(svc, tmp_path):
@@ -653,14 +680,17 @@ def test_a_stop_during_a_slow_start_never_leaves_a_helper_running_with_access_of
 
 
 @pytest.mark.serial(reason="depends on real time")
-def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatch):
+@pytest.mark.parametrize("step, reason", [
+    ({"state": "needs_sign_in", "url": SIGN_IN}, http_cloud.NOT_FINISHED),
+    ({"state": "needs_approval", "url": APPROVE, "detail": NOT_COVERED}, NOT_COVERED)])   # the helper knows better
+def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatch, step, reason):
     monkeypatch.setattr(http_cloud, "PENDING_LIMIT", 0.5)
-    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, step])
     svc.human()
     svc.post(f"{API}/start")
-    _until(svc, lambda b: b["state"] == "needs_sign_in")
+    _until(svc, lambda b: b["state"] == step["state"])
     body = _until(svc, lambda b: not b["enabled"])
-    assert body["state"] == "off" and body["detail"] == http_cloud.NOT_FINISHED, body
+    assert body["state"] == "off" and body["detail"] == reason, body
     _wait(fake.stopped)
 
 
