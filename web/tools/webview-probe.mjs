@@ -15,6 +15,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { mainWindow, strangers } from "./webview-windows.ts";
 
 const { APP_EXE: exe, RUNNER_TEMP: temp, PROBE_REPORT: report, GITHUB_STEP_SUMMARY: summary } = process.env;
 if (process.platform !== "win32" || !exe || !temp || !report) throw new Error("only for desktop.yml");
@@ -221,7 +222,7 @@ async function program() {
 
 async function ownWindow(now) {
   if (now.hwnd) return now.hwnd;
-  const own = (await hands.ask("windows")).find((w) => w.pid === now.child.pid);
+  const own = mainWindow(await hands.ask("windows"), now.child.pid);
   if (!own) throw new Error("the window of amemo is not on the screen");
   known.add(own.hwnd);
   now.hwnd = own.hwnd;
@@ -293,9 +294,9 @@ async function second() {
 async function settle(target) {
   const { page, hwnd, box } = target;
   if (page.isClosed()) throw new Error("the page is gone");
-  const strangers = (await hands.ask("windows")).filter((w) => !known.has(w.hwnd));
-  for (const w of strangers) await hands.ask("shut", w.hwnd);
-  if (strangers.length) await sleep(1500);
+  const foreign = strangers(await hands.ask("windows"), known, live?.child.pid);
+  for (const w of foreign) await hands.ask("shut", w.hwnd);
+  if (foreign.length) await sleep(1500);
   for (let round = 0; round < 3; round++) {
     await hands.ask("place", hwnd, ...box);
     if (round || !page.url().startsWith(STAGE)) await page.goto(STAGE, { timeout: 15_000 }).catch(() => {});
