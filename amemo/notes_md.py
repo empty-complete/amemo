@@ -22,7 +22,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import __version__, bundle, lookup
+from . import __version__, bundle, lookup, search
 from .ids import uuid7
 from .objects import NotHere, ObjectError, locate, volume_away
 from .ocfl_store import StoreError
@@ -43,6 +43,17 @@ def _text(value, lang: str) -> str:
     if not isinstance(value, dict) or not value:
         return ""
     return value.get(lang) or value.get("ru") or value.get("en") or next(iter(value.values()), "") or ""
+
+
+def shown_text(payload: dict, lang: str, note: str | None = None) -> tuple[str, dict]:
+    """(текст записи в её заметке, тело, в которое этот текст пишется обратно). Текст — body и description, как на
+    странице (search.whole_text), и в теле обратно они одно: body. Врозь — у вида со своим description («решили»
+    отклонения) и когда в заметке note нет ни абзаца из description: её выгрузила прежняя версия, она писала одно
+    body, и description остаётся на месте, а не пропадает."""
+    body, other = _text(payload.get("body"), lang), _text(payload.get("description"), lang)
+    if search.own_description(payload) or (note is not None and body and other and not search.shares(note, other)):
+        return body or other, payload
+    return search.whole_text(payload, lang), search.one_text(payload)
 
 
 def _safe(name: str, fallback: str) -> str:
@@ -182,7 +193,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     "codes": p.get("codes") or [], "about": about,
                     "updated": row["recorded_at"].isoformat()}
             lines = ["---", *(f"{k}: {_yaml(v)}" for k, v in meta.items() if v not in ([], None, "")), "---", ""]
-            text = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            text, _ = shown_text(p, lang)
             if text:
                 lines += [text.rstrip(), ""]
             content = p.get("content") or {}
@@ -425,9 +436,8 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             if current is None:
                 warnings.append(f"{rel.as_posix()}: записи {ref} в кристалле нет — загружается как новая")
         if current is not None:
-            p = dict(current["payload"])
-            # текст заметки объекта без body — его описание (как в выгрузке): тот же текст — не правка
-            shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            shown, p = shown_text(current["payload"], lang, note["body"])    # как в выгрузке: тот же текст — не правка
+            p = dict(p)
             # an older export cut at the first heading that looked generated: compare with the record cut the same
             # way, and keep its tail when writing, so a person's own section after such a heading stays
             tail = ""
@@ -445,7 +455,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
                 counts["same"] += 1
                 continue
             p["label"] = {**(p.get("label") or {}), lang: note["title"]}
-            if note["body"] != shown or p.get("body"):
+            if note["body"] != shown:
                 text = note["body"] + (f"\n\n{tail.strip()}" if tail.strip() else "")
                 p["body"] = {**(p.get("body") or {}), lang: text} if text else p.get("body")
             p["tags"] = note["tags"] or None

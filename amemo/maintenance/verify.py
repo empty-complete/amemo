@@ -132,8 +132,8 @@ def _public(value):
 def _view(conn, item: dict) -> dict:
     body = review._body(conn, item)
     return {"item": str(item["id"]), "reason": item["reason"], "ref": item["ref"], "revision": body["n"],
-            "record": _public({k: body["payload"].get(k) for k in ("kind", "label", "summary_plain", "body", "value",
-                                                                    "unit")
+            "record": _public({k: body["payload"].get(k) for k in ("kind", "label", "summary_plain", "body",
+                                                                    "description", "value", "unit")
                                if body["payload"].get(k) is not None}),
             "sources": [_public({"position": s["position"], "object": s["object"], "page": s["page"],
                                  "quote": s["quote"], "verdict": s["verdict"]}) for s in body["sources"]],
@@ -300,7 +300,7 @@ def _statement(payload: dict) -> str:
     """Утверждение записи: название, краткое содержание и текст на всех языках."""
     from .. import lang
 
-    return " ".join(text for field in ("label", "summary_plain", "body")
+    return " ".join(text for field in ("label", "summary_plain", "body", "description")
                     for _slot, text in lang.texts(payload.get(field)))
 
 

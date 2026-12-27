@@ -140,6 +140,8 @@ def _lang(value) -> str | None:
 
 
 def record_text(view: dict) -> str:
+    from ... import lang, search
+
     payload = view["payload"]
     label = _lang(payload.get("label")) or view["ref"]
     kind = payload.get("kind") or payload.get("entity_class")
@@ -150,11 +152,11 @@ def record_text(view: dict) -> str:
     if view["about"]:
         lines.append("About: " + "; ".join(f"{a['label']} ({a['ref']})" for a in view["about"]))
     summary = _lang(payload.get("summary_plain")) or _lang(payload.get("summary"))
-    body = _lang(payload.get("body"))
-    if summary and summary not in (label, body):
+    text = search.main_text(payload, lang.current())
+    if summary and not any(search.same_text(summary, said) for said in (label, text)):
         lines.append(summary)
-    if body:
-        lines.append(body)
+    if text:
+        lines.append(text)
     for source in view["sources"]:
         name = source.get("object_name") or source["object"]
         quote = _short(source.get("quote"), 120)

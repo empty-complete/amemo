@@ -17,7 +17,7 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, cards, lang, names, visibility, vocab
+from . import authorship, cards, lang, names, search, visibility, vocab
 from .ids import uuid7
 from .maintenance import access
 
@@ -729,7 +729,7 @@ def clear_group(conn: psycopg.Connection, *, lang_: str | None = None) -> list[d
             """Чем записи пары различаются на взгляд (D2 перепроверки): вид, первая строка описания, папка, когда
             создана, сколько источников."""
             _, body, _, kind, folder, made = cur[record_id]
-            text = lang.pick(body.get("summary_plain"), lang_) or lang.pick(body.get("body"), lang_) or ""
+            text = lang.pick(body.get("summary_plain"), lang_) or search.main_text(body, lang_)
             return {"ref": f"atm:{record_id}", "label": lang.pick(body.get("label"), lang_), "kind": kind,
                     "first_line": text.strip().splitlines()[0][:200] if text.strip() else None, "folder": folder,
                     "created_at": made.isoformat(), "sources": len(body.get("sources") or [])}

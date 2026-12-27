@@ -90,8 +90,9 @@ def _content_strings(value, shown: bool = False, lang: str | None = None) -> lis
 
 def _parts(payload: dict, target: Target, text) -> tuple[list[str], list[str], list[str], list[str]]:
     """LangString-поля тела по весам A–D; text(LangString) → строки одного слота или выбранного языка. Одинаково для
-    любой записи: у атома нет description, у бывшего объекта — summary_plain и body, поэтому документ поиска каждой
-    записи совпадает с прежним (векторы не пересчитываются)."""
+    любой записи: пустое поле ничего не добавляет. Порядок — как у whole_text: когда слова старой записи переходят из
+    description в пустой body, документ поиска остаётся буква в букву тем же (вектор не пересчитывается), а вес слов
+    поднимается с C до B."""
     a = text(payload.get("label"))
     b = text(payload.get("summary_plain")) + text(payload.get("body"))
     c = text(payload.get("description"))
@@ -145,6 +146,71 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     d = [name for name in [*(payload.get("aliases") or []), *(payload.get("codes") or [])] if isinstance(name, str)
          and not re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", said)] + d
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
+
+
+# --- текст записи ---
+
+# Виды, чей шаблон сам называет description: у отклонения body — «не прошло», description — «решили», это два разных
+# поля. У остальных видов description — старое место того же текста. Держит tests/test_main_text.py; то же в вебе —
+# web/src/ui/textOf.ts.
+OWN_DESCRIPTION = frozenset({"deviation"})
+_BREAK = re.compile(r"\n(?:[^\S\n]*\n)+")        # пустые строки между абзацами
+
+
+def own_description(payload: dict) -> bool:
+    """body и description у этой записи — два поля со своими названиями, а не один текст в двух местах."""
+    return payload.get("kind") in OWN_DESCRIPTION
+
+
+def _paragraphs(text: str) -> list[str]:
+    return [" ".join(part.strip().removesuffix("…").split()).removesuffix(".") for part in _BREAK.split(text.strip())]
+
+
+def same_text(a: str, b: str) -> bool:
+    """Те же слова: пробелы, последняя точка и многоточие не считаются."""
+    return _paragraphs(a) == _paragraphs(b)
+
+
+def _holds(text: str, part: str) -> bool:
+    """В тексте уже есть все абзацы part подряд."""
+    whole, own = _paragraphs(text), _paragraphs(part)
+    return any(whole[i:i + len(own)] == own for i in range(len(whole) - len(own) + 1))
+
+
+def shares(text: str, part: str) -> bool:
+    """В тексте есть хотя бы один абзац из part."""
+    return not {p for p in _paragraphs(part) if p}.isdisjoint(_paragraphs(text))
+
+
+def whole_text(payload: dict, language: str | None = None) -> str:
+    """Слова записи на языке language (lang.pick), ничего не пропуская: body, нет его — description; оба и разные —
+    body, пустая строка, description. «» — текста нет."""
+    body, other = (lang_.pick(payload.get(field), language) or "" for field in ("body", "description"))
+    body, other = body if body.strip() else "", other if other.strip() else ""
+    if not other or (body and _holds(body, other)):
+        return body
+    return other if not body or _holds(other, body) else f"{body}\n\n{other}"
+
+
+def main_text(payload: dict, language: str | None = None) -> str:
+    """Текст записи для чтения рядом с её названием: whole_text без первого абзаца, если он повторяет название."""
+    text = whole_text(payload, language)
+    title = lang_.pick(payload.get("label"), language) or ""
+    first, *rest = _BREAK.split(text.lstrip(), maxsplit=1)
+    return "".join(rest) if title.strip() and same_text(first, title) else text
+
+
+def one_text(payload: dict) -> dict:
+    """Тело записи, у которой слова из description перешли в body: в каждом слоте — то, что на этом языке видел
+    читатель (whole_text). Так пишет правка человека; description больше нет. Вид со своим description — как есть."""
+    if own_description(payload) or "description" not in payload:
+        return payload
+    body: dict[str, str] = {}
+    for slot, _ in (*lang_.texts(payload.get("body")), *lang_.texts(payload["description"])):
+        if slot not in body and (text := whole_text(payload, slot)) not in body.values():
+            body[slot] = text
+    out = {k: v for k, v in payload.items() if k != "description"}
+    return {**out, "body": body} if body else out
 
 
 def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None, known: dict | None = None) -> set[str]:
