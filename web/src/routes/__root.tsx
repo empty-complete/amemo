@@ -8,6 +8,7 @@ import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
+import { useShownTab } from "../app/tabs/memory";
 import { tabs } from "../app/tabs/store";
 import { DefaultNames } from "../features/crystals/DefaultNames";
 import { DocsNotice } from "../features/documents/Notice";
@@ -86,6 +87,7 @@ function Shell() {
   const [centered, setCentered] = useState(false);
   const router = useRouter();
   const rail = useSidebarRail();
+  const tab = useShownTab();
   const chatEntry = useRef<string>(undefined);
   useEffect(
     () =>
@@ -139,7 +141,8 @@ function Shell() {
         <main className="main" id="main">
           <div className="main__in">
             <DocsNotice />
-            <Outlet />
+            {/* another tab is another page, also when both show the same kind of page */}
+            <Outlet key={tab} />
           </div>
         </main>
         {chatOpen && (

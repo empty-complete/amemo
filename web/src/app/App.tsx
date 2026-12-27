@@ -9,6 +9,7 @@ import { i18n } from "./i18n";
 import { byItself } from "./refetch";
 import { parseSearch, stringifySearch } from "./search-url";
 import { openHistory, watchBack } from "./tabs/history";
+import { watchPages } from "./tabs/memory";
 import { watchSystemTheme } from "./theme";
 
 const queryClient = new QueryClient({
@@ -26,6 +27,7 @@ export const router = createRouter({
   parseSearch,
   stringifySearch,
 });
+watchPages(router);
 
 declare module "@tanstack/react-router" {
   interface Register {
