@@ -57,3 +57,27 @@ test("a window grows out of the press; with the effects off it only fades in", a
   await expect(win).toBeVisible();
   expect(await moves(page)).toEqual([["opacity"], []]);
 });
+
+test("a fold opens and closes by its height with what is in it", async ({ page }) => {
+  const speed = await open(page);
+  await page.goto("./base");
+  const fold = page.locator(".vault-details");
+  const button = fold.getByRole("button", { name: "Служебные сведения", exact: true });
+  const body = fold.locator(".vault-details__body");
+  const height = () => fold.locator(".uifold__panel").evaluate((el) => el.getBoundingClientRect().height);
+  await expect(button).toBeVisible();
+  expect(await height()).toBe(0);
+  await speed(0.01);
+  await button.click();
+  await expect(body).toHaveCount(1);
+  expect(await height()).toBeLessThan(20);
+  await speed(1);
+  await expect.poll(height).toBeGreaterThan(100);
+  await speed(0.01);
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(body).toHaveCount(1);
+  await speed(1);
+  await expect(body).toHaveCount(0);
+  await expect.poll(height).toBe(0);
+});

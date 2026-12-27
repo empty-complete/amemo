@@ -182,3 +182,52 @@
   scale: calc((1 + var(--mv-window)) / 2);
   transition: scale var(--dur-micro) var(--mv-out);
 }
+
+/* ---- folds (ui/Fold.tsx): the height opens, then the content may grow and hang over. React Aria writes the height of
+   its panel in pixels while it moves; the block of an own button is a grid row between 0fr and 1fr. ---- */
+.uifold__panel {
+  height: var(--disclosure-panel-height);
+  overflow: clip;
+  opacity: 0;
+  transition:
+    opacity var(--dur-micro) var(--mv-out),
+    height 200ms var(--mv-out);
+}
+.uifold[data-expanded] > .uifold__panel {
+  overflow: visible;
+  opacity: 1;
+  animation: fold-cut 300ms;
+  transition:
+    opacity var(--dur-micro) ease-out,
+    height 300ms var(--sp-size);
+}
+.unfold {
+  transition:
+    opacity var(--dur-micro) ease-out,
+    grid-template-rows 300ms var(--sp-size);
+}
+.unfold[data-entering],
+.unfold[data-exiting] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.unfold[data-exiting] {
+  transition:
+    opacity var(--dur-micro) var(--mv-out),
+    grid-template-rows 200ms var(--mv-out);
+  pointer-events: none;
+}
+.unfold__in {
+  animation: fold-cut 300ms;
+}
+/* without the animation here it would not run again for a fold opened while it leaves */
+.unfold[data-exiting] > .unfold__in {
+  overflow: clip;
+  animation: none;
+}
+@keyframes fold-cut {
+  from,
+  to {
+    overflow: clip;
+  }
+}

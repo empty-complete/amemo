@@ -78,7 +78,7 @@
   overflow-wrap: anywhere;
 }
 .card-form > .card-form__row:not(:has(dl)),
-.card-form .uifold__panel > .card-form__row {
+.card-form .uifold__in > .card-form__row {
   display: grid;
   gap: 2px;
 }

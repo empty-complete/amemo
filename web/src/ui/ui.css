@@ -587,8 +587,20 @@ input[type="number"]::-webkit-outer-spin-button {
 .uifold[data-expanded] > .uifold__head .uifold__chev {
   rotate: 90deg;
 }
-.uifold__panel {
+.uifold__in {
+  display: flow-root;
   padding-top: var(--s-xs);
+}
+/* Unfold (ui/Fold.tsx): the same block under a button that stands elsewhere */
+.unfold {
+  display: grid;
+  grid-template: 1fr / minmax(0, 1fr);
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.unfold__in {
+  min-width: 0;
+  min-height: 0;
 }
 .uicheck--chip {
   gap: var(--s-2xs);

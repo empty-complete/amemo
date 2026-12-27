@@ -349,7 +349,7 @@
   padding: var(--s-xs) 0;
   border-top: 1px solid var(--separator);
 }
-.kcard__more .uifold__panel:not([hidden]) {
+.kcard__more .uifold__in {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
