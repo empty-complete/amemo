@@ -6166,6 +6166,29 @@ const scenes = {
     await page.locator(".cm--edit .cm-lp-co-head").last().scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-callouts");
   },
+  // Only this scene gives the note a style. The side panel is folded so there is room for the wide column.
+  async "68-text-style"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const style = { font: "mono", size: "small", width: "wide" };
+    await page.route(
+      (u) => u.pathname === "/api/v1/templates",
+      async (route) => {
+        const forms = await (await route.fetch()).json();
+        return json(route, forms.map((x) => (x.code === "note" ? { ...x, style } : x)));
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
+    const read = page.locator('.prose[data-width="wide"]');
+    await read.waitFor();
+    const before = await box(read);
+    await shot(page, "68-text-style", { text: before });
+    await page.keyboard.press("ControlOrMeta+e");
+    const edit = page.locator('.cm--edit[data-width="wide"]');
+    await edit.waitFor();
+    const after = await box(edit);
+    sameWidth("68-text-style", "text", before?.width, after?.width);
+    await shot(page, "68-text-style-editor", { text: after });
+  },
   // pictures of a text by their address: the rows that wait, the whole address in each, and one that is never asked;
   // after a press the picture with its words under it, and one that did not open. No site is asked: the scene answers
   // for the service
@@ -8184,6 +8207,7 @@ const STORAGE = {
     ),
   ),
   "41-fx-dictation-calm": FX("calm"),
+  "68-text-style": { "amemo.side": JSON.stringify({ collapsed: true }) },
   "70-crystal-states": FX("all"),
   ...Object.fromEntries(
     Object.entries(VOICE).map(([name, v]) => [

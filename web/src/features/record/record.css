@@ -27,7 +27,7 @@
 /* the page of a record is one column, as wide as its text is read. The rule is stronger than the margins of the parts:
    a «margin: 12px 0» of a part would take it out of the column to the left edge of the page */
 .recpage > .note > * {
-  max-width: 680px;
+  max-width: var(--text-width);
   margin-inline: auto;
 }
 .note__bar {
@@ -217,11 +217,23 @@ a.pill:hover {
 }
 /* the text of a record. The editor shows the same text with the same measures: features/write/write.css, .cm--edit */
 .prose {
-  max-width: 680px;
+  max-width: var(--text-width);
   font-size: var(--t-text);
   line-height: var(--t-text-line);
   overflow-wrap: anywhere;
   hyphens: none;
+}
+/* Template.ui.style applies to the text, including both parts of a deviation. */
+.prose[data-font="mono"],
+.cm.cm--edit[data-font="mono"] .cm-content {
+  font-family: var(--mono);
+}
+:is(.prose, .cm--edit)[data-size="small"] {
+  --t-text: var(--t-label);
+  --t-text-line: var(--t-small-line);
+}
+.prose[data-width="wide"] {
+  --text-width: var(--text-wide);
 }
 .prose :is(p, ul, ol, blockquote) {
   margin: 0 0 14px;
@@ -445,7 +457,7 @@ summary.callout__head::after {
   background: var(--surface-secondary);
   font-family: var(--mono);
   font-size: var(--t-label);
-  line-height: 1.375rem;
+  line-height: var(--t-small-line);
 }
 .prose pre code {
   padding: 0;
