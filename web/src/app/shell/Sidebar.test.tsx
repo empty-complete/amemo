@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { settingsWindow } from "../../features/settings/store";
+import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
 import { Sidebar } from "./Sidebar";
 import { sidebarStore } from "./sidebarRail";
@@ -35,6 +36,12 @@ test("с карты «Запись» ведёт на главную одним �
   await userEvent.setup().click(capture);
   expect(router.state.location.pathname).toBe("/");
   expect(router.state.location.search).toEqual({});
+});
+
+test("the notice of the update counts as one unread piece of «Новое»", async () => {
+  rightsMock.state.due = true;
+  await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />);
+  expect(await column().findByRole("link", { name: "Новое, 1 непрочитанное" })).toBeInTheDocument();
 });
 
 /** Как оболочка: кнопка колонки открывает и закрывает панель хранителя. */
