@@ -1320,7 +1320,7 @@ async def bring_records_back(request: Request) -> JSONResponse:
     session.person_only(request, "bringing records back")
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.records_back(
-        conn, body.get("refs"), agent=request.state.agent)))
+        conn, body.get("refs"), agent=request.state.agent, store=request.app.state.store)))
 
 
 # --- подборки ---

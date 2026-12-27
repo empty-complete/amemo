@@ -13,7 +13,7 @@ from amemo.records import Item
 from amemo.service import access
 from merge_support import active_links, status
 from test_review_batch import recommend
-from test_service_write import BOT, MD, PERSON, V1, fact, problem, ref_of, written
+from test_service_write import BOT, MD, PERSON, QUOTE, V1, fact, problem, ref_of, written
 from test_team_kinds import decision, deviation, ref as made_ref, supersedes, write as submit
 from versions_support import cloud_crystal, head, snapshot, twin, write
 
@@ -183,16 +183,23 @@ def test_each_record_stands_on_its_own(kb, dsn, monkeypatch):
     assert records.merged_into(kb, double) is None
 
 
-def test_a_file_that_changed_meanwhile_is_asked_about(kb, store, docs):
+def test_a_file_that_changed_meanwhile_is_compared(start, kb, store, docs):
     made = written(kb, store, docs, fact(), agent=PERSON)
     one, record = ref_of(made), made.records[0]["record_id"]
-    before = status(kb, record)
-    away.put_away(kb, [one], agent=PERSON)
-    (docs / MD).write_text((docs / MD).read_text(encoding="utf-8") + "\nДобавлено: шайба М10.\n", encoding="utf-8")
-    objects.ingest(kb, store, docs, MD, agent=PERSON)
-    assert asked(kb, record) == []
-    assert away.bring_back(kb, [one], agent=PERSON)["done"] == [one]
-    assert asked(kb, record) == [("source_changed", 1, PERSON, None)] and status(kb, record) == before
+    before, text, client = status(kb, record), (docs / MD).read_text(encoding="utf-8"), start(person=True)
+
+    def back_after(new: str) -> list[tuple]:
+        """The file gets a new text while the record is away; what is asked when the record is back, and of whom."""
+        assert press(client, AWAY, [one])["done"] == [one]
+        (docs / MD).write_text(new, encoding="utf-8")
+        objects.ingest(kb, store, docs, MD, agent=PERSON)
+        assert asked(kb, record) == []
+        assert press(client, BACK, [one])["done"] == [one] and status(kb, record) == before
+        return kb.execute(f"SELECT ri.reason, {review.lane_sql()} FROM review_item ri WHERE ri.record_id = %s "
+                          "AND ri.state = 'queued'", (record,)).fetchall()
+
+    assert QUOTE in text and back_after(text + "\nДобавлено: шайба М10.\n") == []     # the quote still stands
+    assert back_after(text.replace("М10", "М12")) == [("source_changed", "catalyst")]
 
 
 def test_a_question_about_two_records_waits_for_both(kb):

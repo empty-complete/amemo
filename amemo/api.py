@@ -2046,11 +2046,12 @@ def records_away(conn: psycopg.Connection, refs, *, agent: str) -> dict:
     return away.put_away(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
 
 
-def records_back(conn: psycopg.Connection, refs, *, agent: str) -> dict:
-    """«Вернуть» убранные записи: RecordsAway; объединённая отделяется, как у merge_undo_record."""
+def records_back(conn: psycopg.Connection, refs, *, agent: str, store: ObjectStore | None = None) -> dict:
+    """«Вернуть» убранные записи: RecordsAway; объединённая отделяется, как у merge_undo_record. store — файлы: чей
+    файл тем временем изменился, та запись сверяется с его новым текстом."""
     from . import away
     _merge_person(agent, "brings records back")
-    return away.bring_back(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
+    return away.bring_back(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent, store=store)
 
 
 # --- кристаллы ---
