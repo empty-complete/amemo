@@ -38,7 +38,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from .. import api, db, drafts, embed, identity, lang, speech, team, updates
+from .. import api, autobackup, db, drafts, embed, identity, lang, speech, team, updates
 from ..catalyst import browser as catalyst_browser, dispatch as catalyst_dispatch, recovery as catalyst_recovery
 from ..migrate import runs as migrate_runs
 from ..ocfl_store import ObjectStore
@@ -93,9 +93,19 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
         app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
                                                  docs=lambda: app.state.settings.docs)
-        updater.before_restart = pool.close
-        updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool)
-        updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
+        # автобэкап: копия ждёт установку обновления и перенос заметок, обновление — копию (amemo/autobackup.py)
+        backup = autobackup.Autobackup(
+            lambda: app.state.settings, app.state.base_id,
+            held_back=lambda: updater.status()["state"] in ("installing", "restarting") or app.state.migrations.busy())
+        app.state.autobackup = backup
+
+        def before_restart() -> None:             # копия, начатая после последнего взгляда, кончается до os.execv
+            backup.close()
+            pool.close()
+
+        updater.before_restart = before_restart
+        updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool) and not backup.busy()
+        updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool) and not backup.busy()
         updater.before_install = lambda: _snapshot_ui(app, updater)
         catalyst_recovery.start_session()
         catalyst_browser.start_trial()          # dynamic pages: known before the first research form
@@ -111,6 +121,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 await anyio.to_thread.run_sync(_deliver_drafts, app)
             if not app.state.team:      # Каталист на сервере команды выключен: связыватель после записи не будится
                 capture_work.start()
+                if app.state.tokens is None:        # автобэкап — только у человека своей службы
+                    backup.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
                 tasks.start_soon(_sweeper, app, pool if app.state.team else None)
                 # the channel of who edits («Сейчас»): the check of the server's hub, or the readers of the relay
@@ -142,6 +154,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.cancel_scope.cancel()
         finally:
             app.state.closing = True                  # выход помощника при остановке службы — не отказ: доступ остаётся
+            await anyio.to_thread.run_sync(backup.close)      # первым: приложение ждёт службу 8 с и убивает её
             app.state.live.stop()                     # streams end with end: stopped before the pool closes
             await anyio.to_thread.run_sync(app.state.relay.stop)
             if app.state.gate is not None:
@@ -153,7 +166,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_add, http_card_files, http_cards, http_care, http_copies, http_documents, http_exchange, http_fill, http_find, http_held, http_highlights, http_jobs, http_lookup, http_page_text, http_references, http_requests, http_research, http_styles, http_zotero
+    from . import http_add, http_autobackup, http_card_files, http_cards, http_care, http_copies, http_documents, http_exchange, http_fill, http_find, http_held, http_highlights, http_jobs, http_lookup, http_page_text, http_references, http_requests, http_research, http_styles, http_zotero
     from . import http_identity, http_people
     from . import http_catalyst_team
     from . import http_catalyst_jobs, http_catalyst_memory, http_catalyst_policy, http_catalyst_usage, http_dialogue
@@ -164,7 +177,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
 
     app = Starlette(
         routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_dialogue.ROUTES, *http_ontology.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_versions.ROUTES, *http_cloud.ROUTES, *http_about.ROUTES, *http_far.ROUTES, *http_asks.ROUTES,
-                *http_add.ROUTES, *http_copies.ROUTES, *http_find.ROUTES, *http_held.ROUTES, *http_jobs.ROUTES, *http_page_text.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_people.ROUTES, *http_cards.ROUTES, *http_care.ROUTES, *http_card_files.ROUTES, *http_live.ROUTES, *http_zotero.ROUTES, *http_highlights.ROUTES, *http_references.ROUTES, *http_lookup.ROUTES, *http_styles.ROUTES, *http_requests.ROUTES, *http_exchange.ROUTES, *http_fill.ROUTES,
+                *http_add.ROUTES, *http_autobackup.ROUTES, *http_copies.ROUTES, *http_find.ROUTES, *http_held.ROUTES, *http_jobs.ROUTES, *http_page_text.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_people.ROUTES, *http_cards.ROUTES, *http_care.ROUTES, *http_card_files.ROUTES, *http_live.ROUTES, *http_zotero.ROUTES, *http_highlights.ROUTES, *http_references.ROUTES, *http_lookup.ROUTES, *http_styles.ROUTES, *http_requests.ROUTES, *http_exchange.ROUTES, *http_fill.ROUTES,
                 *http_catalyst_usage.ROUTES, Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -190,6 +203,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.mcp = endpoint                          # /mcp: его runtime (задачи клиентов без сессии)
     app.state.updates = updater
     app.state.activity = activity
+    app.state.autobackup = None                       # lifespan: часы и копии автобэкапа (amemo/autobackup.py)
     app.state.team = False                            # lifespan: режим команды по базе (_access_mode)
     app.state.tokens = None
     app.state.team_probe = None

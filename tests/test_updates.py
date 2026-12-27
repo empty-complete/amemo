@@ -763,13 +763,29 @@ def test_activity_counts_requests_but_not_quiet_paths():
         await track({"type": "http", "method": "GET", "path": "/mcp"}, None, None)
         await track({"type": "http", "method": "GET", "path": "/health"}, None, None)
         await track({"type": "http", "method": "GET", "path": "/api/v1/updates"}, None, None)
+        await track({"type": "http", "method": "GET", "path": "/api/v1/autobackup"}, None, None)
 
     clock.at += 1
     anyio.run(main)
-    assert seen == [("/api/v1/submit", 1), ("/mcp", 0), ("/health", 0), ("/api/v1/updates", 0)]
+    assert seen == [("/api/v1/submit", 1), ("/mcp", 0), ("/health", 0), ("/api/v1/updates", 0),
+                    ("/api/v1/autobackup", 0)]
     assert not activity.quiet_for(updates.IDLE)           # запрос только что кончился
     clock.at += updates.IDLE
     assert activity.quiet_for(updates.IDLE)
+
+
+def test_an_update_waits_for_a_copy_and_ends_one_that_has_just_begun(serve, monkeypatch):
+    app = serve().app
+    updater, backup = app.state.updates, app.state.autobackup
+    with monkeypatch.context() as patch:                   # пул закроет сама служба
+        patch.setattr(updates, "pool_idle", lambda pool: True)
+        patch.setattr(app.state.activity, "quiet_for", lambda seconds: True)
+        patch.setattr(app.state.pool, "close", lambda: None)
+        assert updater.idle() and updater.free() and backup.thread.is_alive()
+        patch.setattr(backup, "busy", lambda: True)
+        assert not updater.idle() and not updater.free()
+        updater.before_restart()
+        assert not backup.thread.is_alive()
 
 
 def test_pool_idle():

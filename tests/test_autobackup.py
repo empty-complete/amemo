@@ -199,7 +199,7 @@ class Source:
         body, dump = b"dump of " + name.encode(), work / f"{name}.dump"
         dump.write_bytes(body)
         near = Near(dump, {
-            "format": 1, "base_id": BASE, "created_at": created_at, "file": dump.name, "size": len(body),
+            "format": 1, "base_id": run.state.base_id, "created_at": created_at, "file": dump.name, "size": len(body),
             "sha256": sha256(body), "migrations": [],
             "objects": {"files": [{"path": path, **self.item(sha)} for path, sha in self.files.items()],
                         "file_versions": [], "outside": [], "missing": None, "carried": [], "outside_files": 0},
