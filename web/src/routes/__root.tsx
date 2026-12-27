@@ -10,6 +10,7 @@ import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
 import { DefaultNames } from "../features/crystals/DefaultNames";
 import { DocsNotice } from "../features/documents/Notice";
+import { DeliverDrafts } from "../features/drafts/DeliverDrafts";
 import { personPage, usePersonPage } from "../features/people/store";
 import { useSettingsWindow } from "../features/settings/store";
 import { StatusBar } from "../features/statusbar/StatusBar";
@@ -168,6 +169,7 @@ function Shell() {
       <OfferedConnect />
       <PersonLazy />
       <DefaultNames />
+      <DeliverDrafts />
       <SignIn />
     </div>
   );
