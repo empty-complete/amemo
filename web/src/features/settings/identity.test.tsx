@@ -1,4 +1,4 @@
-// Settings, Profile: «Имя» (review of PR 230: C9, C10, C13, M11, M12). «Мой id» and «Личный ключ» —
+// Settings, Profile: «Имя» (review of PR 230: C9, C10, C13, M11, M12). «Личный ключ» —
 // identity/Identity.test.tsx.
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -121,7 +121,7 @@ test("a hidden character in the name: one short line, without the code of the ch
   expect(db.person.name).toBe("anna");
 });
 
-test("with a token on a shared service the owner's person is not the reader's: browser name, no «Мой id»", async () => {
+test("with a token on a shared service the owner's card and key are not the reader's: only a browser name", async () => {
   server.use(
     http.get("*/api/v1/session", () =>
       HttpResponse.json({ ...session, agent: "person:bob", person: { uid: db.person.uid, name: "Анна" } }),
@@ -129,11 +129,16 @@ test("with a token on a shared service the owner's person is not the reader's: b
   );
   localStorage.setItem(`amemo.profile.name:${JSON.stringify([session.base, "person:bob"])}`, "Боря");
   const user = userEvent.setup();
-  const region = await profile();
+  const { client } = await renderWithApp(<SettingsView />);
+  const region = screen.getByRole("region", { name: "Профиль" });
   const field = within(region).getByRole("textbox", { name: "Имя" });
   await vi.waitFor(() => expect(field).toHaveValue("Боря"));
-  expect(within(region).queryByText("Мой id")).not.toBeInTheDocument();
   expect(await within(region).findByText("bob", { selector: ".setvalue" })).toBeInTheDocument();
+  // everything that was asked has come: what is not here now does not come later
+  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(within(region).queryByRole("article", { name: /^Pass Card/ })).toBeNull();
+  expect(within(region).queryByRole("button", { name: "Изменить" })).toBeNull();
+  expect(within(region).queryByText("Личный ключ")).toBeNull();
   await user.clear(field);
   await user.type(field, "Борис{Enter}");
   expect(localStorage.getItem(`amemo.profile.name:${JSON.stringify([session.base, "person:bob"])}`)).toBe(
