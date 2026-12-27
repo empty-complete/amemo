@@ -14,7 +14,7 @@ from amemo.catalyst import done
 from amemo.ids import uuid7
 from catalyst_support import distinct
 from check_support import CHECK_PACK, value
-from merge_support import checked_pair
+from merge_support import OWNER, checked_pair, put
 from test_enrichment import accept, linker, reviewer, seal
 from test_recipes_graph_roles import published
 from test_service_write import BOT, PERSON, V1, batch, fact, queued, written
@@ -605,6 +605,21 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     assert head(kb, gone)[3] == "auto_verified"
     assert head(kb, note)[2]["body"] == {"ru": "Я бы бы хотел записать."}
     assert [g["group"] for g in done.view(kb)["days"][0]["groups"]] == ["no_proof"]
+
+
+def test_two_repeats_of_one_record_stand_apart_again(own):
+    kb = own().conn
+    stays, second = checked_pair(kb)
+    third = put(kb, {**OWNER, "key": "palchikovsky_v", "summary_plain": {"ru": "Вёл авторский надзор."}},
+                status="auto_verified")
+    ids = [stays, second, third]
+    before = standing(kb, ids)
+    for gone in ids[1:]:
+        merges.merge(kb, stays, gone, agent=merges.CATALYST, auto=True, rule="same_name")
+    [group] = done.view(kb)["days"][0]["groups"]
+    assert (group["group"], group["n"]) == ("merged", 2)
+    assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="merged") == {"undone": 2, "skipped": []}
+    assert standing(kb, ids) == before and done.view(kb) == {"days": []}
 
 
 def needs_clarify(kb, run, record) -> dict:
