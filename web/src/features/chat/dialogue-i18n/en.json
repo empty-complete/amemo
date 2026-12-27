@@ -88,6 +88,10 @@
   "source_unavailable": "Source unavailable",
   "input_limit": "Context size exceeds the limit",
   "codes": {
+    "bad_request": "amemo did not understand the request.",
+    "ontology_invalid": "The schema does not fit.",
+    "private_mark": "The text has a private part.",
+    "too_long": "Too long.",
     "adapter_unavailable": "This connection cannot do it. Choose another: Settings → Catalyst.",
     "already_dispatched": "This step was already sent to the model.",
     "already_saved": "This finding is already saved.",
