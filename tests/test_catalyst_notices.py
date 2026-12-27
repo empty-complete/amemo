@@ -1,5 +1,8 @@
 """What Catalyst says by himself: the offers to spend less (fixed rules, one at a time) and the message about the new
 defaults with its «Вернуть»."""
+import time
+import uuid
+
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -197,6 +200,8 @@ def test_the_new_defaults_are_told_once_after_the_first_pass_and_can_be_taken_ba
     message = notices.listing(pg)["open"]
     assert (message["kind"], message["from"], message["to"]) == (
         "defaults", {"when": "now", "week_share": None}, {"when": "day", "week_share": 10})
+    # the update left the clock of the ids alone: the next record is not from the future
+    assert max(uuid.UUID(message["id"]).int, uuid7().int) >> 80 <= time.time() * 1000 + 60_000
     with pytest.raises(api.BadRequest):
         notices.answer(pg, message["id"], "no")
     runs.set_when(pg, "week")                                            # the person has already chosen
