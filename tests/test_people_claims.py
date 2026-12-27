@@ -152,6 +152,19 @@ def _met(kb) -> tuple[uuid.UUID, uuid.UUID]:
     return anna, a
 
 
+def test_a_person_met_brings_the_names_the_filter_by_author_takes(kb):
+    from amemo import find, records
+    anna, a = _met(kb)
+    assert people.listing(kb, None)["met"][0]["writers"] == []                 # за неё писала программа
+    item = records.Item("atom", {"ref": "@b", "kind": "fact", "label": {"ru": "Вентиль открыт"}})
+    written = records.commit(kb, [item], agent="person:anna", crystal=a)
+    kb.execute("UPDATE changeset SET person = %s WHERE id = %s", (anna, written.changeset_id))
+    row, = people.listing(kb, None)["met"]
+    assert row["writers"] == ["person:anna"]
+    found = find.find(kb, "вентиль", author=row["writers"])["records"]["items"]
+    assert [item["label"] for item in found] == ["Вентиль открыт"]
+
+
 def _names(kb, person, crystal, kid: str) -> None:
     """Сервер кристалла назвал id этого человека."""
     kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
