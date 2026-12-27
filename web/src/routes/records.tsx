@@ -18,7 +18,7 @@ export const Route = createFileRoute("/records")({
     status: list.optional(),
     about: z.string().optional(),
     crystal: crystalParam,
-    /** Whose records, from the library tree; library,keeper — Catalyst's records without its own notes (memory). */
+    /** Whose records, from the library tree; library,keeper — Catalyst's records without its own notes. */
     author: z
       .enum(["library", "mine", "agents", "keeper", "library,keeper", "memory"])
       .optional()

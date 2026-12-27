@@ -23,8 +23,8 @@ export interface RecordFilter {
 export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
 export const VERSIONS_ROWS: VersionsRow[] = ["newer", "mine_newer", "sets_only", "look", "kept", "equal"];
 
-/** The author filter of the library tree and its lists (AuthorScope of the API): library — all but Catalyst's own
- * notes, which stand in a node of their own, also beside its other records (library,keeper). */
+/** The author filter of the library tree and its lists (AuthorScope of the API): library — all but Catalyst's
+ * own notes, which stand in a node of their own, also beside its other records (library,keeper). */
 export type TreeAuthor = Scope | "library" | "memory" | "library,keeper";
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */

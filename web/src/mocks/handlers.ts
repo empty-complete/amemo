@@ -70,8 +70,8 @@ export function mockAuthor(agent: string | undefined): Author {
   return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
 }
 
-/** Whether a record is of the chosen authors, as the service has it: authors and writer ids add up, library beside
- * them leaves out Catalyst's own notes. */
+/** Whether a record is of the chosen authors, as the service has it: authors and writer ids add up, library
+ * beside them leaves out Catalyst's own notes. */
 export function ofAuthors(chosen: readonly string[]): (agent: string | undefined) => boolean {
   const words = chosen.flatMap((value) => value.split(",")).filter((word) => word && word !== "all");
   const library = words.includes("library");
