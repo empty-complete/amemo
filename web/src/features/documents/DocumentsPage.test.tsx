@@ -1,6 +1,8 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useRouterState } from "@tanstack/react-router";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { openHistory } from "../../app/tabs/history";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -221,6 +223,27 @@ test("список: документы любого рода, фильтр, по
   expect(await screen.findByText("Без карточки: 1")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Создать" }));
   await waitFor(() => expect(screen.queryByText(/Без карточки/)).toBeNull());
+});
+
+function DocumentsOrDrafts() {
+  const drafts = useRouterState({ select: (s) => s.location.pathname === "/drafts" });
+  return drafts ? <h1>Другая страница</h1> : <DocumentsPage />;
+}
+
+test("«назад» возвращает «Документы» с тем же фильтром и словами", async () => {
+  const user = userEvent.setup();
+  window.history.replaceState(null, "", "/records");
+  const { router } = await renderWithApp(<DocumentsOrDrafts />, "/records", openHistory());
+  await user.click(await screen.findByRole("button", { name: "Не найдены" }));
+  await user.type(screen.getByRole("searchbox", { name: "Поиск" }), "отчёт");
+  await act(() => router.history.push("/drafts"));
+  await screen.findByRole("heading", { name: "Другая страница" });
+  await act(() => router.history.back());
+  expect(await screen.findByRole("searchbox", { name: "Поиск" })).toHaveValue("отчёт");
+  expect(screen.getByRole("button", { name: "Не найдены" })).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByText("Отчёт об испытаниях кронштейнов")).toBeInTheDocument();
+  router.history.destroy();
+  sessionStorage.clear();
 });
 
 test("в поле «Путь» DOI заводит карточку без файла, без пути (lit-17a)", async () => {

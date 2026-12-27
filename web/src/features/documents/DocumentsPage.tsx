@@ -9,6 +9,7 @@ import { type ComponentType, type DragEvent, lazy, Suspense, useState } from "re
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { usePageMemory } from "../../app/tabs/memory";
 import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
@@ -19,7 +20,14 @@ import { Filters } from "./Filters";
 import { isListFile } from "./importTypes";
 import { JobBar } from "./JobBar";
 import { SelectionBar } from "./SelectionBar";
-import { allRows, CHOICE, type DocumentFilter, type DocumentRowData, useDocuments } from "./useDocuments";
+import {
+  allRows,
+  CHOICE,
+  type DocumentFilter,
+  type DocumentRowData,
+  FILTERS,
+  useDocuments,
+} from "./useDocuments";
 import "./i18n/load";
 import "./documents.css";
 
@@ -63,8 +71,11 @@ export function DocumentsPage() {
   const { t } = useTranslation();
   const session = useQuery(q.session());
   const owner = session.data?.owner ? session.data.base : undefined;
-  const [filter, setFilter] = useState<DocumentFilter>("all");
-  const [search, setSearch] = useState("");
+  // the filter and the typed words come back with the page
+  const [picked, setPicked] = usePageMemory<DocumentFilter>("docs.filter", "all");
+  const filter = FILTERS.includes(picked) ? picked : "all";
+  const [words, setWords] = usePageMemory("docs.words", "");
+  const [search, setSearch] = useState(() => words.trim());
   const docs = useDocuments(owner, filter, search);
   const { rows } = docs;
   const narrowed = filter !== "all" || search !== "";
@@ -165,7 +176,9 @@ export function DocumentsPage() {
         </p>
       ))}
       {dropped.error && <p role="alert">{errorText(dropped.error, t("chat.offline"))}</p>}
-      {owner && <Filters filter={filter} onFilter={setFilter} onSearch={setSearch} />}
+      {owner && (
+        <Filters filter={filter} onFilter={setPicked} words={words} onWords={setWords} onSearch={setSearch} />
+      )}
       <SelectionBar
         rows={[...chosen.values()]}
         clear={clear}
