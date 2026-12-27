@@ -119,7 +119,7 @@ const followInPage = EditorView.scrollHandler.of((view, range, { y, yMargin }) =
   view.requestMeasure({
     key: "follow in page",
     read: (v) => {
-      const at = range.head <= v.state.doc.length ? v.coordsAt(range.head) : null;
+      const at = range.head <= v.state.doc.length ? v.coordsAtPos(range.head) : null;
       if (!at) return 0;
       // a keyboard on the screen covers a part of the window
       const top = window.visualViewport?.offsetTop ?? 0;
