@@ -28,8 +28,9 @@ function play(el: HTMLElement, frames: Keyframe[], duration: number, token: stri
 
 /**
  * Watches the chips (the direct children of list) of the field box and moves them. fold is called first after
- * every change; it answers true when it changes the chips again (too many lines): nothing moves until then.
- * width gets the inner width of the box when it changes. Returns the end of the watch.
+ * every change of the chips or of what is in them (a name that came later); it answers true when it changes the
+ * chips again (too many lines): nothing moves until then. width gets the inner width of the box when it changes.
+ * Returns the end of the watch.
  */
 export function watchChips(
   box: HTMLElement,
@@ -115,7 +116,7 @@ export function watchChips(
   };
 
   const chips = new MutationObserver(settle);
-  chips.observe(list, { childList: true });
+  chips.observe(list, { childList: true, characterData: true, subtree: true });
   // a window of another width moves the chips by itself
   let wide = 0;
   const size = new ResizeObserver(() => {
@@ -128,8 +129,6 @@ export function watchChips(
     width(wide);
   });
   size.observe(box);
-  // the chips may be here already
-  fold();
   return () => {
     cancelAnimationFrame(frame);
     chips.disconnect();

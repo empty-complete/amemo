@@ -28,6 +28,7 @@ import {
   TagList,
   useFilter,
 } from "react-aria-components";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Icon } from "./icons";
 import { watchChips } from "./motion/chips";
@@ -169,11 +170,11 @@ export function ChipField({
     if (fresh.length) add(fresh);
   };
 
-  // three lines of chips, then «Ещё N»: measured with the chips in the page, for every width and choice
+  // three lines of chips, then «Ещё N»: measured with the chips in the page, for every width, choice and name
   const [width, setWidth] = useState(0);
   const [full, setFull] = useState(false);
   const [fold, setFold] = useState({ key: "", fit: 0 });
-  const key = `${width} ${value.join("\n")}`;
+  const key = [width, ...value.flatMap((id) => [id, nameOf(id)])].join("\n");
   const hidden = !full && fold.key === key ? value.length - fold.fit : 0;
   const shown = hidden ? value.slice(0, fold.fit) : value;
   const measure = useRef(() => false);
@@ -188,10 +189,16 @@ export function ChipField({
   useLayoutEffect(() => {
     if (!box.current || !list.current || !ghosts.current) return;
     return watchChips(box.current, list.current, ghosts.current, {
-      fold: () => measure.current(),
+      // at once: a frame with a fourth line is never painted
+      fold: () => flushSync(() => measure.current()),
       width: setWidth,
     });
   }, []);
+  // a narrower field changes nothing in the chips themselves, so the watch above does not see it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again for every width, choice and name
+  useLayoutEffect(() => {
+    measure.current();
+  }, [key]);
 
   const wait = `${t("region.loading")}…`;
   const lastChip = () => list.current?.lastElementChild as HTMLElement | null | undefined;

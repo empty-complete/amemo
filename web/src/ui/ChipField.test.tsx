@@ -167,25 +167,74 @@ test("the list says that it waits, that nothing is left and that it failed, with
   expect(seen).not.toHaveBeenCalled();
 });
 
-test("more than three lines of chips wait behind «Ещё N», and Backspace never takes one out of sight", async () => {
-  // jsdom has no layout: two chips stand in a line here
-  function line(this: HTMLElement) {
-    const list = this.classList.contains("chipfield__chip") ? this.parentElement : null;
-    return list ? Math.floor([...list.children].indexOf(this) / 2) * 26 : 0;
+describe("more than three lines of chips", () => {
+  const start = tags.map((tag) => `tag:${tag}`);
+  let room = 14;
+  let resized = () => {};
+  /** jsdom has no layout: the chips stand in lines of so many letters here. */
+  function topOf(this: HTMLElement) {
+    if (!this.classList.contains("chipfield__chip")) return 0;
+    let [line, used] = [0, 0];
+    for (const chip of this.parentElement?.children ?? []) {
+      const letters = (chip.textContent ?? "").length;
+      if (used + letters > room) [line, used] = [line + 1, 0];
+      used += letters;
+      if (chip === this) break;
+    }
+    return line * 26;
   }
-  const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(line);
-  try {
+  beforeEach(() => {
+    room = 14;
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(topOf);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        run: () => void;
+        constructor(run: () => void) {
+          this.run = run;
+        }
+        observe(el: Element) {
+          if (el.classList.contains("chipfield")) resized = this.run;
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("they wait behind «Ещё N», and Backspace never takes one out of sight", async () => {
     const user = userEvent.setup();
-    render(<Field start={tags.map((tag) => `tag:${tag}`)} />);
-    const rest = await screen.findByRole("button", { name: "Ещё 3" });
-    expect(chips()).toHaveLength(5);
+    render(<Field start={start} />);
+    const rest = await screen.findByRole("button", { name: "Ещё 4" });
+    expect(chips()).toHaveLength(4);
     await user.click(field());
     await user.keyboard("{Escape}{Backspace}");
     await waitFor(() => expect(chips()).toHaveLength(8));
     expect(rest).not.toBeInTheDocument();
-  } finally {
-    top.mockRestore();
-  }
+  });
+
+  test("a chip that gets its name later and a narrower field are measured again", async () => {
+    const waiting = groups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, text: "…" })) }));
+    const { rerender } = render(<Field start={start} groups={waiting} />);
+    expect(chips()).toHaveLength(8);
+    rerender(<Field start={start} />);
+    expect(await screen.findByRole("button", { name: "Ещё 4" })).toBeInTheDocument();
+    const resize = (px: number, letters: number) => {
+      const box = document.querySelector(".chipfield") as HTMLElement;
+      Object.defineProperty(box, "clientWidth", { configurable: true, value: px });
+      room = letters;
+      act(() => resized());
+    };
+    resize(800, 100);
+    await waitFor(() => expect(chips()).toHaveLength(8));
+    resize(200, 14);
+    expect(await screen.findByRole("button", { name: "Ещё 4" })).toBeInTheDocument();
+    expect(chips()).toHaveLength(4);
+  });
 });
 
 describe("the motion of the chips", () => {
