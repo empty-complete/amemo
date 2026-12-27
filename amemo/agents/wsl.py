@@ -127,7 +127,7 @@ def look(distro: str, env: Mapping[str, str], state: Path | None, *, run: Callab
 
 
 def _keep(distro: str, found: tuple[str, ...], state: Path | None) -> None:
-    """Запомнить ответ; о дистрибутивах, которых больше нет, — забыть. Не вышло — следующий «Проверить» спросит снова."""
+    """Запомнить ответ; о дистрибутивах, которых больше нет, — забыть. Не вышло — «Проверить» спросит снова."""
     if state is None:
         return
     folder = Path(state)

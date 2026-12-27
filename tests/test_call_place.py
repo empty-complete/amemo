@@ -36,7 +36,8 @@ def test_a_service_inside_the_distribution_takes_its_programs_as_its_own(monkeyp
 
 
 def test_the_journal_keeps_places_apart_and_reads_what_an_older_amemo_wrote(tmp_path):
-    (tmp_path / seen.FILENAME).write_text(json.dumps({"model:codex": {"at": "2026-12-01T00:00:00+00:00", "plugin": None}}))
+    old = {"model:codex": {"at": "2026-12-01T00:00:00+00:00", "plugin": None}}
+    (tmp_path / seen.FILENAME).write_text(json.dumps(old))
     assert seen.record(tmp_path, CODE, client="claude-code", place="wsl:Debian")
     assert seen.record(tmp_path, CODE, client="claude-code")            # the same minute, another place
     assert not seen.record(tmp_path, CODE, client="claude-code", place="wsl:Debian")
@@ -58,7 +59,7 @@ def test_a_folder_names_the_distribution_of_a_plugin_that_does_not():
     there = {r"\\wsl.localhost\work\home\ann\repo"}
     assert distro("/home/ann/repo", ["Debian", "work"], there) == "work"
     assert distro("/mnt/c/repo", ["Debian", "work"], there) == distro("/home/x", ["Debian", "work"], there) == "*"
-    assert distro(r"C:\repo", ["Debian"]) is None and distro("${cwd}", ["Debian"]) is None and distro(None, ["a"]) is None
+    assert distro(r"C:\repo", ["Debian"]) is distro("${cwd}", ["Debian"]) is distro(None, ["Debian"]) is None
     assert hostpath.distro("/home/ann/repo", windows=False) is None
 
 
@@ -71,7 +72,8 @@ def test_service_distributions_are_left_out(monkeypatch):
 def _ctx(**headers):
     request = SimpleNamespace(headers={mcp.SESSION_HEADER: "s1", **headers}, scope={"state": {"mcp_agent": CODE}})
     client = SimpleNamespace(client_info=SimpleNamespace(name="claude-code"))
-    return SimpleNamespace(request_context=SimpleNamespace(request=request), session=SimpleNamespace(client_params=client))
+    return SimpleNamespace(request_context=SimpleNamespace(request=request),
+                           session=SimpleNamespace(client_params=client))
 
 
 def test_a_call_from_wsl_never_lights_the_windows_program(tmp_path, monkeypatch):

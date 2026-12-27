@@ -153,7 +153,8 @@ def test_vs_code_adds_the_server_itself_and_amemo_removes_only_its_own(env, home
     assert shown(env)["vscode"]["does"] == "ask" and connections.connect("vscode", env).changed
     command, flag, entry = calls()[-1]
     assert (command, flag) == ("code", "--add-mcp") and json.loads(entry) == {
-        "name": "amemo", "type": "http", "url": "http://127.0.0.1:8767/mcp", "headers": {"X-Amemo-Agent": "model:vscode"}}
+        "name": "amemo", "type": "http", "url": "http://127.0.0.1:8767/mcp",
+        "headers": {"X-Amemo-Agent": "model:vscode"}}
     assert shown(env)["vscode"]["state"] == "waiting" and not connections.connect("vscode", env).changed
     data = json.loads(config.read_text())
     config.write_text(json.dumps({"servers": {**data["servers"], "mine": {"command": "x"}}}))
@@ -183,7 +184,8 @@ def test_only_the_press_looks_into_a_distribution_and_only_a_call_connects(env, 
     assert (place["name"], place["where"], *brief(place)) == ("Claude Code", "Debian", "step", "show", None)
     assert shlex.split(place["step"]["text"]) == [
         "claude", "mcp", "add", "--transport", "stdio", "--scope", "user", "amemo", "--",
-        f"$(wslpath {shlex.quote(str(Path(env['PATH']) / 'amemo'))})", "mcp", "--agent", "model:claude-code", "--place", "wsl:Debian"]
+        f"$(wslpath {shlex.quote(str(Path(env['PATH']) / 'amemo'))})", "mcp", "--agent", "model:claude-code",
+        "--place", "wsl:Debian"]
     result = connections.connect("claude-code@wsl:Debian", env, state_dir=state)
     assert (result.ok, result.changed, result.left) == (True, False, "command")
     assert result.command == place["step"]["text"]
@@ -257,7 +259,8 @@ def test_keys_and_sign_ins_without_a_site_have_places_of_their_own(env):
     found = shown(env, access={"state": "off", "detail": None, "grants": [here, away, grant("g1")],
                                "restored": [grant("k3", kind="key"), grant("c1", **CLAUDE)]})
     assert brief(found["key:k1"]) == ("connected", None, None) and found["key:k1"]["menu"] == ["crystals", "disconnect"]
-    assert brief(found["key:k2"]) == ("not_connected", "connect", "address_closed") and found["key:k2"]["write"] is False
+    assert brief(found["key:k2"]) == ("not_connected", "connect", "address_closed")
+    assert found["key:k2"]["write"] is False
     assert found["grant:g1"]["note"] == "unverified" and found["grant:g1"]["where"] is None
     assert brief(found["key:k3"]) == brief(found["claude-web"]) == ("restored", "renew", None)
     assert found["claude-web"]["grants"] == ["c1"]

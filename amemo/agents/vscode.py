@@ -40,9 +40,9 @@ def command(env: Mapping[str, str], which: Callable[[str, Mapping[str, str]], st
         return found
     system, home = platforms.system_name(), home_(env)
     if system == "windows":
-        roots = [Path(env[name]) / "Microsoft VS Code" for name in ("ProgramFiles", "ProgramFiles(x86)") if env.get(name)]
-        roots.insert(0, Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Programs" / "Microsoft VS Code")
-        places = [root / "bin" / "code.cmd" for root in roots]
+        roots = [Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Programs"]
+        roots += [Path(env[name]) for name in ("ProgramFiles", "ProgramFiles(x86)") if env.get(name)]
+        places = [root / "Microsoft VS Code" / "bin" / "code.cmd" for root in roots]
     elif system == "darwin":
         places = [root / "Visual Studio Code.app" / "Contents" / "Resources" / "app" / "bin" / "code"
                   for root in (Path("/Applications"), home / "Applications")]
@@ -81,7 +81,8 @@ def ours(server, env: Mapping[str, str]) -> bool:
     return install.ours_entry(server, "url", MODEL, env)
 
 
-def add(code: str, env: Mapping[str, str], run: Callable[[list[str], Mapping[str, str]], tuple[int, str]]) -> str | None:
+def add(code: str, env: Mapping[str, str],
+        run: Callable[[list[str], Mapping[str, str]], tuple[int, str]]) -> str | None:
     """Добавить сервер командой code; None — он на месте, иначе — что ответила команда. Судит mcp.json, а не код
     выхода."""
     _, said = run([code, "--add-mcp", json.dumps({"name": platforms.SERVER, **entry(env)})], env)
