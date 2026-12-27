@@ -17,6 +17,7 @@
       "!python/amemo_web/dist/assets/float-tooltip-*.js",
       "!python/amemo_web/dist/assets/codemirror-*.js",
       "!python/amemo_web/dist/assets/BodyEditor-*.js",
+      "!python/amemo_web/dist/assets/markdownStyle-*.js",
       "!python/amemo_web/dist/assets/collab-*.js",
       "!python/amemo_web/dist/assets/KindDrawer-*.js",
       "!python/amemo_web/dist/assets/docx-*.js",
@@ -223,7 +224,8 @@
     "path": [
       "python/amemo_web/dist/assets/codemirror-*.js",
       "python/amemo_web/dist/assets/SourceView-*.js",
-      "python/amemo_web/dist/assets/BodyEditor-*.js"
+      "python/amemo_web/dist/assets/BodyEditor-*.js",
+      "python/amemo_web/dist/assets/markdownStyle-*.js"
     ],
     "limit": "190 kB",
     "gzip": true

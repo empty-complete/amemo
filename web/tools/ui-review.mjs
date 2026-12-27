@@ -5629,7 +5629,7 @@ const scenes = {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.deviation)}`);
-    await page.locator(".tw-part").first().waitFor();
+    await page.locator(".prose > h2").nth(1).waitFor();
     await shot(page, "66-deviation-page");
   },
   async "67-superseded-chain"(page) {
@@ -5649,14 +5649,14 @@ const scenes = {
     await page.locator(".tw-state").waitFor();
     await shot(page, "68-question-closed");
   },
-  // the decision page: «Решение» and «Действует с» as signed parts (team-screens §2)
+  // the decision page: a text as every other one, its date among the properties
   async "68-decision-page"(page) {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.answer)}`);
-    await page.getByRole("region", { name: t("teamwork.parts.valid_from") }).waitFor();
+    await page.locator(".prose p").first().waitFor();
     await shot(page, "68-decision-page", {
-      parts: await page.locator(".tw-part__name").allTextContents(),
+      props: await page.locator(".props .k").allTextContents(),
     });
   },
   // an open question: «Ответить» with its two ways, and the picker of a decision
@@ -5683,6 +5683,70 @@ const scenes = {
     await open(page, `/ui/new?kind=decision&answers=${encodeURIComponent(question)}`);
     await page.locator(".prop .pill").first().waitFor();
     await shot(page, "68-decision-for-question");
+  },
+  // one text with everything Markdown gives, read and then edited: the same sizes, edges and colours in both
+  async "68-text-look"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await page.route(
+      (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const view = await (await route.fetch()).json();
+        return json(route, { ...view, payload: { ...view.payload, body: { ru: MARKED_TEXT } } });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
+    await page.locator(".prose table").waitFor();
+    await shot(page, "68-text-look");
+    await page.locator(".prose pre").scrollIntoViewIfNeeded();
+    await shot(page, "68-text-look-end");
+    await page.keyboard.press("ControlOrMeta+e");
+    const code = page.locator(".cm--edit .cm-lp-pre").last();
+    await code.waitFor();
+    await shot(page, "68-text-look-editor");
+    await code.scrollIntoViewIfNeeded();
+    await shot(page, "68-text-look-editor-end");
+  },
+  // the same text away from the page of a record: a record of a foreign crystal and a Markdown file, each opened first
+  async "68-text-outside"(page) {
+    const crystal = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b";
+    const wire = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5c";
+    await page.route(
+      (u) => u.pathname.endsWith(`/far/records/${wire}`),
+      (route) =>
+        json(route, {
+          crystal: { id: crystal, name: "Кампус" },
+          wire,
+          page: { payload: { kind: "note", label: { ru: "Осмотр мачты" }, body: { ru: MARKED_TEXT } } },
+          state: "fresh",
+          kept: true,
+          opened_at: null,
+          own: null,
+        }),
+    );
+    await open(page, `/ui/far/${crystal}/${wire}`);
+    await page.locator(".prose table").waitFor();
+    await shot(page, "68-text-far");
+    const file = await page.evaluate(async () => {
+      const r = await fetch("/api/v1/objects?limit=1");
+      return String((await r.json()).items[0].id).replace(/^obj:/, "");
+    });
+    await page.route(
+      (u) => u.pathname.endsWith(`/objects/${file}`),
+      async (route) => {
+        const view = await (await route.fetch()).json();
+        const md = { original_name: "Осмотр мачты.md", media_type: "text/markdown" };
+        return json(route, { ...view, ...md, pages: null, sheets: null, cited_by: [] });
+      },
+    );
+    await page.route(
+      (u) => u.pathname.includes(`/objects/${file}/versions/`) && u.pathname.endsWith("/text"),
+      (route) => json(route, { pages: [`# Осмотр мачты\n\n${MARKED_TEXT}`] }),
+    );
+    await open(page, `/ui/object/${file}`);
+    await page.locator(".mdfile table").waitFor();
+    await page.locator(".mdfile").scrollIntoViewIfNeeded();
+    await shot(page, "68-text-file");
   },
   async "69-kinds-admin"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
@@ -6772,6 +6836,34 @@ async function kindsMock(page, crystal, allowed) {
       }),
   );
 }
+
+/** The text of scene 68-text-look: every block and mark a record can have. */
+const MARKED_TEXT = `## Что проверить
+
+Мачта стоит на трёх растяжках.
+Верхний хомут **заменён**, нижний _старый_; марка троса — \`ТК-6\`.
+
+- растяжки
+  - натяжение
+  - коуши
+- хомуты и [паспорт мачты](https://example.org/mast)
+
+### Замеры
+
+| Растяжка | Натяжение, кН | Норма, кН |
+| --- | --- | --- |
+| северная | 1,8 | 2,0 |
+| южная | 2,1 | 2,0 |
+
+> После бури натяжение проверяют заново.
+
+1. ослабить талреп
+2. снять показание
+
+\`\`\`
+растяжка;натяжение
+северная;1,8
+\`\`\``;
 
 /** Настройки → «Кристаллы» → значок «Виды записей» у кристалла name (null — у первого). */
 /** One open question of its own (no answer yet), made once per run. */

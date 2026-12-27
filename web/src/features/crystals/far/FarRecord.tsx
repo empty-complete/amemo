@@ -12,15 +12,15 @@ import type { components } from "../../../api/schema";
 import { dayText } from "../../../ui/format";
 import { type LangString, pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
-import { ownDescription, summaryOf, textOf } from "../../../ui/textOf";
+import { summaryOf } from "../../../ui/textOf";
 import { arriveOwn } from "../../record/arrival";
-import { Body } from "../../record/Body";
 import { type Content, RecordContent } from "../../record/Content";
+import { RecordText } from "../../record/RecordText";
 import { placeText } from "../../source/SourcePanel";
-import { DeviationText } from "../../team-work/RecordParts";
 import { Exposure, needsExposure } from "../../versions/Exposure";
 import { farApi } from "./api";
 import "./i18n/load";
+import "../../record/record.css";
 import "./far.css";
 
 type Shown = components["schemas"]["FarRecord"];
@@ -50,7 +50,6 @@ function text(
 ): {
   label: string;
   summary: string;
-  body: string;
   content: Content | null;
   tags: string[];
   sources: Cited[];
@@ -63,7 +62,6 @@ function text(
     label: pickText(payload.label as LangString | string | null | undefined, lang),
     // a note keeps its title in summary_plain too: it is shown once, as the heading
     summary: summaryOf(payload, lang),
-    body: textOf(payload, lang),
     content: (payload.content as Content | null | undefined) ?? null,
     tags: Array.isArray(payload.tags) ? payload.tags.filter((t): t is string => typeof t === "string") : [],
     sources: list(page?.sources)
@@ -81,8 +79,6 @@ function text(
       .map((a) => ({ digest: String(a.digest), label: String(a.label ?? a.digest) })),
   };
 }
-
-const search = (label: string) => ({ to: "/search" as const, search: { q: label } });
 
 /** A file of the server, asked by the click and not kept here. */
 const fileUrl = (crystal: string, digest: string) =>
@@ -212,13 +208,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
         <>
           <h1>{body.label}</h1>
           {body.summary && <p className="far__text">{body.summary}</p>}
-          {ownDescription(rec.page.payload) ? (
-            <div className="tw-parts">
-              <DeviationText payload={rec.page.payload} target={search} />
-            </div>
-          ) : (
-            body.body && <Body text={body.body} target={search} />
-          )}
+          <RecordText payload={rec.page.payload} />
           <RecordContent content={body.content} />
           {body.tags.length > 0 && <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>}
           {body.sources.length > 0 && (

@@ -502,6 +502,9 @@ test("a quote of a record written once shows its text above «Других ве�
   await renderWithApp(<VersionsView recordRef={VERSIONED} atN={1} />, `/atom/${VERSIONED}`);
   expect(await screen.findByText(V.single)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: V.whole })).toHaveAttribute("aria-expanded", "true");
+  // drawn as on the record page: a heading of the text is a heading, not «## …»
+  expect(await screen.findByRole("heading", { name: "Суть источника" })).toBeInTheDocument();
+  expect(document.querySelector(".vpane")).not.toHaveTextContent("## ");
 });
 
 test("a refused send reads the record again, so the next click carries the new head", async () => {

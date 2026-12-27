@@ -3042,8 +3042,6 @@
     },
     "parts": {
       "model_draft": "The original is superseded once a person checks the deviation.",
-      "decision": "Decision",
-      "valid_from": "Valid from",
       "open": "Open",
       "closed": "Closed by the decision:",
       "superseded_by": "Superseded by the deviation:",

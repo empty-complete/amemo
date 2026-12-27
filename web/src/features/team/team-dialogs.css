@@ -461,21 +461,6 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.teamout__fields {
-  display: grid;
-  gap: var(--s-2xs);
-  margin: 0;
-  font-size: var(--t-label);
-}
-.teamout__fields dt {
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.teamout__fields dd {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .teamout__list ul {
   margin: var(--s-2xs) 0 0;
   padding-left: var(--s-md);

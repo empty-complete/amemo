@@ -1,0 +1,36 @@
+// Текст записи выглядит одинаково везде, где стоит: его стили приходят вместе со страницей, названия частей и слова
+// окна его не меняют, а длинная строка кода не раздвигает страницу.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const src = (f: string) => readFileSync(resolve(process.cwd(), "src/features", f), "utf8");
+
+test("страница с текстом записи сама берёт его стили", () => {
+  for (const f of [
+    "record/RecordPage.tsx",
+    "review/ReviewPage.tsx",
+    "source/ObjectPage.tsx",
+    "write/NewRecord.tsx",
+    "crystals/far/FarRecord.tsx",
+  ])
+    expect(src(f), f).toMatch(/^import "[./]+(?:record\/)?record\.css";$/m);
+});
+
+test("название части и слова окна не задают вид тексту внутри них", () => {
+  expect(src("record/record.css")).toContain("\n.widget h2:not(:where(.prose *)) {");
+  for (const tag of ["h2", "p"])
+    expect(src("write/write.css")).toContain(`\n.modal__in ${tag}:not(:where(.prose *)) {`);
+});
+
+test("сетка, в которой стоит текст, не шире своей страницы", () => {
+  for (const [f, name] of [
+    ["record/record.css", ".widgets"],
+    ["crystals/far/far.css", ".far"],
+    ["review/review.css", ".ritem"],
+    ["versions/versions.css", ".vwhole"],
+  ] as const) {
+    const css = `\n${src(f)}`;
+    const at = css.indexOf(`\n${name} {`);
+    expect(css.slice(at, css.indexOf("}", at)), name).toContain("grid-template-columns: minmax(0, 1fr);");
+  }
+});

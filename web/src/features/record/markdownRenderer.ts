@@ -1,7 +1,7 @@
 // Рендер тела записи: markdown-it без HTML, [[ссылки]], формулы KaTeX (лениво), санитайз DOMPurify.
 // Наружу выходит только очищенный DOM-фрагмент — HTML-строки в React не попадают.
 import DOMPurify from "dompurify";
-import MarkdownIt, { type StateBlock, type StateInline } from "markdown-it";
+import MarkdownIt, { type StateBlock, type StateCore, type StateInline } from "markdown-it";
 
 type Katex = typeof import("katex").default;
 let katexP: Promise<Katex> | null = null;
@@ -68,8 +68,16 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
   return true;
 }
 
-function build(resolve: Resolve, katex: Katex | null) {
-  const md = new MarkdownIt({ html: false, linkify: false, typographer: false });
+/** Заголовок страницы — название записи, поэтому заголовки текста начинаются с h2: «#» и «##» — h2, глубже — h3. */
+function headings(state: StateCore) {
+  for (const token of state.tokens)
+    if (token.type === "heading_open" || token.type === "heading_close")
+      token.tag = token.tag === "h1" || token.tag === "h2" ? "h2" : "h3";
+}
+
+function build(resolve: Resolve, katex: Katex | null, breaks: boolean) {
+  const md = new MarkdownIt({ html: false, linkify: false, typographer: false, breaks });
+  md.core.ruler.push("text_headings", headings);
   md.inline.ruler.before("link", "wiki_link", wikiRule);
   md.inline.ruler.after("escape", "math_inline", mathInline);
   md.block.ruler.before("fence", "math_block", mathBlock, { alt: ["paragraph"] });
@@ -83,7 +91,8 @@ function build(resolve: Resolve, katex: Katex | null) {
     `<a class="wiki" href="${esc(resolve(content(t, i)))}">${esc(content(t, i))}</a>`;
   md.renderer.rules.math_inline = (t, i) => tex(content(t, i), false);
   md.renderer.rules.math_block = (t, i) => `${tex(content(t, i), true)}\n`;
-  md.renderer.rules.blockquote_open = () => '<blockquote class="quote">\n';
+  md.renderer.rules.table_open = () => '<div class="prose__table"><table>\n';
+  md.renderer.rules.table_close = () => "</table></div>\n";
   return md;
 }
 
@@ -112,10 +121,24 @@ const MATHML = [
   "mtd",
 ];
 
-/** Markdown → очищенный DocumentFragment. KaTeX грузится, только если в тексте есть «$». */
-export async function renderMarkdown(src: string, resolve: Resolve = (l) => `#${encodeURIComponent(l)}`) {
+/**
+ * Markdown → очищенный DocumentFragment. KaTeX грузится, только если в тексте есть «$». breaks: перевод строки — новая
+ * строка, как в правке; строки файла перенёс его автор, там это пробел.
+ */
+export async function renderMarkdown(
+  src: string,
+  resolve: Resolve = (l) => `#${encodeURIComponent(l)}`,
+  breaks = true,
+) {
   const katex = src.includes("$") ? await loadKatex() : null;
-  return clean(build(resolve, katex).render(src));
+  const frag = clean(build(resolve, katex, breaks).render(src));
+  // чужой адрес открывается вне приложения: страница записи остаётся на месте
+  for (const a of frag.querySelectorAll<HTMLAnchorElement>("a[href]"))
+    if (/^(?:https?:)?\/\//i.test(a.getAttribute("href") ?? "")) {
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    }
+  return frag;
 }
 
 /** Формула LaTeX отдельно от текста (content.formula, обозначения): очищенный фрагмент, KaTeX — лениво. */

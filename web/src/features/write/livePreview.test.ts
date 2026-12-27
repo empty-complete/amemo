@@ -48,3 +48,18 @@ test("формула $…$ заменяется отрисовкой; внутр
   expect(lineText(v, 1)).toContain("цена $5$");
   v.destroy();
 });
+
+test("слова пункта стоят на 24 px за уровень: знак с отступом висит перед ними", () => {
+  const v = mount("- пункт\n  - вложенный\n1. первый");
+  const items = [...v.contentDOM.querySelectorAll<HTMLElement>(".cm-line.cm-lp-li")];
+  expect(items.map((x) => x.style.getPropertyValue("--lp-level").trim())).toEqual(["1", "2", "1"]);
+  expect(items.map((x) => x.querySelector(".cm-lp-mark")?.textContent)).toEqual(["• ", "  • ", "1. "]);
+  v.destroy();
+});
+
+test("блок кода стоит на своём фоне весь, вместе с оградой", () => {
+  const v = mount("текст\n```js\nx = 1\n```\nдальше");
+  const lines = [...v.contentDOM.querySelectorAll(".cm-line")].map((x) => x.classList.contains("cm-lp-pre"));
+  expect(lines).toEqual([false, true, true, true, false]);
+  v.destroy();
+});

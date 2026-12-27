@@ -82,12 +82,9 @@ export function valueLine(v: Value, lang: string) {
 export function Properties({
   view,
   kindLabel,
-  partsShown = false,
 }: {
   view: View;
   kindLabel: string;
-  /** RecordParts is shown below (the record page): a decision's «Действует с» is there, not in a row. */
-  partsShown?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -96,12 +93,24 @@ export function Properties({
   const family = useFamily();
   // описания величин — из словаря свойств: подсказка у имени значения
   const props = useQuery({ ...q.vocab("property"), enabled: !!p.content?.values?.length });
+  // what a deviation replaced: the same links the page shows below, so one request for both
+  const links = useQuery({ ...q.links(view.ref), enabled: kind === "deviation" });
+  const was = (links.data ?? []).filter((l) => l.rel === "supersedes" && l.direction === "out");
   // «Суть» — свойство, как в Obsidian: строка над остальными, не отдельный абзац
   const summary = summaryOf(p, lang);
   // значение параметра стоит крупно над текстом — в свойствах только остальные
   const values = (p.content?.values ?? []).slice(kind === "parameter" ? 1 : 0);
   return (
     <dl className="props" aria-label={t("record.props")}>
+      {was.length > 0 && (
+        <Row icon="archive" name={t("teamwork.deviation.was")}>
+          {was.map(({ id, other }) => (
+            <Link key={id} className="pill" title={other.label || other.ref} {...recordPath(other.ref)}>
+              <span className="pill__t">{other.label || other.ref}</span>
+            </Link>
+          ))}
+        </Row>
+      )}
       <Row icon="stack" name={t("record.p_kind")}>
         <span className="pill kind" data-family={family(kind)}>
           {kindLabel}
@@ -146,9 +155,7 @@ export function Properties({
           ))}
         </Row>
       )}
-      {/* on the record page a decision without an end shows «Действует с» as its own part (team-work/RecordParts);
-          elsewhere (the review queue) and with an end date the row stays */}
-      {(p.valid_from || p.valid_to) && !(partsShown && p.kind === "decision" && !p.valid_to) && (
+      {(p.valid_from || p.valid_to) && (
         <Row icon="calendar" name={t("record.p_when")}>
           {[p.valid_from && formatDate(p.valid_from, lang), p.valid_to && formatDate(p.valid_to, lang)]
             .filter(Boolean)

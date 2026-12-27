@@ -12,15 +12,13 @@ import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
-import { ownDescription, textOf } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
 import { MemoryMap } from "../map/MemoryMap";
-import { Body } from "../record/Body";
 import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
+import { RecordText } from "../record/RecordText";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
-import { DeviationText } from "../team-work/RecordParts";
 import { ProposalPane } from "../versions/lazy";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
@@ -208,9 +206,6 @@ export function ReviewItemPane({
     basis?: string;
   };
   const kind = p.kind ?? "";
-  // quick capture stores one sentence as the title, the summary and the text: the title says it once, a distinct
-  // summary is «Суть» among the properties
-  const body = textOf(p, i18n.language);
   return (
     <article className="ritem" aria-labelledby="ritem-title">
       {onBack && (
@@ -373,13 +368,9 @@ export function ReviewItemPane({
 
       <Properties view={record} kindLabel={kindLabel(vocab.data, kind, i18n.language)} />
       <RecordContent content={(record.payload as { content?: Content }).content} />
-      {ownDescription(p) ? (
-        <div className="tw-parts">
-          <DeviationText payload={p} />
-        </div>
-      ) : (
-        body && <Body text={body} target={(l) => ({ to: "/search", search: { q: l } })} />
-      )}
+      {/* quick capture stores one sentence as the title, the summary and the text: the title says it once,
+          a distinct summary is «Суть» among the properties */}
+      <RecordText payload={p} />
       {(record.sources.length > 0 || p.basis) && (
         <div className="ritem__src">
           <SourcePanel sources={record.sources} basis={p.basis} active={active} onActive={setActive} />

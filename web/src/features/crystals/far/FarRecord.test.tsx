@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
@@ -101,10 +101,10 @@ test("both texts of a deviation stand under their names", async () => {
   } as never;
   server.use(record(far));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
-  const part = (name: string) => within(screen.getByRole("region", { name }));
-  expect(await screen.findByRole("region", { name: "Не прошло" })).toBeInTheDocument();
-  expect(await part("Не прошло").findByText("М10 не держит.")).toBeInTheDocument();
-  expect(await part("Решили").findByText("Поставили М12.")).toBeInTheDocument();
+  expect(await screen.findByText("М10 не держит.")).toBeInTheDocument();
+  expect(await screen.findByText("Поставили М12.")).toBeInTheDocument();
+  const text = document.querySelector(".prose");
+  expect(text?.textContent).toMatch(/^Не прошло\s*М10 не держит\.\s*Решили\s*Поставили М12\.\s*$/);
 });
 
 test("a file the server does not give says so beside its name", async () => {

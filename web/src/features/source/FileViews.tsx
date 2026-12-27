@@ -43,7 +43,7 @@ export function MarkdownView({ id, version, quotes }: { id: string; version: num
   useEffect(() => {
     let live = true;
     // [[ссылки]] файла — просто текст: это не записи базы
-    renderMarkdown(src, () => "#").then((frag) => {
+    renderMarkdown(src, () => "#", false).then((frag) => {
       if (!live || !box.current) return;
       box.current.replaceChildren(frag);
       const first = quotes.map((x) => (box.current ? markQuote(box.current, x) : null)).find(Boolean);

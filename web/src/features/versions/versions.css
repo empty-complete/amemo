@@ -107,7 +107,8 @@
   align-items: stretch;
   gap: var(--s-xs);
   min-height: 44px;
-  padding-right: var(--s-xs);
+  /* the ring and the words stand inside the ground of a chosen row, as far from its left side as from its right */
+  padding-inline: var(--s-sm);
   border-radius: var(--radius);
   cursor: pointer;
   outline: none;
@@ -155,9 +156,8 @@
 .vrow__text {
   display: grid;
   align-content: start;
-  gap: 1px;
   min-width: 0;
-  padding-block: 10px 6px;
+  padding-block: var(--s-xs);
 }
 .vrow__name {
   display: flex;
@@ -181,7 +181,7 @@
 .vrow__event {
   color: var(--muted);
   font-size: var(--t-meta);
-  line-height: 18px;
+  line-height: 20px;
 }
 .vrow__event {
   color: var(--ink-2);
@@ -196,14 +196,12 @@
   stroke-width: 2.5;
   stroke-linecap: round;
 }
+/* the text of a version stands on the page as the record does, its first line level with the first row of the list */
 .vpane {
   display: grid;
   gap: var(--s-sm);
   min-width: 0;
-  padding: var(--s-sm) var(--s-md);
-  border-radius: var(--r-panel);
-  background: var(--surface);
-  box-shadow: var(--surface-shadow);
+  padding-block: var(--s-xs);
 }
 .vpane__in {
   display: grid;
@@ -215,7 +213,14 @@
   margin: 0;
   font-size: var(--t-body);
   font-weight: 600;
+  line-height: 20px;
   outline: none;
+}
+.vwhole {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-md);
+  min-width: 0;
 }
 .vpane__with {
   display: flex;
@@ -362,9 +367,6 @@
   .versions__body {
     grid-template-columns: minmax(0, 1fr);
   }
-  .vpane {
-    padding: var(--s-sm);
-  }
   /* two steps: the list, then the difference of the chosen dot */
   .versions[data-step="list"] .vpane,
   .versions[data-step="pane"] .vlist-wrap,
@@ -377,7 +379,7 @@
     /* above the status bar of the phone, not under it */
     bottom: var(--status-height, 0px);
     padding-block: var(--s-xs);
-    background: var(--surface);
+    background: var(--background);
   }
   /* label, number and its button stay in one line */
   .vsum__rows li {

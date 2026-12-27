@@ -21,6 +21,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { arriveOwn } from "../record/arrival";
+import { RecordText } from "../record/RecordText";
 import { DiffFields } from "../review/DiffFields";
 import { type FieldChange, fieldDiff, fromServiceChanges } from "../review/diff";
 import { OutgoingFields } from "../team/Outgoing";
@@ -483,11 +484,14 @@ export function Pane({
   );
 }
 
-/** The whole text of the dot, read on demand: a quoted revision can be read as it was. */
+/** The whole text of the dot, read on demand: a quoted revision can be read as it was, drawn as on the record page. */
 export function WholeText({ recordRef, n, open }: { recordRef: string; n: number; open: boolean }) {
   const { t } = useTranslation();
   const [shown, setShown] = useState(open);
   const at = useQuery({ ...q.recordAt(recordRef, n), enabled: shown });
+  const payload = (at.data?.payload ?? {}) as Record<string, unknown>;
+  // the text is drawn, not listed: every field but the text stands with its name around it
+  const { label, summary_plain, body, description, ...rest } = payload;
   return (
     <Fold summary={t("versions.whole")} defaultOpen={open} onOpenChange={(o) => o && setShown(true)}>
       {at.isPending ? (
@@ -495,7 +499,11 @@ export function WholeText({ recordRef, n, open }: { recordRef: string; n: number
       ) : at.isError ? (
         <RegionState state="error" message={versionError(at.error, t)} retry={() => at.refetch()} />
       ) : (
-        <OutgoingFields body={at.data.payload as Record<string, unknown>} />
+        <div className="vwhole">
+          <OutgoingFields body={{ label, summary_plain }} />
+          <RecordText payload={payload} />
+          <OutgoingFields body={rest} />
+        </div>
       )}
     </Fold>
   );
