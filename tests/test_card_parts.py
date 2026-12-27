@@ -2,8 +2,9 @@
 через службу. Тесты идут только в CI."""
 import pymupdf
 
-from amemo import cards, check
+from amemo import cards, check, moved
 from amemo.check import Proposal
+from amemo.ids import uuid7
 from test_service_write import PERSON, V1
 
 pytest_plugins = ["test_service_write"]
@@ -132,3 +133,62 @@ def test_another_file_adds_a_known_file_to_the_card_once(start, tmp_path):
     assert made.status_code == 200, made.text
     files = client.get(f"{V1}/documents/{made.json()['card']}").json()["files"]
     assert [f["object"].removeprefix("obj:") for f in files] == [object_id.removeprefix("obj:")]
+
+
+def test_a_card_goes_on_with_its_file_changed_at_its_place(start, kb, store, docs, tmp_path):
+    """The card kept the fingerprint of the file it was made from: after an edit of the PDF the list said «Не найден»
+    and «Страницы» counted the pages of the old one. The file of a card is the file at its place now; only a record
+    that quotes the file is asked about the change."""
+    client = start(person=True)
+    file = collection(tmp_path / "in" / "proc.pdf")
+    first = file.read_bytes()
+    card = client.post(f"{V1}/documents/add", json={"paths": [str(file)]}).json()["added"][0]["card"]
+    payload = "SELECT payload FROM atom_current WHERE atom_id = %s"
+    src = kb.execute(payload, (card,)).fetchone()[0]["sources"][0]
+
+    def note(page, **source):
+        return {"ref": f"@n{page}", "kind": "note", "label": {"ru": f"Заметка {page}"},
+                "summary_plain": {"ru": f"Доклад, страница {page}."},
+                "sources": [{**source, "selectors": [{"type": "page", "value": str(page)}],
+                             "quote": TEXT.format(n=page)}]}
+    quoted = note(4, **{k: src[k] for k in ("object", "object_version", "digest")})
+    result = check.submit(kb, store, docs, [Proposal("atom", quoted)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+
+    def shown():
+        [row] = [r for r in client.get(f"{V1}/documents").json()["items"] if r["card"] == card]
+        [own] = client.get(f"{V1}/documents/{card}").json()["files"]
+        assert (own["version"], own["size"], own["state"]) == (row["version"], row["size"], row["state"])
+        return row["version"], row["size"], row["state"]
+    collection(file, pages=12)
+    assert moved.check_all(kb, store, agent=PERSON) == {"not_found": 0, "changed": 1}
+    assert shown() == (2, file.stat().st_size, "in_place")
+    asked = kb.execute("SELECT r.atom_id::text FROM review_item i JOIN atom_revision r ON r.id = i.atom_revision_id "
+                       "WHERE i.reason = 'source_changed'").fetchall()
+    assert asked == [(str(result.records[0]["record_id"]),)]
+    # pages that only the file of now has, and a new quote by the label of the card
+    made = client.post(f"{V1}/documents/{card}/parts", json={"pages": "11-12"})
+    assert made.status_code == 200, made.text
+    part = kb.execute(payload, (made.json()["card"],)).fetchone()[0]["sources"][0]
+    assert part["object_version"] == 2 and part["digest"] != src["digest"]
+    key = kb.execute("SELECT key FROM cite_key WHERE atom_id = %s AND main", (card,)).fetchone()[0]
+    result = check.submit(kb, store, docs, [Proposal("atom", note(12, identifier=f"bib:{key}"))], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    assert kb.execute(payload, (result.records[0]["record_id"],)).fetchone()[0]["sources"][0]["object_version"] == 2
+    # the file is gone: the list says so; the earlier bytes put back are the file again
+    file.unlink()
+    assert shown()[2] == "not_found"
+    file.write_bytes(first)
+    assert moved.check_all(kb, store, agent=PERSON) == {"not_found": 0, "changed": 0}
+    assert shown() == (1, len(first), "in_place")
+    collection(file, pages=11)
+    assert moved.check_all(kb, store, agent=PERSON) == {"not_found": 0, "changed": 1}
+    remote = uuid7()
+    kb.execute("INSERT INTO remote (id, name, url, token) VALUES (%s, 'team', 'https://team.example', 'amt_x')",
+               (remote,))
+    # an own file that was published still goes on; a file of a cloud crystal stays the version its card names
+    kb.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local')",
+               (src["object"][4:], remote))
+    assert cards.present(kb, src["object"][4:], 1)[0] == 3
+    kb.execute("UPDATE sync_object SET origin = 'pulled'")
+    assert cards.present(kb, src["object"][4:], 1) == (1, src["digest"])

@@ -306,16 +306,15 @@ class _Level2:
         return None
 
     def card_file(self, card) -> dict | None:
-        """Собственный файл карточки (источник без цитаты): object, object_version, digest; нет файла — None."""
+        """Собственный файл карточки (источник без цитаты) в его нынешней версии (cards.present): object,
+        object_version, digest; нет файла — None. Новая цитата берётся из файла, который лежит на месте сейчас."""
         row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()
         for src in (row[0].get("sources") or []) if row and isinstance(row[0], dict) else []:
             ref = src.get("object")
             if isinstance(ref, str) and ref.startswith("obj:") and not src.get("quote") and src.get("object_version"):
-                got = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
-                                        (objects.object_uuid(ref), src["object_version"])).fetchone()
-                if got is not None:
-                    return {"object": ref, "object_version": src["object_version"],
-                            **({"digest": got[0]} if got[0] else {})}
+                n, digest = cards.present(self.conn, objects.object_uuid(ref), src["object_version"])
+                if n is not None:
+                    return {"object": ref, "object_version": n, **({"digest": digest} if digest else {})}
         return None
 
     def version(self, src: dict) -> tuple[str, str | None, str | None]:

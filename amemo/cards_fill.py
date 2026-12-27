@@ -119,13 +119,13 @@ def _pages(conn, store, payload: dict, file: Path | None) -> tuple[str, str, str
                 and str(s.get("object", "")).startswith("obj:")), None)
     if src is None:
         return "", "", "", "", None
-    object_id, n = src["object"][4:], src.get("object_version") or 1
-    if file is None:
+    object_id = src["object"][4:]
+    n, digest = cards.present(conn, object_id, src.get("object_version") or 1)      # the file as it is now
+    if file is None and n is not None:
         try:
             file = objects.locate(conn, store, object_id, n)
         except (objects.ObjectError, OSError):
             file = None
-    digest = src.get("digest")
     rows = dict(conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND (page <= 2 OR page = "
                              "(SELECT max(page) FROM object_text WHERE digest = %s))", (digest, digest)).fetchall()) \
         if digest else {}
@@ -290,9 +290,10 @@ def _own(payload: dict) -> list[dict]:
             if isinstance(s.get("object"), str) and s["object"].startswith("obj:") and not s.get("quote")]
 
 
-def _range(conn, payload: dict, pages: str, object_id: str | None) -> tuple[dict, str]:
-    """(собственный источник карточки всего файла, диапазон «120-131») или Refused: страниц нет в файле, карточка уже
-    держит часть, файл из нескольких не назван."""
+def _range(conn, payload: dict, pages: str, object_id: str | None) -> tuple[dict, str, dict]:
+    """(собственный источник карточки всего файла, диапазон «120-131», версия и отпечаток файла сейчас) или Refused:
+    страниц нет в файле, карточка уже держит часть, файл из нескольких не назван. Страницы считаются в файле, который
+    лежит на месте сейчас (cards.present), поэтому и новый источник называет его."""
     span = cards._pages(pages)
     own = _own(payload)
     if object_id is None and len({s["object"] for s in own}) > 1:
@@ -301,23 +302,23 @@ def _range(conn, payload: dict, pages: str, object_id: str | None) -> tuple[dict
     if span is None or span[0] < 1 or not files:
         raise Refused("invalid_request", 422)
     src = files[0]
-    total = conn.execute("SELECT f.pages FROM object_version v JOIN object_facts f ON f.digest = v.digest "
-                         "WHERE v.object_id = %s AND v.n = %s",
-                         (objects.object_uuid(src["object"]), src.get("object_version"))).fetchone()
+    n, digest = cards.present(conn, objects.object_uuid(src["object"]), src.get("object_version"))
+    total = conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (digest,)).fetchone()
     if total and total[0] and span[1] > total[0]:
         raise Refused("invalid_request", 422)
     if cards.part_of(payload, objects.object_uuid(src["object"])) is not None:
         raise Refused("invalid_request", 422)              # часть части не делается: диапазон — у карточки файла
-    return src, f"{span[0]}-{span[1]}"
+    now = {"object_version": n, **({"digest": digest} if digest else {})} if n is not None else {}
+    return src, f"{span[0]}-{span[1]}", now
 
 
 def own_part(conn, store, card, pages: str, *, agent: str, object_id: str | None = None) -> uuid.UUID:
     """«Страницы» у одной из карточек, которые держат файл целиком (6.10): диапазон получает сама карточка, новой
     карточки нет. После этого цитата на её странице получает её, а другой карточке остаётся остальной файл."""
     atom_id, n, payload = _card(conn, card)
-    src, value = _range(conn, payload, pages, object_id)
+    src, value, now = _range(conn, payload, pages, object_id)
     body = {k: v for k, v in payload.items() if k != "bib_by"}
-    body["sources"] = [{**s, "selectors": [*(s.get("selectors") or []), {"type": "part", "value": value}]}
+    body["sources"] = [{**s, **now, "selectors": [*(s.get("selectors") or []), {"type": "part", "value": value}]}
                        if s is src else s for s in payload["sources"]]
     result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent)
     if result.state != "approved":
@@ -330,7 +331,7 @@ def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = N
     {type: "part", value: "120-131"} — всегда страницы файла; container-title — название карточки всего файла
     (П6.23). У карточки несколько файлов — object_id называет нужный."""
     _, _, payload = _card(conn, card)
-    src, value = _range(conn, payload, pages, object_id)
+    src, value, now = _range(conn, payload, pages, object_id)
     whole = payload["bib"]
     for one in cards.file_cards(conn, objects.object_uuid(src["object"])):
         if one["part"] == value:
@@ -341,7 +342,7 @@ def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = N
     # название ставит служба по правилу 5.5: без title — имя файла с диапазоном (cards.own_file)
     body = {"ref": "@part", "kind": "document", "bib": bib,
             "sources": [{"object": src["object"], "object_version": src.get("object_version"),
-                         **({"digest": src["digest"]} if src.get("digest") else {}),
+                         **({"digest": src["digest"]} if src.get("digest") else {}), **now,
                          "selectors": [{"type": "part", "value": value}]}]}
     # the check wants a label in the body it gets; the rule of the card gives the same one again when it is written
     body["label"] = cards.label(bib, None, cards.own_file(conn, body)) or {"ru": value}

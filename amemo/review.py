@@ -115,6 +115,11 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
          "n": current_n}).rowcount
 
 
+# SQL: the source of a card or an edition that names its own file (no quote). It says «this is my file» and goes on
+# with the file (cards.present), so a new version asks nothing about it (5.7), as same_text.decide leaves it out
+OWN_SOURCE = "(s.quote IS NULL AND {atom}.kind IN ('document', 'edition'))"
+
+
 def source_changed_details(rows) -> dict:
     """details пункта source_changed — одна форма у submit и у новой версии объекта (разд. 8.8):
     {"objects": [{"object": "obj:…", "from": [старые версии по возрастанию], "to": n}]}. rows — (object_id,
@@ -128,7 +133,8 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
     (в том числе бывшего объекта) со ссылкой на версию меньше n. Ждущая правка, принятая позже, иначе осталась бы со ссылкой на старую
     версию без пересмотра; ждущая правка старше текущей — уже не вопрос (разд. 7.3), её нет.
 
-    Записи rejected, deprecated, superseded пропускаются. details — source_changed_details. Открытый
+    Записи rejected, deprecated, superseded пропускаются, и собственный источник карточки тоже (OWN_SOURCE).
+    details — source_changed_details. Открытый
     пункт ревизии не дублируется (ON CONFLICT): его вопрос — «файл изменился», и он ещё не решён. Вызывается
     из objects.ingest в его транзакции, под исключительной блокировкой объектов, агент уже записан: пакеты
     (разделяемая блокировка) не идут параллельно, ревизию со ссылкой на старую версию, не видимую здесь, пакет
@@ -144,6 +150,7 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
         # a record of a crystal synchronised with a server cites the server's file: a new version of the file here
         # is not that file, and the review of the server's records is the server's (the guard refuses it here)
         "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = r.crystal AND rm.sync) "
+        f"AND NOT {OWN_SOURCE.format(atom='r')} "
         "GROUP BY v.atom_id, v.id ORDER BY v.id",
         {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
     for record_id, revision_id, old in rows:
@@ -622,14 +629,16 @@ def _removes(own: dict, exact: dict) -> list[str]:
 
 def _stale_sources(conn, t: str, revision_id: uuid.UUID):
     """Источники ревизии на устаревших версиях файлов — строки для source_changed_details (и check._reasons).
-    Версия с тем же текстом, что у новейшей (object_text_equal, 6.6), не устарела: вопроса нет (moved-select-5)."""
+    Версия с тем же текстом, что у новейшей (object_text_equal, 6.6), не устарела: вопроса нет (moved-select-5).
+    Собственный источник карточки не спрашивается (OWN_SOURCE)."""
     root = "coalesce((SELECT e.same_as FROM object_text_equal e WHERE e.digest = {v}.digest), {v}.digest)"
     return conn.execute(
         "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
         "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
         "JOIN object_version sv ON sv.object_id = s.object_id AND sv.n = s.object_version "
         "JOIN object_version lv ON lv.object_id = s.object_id AND lv.n = latest.n "
-        f"WHERE s.{t}_revision_id = %s AND s.object_version < latest.n "
+        f"JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} a ON a.id = r.{t}_id "
+        f"WHERE s.{t}_revision_id = %s AND s.object_version < latest.n AND NOT {OWN_SOURCE.format(atom='a')} "
         f"AND {root.format(v='sv')} IS DISTINCT FROM {root.format(v='lv')} "
         "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (revision_id,)).fetchall()
 

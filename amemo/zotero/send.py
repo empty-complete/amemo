@@ -158,15 +158,18 @@ def _linked_in_zotero(conn, atom, library: str) -> bool:
 
 
 def _own_file(conn, atom) -> tuple | None:
-    """Собственный файл карточки: (object_id, n, digest, size, имя) первого источника-файла без цитаты."""
+    """Собственный файл карточки, каким он лежит сейчас (cards.present): (object_id, n, digest, size, имя) первого
+    источника-файла без цитаты."""
     payload = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()[0]
     for s in payload.get("sources") or []:
         ref = s.get("object")
         if not (isinstance(ref, str) and ref.startswith("obj:")) or s.get("quote"):
             continue
+        oid = objects.object_uuid(ref)
+        n, _ = cards.present(conn, oid, s.get("object_version"))
         row = conn.execute("SELECT v.object_id, v.n, v.digest, v.size, o.original_name FROM object_version v JOIN "
                            "object o ON o.id = v.object_id WHERE v.object_id = %s AND v.n = %s AND v.digest IS NOT "
-                           "NULL", (objects.object_uuid(ref), s.get("object_version"))).fetchone()
+                           "NULL", (oid, n)).fetchone()
         if row is not None:
             return row
     return None
