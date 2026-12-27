@@ -6,6 +6,7 @@
     "read": "Read",
     "deny": "No access",
     "own_info": "Writing: links, tags, edits. Only a person can delete or publish.",
+    "program_info": "The app keeps to this by itself. It is not a lock.",
     "cloud_info": "The other members see the changes at once.",
     "crystals_one": "{{count}} crystal",
     "crystals_other": "{{count}} crystals",
@@ -27,6 +28,18 @@
     "notice": "Agents now only read cloud crystals.",
     "undo": "Undo",
     "ok": "OK",
-    "undone": "As before"
+    "undone": "As before",
+    "title": "Crystals · {{name}}",
+    "done": "Done",
+    "nothing": "sees nothing",
+    "reads_only": "reads only",
+    "agents": "Agents",
+    "agents_title": "Agents · {{name}}",
+    "agents_info": "Agents do not see private records.",
+    "others": "Other apps",
+    "kind_program": "On this computer",
+    "kind_other": "On this computer, later ones too",
+    "kind_site": "Website · since {{day}}",
+    "kind_key": "Key · since {{day}}"
   }
 }

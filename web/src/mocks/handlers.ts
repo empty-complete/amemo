@@ -14,6 +14,7 @@ import vocabRel from "./fixtures/vocab-rel.json";
 import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
+import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { inVersionsRow, otherVersion } from "./versions";
 
@@ -181,7 +182,9 @@ export const handlers = [
     }),
   ),
   ...accessHandlers,
-  http.get("/api/v1/cloud-access/requests", () => HttpResponse.json({ requests: [], crystals: [] })),
+  http.get("/api/v1/cloud-access/requests", () =>
+    HttpResponse.json({ requests: [], rights: rightsMock.proposal() }),
+  ),
   http.get("/api/v1/base", () => HttpResponse.json(base)),
   http.get("/api/v1/folders", ({ request }) => {
     const url = new URL(request.url);
