@@ -8,7 +8,8 @@ import pytest
 
 from amemo import check, db, records, review
 from amemo.check import Proposal
-from amemo.maintenance import runner, runs, status, verify
+from amemo.catalyst import recovery, resources
+from amemo.maintenance import progress, runner, runs, status, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK
 from test_maintenance_runner import FakeExecutors, FakeStore, something_new
@@ -49,8 +50,9 @@ def fill(conn, store, docs, semantic=12, warnings=8):
 class Agent:
     """Подставной Каталист: связыватель и рецензент ничего не делают, проверяющий отвечает на всю порцию."""
 
-    def __init__(self, kb, fail_verifier=False):
-        self.kb, self.seen, self.fail = kb, [], fail_verifier
+    def __init__(self, kb, fail_verifier=False, after=None):
+        self.kb, self.seen, self.fail, self.after = kb, [], fail_verifier, after
+        self.shown = []                                    # the progress at the start of each portion
 
     def __call__(self, argv, *, env, timeout, cwd=None):
         prompt = argv[2]
@@ -66,18 +68,26 @@ class Agent:
         if role == "verifier":
             if self.fail:
                 return SimpleNamespace(state="failed", reason="timeout", stdout="", detail=None)
+            self.shown.append((progress.progress(self.kb)["total"], progress.progress(self.kb)["seen"]))
             for item in verify.queue(self.kb, principal=p)["items"]:
                 verify.record(self.kb, principal=p, item=item["item"], outcome="confirmed", confidence=0.95,
                               reason="Источник даёт то же значение.",
                               place={"source": 0, "quote": "w0 = 0,30 кПа"})
+            if self.after:
+                runs.set_flags(self.kb, **self.after)
         out = json.dumps({"modelUsage": {"claude-opus-5-5": {}}})
         return SimpleNamespace(state="done", reason=None, stdout=out, detail=None)
 
 
-def go(kb, agent):
+def go(kb, agent, **kwargs):
     with something_new():
         return runner.run_once(kb, {"PATH": "/usr/bin"}, spawn=agent, store=FakeStore(), executors=FakeExecutors(),
-                               amemo=["amemo"])
+                               amemo=["amemo"], **kwargs)
+
+
+def handled(kb) -> int:
+    view = status.status(kb, {"PATH": "/usr/bin"}, executors=FakeExecutors(), windows=False)
+    return view["verification"]["last_handled"]
 
 
 def counts(conn):
@@ -105,6 +115,44 @@ def test_the_pass_works_through_the_queue_within_the_budget_and_continues(kb, st
     go(kb, agent2)
     assert counts(kb).get("auto_verified") == 12
     assert kb.execute("SELECT count(*) FROM review_item WHERE state IN ('queued', 'claimed')").fetchone()[0] == 0
+
+
+def test_an_old_debt_is_compared_before_the_links(kb, store, docs, monkeypatch):
+    """Много несравненных записей: сначала они, потом связи; ход и число разобранных — этого обхода, а не прошлого."""
+    fill(kb, store, docs, warnings=0)
+    monkeypatch.setattr(runner, "OLD_DEBT", 1)
+    runs.set_verify_budget(kb, 10)
+    agent = Agent(kb)
+    out = go(kb, agent)
+    assert [s["role"] for s in agent.seen] == ["verifier", "linker", "reviewer"]
+    assert agent.shown == [(10, 0)] and out["verifier"]["handled"] == handled(kb) == 10
+    agent = Agent(kb)
+    go(kb, agent)
+    assert [s["role"] for s in agent.seen] == ["verifier", "linker", "reviewer"]
+    assert agent.shown == [(2, 0)] and handled(kb) == 2
+
+
+def test_an_old_debt_takes_half_of_the_day_and_leaves_the_rest_to_the_links(kb, store, docs, monkeypatch):
+    fill(kb, store, docs, warnings=0)
+    monkeypatch.setattr(runner, "OLD_DEBT", 1)
+    monkeypatch.setattr(verify, "CHUNK", 3)
+    monkeypatch.setattr(recovery, "live", lambda: True)
+    monkeypatch.setattr(recovery, "credential_live", lambda *_: True)
+    monkeypatch.setattr(resources, "background_left", lambda *_: 5)
+    agent = Agent(kb)
+    go(kb, agent, scheduled=True)
+    assert [s["role"] for s in agent.seen] == ["verifier", "verifier", "linker", "reviewer"]
+    assert agent.shown == [(6, 0), (6, 3)]
+
+
+@pytest.mark.parametrize("change, result", [({"catalyst_verifies": False}, "done"), ({"paused": True}, "partial")])
+def test_the_switches_are_read_again_before_each_portion(kb, store, docs, change, result):
+    fill(kb, store, docs, warnings=0)
+    agent = Agent(kb, after=change)
+    out = go(kb, agent)
+    assert [s["role"] for s in agent.seen] == ["linker", "reviewer", "verifier"]
+    assert (out["result"], out["verifier"]["handled"]) == (result, 10)
+    assert counts(kb).get("auto_verified") == 10                         # готовая порция остаётся
 
 
 def test_turned_off_means_no_verifier_run(kb, store, docs):

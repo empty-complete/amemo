@@ -514,14 +514,11 @@ def progress(conn) -> dict:
     """Ход стадии для статуса обхода: сколько осталось сравнить и сколько разобрал последний обход. open_other — ноль:
     советов по пунктам человека больше нет, поле живёт один выпуск."""
     st = conn.execute("SELECT catalyst_verifies, verify_budget FROM maintenance_state WHERE id = 1").fetchone()
-    # обход начинается запуском связывателя: запуски проверки после последнего из них — этот или прошлый обход
     count = ("r.scan_seen" if visibility.current() is None else
              f"(SELECT count(*) FROM catalyst_verdict v JOIN review_item ri ON ri.id=v.review_item_id "
              f"WHERE v.run_id=r.id AND {review.visible_item()} AND "
              f"{runs.delegated_sql('r.id', 'ARRAY[ri.record_id]')})")
-    binding = runs.delegated_sql("r.id", "ARRAY[]::uuid[]")
-    last = conn.execute(f"SELECT coalesce(sum({count}), 0)::bigint, count(*) FROM maintenance_run r WHERE {binding} "
-                        "AND role='verifier' AND started_at >= coalesce((SELECT max(started_at) FROM maintenance_run r "
-                        f"WHERE role='linker' AND {binding}), '-infinity')").fetchone()
+    last = conn.execute(f"SELECT coalesce(sum({count}), 0)::bigint, count(*) FROM maintenance_run r "
+                        "WHERE r.id = ANY(%s::uuid[]) AND r.role = 'verifier'", (runs.pass_runs(conn),)).fetchone()
     return {"enabled": bool(st[0]), "budget": st[1], "open_semantic": open_count(conn), "open_other": 0,
             "last_handled": last[0], "last_runs": last[1]}
