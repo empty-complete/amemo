@@ -81,7 +81,7 @@ const SECONDS = {
   "06b-map-filters-tags": 6,
   "07-map-fullscreen": 7,
   "08-search-dropdown": 4,
-  "09-record-note": 4,
+  "09-record-note": 6,
   "10-nav-tree": 7,
   "11-nav-rail": 4,
   "12-settings": 28,

@@ -2525,6 +2525,10 @@ const scenes = {
     await open(page, `/ui/atom/${ref}`, 2500);
     await page.locator("main h1").first().waitFor();
     await shot(page, "09-record-note");
+    // what an agent gets of the same record
+    await open(page, `/ui/atom/${ref}?view=agent`);
+    await page.locator(".agentview pre").waitFor();
+    await shot(page, "09-record-agent");
   },
   // 10. левая колонка с длинным деревом папок, пролистанная
   async "10-nav-tree"(page) {
