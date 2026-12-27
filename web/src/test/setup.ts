@@ -32,9 +32,12 @@ if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }
 
-import { setupI18n } from "../app/i18n";
+import { loadLocale, setupI18n } from "../app/i18n";
 
-if (typeof document !== "undefined") await setupI18n("ru");
+if (typeof document !== "undefined") {
+  await setupI18n("ru");
+  await loadLocale("en"); // a test may switch the language with changeLanguage alone
+}
 
 import { checkResponse } from "../mocks/contract";
 import { resetRuns } from "../mocks/crystals";
