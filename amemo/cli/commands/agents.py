@@ -7,7 +7,8 @@
 
 `amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки, а в Claude
 Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` у Codex заменяет описание amemo вне блока);
-`amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное. Базы установщик не касается.
+`amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное, и у VS Code тоже (подключает его
+`amemo connect vscode`). Базы установщик не касается.
 `amemo install cowork [--out FILE]` собирает zip-плагин для Claude Cowork (amemo/agents/cowork.py): в аккаунт его
 загружает человек. `amemo install claude-code --unless-synced` — прямая установка, пока в Claude Code нет плагина
 amemo из аккаунта, и её снятие, когда он появился (install.prefer_plugin; так делает приложение для Windows).
@@ -30,11 +31,12 @@ def register(sub, shared) -> None:
                              ("uninstall", "Remove the amemo integration installed for an agent.",
                               run_uninstall)):
         p = add(sub, shared, name, help_, run)
+        more = ("vscode",) if name == "uninstall" else ()       # VS Code adds the server itself: amemo connect vscode
         p.add_argument("target", metavar="AGENT",
                        choices=("claude-code", "codex", "opencode", "cowork", "claude-desktop", "gemini", "cursor",
-                                "kimi"),
-                       help="claude-code, codex, opencode, claude-desktop, gemini, cursor, kimi or cowork "
-                            "(plugin ZIP for the Claude app)")
+                                "kimi", *more),
+                       help=", ".join(("claude-code, codex, opencode, claude-desktop, gemini, cursor, kimi", *more))
+                            + " or cowork (plugin ZIP for the Claude app)")
         p.add_argument("--project", metavar="DIR", type=Path, help="apply changes only to the project in DIR")
         p.add_argument("--out", metavar="FILE", type=Path,
                        help="path to the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
@@ -49,8 +51,9 @@ def register(sub, shared) -> None:
 
     p = add(sub, shared, "connect", "Show the programs on this computer and connect them to amemo.", run_connect)
     p.add_argument("program", metavar="PROGRAM", nargs="?",
-                   help="a program to connect (claude-code, claude-app, claude-desktop, codex, gemini, cursor, kimi, "
-                        "opencode), or all; without it — the list")
+                   help="a program to connect (claude-code, claude-desktop, codex, gemini, cursor, vscode, kimi, "
+                        "opencode), a place in WSL (claude-code@wsl:NAME, codex@wsl:NAME: prints the command to run "
+                        "there), or all; without it — the list")
     p.add_argument("--check", action="store_true", help="call amemo the way PROGRAM does: initialize and one search")
     p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
     p.add_argument("--replace", action="store_true",
@@ -58,14 +61,16 @@ def register(sub, shared) -> None:
 
 
 def run_connect(ctx, args) -> int:
-    from ...agents import connections
+    from ...agents import connections, wsl
 
     state = ctx.settings.state
     if args.program is None:
         data = connections.summary(ctx.env, state)
-        ctx.emit(data, lambda d: "\n".join(_connection_line(row) for row in d["programs"]))
+        ctx.emit(data, lambda d: "\n".join([*map(_connection_line, d["programs"]), *_wsl_lines(d["families"])]))
         return 0
-    if args.program != "all" and args.program not in connections.BY_ID:
+    inside = wsl.split(args.program)
+    if args.program != "all" and args.program not in connections.BY_ID and \
+            (inside is None or inside[1] not in wsl.names()):
         raise CliError(f"unknown program {args.program!r}: one of {', '.join(connections.BY_ID)} or all", exit=USAGE,
                        code="connect")
     if args.replace and args.program == "all":
@@ -92,13 +97,20 @@ def _connection_line(row: dict) -> str:
     return f"{row['id']:<15} {row['state']:<14} {', '.join(extra)}".rstrip()
 
 
+def _wsl_lines(families: list[dict]) -> list[str]:
+    places = [p for family in families for p in family["places"] if p["kind"] == "wsl"]
+    return [f"{p['id']:<15} {p['state']}" + (f"  last call {p['last_seen']}" if p["last_seen"] else "") for p in places]
+
+
 def _result_line(result: dict, dry_run: bool = False) -> str:
-    if not result["ok"]:
-        return f"{result['program']}: failed — {result['error']}"
     if result["left"] == "decide":
         return f"{result['program']}: needs your decision — {result['error']}"
-    left = {"upload_plugin": " — upload the plugin ZIP in the Claude app: Customize → Plugins → Upload",
-            "restart": " — restart the program"}.get(result["left"] or "", "")
+    if not result["ok"]:
+        return f"{result['program']}: failed — {result['error']}"
+    if result["left"] in ("command", "link"):
+        step = "run this in the distribution" if result["left"] == "command" else "open this link"
+        return f"{result['program']}: one step left, {step}:\n{result['command']}"
+    left = " — restart the program" if result["left"] == "restart" else ""
     if dry_run:
         return f"{result['program']}: {'would connect' if result['changed'] else 'already connected'}{left}"
     return f"{result['program']}: {'connected' if result['changed'] else 'already connected'}{left}"
@@ -134,7 +146,7 @@ def _run(ctx, args, *, remove: bool) -> int:
 
 
 def _install(ctx, args, *, remove: bool) -> int:
-    from ...agents import cowork, install
+    from ...agents import cowork, install, vscode
 
     if args.target != "cowork" and args.out is not None:
         raise CliError("--out is only for cowork", exit=USAGE, code="install")
@@ -145,10 +157,15 @@ def _install(ctx, args, *, remove: bool) -> int:
     if args.target == "cowork" and args.project is not None:
         raise CliError("--project is not for cowork: the plugin goes into the account, not into a project", exit=USAGE,
                        code="install")
+    if args.target == "vscode" and args.project is not None:
+        raise CliError("--project is not for vscode: amemo is in the user profile, not in a project", exit=USAGE,
+                       code="install")
     try:
         if args.target == "cowork":
             do_plugin = cowork.remove if remove else cowork.build
             report = do_plugin(ctx.env, args.out, dry_run=args.dry_run)
+        elif args.target == "vscode":
+            report = vscode.uninstall(ctx.env, dry_run=args.dry_run)
         elif unless_synced:
             from ...agents import connections, platforms
 

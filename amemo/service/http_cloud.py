@@ -16,6 +16,7 @@ request.state.cloud_request; иначе 404): описание ресурса и
 from __future__ import annotations
 
 import html
+import json
 import logging
 import re
 import urllib.parse
@@ -913,7 +914,7 @@ KEY_FIELDS = {"name": str, "write": bool, "crystals": list, "outside": bool, "re
 async def create_key(request: Request) -> JSONResponse:
     """Сделать ключ доступа для любого приложения. Ключ — только в этом ответе: в базе его sha256, в списке доступов
     последние 4 знака. Открыт ли адрес в интернете, неважно; address — куда приложению обращаться (у ключа для
-    интернета — null, пока адреса нет)."""
+    интернета — null, пока адреса нет), texts — готовые настройки с ним и с ключом."""
     cloud = available(request)
     session.person_only(request, "making an access key")
     from .http_v1 import _body
@@ -932,8 +933,50 @@ async def create_key(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_crystals", str(e)) from None
     except LookupError as e:
         raise problems.Problem(404, "not_found", str(e)) from None
-    address = cloud.resource if grant["outside"] else f"{mcp_bridge.service_url(request.app.state.settings)}/mcp"
-    return JSONResponse({"grant": grant, "key": key, "address": address}, status_code=201, headers=NO_STORE)
+    address = _key_address(request, cloud, grant["outside"])
+    return JSONResponse({"grant": grant, "key": key, "address": address,
+                         "texts": key_texts(address, key) if address else None}, status_code=201, headers=NO_STORE)
+
+
+def _key_address(request: Request, cloud: oauth.Cloud, outside: bool) -> str | None:
+    return cloud.resource if outside else f"{mcp_bridge.service_url(request.app.state.settings)}/mcp"
+
+
+def key_texts(address: str, key: str) -> dict:
+    """Готовые настройки для «Другого приложения»: файл mcpServers, mcp.json VS Code и команда Claude Code. "type":
+    "http" нужен Claude Code: без него запись с url он читает как команду."""
+    entry = {"type": "http", "url": address, "headers": {"Authorization": f"Bearer {key}"}}
+    return {"mcp_servers": json.dumps({"mcpServers": {"amemo": entry}}, indent=2),
+            "vscode": json.dumps({"servers": {"amemo": entry}}, indent=2),
+            "command": f"claude mcp add --transport http --scope user amemo {address} "
+                       f'--header "Authorization: Bearer {key}"'}
+
+
+async def check_key(request: Request) -> JSONResponse:
+    """Ответит ли адрес приложению с этим ключом: служба один раз обращается к нему сама, как приложение. Время
+    обращения ключа не трогается (session.OWN_PROBE) — «Подключено» скажет только само приложение."""
+    cloud = available(request)
+    session.person_only(request, "checking an access key")
+    from ..agents import connections, seen
+    from .http_v1 import _body
+    key = (await _body(request)).get("key")
+
+    def outside(conn) -> bool | None:
+        if oauth.authenticate_key(conn, key, outside=False, touch=False) is None:
+            return None
+        return oauth.authenticate_key(conn, key, outside=True, touch=False) is not None
+    where = await _db(request, outside)
+    if where is None:
+        raise problems.Problem(404, "not_found", "no such access key")
+    address = _key_address(request, cloud, where)
+    state = state_of(request.app, cloud)
+    if where and (address is None or state["state"] != "on"):
+        return JSONResponse({"ok": False, "reason": "address_closed", "detail": state["detail"]}, headers=NO_STORE)
+    reason, detail = await anyio.to_thread.run_sync(lambda: connections.check_url(
+        address, {"Authorization": f"Bearer {key}", seen.PROBE_HEADER: session.OWN_PROBE}))
+    if where and reason == "service_down" and state["detail"] == NOT_FROM_HERE:
+        reason = "not_from_here"                # с этого компьютера адрес не виден, а приложения до него доходят
+    return JSONResponse({"ok": reason == "ok", "reason": reason, "detail": detail}, headers=NO_STORE)
 
 
 def _uuid(text: str) -> uuid.UUID:
@@ -1063,4 +1106,5 @@ ROUTES = [
     Route(f"{API}/grants/{{id}}", change_grant, methods=["PATCH"]),
     Route(f"{API}/grants/{{id}}", revoke_grant, methods=["DELETE"]),
     Route(f"{API}/keys", create_key, methods=["POST"]),
+    Route(f"{API}/keys/check", check_key, methods=["POST"]),
 ]

@@ -291,7 +291,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # выключено: программы этой машины и их подключение к amemo (amemo/service/http_connections.py)
     ("GET", f"{V}/connections"): DEV, ("POST", f"{V}/connections/connect"): DEV,
     ("POST", f"{V}/connections/check"): DEV, ("POST", f"{V}/connections/wizard"): DEV,
-    ("POST", f"{V}/connections/disconnect"): DEV,
+    ("POST", f"{V}/connections/disconnect"): DEV, ("POST", f"{V}/connections/look"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
     ("DELETE", f"{V}/crystals/{{id}}/files/{{digest}}"): DEV,
@@ -375,7 +375,8 @@ HTTP: dict[tuple[str, str], Rule] = {
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
         ("GET", f"{V}/cloud-access/grants"), ("PATCH", f"{V}/cloud-access/grants/{{id}}"),
-        ("DELETE", f"{V}/cloud-access/grants/{{id}}"), ("POST", f"{V}/cloud-access/keys"))},
+        ("DELETE", f"{V}/cloud-access/grants/{{id}}"), ("POST", f"{V}/cloud-access/keys"),
+        ("POST", f"{V}/cloud-access/keys/check"))},
 }
 
 # Что интерфейс прячет на сервере команды: имя возможности → маршрут таблицы HTTP, который её даёт. Session.off — те

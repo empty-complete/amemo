@@ -5,7 +5,8 @@
       "url": "${AMEMO_URL:-http://127.0.0.1:8767}/mcp",
       "headers": {
         "X-Amemo-Agent": "model:cowork",
-        "X-Amemo-Plugin": "2"
+        "X-Amemo-Plugin": "2",
+        "X-Amemo-Place": "wsl:${WSL_DISTRO_NAME:-*}"
       }
     }
   }

@@ -45,11 +45,12 @@ amemo identity [adopt UID] [--name NAME]  your permanent id and name
 amemo token create|list|revoke            tokens of a shared service
 
 # agents
-amemo connect [PROGRAM|all]               programs on this computer and their connection
+amemo connect [PROGRAM|all]               programs on this computer and their connection; PROGRAM@wsl:NAME prints
+                                          the command for a WSL distribution
 amemo install|uninstall AGENT             connect or disconnect one agent
 amemo tasks list|cancel                   tasks for agents
 amemo maintain enable|disable|pause|resume|status|now|configure   Catalyst's background work
-amemo mcp [--agent model:NAME]            MCP server on stdio; an agent starts it
+amemo mcp [--agent model:NAME]            MCP server on stdio; an agent starts it (--place wsl:NAME: from WSL)
 amemo hook EVENT                          hook; an agent starts it
 ```
 

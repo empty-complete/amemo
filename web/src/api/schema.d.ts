@@ -1806,7 +1806,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect); person in the app */
+        /** Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect). A place in WSL: the answer is the command to run there; person in the app */
         post: operations["disconnectProgram"];
         delete?: never;
         options?: never;
@@ -1825,6 +1825,23 @@ export interface paths {
         put?: never;
         /** Call amemo the way the program does (its MCP command or address), initialize and one search (person in the app) */
         post: operations["checkConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look whether Claude Code or Codex is in a WSL distribution of this computer; may wake the distribution, reads only (person in the app). Nothing else starts wsl.exe */
+        post: operations["lookIntoDistribution"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6777,6 +6794,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cloud-access/keys/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Does the address answer an app with this key: amemo calls it once itself, the way an app does. The call does not count as a use of the key: last_used_at stays, so the app is connected only after its own first call. 404 not_found — no such key. Only the person */
+        post: operations["checkAccessKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/versions": {
         parameters: {
             query?: never;
@@ -8923,6 +8957,10 @@ export interface components {
             wizard_due: boolean;
             checked_at: string;
             programs: components["schemas"]["ConnectionRow"][];
+            /** @description The page «Приложения»: places grouped by family, only what is found; a family without places is left out */
+            families: components["schemas"]["ConnectionFamily"][];
+            /** @description Places of this computer that are not connected and that connect with "all" sets up; the Claude app with an amemo plugin of the account (note account_copy) is left to its own button */
+            connect_all: string[];
         };
         /** @description Connections after an action, with what each connection did */
         ConnectionsDone: {
@@ -8934,6 +8972,95 @@ export interface components {
             wizard_due: boolean;
             checked_at: string;
             programs: components["schemas"]["ConnectionRow"][];
+            families: components["schemas"]["ConnectionFamily"][];
+            connect_all: string[];
+        };
+        /** @description Connections after a look into a WSL distribution */
+        ConnectionsLook: {
+            place: string;
+            /** @description Ids of the places found there */
+            found: string[];
+            /**
+             * @description Why amemo could not look; null — it looked
+             * @enum {string|null}
+             */
+            reason: "no_wsl" | "timeout" | "wsl_failed" | null;
+            detail: string | null;
+            autostart: boolean | null;
+            amemo_version: string;
+            plugin_api: number;
+            min_plugin_api: number;
+            wizard_due: boolean;
+            checked_at: string;
+            programs: components["schemas"]["ConnectionRow"][];
+            families: components["schemas"]["ConnectionFamily"][];
+            connect_all: string[];
+        };
+        /** @description claude — Claude Code, the Claude app, the site; chatgpt — Codex, the site; others — other programs; access — access keys and sign-ins of apps amemo does not know; wsl — WSL distributions whose programs are not known yet */
+        ConnectionFamily: {
+            /** @enum {string} */
+            id: "claude" | "chatgpt" | "others" | "access" | "wsl";
+            connected: number;
+            total: number;
+            places: components["schemas"]["ConnectionPlace"][];
+        };
+        /** @description One program where it runs: on this computer, in a WSL distribution, on a site; or one access */
+        ConnectionPlace: {
+            /** @description Stable. A program of this computer or a site — its id (claude-code, claude-web); in WSL — claude-code@wsl:Debian; a distribution — wsl:Debian; a key — key:ID; a sign-in — grant:ID */
+            id: string;
+            /** @description The program id; null for keys, unknown sign-ins and distributions */
+            program: string | null;
+            /** @enum {string} */
+            kind: "local" | "wsl" | "site" | "sign_in" | "key";
+            /** @description The name of the program, of the access or of the distribution, as it is */
+            name: string;
+            /** @description Windows — only when the program also has a WSL place; the WSL distribution, letter by letter; the site an unknown sign-in returns to; null otherwise */
+            where: string | null;
+            /** @description Reaches amemo through the internet address */
+            outside: boolean;
+            /**
+             * @description waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off
+             * @enum {string}
+             */
+            state: "not_connected" | "connecting" | "waiting" | "step" | "connected" | "failed" | "choose" | "unchecked" | "restored";
+            /**
+             * @description What the press does: installs the plugin, writes the settings, makes the program ask the person, gives a link or a command, opens the internet address, looks into the distribution
+             * @enum {string|null}
+             */
+            does: "plugin" | "settings" | "ask" | "link" | "command" | "address" | "look" | null;
+            /**
+             * @description The button. connect, retry and repair — POST /connections/connect for local places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again
+             * @enum {string|null}
+             */
+            action: "connect" | "show" | "retry" | "repair" | "choose" | "look" | "renew" | null;
+            /** @description look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
+            menu: ("check" | "look" | "crystals" | "disconnect")[];
+            /** @enum {string|null} */
+            reason: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | "parts" | "old_plugin" | "twice" | "two_servers" | "no_command" | "looking" | "nothing_found" | "address_closed" | "address_wait" | "address_down" | "address_changed" | null;
+            /** @description What the system said about the reason, in English */
+            detail: string | null;
+            last_seen: string | null;
+            /** @description An access: true — reads and writes, false — only reads */
+            write: boolean | null;
+            /** @description Ids of the accesses of this place in /cloud-access/grants */
+            grants: string[];
+            conflict: null | {
+                theirs: string;
+                ours: string;
+                hash: string;
+            };
+            /** @description command — run it in the terminal of the distribution; paste — add the text to file; link — open it */
+            step: null | {
+                /** @enum {string} */
+                kind: "command" | "paste" | "link";
+                text: string;
+                file: string | null;
+            };
+            /**
+             * @description account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or not connected yet and the plugin has not called; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
+             * @enum {string|null}
+             */
+            note: "account_copy" | "several_plugins" | "unverified" | null;
         };
         ConnectionRow: {
             id: string;
@@ -8951,6 +9078,7 @@ export interface components {
             plugin_api: number | null;
             amemo_version: string;
             last_seen: string | null;
+            /** @description plugin_zip is not sent since 0.1.0a20 */
             actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check" | "disconnect")[];
             /**
              * @description Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready
@@ -8969,13 +9097,25 @@ export interface components {
             };
         };
         ConnectionResult: {
+            /** @description The id of the program or of its place in WSL */
             program: string;
             ok: boolean;
+            /** @description Something was really written */
             changed: boolean;
-            /** @enum {string|null} */
-            left: "upload_plugin" | "restart" | "decide" | null;
+            /**
+             * @description The step left to the person; command and link — command holds the text. upload_plugin is not sent since 0.1.0a20
+             * @enum {string|null}
+             */
+            left: "upload_plugin" | "restart" | "decide" | "command" | "link" | null;
             error: string | null;
             notes: string[];
+            /**
+             * @description The reason of a failure
+             * @enum {string|null}
+             */
+            code: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | null;
+            /** @description left command — run it in the terminal of the distribution; left link — open it */
+            command: string | null;
         };
         ConnectionCheck: {
             program: string;
@@ -16269,6 +16409,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description a program id, "all", or a place in WSL (claude-code@wsl:Debian): amemo starts nothing there, the answer is one command for the person (left command) */
                     program: string;
                     /**
                      * @description replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts
@@ -16342,6 +16483,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionCheck"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookIntoDistribution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description wsl:NAME */
+                    place: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionsLook"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -26246,6 +26415,51 @@ export interface operations {
                         key: string;
                         /** @description Where the app sends its requests; null — the key is for the internet and there is no public address yet */
                         address: string | null;
+                        /** @description Ready settings with the address and the key in them, to copy; null while address is null */
+                        texts: null | {
+                            /** @description A file with mcpServers (Claude Code, Cursor, Zed and others) */
+                            mcp_servers: string;
+                            /** @description mcp.json of VS Code */
+                            vscode: string;
+                            /** @description The command claude mcp add */
+                            command: string;
+                        };
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkAccessKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The key itself, as the answer of its making showed it */
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        /**
+                         * @description service_down — nobody answers at the address; failed — it answered with an error; address_closed — the key is for the internet and the public address is not open; not_from_here — the address cannot be reached from this computer, apps can still reach it
+                         * @enum {string}
+                         */
+                        reason: "ok" | "service_down" | "failed" | "address_closed" | "not_from_here";
+                        detail: string | null;
                     };
                 };
             };

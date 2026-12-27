@@ -93,15 +93,16 @@ CLIENTS = {"claude-code": "Claude Code", "claude-ai": "Claude", "codex": "Codex"
 
 
 def client_of(state, agent: str | None) -> str | None:
-    """Имя программы, которой последней пользовался агент (журнал «Подключений»: ключ «агент@клиент»); нет — None."""
+    """Имя программы, которой последней пользовался агент (журнал «Подключений», ключ — seen.parts); нет — None."""
     from .agents import seen
 
     if not agent or state is None:
         return None
     best = None
     for key, info in seen.read(state).items():
-        if key.startswith(agent + "@") and (best is None or str(info.get("at")) > best[1]):
-            best = (key.split("@", 1)[1], str(info.get("at")))
+        name, client, _ = seen.parts(key)
+        if name == agent and client and (best is None or str(info.get("at")) > best[1]):
+            best = (client, str(info.get("at")))
     return CLIENTS.get(best[0].lower(), best[0]) if best else None
 
 

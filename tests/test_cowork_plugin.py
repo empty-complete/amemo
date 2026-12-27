@@ -56,7 +56,8 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
     assert {"displayName", "description", "author", "homepage"} <= set(manifest)
     server = json.loads(files[".mcp.json"])["mcpServers"]["amemo"]
     assert server == {"type": "http", "url": "${AMEMO_URL:-http://127.0.0.1:8767}/mcp",
-                      "headers": {"X-Amemo-Agent": "model:cowork", "X-Amemo-Plugin": str(cowork.PLUGIN_API)}}
+                      "headers": {"X-Amemo-Agent": "model:cowork", "X-Amemo-Plugin": str(cowork.PLUGIN_API),
+                                  "X-Amemo-Place": "wsl:${WSL_DISTRO_NAME:-*}"}}     # a default: never unset
     # хуки — вызовы инструмента сервера MCP плагина: программа не запускается; PreCompact плагин не передаёт
     hooks = json.loads(files["hooks/hooks.json"])["hooks"]
     assert set(hooks) == {"SessionStart", "UserPromptSubmit", "Stop"}

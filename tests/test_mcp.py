@@ -917,6 +917,18 @@ def test_connections_log_skips_probes_and_keeps_the_client_name(env, kb, monkeyp
     assert len(keys) == 1 and "@" in keys[0]          # the SDK client sends its clientInfo name
 
 
+def test_connections_log_tells_wsl_from_this_computer(http, tmp_path):
+    """The place travels in the header of the plugin and of amemo mcp --place, and lands in the journal."""
+    from amemo.agents import seen
+
+    seen.forget()
+    client = http()
+    for name in ("Debian", "*"):
+        said = {"X-Amemo-Agent": "model:codex", "X-Amemo-Place": f"wsl:{name}"}
+        assert not _tool(client, _open(client, **said), "amemo_search", {"query": "кронштейн"}, **said)["isError"]
+    assert [seen.parts(k)[2] for k in seen.read(tmp_path / "state")] == ["wsl:Debian", None]
+
+
 def test_what_a_refused_submit_asks_of_the_person_reaches_them(env, kb, store, docs):
     """programs-0: the file request and the proposals of a checked card were rolled back with the refusal."""
     from amemo import check

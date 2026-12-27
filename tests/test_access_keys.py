@@ -69,6 +69,42 @@ def test_a_key_is_shown_once_and_by_default_reads_and_writes_on_this_computer(sv
     assert re.fullmatch(r"model:cloud-key-[0-9a-f]{4}", _key(svc, name="Курсор")["grant"]["agent"])
 
 
+def test_a_new_key_comes_with_ready_texts_and_its_check_does_not_mark_it_used(svc, monkeypatch):
+    """«Подключено» means that the app itself has called. The check of amemo is told by a secret of this process: any
+    other X-Amemo-Probe is a use, or a stolen key could read the base unseen."""
+    from amemo.agents import connections
+
+    svc.human()
+    made = _key(svc)
+    key, entry = made["key"], {"type": "http", "url": LOCAL_MCP, "headers": {"Authorization": f"Bearer {made['key']}"}}
+    assert json.loads(made["texts"]["mcp_servers"]) == {"mcpServers": {"amemo": entry}}
+    assert json.loads(made["texts"]["vscode"]) == {"servers": {"amemo": entry}}
+    assert made["texts"]["command"] == (f"claude mcp add --transport http --scope user amemo {LOCAL_MCP} "
+                                        f'--header "Authorization: Bearer {key}"')
+    assert _key(svc, outside=True)["texts"] is None               # no address yet: nothing to paste
+
+    def check(value):
+        return svc.post(f"{API}/keys/check", json={"key": value})
+
+    asked = []
+    monkeypatch.setattr(connections, "check_url", lambda url, headers: asked.append((url, headers)) or ("ok", None))
+    assert contract.check(check(key), f"{KEYS}/check", "post") == {"ok": True, "reason": "ok", "detail": None}
+    assert asked[0][0] == LOCAL_MCP
+
+    def used(**headers):
+        assert svc.post(LOCAL_MCP, content=json.dumps(INIT), headers={**MCP_HEADERS, **headers}).status_code == 200
+        return next(g for g in _grants(svc)["grants"] if g["id"] == made["grant"]["id"])["last_used_at"]
+
+    assert used(**asked[0][1]) is None
+    assert used(**{**asked[0][1], "x-amemo-probe": "1"}) is not None
+
+    monkeypatch.setattr(connections, "check_url", lambda url, headers: ("service_down", "refused"))
+    assert check(key).json() == {"ok": False, "reason": "service_down", "detail": "refused"}
+    assert check("amk_" + "x" * 43).status_code == check(None).status_code == 404
+    closed = check(_key(svc, outside=True)["key"]).json()
+    assert closed["reason"] == "address_closed" and not closed["ok"]
+
+
 def test_what_is_not_said_right_makes_no_key(svc, monkeypatch):
     svc.human()
     nowhere = "0190a000-0000-7000-8000-000000000000"

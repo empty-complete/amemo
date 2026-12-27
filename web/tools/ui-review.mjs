@@ -1420,20 +1420,6 @@ function connectionRows() {
     },
     {
       ...base,
-      id: "claude-app",
-      name: "Claude",
-      kind: "agent",
-      installed: true,
-      state: "old_version",
-      way: "upload",
-      plugin_version: "0.1.0a11",
-      plugin_api: 1,
-      problems: ["several_plugins"],
-      last_seen: ago(60 * 26),
-      actions: [], // as the service: only the person removes a plugin from the Claude account
-    },
-    {
-      ...base,
       id: "claude-desktop",
       name: "Claude Desktop",
       kind: "agent",
@@ -1504,21 +1490,98 @@ function withCloud(programs, cloud, grants) {
   });
 }
 
+// as the service (amemo/agents/families.py): places grouped by family, only what is found; two WSL distributions —
+// Claude Code called from «work» and waits for one step in «Debian», where nobody has looked for Codex
+const FAMILIES = [
+  ["claude", ["claude-code", "claude-desktop", "claude-web"]],
+  ["chatgpt", ["codex", "chatgpt"]],
+  ["others", ["cursor", "vscode", "opencode", "gemini", "kimi"]],
+];
+const PLACE = {
+  program: null,
+  kind: "local",
+  where: null,
+  outside: false,
+  does: "settings",
+  action: null,
+  menu: [],
+  reason: null,
+  detail: null,
+  last_seen: null,
+  write: null,
+  grants: [],
+  conflict: null,
+  step: null,
+  note: null,
+};
+function placeOf(r) {
+  const at = { ...PLACE, id: r.id, program: r.id, name: r.name, last_seen: r.last_seen };
+  if (r.id === "claude-code") Object.assign(at, { does: "plugin", where: "Windows" });
+  if (r.kind === "cloud") {
+    Object.assign(at, { kind: "site", outside: true, does: "address", write: r.write });
+    if (r.state === "connected")
+      return { ...at, state: r.last_seen ? "connected" : "waiting", menu: ["crystals", "disconnect"] };
+    if (r.reason === "address_wait") return { ...at, state: "connecting", reason: r.reason };
+    return { ...at, state: "not_connected", action: "connect" };
+  }
+  if (r.conflict)
+    return { ...at, state: "choose", action: "choose", reason: "two_servers", conflict: r.conflict };
+  if (r.state === "manual_entry") {
+    const step = { kind: "paste", text: r.paste, file: "C:\\Users\\me\\.kimi-code\\mcp.json" };
+    return { ...at, state: "step", action: "show", reason: "by_hand", step };
+  }
+  if (r.state === "not_connected") return { ...at, state: "not_connected", action: "connect" };
+  const menu = r.actions.filter((a) => a === "check" || a === "disconnect");
+  return { ...at, state: r.last_seen ? "connected" : "waiting", menu };
+}
+function wslPlaces() {
+  const at = { ...PLACE, program: "claude-code", kind: "wsl", name: "Claude Code", does: "command" };
+  const exe = "C:\\Program Files\\amemo\\amemo.exe";
+  const run = `"$(wslpath '${exe}')" mcp --agent model:claude-code --place wsl:Debian`;
+  const text = `claude mcp add --transport stdio --scope user amemo -- ${run}`;
+  const step = { kind: "command", text, file: null };
+  const left = { state: "step", action: "show", menu: ["look"], step };
+  const called = { state: "connected", last_seen: new Date(Date.now() - 60 * 60_000).toISOString() };
+  return [
+    { ...at, id: "claude-code@wsl:Debian", where: "Debian", ...left },
+    { ...at, id: "claude-code@wsl:work", where: "work", ...called, menu: ["look", "disconnect"] },
+  ];
+}
+function familiesOf(programs) {
+  const found = programs.filter((p) => p.installed);
+  const places = (id) => [
+    ...found.filter((p) => p.id === id).map(placeOf),
+    ...(id === "claude-code" && found.some((p) => p.id === id) ? wslPlaces() : []),
+  ];
+  return FAMILIES.map(([id, ids]) => ({ id, places: ids.flatMap(places) }))
+    .filter((f) => f.places.length > 0)
+    .map((f) => ({
+      ...f,
+      connected: f.places.filter((p) => p.state === "connected").length,
+      total: f.places.length,
+    }));
+}
+
 async function connectionMocks(
   page,
   { due = false, programs = connectionRows(), cloud = null, grants = [] } = {},
 ) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const state = { programs, due, cloud, grants };
-  const summary = () => ({
-    amemo_version: "0.1.0a19",
-    plugin_api: 2,
-    min_plugin_api: 2,
-    wizard_due: state.due,
-    autostart: false,
-    checked_at: new Date().toISOString(),
-    programs: withCloud(state.programs, state.cloud, state.grants),
-  });
+  const summary = () => {
+    const rows = withCloud(state.programs, state.cloud, state.grants);
+    return {
+      amemo_version: "0.1.0a19",
+      plugin_api: 2,
+      min_plugin_api: 2,
+      wizard_due: state.due,
+      autostart: false,
+      checked_at: new Date().toISOString(),
+      programs: rows,
+      families: familiesOf(rows),
+      connect_all: rows.filter((r) => r.actions.includes("connect")).map((r) => r.id),
+    };
+  };
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/connections"),
     (route) => route.fulfill(json(summary())),
@@ -1527,24 +1590,26 @@ async function connectionMocks(
     (url) => url.pathname.endsWith("/api/v1/connections/connect"),
     (route) => {
       const results = state.programs
-        // as the service does: only rows with something a press can do (connect, fix, plugin file)
+        // as the service does: only rows with something a press can do (connect, fix)
         .filter(
           (r) =>
             r.kind === "agent" &&
             r.installed &&
             !r.conflict &&
-            r.actions.some((a) => a === "connect" || a === "fix" || a === "plugin_zip"),
+            r.actions.some((a) => a === "connect" || a === "fix"),
         )
         .map((r) => ({
           program: r.id,
           ok: true,
           changed: true,
-          left: r.id === "claude-app" ? "upload_plugin" : null,
+          left: null,
           error: null,
           notes: [],
+          code: null,
+          command: null,
         }));
       state.programs = state.programs.map((r) =>
-        results.some((x) => x.program === r.id && !x.left)
+        results.some((x) => x.program === r.id)
           ? { ...r, state: "never_called", problems: [], detail: null, actions: ["check"] }
           : r,
       );

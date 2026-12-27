@@ -8,9 +8,10 @@
 reference, …/hooks, …/mcp; сверено 13.12.2026, FORMAT) — почти тот же набор, что ставит `amemo install claude-code`:
 - .claude-plugin/plugin.json — name, displayName, version, description, author, license, homepage;
 - .mcp.json — сервер MCP `amemo` по адресу: `${AMEMO_URL:-http://127.0.0.1:8767}/mcp` с заголовком
-  X-Amemo-Agent: model:cowork. Плагин не запускает программу и не хранит путей машины: он синхронизируется через
-  аккаунт на все машины человека (Windows и WSL), и путь одной из них на другой не существует. Служба amemo
-  должна работать на этой машине (приложение или `amemo serve`); в облачной сессии и в чате на claude.ai её нет;
+  X-Amemo-Agent: model:cowork и местом X-Amemo-Place (дистрибутив WSL, если Claude Code работает в нём). Плагин не
+  запускает программу и не хранит путей машины: он синхронизируется через аккаунт на все машины человека (Windows и
+  WSL), и путь одной из них на другой не существует. Служба amemo должна работать на этой машине (приложение или
+  `amemo serve`); в облачной сессии и в чате на claude.ai её нет;
 - hooks/hooks.json — хуки SessionStart, UserPromptSubmit и Stop вида mcp_tool: вызов инструмента amemo_hook
   сервера `plugin:amemo:amemo` (amemo/agents/hook_tool.py). SessionStart при запуске сессии Claude Code у таких
   хуков пропускает — текст начала сессии приходит с первым запросом. PreCompact плагин не передаёт: указания к
@@ -72,6 +73,9 @@ PLUGIN_SERVER = f"plugin:{NAME}:{SERVER}"       # имя сервера плаг
 PLUGIN_API = 2                                   # версия обвязки плагина; 1 — плагины до тонкого (без заголовка)
 MIN_PLUGIN_API = 2                               # старее — «обновите плагин»
 PLUGIN_HEADER = "X-Amemo-Plugin"
+# где работает Claude Code: один плагин стоит и в Windows, и в WSL. WSL_DISTRO_NAME есть только внутри WSL; «*» —
+# её нет, то есть этот компьютер (amemo/agents/seen.py, place)
+PLACE_HEADER, PLACE = "X-Amemo-Place", "wsl:${WSL_DISTRO_NAME:-*}"
 MARKETPLACE = "amemo"                            # имя каталога: плагин amemo@amemo
 MARKETPLACE_REPO = "empty-complete/amemo"
 MARKETPLACE_REF = "plugin-stable"                # ветка, которую двигает только выпуск (release.yml): не кончик main
@@ -124,7 +128,7 @@ def manifest(versioned: bool = True) -> dict:
 
 def server_entry() -> dict:
     return {"type": "http", "url": SERVER_URL,
-            "headers": {"X-Amemo-Agent": f"model:{MODEL}", PLUGIN_HEADER: str(PLUGIN_API)}}
+            "headers": {"X-Amemo-Agent": f"model:{MODEL}", PLUGIN_HEADER: str(PLUGIN_API), PLACE_HEADER: PLACE}}
 
 
 def hook_entry(event: str) -> dict:
