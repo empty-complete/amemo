@@ -486,6 +486,9 @@ async function openSettings(page) {
 async function openPlace(page, id) {
   await open(page, `/ui/?settings=${id}`);
   await page.locator(".setwin .setview__page").waitFor();
+  // the window took the focus by itself, so a first hover counts as no pointer and shows no hint: a person's mouse moves
+  await page.mouse.move(2, 2);
+  await page.mouse.move(3, 3);
 }
 
 const lines = [
