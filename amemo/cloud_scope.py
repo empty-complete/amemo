@@ -123,11 +123,14 @@ def submit_links(arguments):
     return {**arguments, "proposals": proposals}, links
 
 
-def check_submit_links(conn, arguments, links, visible):
+def check_submit_links(conn, arguments, links):
     """После проверки record_id. В отказе только адрес и место из запроса, одинаково для чужого и отсутствующего."""
+    if not links:
+        return
     from .check import level1
     from .service import problems
 
+    visible = level1.visible_text_refs(conn, {ref for group in links.values() for _, _, ref, _ in group})
     issues = []
     for i, refs in links.items():
         if all(ref in visible for _, _, ref, _ in refs):

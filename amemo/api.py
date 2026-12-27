@@ -4088,7 +4088,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     signatures, proposals = _take_signatures(proposals)
     tidy = tidy and not signatures
     crystal = _crystal(conn, crystal)
-    from . import visibility
+    from . import cloud_scope, visibility
     if visibility.current() is not None:
         allowed = visibility.current()
         if crystal is not None and crystal not in allowed:
@@ -4105,7 +4105,6 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             else:
                 records.resolve(conn, f"atm:{rid}")
         # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)
-        from . import cloud_scope
         proposals = cloud_scope.keep_hidden(conn, proposals)
     if crystal is not None:
         crystals.require_active(conn, crystal)
@@ -4123,6 +4122,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         remote, forward = route
         if forward:
             from . import textform
+            # До подстановки серверных id: у программы может не быть права читать личную версию записи.
+            if visibility.current() is not None and outside and not agent.startswith("person:"):
+                guarded, addresses = cloud_scope.submit_links({"proposals": proposals})
+                cloud_scope.check_submit_links(conn, guarded, addresses)
             # путь источника — файл этого устройства: сервер прочёл бы под этим путём свой файл. Правка записи,
             # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
             for i, proposal in enumerate(proposals):

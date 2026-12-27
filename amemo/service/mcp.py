@@ -395,7 +395,6 @@ _RUN_TOOLS = frozenset({
 def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
     from .. import cloud_scope, visibility
     from ..catalyst import scope
-    from ..check import level1
     from . import access
 
     app = getattr(runtime, "app", None)
@@ -432,9 +431,7 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
                 args = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
                 guarded, links = cloud_scope.submit_links(args or {})
                 cloud_scope.check_inputs(conn, visible, name, guarded)
-                refs = {ref for group in links.values() for _, _, ref, _ in group}
-                readable = level1.visible_text_refs(conn, refs)
-                cloud_scope.check_submit_links(conn, guarded, links, readable)
+                cloud_scope.check_submit_links(conn, guarded, links)
             try:
                 return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
             except problems.Problem as e:
