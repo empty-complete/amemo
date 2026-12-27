@@ -3380,15 +3380,15 @@ const scenes = {
     await ensureCrystals(page);
     await open(page, "/ui/records");
     await page.locator(".record-filter").waitFor();
-    // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
+    // The title and both tools stay on one line. The chips live below and start out empty.
     const filterRow = await page
-      .locator(".recfilters")
-      .first()
-      .evaluate((el) => {
-        // a hidden or empty child has no box: its top equals its bottom and would count as a new line
-        const kids = [...el.children]
-          .map((c) => ({ name: `${c.tagName.toLowerCase()}.${c.className}`, b: c.getBoundingClientRect() }))
-          .filter((k) => k.b.width > 0 && k.b.height > 0);
+      .locator(".record-list > .page-head :is(h1, .record-filter, .record-list__choose)")
+      .evaluateAll((els) => {
+        if (els.length !== 3) throw new Error("the record list is missing its title or tools");
+        const kids = els.map((c) => ({
+          name: `${c.tagName.toLowerCase()}.${c.className}`,
+          b: c.getBoundingClientRect(),
+        }));
         const firstBottom = Math.min(...kids.map((k) => k.b.bottom));
         const below = kids.filter((k) => k.b.top >= firstBottom).map((k) => k.name);
         return { lines: below.length ? 2 : 1, below };
@@ -3951,13 +3951,14 @@ const scenes = {
       throw new Error(`«${t("team.open_server")}» is missing on some team rows: ${serverLinks}`);
     // G18: the crystal switcher marks each team crystal with the same state icon
     await page.keyboard.press("Escape");
-    await open(page, "/ui/records");
+    await open(page, "/ui/");
+    await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await openCrystalMenu(page);
-    await shot(page, "41-team-switcher", {
-      states: await page
-        .locator(".crymenu .crysel__state")
-        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
-    });
+    const states = await page
+      .locator(".crymenu .crysel__state")
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
+    if (states.length !== STATES.length) throw new Error(`missing crystal states in the switcher: ${states}`);
+    await shot(page, "41-team-switcher", { states });
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });

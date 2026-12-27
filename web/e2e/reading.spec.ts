@@ -146,7 +146,7 @@ test("a tag on the record leads to the records with this tag", async ({ page }) 
   const main = page.getByRole("main");
   await expect(main.getByText("#метео", { exact: true }).first()).toBeVisible();
   await expect(main.getByRole("link", { name: /Погрешность влажности В-2/ }).first()).toBeVisible();
-  await expect(main.getByRole("link", { name: "Мачта М-2", exact: true })).toHaveCount(0);
+  await expect(main.locator(".rowgrid__title").filter({ hasText: /^Мачта М-2$/ })).toHaveCount(0);
 });
 
 test("record rows have one Tab stop and a layout set by the width of the page", async ({ page }) => {
