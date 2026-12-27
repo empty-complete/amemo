@@ -1,6 +1,9 @@
 // The fields of a shared text (spec «Сейчас», «Запись общего текста»): all of the record but its live text. Kept
 // apart from collab.ts, which brings Yjs with it and is loaded only when a shared text opens.
 
+import { hasText, type LangString } from "../../ui/lang";
+import { oneText, ownDescription } from "../../ui/textOf";
+
 /** Fields the room never takes by room.set: a change of one is saved as a plain edit. */
 const NOT_SET = new Set(["kind", "scope", "ref", "key", "provenance", "confidence"]);
 /** A field one press can set for the room; the bibliography is three fields of the body, never set as one. */
@@ -158,6 +161,14 @@ function joined(key: string, own: unknown, start: unknown, room: unknown): Joine
   const [a, b, c] = [map(own), map(start), map(room)];
   return BY_KEY.has(key) && a && b && c ? mergeKeys(a, b, c, key === "content") : null;
 }
+
+/** The room still has a part of the text in its field description: a server of 0.1.0a19, or a copy of its room. */
+export const partAside = (room: Record<string, unknown>) =>
+  !ownDescription(room) && hasText(room.description as LangString | null | undefined);
+
+/** The stored record as that room holds it: its live text has the words of description too. */
+export const asRoom = (payload: Record<string, unknown>, room: Record<string, unknown>) =>
+  partAside(room) ? payload : oneText(payload);
 
 /** The payload without the live text: what the room holds as its fields. */
 export function withoutSlot(payload: Record<string, unknown>, slot: string): Record<string, unknown> {

@@ -14,7 +14,7 @@ import { keymap } from "@codemirror/view";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { canSet, fieldPlan, inRoom, type LeftOut, same, slotText, withoutSlot } from "./fields";
+import { asRoom, canSet, fieldPlan, inRoom, type LeftOut, same, slotText, withoutSlot } from "./fields";
 import type { Kept } from "./kept";
 import type { RoomAnswer } from "./stream";
 import { changesOf, lines } from "./textChange";
@@ -606,7 +606,8 @@ export class SharedText {
       this.o.room = room;
       this.fields = (data.fields as Record<string, unknown> | undefined) ?? {};
       if (typeof data.slot === "string" && data.slot) this.slot = data.slot;
-      const from = this.o.from?.();
+      const given = this.o.from?.();
+      const from = given && asRoom(given, this.fields);
       if (!this.opened) {
         // the editor's own start, never moved by a room.open after a break
         this.start = from ? withoutSlot(structuredClone(from), this.slot) : structuredClone(this.fields);

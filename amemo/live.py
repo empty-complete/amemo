@@ -397,8 +397,7 @@ class Hub:
         current = (base or {}).get("current")
         if not current:
             raise Refused(409, "base_unknown", "the server does not know this record")
-        room = live_room.Room(record, current, current["payload"], live_room.slot_of(current["payload"], slot),
-                              self.clock())
+        room = live_room.Room(record, current, *live_room.opened(current["payload"], slot), self.clock())
         self.rooms[record] = room
         return room
 

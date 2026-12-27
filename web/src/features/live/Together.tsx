@@ -12,10 +12,11 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { oneText } from "../../ui/textOf";
 import { draftFile } from "../write/drafts";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
-import { anyText, type OwnText, slotText } from "./fields";
+import { anyText, asRoom, type OwnText, partAside, slotText } from "./fields";
 import { findKept, Keeper, type Kept, keptHere } from "./kept";
 import { Left } from "./Left";
 import { words } from "./LiveStrip";
@@ -60,7 +61,7 @@ export interface TogetherInput {
   record: string; // atm:… or a bare id, local
   base: From | null;
   slot: string;
-  /** The ordinary draft as it is now: the payload of base with the typed text. */
+  /** The ordinary draft as it is now: the payload of base with the typed text, the whole of it (ui/textOf). */
   draft: () => Record<string, unknown>;
   /** The editor is open, and this person may write. */
   enabled: boolean;
@@ -236,15 +237,19 @@ export function useTogether(i: TogetherInput): Together {
     const now = input.current;
     if (current.current !== inst || shown.current === inst || inst.state !== "open") return;
     if (!now.enabled || now.fresh === false) return;
-    const opened = slotText(now.base?.payload, now.slot);
+    // the text field of the editor holds all the words of the record, those of description too
+    const base = now.base?.payload && oneText(now.base.payload);
+    const opened = slotText(base, now.slot);
     const text = slotText(now.draft(), now.slot);
     // no editor on the screen yet: the ordinary draft is all there is
     const here = typed.current ? typed.current() : { text, anchor: 0, head: 0, focused: false };
     if (!here) return; // «Исходник» is open: once it closes
+    // the room keeps the words of description beside its text: a change of them here has no place in it
+    if (partAside(inst.fields) && here.text !== opened) return giveUp("failed");
     shown.current = inst;
     // a room in another language of the body: this text is another field, and goes with the other ones at the save.
     // A record without a text has one only, in the language the room gave it
-    const one = inst.slot === now.slot || !anyText(now.base?.payload);
+    const one = inst.slot === now.slot || !anyText(base);
     const own = one ? opened : here.text;
     if (one) {
       const why = inst.carry(opened, here.text);
@@ -600,13 +605,14 @@ export function useTogether(i: TogetherInput): Together {
    * its own language, and that goes only as the room's slot. The body otherwise stays as the editor opened it (read-8
    * live-witness-0), with what was typed in the language of this screen before the shared text opened. */
   const withBody = (inst: SharedText, payload: Record<string, unknown>) => {
-    const opened = input.current.base?.payload;
+    const stored = input.current.base?.payload;
     const own = { ...payload };
-    if (!opened) return own;
-    const body = { ...((opened.body as Record<string, unknown> | undefined) ?? {}) };
+    if (!stored) return own;
+    const body = { ...((asRoom(stored, inst.fields).body as Record<string, unknown> | undefined) ?? {}) };
     // its language is the one it was opened in, whatever the screen speaks now
     const was = onScreen?.text === inst ? onScreen : null;
-    if (was && inst.slot !== was.slot && was.body !== slotText(opened, was.slot)) body[was.slot] = was.body;
+    const opened = was && slotText(oneText(stored), was.slot);
+    if (was && inst.slot !== was.slot && was.body !== opened) body[was.slot] = was.body;
     if (Object.keys(body).length) own.body = body;
     else delete own.body;
     return own;

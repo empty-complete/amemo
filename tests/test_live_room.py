@@ -117,6 +117,39 @@ def test_random_editors_with_losses_and_a_restart_end_with_one_text_and_no_lost_
         assert len(room.marks) == len(str(room.text))
 
 
+OLD = {"kind": "fact", "label": {"ru": "Мачта"}, "description": {"ru": "Стоит.\nНа бетоне.", "en": "It stands."}}
+
+
+def test_the_words_of_description_are_the_live_text_and_every_revision_is_read_so():
+    """An older record: its words stood outside the shared text, and an edit there left them behind."""
+    room = live_room.Room(RECORD, {**BASE, "payload": OLD}, *live_room.opened(OLD, "ru"), 0.0)
+    assert str(room.text) == "Стоит.\nНа бетоне."
+    anna = _in(room, "anna", "c1", 101)
+    room.change("c1", anna.edit(5, 0, " крепко"))
+    # two saves of an app that leaves the words in description
+    tagged = OLD | {"tags": ["мачта"]}
+    room.merge_in(tagged, OLD, live_room.BASE, revision=4)
+    room.merge_in(tagged | {"description": {"ru": "Стоит.\nНа сваях.", "en": "It stands."}}, tagged, live_room.BASE,
+                  revision=5)
+    assert not room.left and room.payload() == {
+        "kind": "fact", "label": OLD["label"], "tags": ["мачта"],
+        "body": {"ru": "Стоит крепко.\nНа сваях.", "en": "It stands."}}
+
+
+def test_an_app_that_shows_no_text_names_another_language_than_the_words_have():
+    assert live_room.opened({"description": {"ru": "Стоит."}}, "en") == ({"body": {"ru": "Стоит."}}, "ru")
+    assert live_room.opened(BASE["payload"], "en")[1] == "en"             # an empty text begins where it is typed
+
+
+def test_a_copy_of_an_older_room_keeps_description_beside_its_text():
+    doc, text = live_room._document()
+    text.insert(0, "Проверена.")
+    made = [live_room.Room.again(RECORD, {**BASE, "payload": OLD}, doc.get_update(), fields, "ru", 0.0, key="k",
+                                 origin=ORIGIN) for fields in (OLD, {k: OLD[k] for k in ("kind", "label")})]
+    assert [str(room.text) for room in made] == ["Проверена."] * 2
+    assert made[0].fields["description"] == OLD["description"] and "description" not in made[1].fields
+
+
 def test_a_word_typed_during_a_break_is_not_lost():
     room = _room("Мачта стоит.")
     anna, boris = _in(room, "anna", "c1", 1), _in(room, "boris", "c2", 2)

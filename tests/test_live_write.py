@@ -125,6 +125,11 @@ def test_moved_text_and_same(server_, world, kb):
     assert other.status_code == 409 and other.json()["code"] == "room_text"
     by_boris = _write(client, world, record, room, snap.version, role="member")
     assert by_boris.status_code == 409 and by_boris.json()["code"] == "room_moved"
+    # the words an older record has in description stand in the text of its room: that alone is no change
+    stored = room.base["payload"]
+    old = {k: v for k, v in stored.items() if k != "body"} | {"description": stored["body"]}
+    room.base = room.base | {"payload": old}
+    assert _write(client, world, record, room, snap.version).json()["same"] == "main"
 
 
 def test_a_revision_that_came_first_stops_the_save_and_enters_the_room(server_, world, kb):

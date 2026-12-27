@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import limits, live, sync_docs
+from .. import limits, live, search, sync_docs
 from . import problems, session
 from .app import API
 
@@ -337,7 +337,7 @@ def save(request: Request, body: dict):
     """POST /submit on the team server with a proposal carrying together {room, version}: the checks of the room
     before the write. Returns None (no shared text in the batch), or (room, snapshot, together value, same) with the
     proposal rewritten in place: the record and the base are the room's, together is taken out. same — the body
-    equals the base: nothing is written («same: main»)."""
+    says what the base does: nothing is written («same: main»)."""
     from ..versions import content
     proposals = body.get("proposals")
     if not isinstance(proposals, list):
@@ -370,7 +370,9 @@ def save(request: Request, body: dict):
     proposal["base_revision"] = room.base.get("n")
     proposal.pop("room", None)
     body["proposals"] = [proposal]
-    same = content.version_key(payload) == content.version_key(room.base.get("payload") or {})
+    was = room.base.get("payload") or {}
+    # the words of `description` in the live text alone are no change of the record (live_room.opened)
+    same = content.version_key(payload) in (content.version_key(was), content.version_key(search.one_text(was)))
     value = None
     if not same:
         room.saving += 1                           # until release(): the caller has the write
