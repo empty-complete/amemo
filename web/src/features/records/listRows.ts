@@ -2,14 +2,17 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { formatValue, type ValueLike } from "../../ui/format";
+import { formatValue, isCatalyst, KEEPER_AGENT, MERGING_AGENT, type ValueLike } from "../../ui/format";
 import type { GridRow } from "../../ui/RowGrid";
 import { listStart } from "./useFilterOptions";
 
 export type Summary = components["schemas"]["RecordSummary"];
 
 export const away = (r: Summary) => AWAY.includes(r.status);
-export const writer = (r: Summary) => (r.credit ? (r.credit.writer ?? "unknown") : r.agent);
+export function writer(r: Summary) {
+  const id = r.credit ? (r.credit.writer ?? "unknown") : r.agent;
+  return isCatalyst(id) ? KEEPER_AGENT : id;
+}
 export const places = (f: RecordFilter) => (f.crystal ? [f.crystal] : (f.crystals ?? []));
 export const subjects = (f: RecordFilter) => (f.about ? [f.about] : (f.subjects ?? []));
 
@@ -54,7 +57,8 @@ export function useListRows(folder: string | null, f: RecordFilter, take: number
   const { writers, crystals, subjects, period, words, ...rest } = f;
   // The service adds writer ids together. A narrower library scope needs their intersection instead.
   const direct = (!f.author || f.author === "all" || f.author === "library") && writers?.every(writerId);
-  const server = direct && writers?.length ? { ...rest, writers } : rest;
+  const names = writers?.includes(KEEPER_AGENT) ? [...writers, MERGING_AGENT] : writers;
+  const server = direct && names?.length ? { ...rest, writers: names } : rest;
   const local = !!((!direct && writers?.length) || crystals?.length || subjects?.length || period || words);
   const group = take === "counts" ? (enabled ? "values" : "closed") : take === 0 ? "total" : "pages";
   const list = useInfiniteQuery({

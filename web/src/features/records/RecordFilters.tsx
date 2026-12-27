@@ -4,7 +4,7 @@ import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "re
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter, VERSIONS_ROWS } from "../../api/queries";
 import { FilterChip } from "../../ui/FilterPill";
-import { agentName, creditName } from "../../ui/format";
+import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
@@ -245,13 +245,17 @@ export function RecordFilters({
   const tags = useQuery({ ...tagsOf(value.crystal ?? null), enabled: open && field === "tag" });
   const about = useQueries({ queries: picked.about.map((ref) => q.record(ref)) });
   const title = (name: Field) => t(name === "versions" ? "version.filter" : `recordList.${name}`);
-  const who = (r: Summary) =>
-    r.credit ? creditName(r.credit, t) : agentName(r.agent, i18n.language, r.person);
+  const who = (r: Summary) => {
+    const id = writer(r);
+    if (id === "unknown") return t("search.authorUnknown");
+    const person = r.credit ? r.credit.person : r.person;
+    return agentName(id, i18n.language, id.startsWith("person:") ? person : undefined);
+  };
   const authors = new Map(rows.map((r) => [writer(r), who(r)] as const));
   const others = useQueries({
     queries: picked.writers.map((id) => ({
       ...q.writerRow(id),
-      enabled: !loading && !authors.has(id) && writerId(id),
+      enabled: !loading && !authors.has(id) && id.startsWith("person:") && writerId(id),
     })),
   });
   const objects = new Map(rows.flatMap((r) => (r.about ?? []).map((a) => [a.ref, a.label] as const)));

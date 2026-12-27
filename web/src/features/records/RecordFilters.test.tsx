@@ -90,3 +90,25 @@ test("writer names use the visible row or one lookup, and closing stops the next
   await client.invalidateQueries({ queryKey: ["records"] });
   expect(calls).toEqual(["person:lev 1", "first", "next"]);
 });
+
+test("writer choices name each client and group Catalyst's specialists and merges", async () => {
+  const user = userEvent.setup();
+  const person = { uid: newId("obj"), name: "Вера" };
+  const rows = [
+    { ...row("a"), credit: { writer: "model:claude-code", person } },
+    { ...row("b"), credit: { writer: "model:codex" } },
+    { ...row("c"), credit: { writer: "model:keeper", role: "editor" } },
+    { ...row("d"), credit: { writer: "model:keeper", observed_model: "sample" } },
+    { ...row("e"), credit: { writer: "model:amemo-catalyst" } },
+    { ...row("f"), credit: { writer: "person:vera", person } },
+  ];
+  server.use(http.get("/api/v1/records", () => HttpResponse.json({ items: rows })));
+  const value = { writers: ["model:claude-code", "model:codex", "model:keeper", "person:vera"] };
+  await renderWithApp(<RecordFilters value={value} rows={rows} onChange={() => {}} />);
+  await user.click(screen.getByRole("button", { name: "Автор: Claude Code, Codex, Каталист, Вера" }));
+  await waitFor(() => expect(screen.getByRole("option", { name: "Каталист ✓" })).toHaveTextContent("3"));
+  expect(screen.getByRole("option", { name: "Claude Code ✓" })).toBeVisible();
+  expect(screen.getByRole("option", { name: "Codex ✓" })).toBeVisible();
+  expect(screen.getByRole("option", { name: "Вера ✓" })).toBeVisible();
+  expect(screen.getAllByRole("option")).toHaveLength(4);
+});
