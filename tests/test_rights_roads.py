@@ -6,6 +6,7 @@ import anyio
 
 import contract
 from amemo import crystals, folders, rights
+from amemo.agents import hooks
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right
 from test_service_write import V1, fact
@@ -95,6 +96,25 @@ def test_a_program_that_calls_itself_catalyst_has_the_rights_of_a_program(env, k
                                    crystal=str(home))
             assert err and body["code"] == "crystal_read_only"
     anyio.run(main)
+
+
+# --- the command hook ---
+
+def test_the_command_hook_shows_what_the_program_it_runs_for_may_read(kb, env):
+    lab, shut = cloud_crystal(kb, "lab"), own_crystal(kb, "shut")
+    seen = write(kb, note("Рама прогибается", codes=["ВН-70"]), crystal=lab)
+    hidden = write(kb, note("Рама закрыта", codes=["ВН-71"]), crystal=shut)
+    choose(kb, "codex", "deny", crystal=shut)
+
+    def told(code, **program):
+        data = json.dumps({"session_id": "s-1", "prompt": f"Что с {code}?"}, ensure_ascii=False)
+        return hooks.run("UserPromptSubmit", data, {**env, **program})
+
+    assert str(seen) in told("ВН-70", AMEMO_AS_MODEL="codex") and told("ВН-71", AMEMO_AS_MODEL="codex") == ""
+    assert str(hidden) in told("ВН-71", CLAUDECODE="1")
+    assert told("ВН-71") == "" and str(seen) in told("ВН-70")        # no name, as on Windows: the lowest right of all
+    choose(kb, "codex", None, crystal=shut)
+    assert str(hidden) in told("ВН-71")
 
 
 # --- the page of the person ---

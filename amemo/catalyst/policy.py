@@ -1,8 +1,7 @@
 """The owner's policy: which crystals Catalyst reads and writes, and how soon he looks at them.
 
-Kept apart from scope, which acts on it: the command hook (amemo/agents/hooks.py) asks at every prompt from a process
-of its own, within a budget of a second, and cannot afford to import the whole write path for one question. The right
-itself is answered by amemo/rights.py, for Catalyst and for every program alike."""
+Kept apart from scope, which acts on it. The right itself is answered by amemo/rights.py, for Catalyst and for every
+program alike."""
 from __future__ import annotations
 
 import uuid
@@ -26,13 +25,6 @@ def policy_for(conn, owner) -> tuple[Mapping[uuid.UUID, str], int]:
     """Catalyst's current modes (including server ceilings) and revocation epoch, in one snapshot."""
     data = settings(conn, owner)
     return {uuid.UUID(row["crystal"]): row["effective"] for row in data["crystals"]}, data["epoch"]
-
-
-def readable(conn, owner, who=rights.CATALYST) -> frozenset[uuid.UUID]:
-    """The crystals an agent of this owner reads: the same set scope.operation opens for a reading MCP tool, asked
-    without its writes. who — Catalyst or a program (rights.program_of). No trusted owner is an error, never «every
-    crystal»."""
-    return rights.of(conn, owner, who).visible
 
 
 def settings(conn, owner):
