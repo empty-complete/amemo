@@ -70,7 +70,7 @@ def test_a_journal_that_cannot_be_written_never_breaks_the_answer(client, pg):  
     pg.execute("DROP TABLE model_run")
 
     def answers(name, model, prompt, env):
-        spending.note(name, model, spending.now(), Result("done", usage=SAID))
+        spending.note(name, model, spending.now(), Result("done", None, usage=SAID))
         return "Nowhere."
 
     assert ask(pg, answers)["answer"] == "Nowhere."
@@ -178,7 +178,7 @@ def test_a_start_outside_the_jobs_holds_back_only_background_work_on_a_subscript
         return [resources.available(kb, OWNER, uuid.uuid4(), policy, {}, spec, background=background)
                 for spec, background in ((key, False), (signin, False), (signin, True))]
 
-    def start_two(result=Result("done", usage=SAID), **kw):
+    def start_two(result=Result("done", None, usage=SAID), **kw):
         with spending.journal(kb, asked=True, **kw):
             for _ in range(2):
                 spending.note("claude-code", "claude-opus-5-5", spending.now(), result)
@@ -270,7 +270,7 @@ def test_a_pass_reads_the_limit_before_its_first_model_and_after_its_last(kb, mo
 def test_the_first_write_of_a_day_drops_what_is_too_old(kb):  # noqa: F811
     for days in (89, 91):
         with spending.journal(kb, asked=True):
-            spending.note("codex", "gpt-5.4", spending.now(), Result("done", usage=SAID))
+            spending.note("codex", "gpt-5.4", spending.now(), Result("done", None, usage=SAID))
         kb.execute("UPDATE model_run SET started_at = now() - %s, finished_at = now() - %s WHERE started_at > "
                    "now() - interval '1 day'", (timedelta(days=days),) * 2)
         kb.execute("INSERT INTO limit_reading (id, provider, kind, percent, read_at) VALUES "
@@ -279,7 +279,7 @@ def test_the_first_write_of_a_day_drops_what_is_too_old(kb):  # noqa: F811
         kb.execute("INSERT INTO catalyst_notice (id, kind, key, answered_at, answer) VALUES "
                    "(%s, 'offer', 'links', now() - %s, 'no')", (spending.uuid7(), timedelta(days=days)))
     with spending.journal(kb, asked=True):
-        spending.note("codex", "gpt-5.4", spending.now(), Result("done", usage=SAID))
+        spending.note("codex", "gpt-5.4", spending.now(), Result("done", None, usage=SAID))
     assert [kb.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             for table in ("model_run", "limit_reading", "catalyst_notice")] == [2, 1, 1]
 
