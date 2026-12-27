@@ -124,6 +124,19 @@ test("PDF целиком: открыт на странице цитаты, ли�
   await expect(panel.locator(".pdf[data-full]")).toHaveCount(0);
 });
 
+test("a low window with a long quote still shows the page of the PDF, and the panel scrolls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 640 });
+  await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b");
+  const panel = page.getByRole("complementary", { name: "Источник" });
+  await expect(panel.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
+  const doc = await panel.locator(".pdf__doc").boundingBox();
+  expect(doc?.height ?? 0).toBeGreaterThan(150);
+  await panel.getByRole("link", { name: "Страница источника" }).scrollIntoViewIfNeeded();
+  await expect(panel.getByRole("link", { name: "Страница источника" })).toBeInViewport();
+});
+
 test("a tag on the record leads to the records with this tag", async ({ page }) => {
   await page.goto(`./atom/${A3}`);
   await page.getByLabel("Свойства").getByRole("link", { name: "#метео", exact: true }).click();

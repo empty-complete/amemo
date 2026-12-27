@@ -51,6 +51,11 @@
   overflow: auto;
   border-radius: var(--radius);
 }
+/* in a low window a long quote does not squeeze the page to a strip: the page keeps its height, the panel scrolls */
+.srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview)) {
+  grid-template-rows: auto minmax(17rem, 1fr) auto;
+  overflow: auto;
+}
 .srcpanel__foot {
   display: flex;
   align-items: center;
