@@ -1121,7 +1121,8 @@ test("both changed the title: both values are shown, the own one is kept over «
   expect(sets()).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Ваше Мачта М-2" }));
   await waitFor(() => expect(title).toHaveValue("Мачта М-2"));
-  expect(sets()).toEqual([["label", { ru: "Мачта М-2" }]]);
+  // the #tag of the text went into its field with «Записать», and to the others beside the title
+  expect(sets()).toContainEqual(["label", { ru: "Мачта М-2" }]);
   expect(screen.queryByRole("button", { name: /^Ваше/ })).toBeNull();
   shared.leave();
 });

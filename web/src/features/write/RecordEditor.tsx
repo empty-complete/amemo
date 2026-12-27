@@ -37,9 +37,9 @@ import {
   wikiKey,
 } from "./proposal";
 import { SameNameHint } from "./SameNameHint";
-import { overlay, useSharedFields, withField } from "./sharedFields";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
+import { overlay, useSharedFields, withField } from "./sharedFields";
 import { landsTogether } from "./submitQueue";
 import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
