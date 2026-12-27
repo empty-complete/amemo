@@ -108,7 +108,7 @@ export function problemText(err: ApiError): string {
         .filter(Boolean)
     : [];
   if (rules.length) return `${err.title.replace(/[.!?]$/, "")}: ${rules.join("; ")}.`;
-  // отказ проверки называет первое замечание: слова «Отклонено проверкой.» без него ничего не говорят
+  // отказ проверки называет замечание: слова «Отклонено проверкой.» без него ничего не говорят
   if (err.code === "check_rejected" && err.issues.length) return rejectedText(err.issues);
   const code = err.code ?? "";
   const own = !!code && i18n.exists(`error.code.${code}`);

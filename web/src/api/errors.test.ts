@@ -137,8 +137,11 @@ test.each([
   expect(problemText(newer)).toMatch(/say what$/);
 });
 
-test("отказ проверки называет первое замечание", async () => {
-  const issues = [{ code: "schema", severity: "violation", message: "label: required", ref: "@n0" }];
+test("отказ проверки называет нарушение, а не предупреждение перед ним", async () => {
+  const issues = [
+    { code: "place_unresolved", severity: "warning", message: "no quote, no place", ref: "@n0" },
+    { code: "schema", severity: "violation", message: "label: required", ref: "@n0" },
+  ];
   const err = await problem({ status: 422, code: "check_rejected", detail: "1 issue", issues }, 422);
   expect(problemText(err)).toBe("Проверка отклонила запись: Не по схеме: required");
 });
