@@ -43,10 +43,11 @@ test("the gist is summary_plain alone, and it says neither the title nor the tex
   expect(summaryOf(record({ description: ru("Считали по нормам.") }))).toBe("");
 });
 
-test("a text that repeats another one, but for the last dot or the kind of a dash, is the same text", () => {
+test("a text that repeats another one, but for the last dot or the layout, is the same text", () => {
   expect(sameText("Прогиб ригеля: 11,8.", "Прогиб ригеля: 11,8")).toBe(true);
   expect(sameText("Прогиб ригеля: 11,8.", "Прогиб ригеля: 5,8")).toBe(false);
   expect(sameText("Зимой -- до -5 °C", "Зимой – до −5 °C.")).toBe(true);
+  expect(sameText("Ка\u00adнат , опора !", "Канат, опора!")).toBe(true);
 });
 
 test("words selected in the shown text have their place in the field they are written in", () => {

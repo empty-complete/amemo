@@ -59,9 +59,10 @@ def test_a_first_paragraph_that_repeats_the_label_is_read_once():
     assert search.whole_text(note, "ru") == note["body"]["ru"]                # правка и выгрузка слов не теряют
     assert search.main_text(note | {"body": {"ru": "Купить хлеб"}}, "ru") == ""
     assert search.main_text(note | {"body": {"ru": "Купить хлеб и молоко"}}, "ru") == "Купить хлеб и молоко"
-    # правка оформления меняет вид тире в тексте, название остаётся (amemo/textform.py)
-    frost = {"label": {"ru": "Зимой -- до -5 °C"}, "body": {"ru": "Зимой – до −5 °C.\n\nДальше оттепель."}}
-    assert search.main_text(frost, "ru") == "Дальше оттепель."
+    # правка оформления меняет знаки текста, название остаётся (amemo/textform.py)
+    for label, first in (("Зимой -- до -5 °C", "Зимой – до −5 °C."), ("Ка\u00adнат , опора !", "Канат, опора!")):
+        tidied = {"label": {"ru": label}, "body": {"ru": f"{first}\n\nДальше оттепель."}}
+        assert search.main_text(tidied, "ru") == "Дальше оттепель."
 
 
 def test_each_language_reads_its_own_slot_and_falls_back():

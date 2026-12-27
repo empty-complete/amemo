@@ -21,12 +21,14 @@ const OWN_DESCRIPTION = new Set(["deviation"]);
 export const ownDescription = (payload: unknown) => OWN_DESCRIPTION.has(String(texts(payload).kind ?? ""));
 
 const BREAK = /\n(?:[^\S\n]*\n)+/;
-const DASHES = /[-–—−]+/g; // правка оформления меняет их вид, а не слова (features/text/textForm.ts)
+// правка оформления меняет вид тире, убирает невидимые знаки и пробел перед запятой, а не слова (textForm.ts)
+const DASHES = /[-–—−]+/g;
+const LOOSE = /[\ufeff\u00ad\u200b\u2060]|(?<!\s)\s+(?=[,;!?.](?:\s|$))/g;
 const plain = (s: string) =>
-  s.replace(/…$/, "").replace(DASHES, "-").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  s.replace(/…$/, "").replace(LOOSE, "").replace(DASHES, "-").replace(/\s+/g, " ").trim().replace(/\.$/, "");
 const paragraphs = (s: string) => s.trim().split(BREAK).map(plain);
 
-/** The same words, spaces, kinds of dash and the last dot aside: a text that repeats another is shown once. */
+/** The same words, whatever the layout and the last dot: a text that repeats another is shown once. */
 export const sameText = (a: string, b: string) => plain(a) === plain(b);
 
 /** Все абзацы part уже стоят в тексте подряд. */
