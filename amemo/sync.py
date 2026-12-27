@@ -719,8 +719,14 @@ class _Apply:
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
         self.touched: set[uuid.UUID] = set()  # local rows whose record or text this page changed (family.settle)
-        got = conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()
-        self.complete = bool(got and got[0])   # false — первое полное чтение (net-11, «без подписи»)
+        got = conn.execute("SELECT r.complete, r.member, ARRAY(SELECT w.uid FROM person_was w WHERE w.uid <> r.member) "
+                           "FROM remote r WHERE r.id = %s", (remote.id,)).fetchone() or (False, None, [])
+        self.complete = bool(got[0])           # false — первое полное чтение (net-11, «без подписи»)
+        self.me, self.was = got[1], set(got[2])
+
+    def _now(self, uid: uuid.UUID | None) -> uuid.UUID | None:
+        """Id сменили, и сервер называет прежний (person_was): это я, участник этого кристалла."""
+        return self.me if uid in self.was else uid
 
     def agent(self, server_agent: str | None) -> str | None:
         """Локальное имя агента сервера: человек, у которого здесь своё имя (сам участник), — оно; имя, занятое здесь
@@ -744,7 +750,8 @@ class _Apply:
     def _name_agent(self, server_agent, uid):
         local = server_agent
         if server_agent.startswith("person:"):
-            own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone() if uid else None
+            own = self.conn.execute("SELECT agent FROM person WHERE uid = %s",
+                                    (self._now(uid),)).fetchone() if uid else None
             taken = self.conn.execute("SELECT uid FROM person WHERE agent = %s", (server_agent,)).fetchone()
             if own is not None and own[0]:
                 local = own[0]
@@ -776,13 +783,14 @@ class _Apply:
             person_keys.take_person_keys(self.conn, _uuid(d["uid"], "person.uid"), self.remote.crystal, d["keys"])
 
     def changeset(self, d: dict) -> None:
-        if d.get("person") is not None:
-            self.conn.execute("INSERT INTO person (uid) VALUES (%s) ON CONFLICT (uid) DO NOTHING", (d["person"],))
+        person = self._now(_uuid(d["person"], "changeset.person")) if d.get("person") is not None else None
+        if person is not None:
+            self.conn.execute("INSERT INTO person (uid) VALUES (%s) ON CONFLICT (uid) DO NOTHING", (person,))
         self.conn.execute(
             "INSERT INTO changeset (id, agent, reason, state, check_report, created_at, person) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
             (d["id"], self.agent(d["agent"]), d.get("reason"), d["state"],
-             Jsonb(d["check_report"]) if d.get("check_report") is not None else None, d["created_at"], d.get("person")))
+             Jsonb(d["check_report"]) if d.get("check_report") is not None else None, d["created_at"], person))
 
     def object(self, d: dict) -> None:
         wire = _uuid(d["id"], "object.id")
@@ -996,16 +1004,17 @@ class _Apply:
             if new and d["n"] > 1:
                 credits.save(self.conn, local, {"writer": None})
             return
-        writer = credit["writer"]
+        writer, person = credit["writer"], credit.get("person")
         if writer and writer.startswith("person:"):
-            person = credit.get("person")
             uid = _uuid(person["uid"], "credit.person.uid") if person else None
             server_writer, writer = writer, self._local_agent(writer, uid)
-            if uid is not None and self._elsewhere(d, local, uid, writer, new=new):
+            if uid is not None and self._elsewhere(d, local, self._now(uid), writer, new=new):
                 # текст под моим uid без признаков, что он мой: не в «Моих» — та же форма, что у имени, занятого
                 # другим (решается для каждой ревизии, а не раз на имя)
                 writer = self._agent_row(f"{server_writer}.{uid.hex[:8]}", server_writer)
-        credits.save(self.conn, local, {**credit, "writer": writer})
+            elif uid in self.was:
+                person = {**person, "uid": str(self.me)}
+        credits.save(self.conn, local, {**credit, "writer": writer, "person": person})
 
     def _elsewhere(self, d: dict, local, uid, writer, *, new: bool) -> bool:
         """net-11, «Текст под моим uid»: writer — мой местный агент, а ревизия пришла обменом без признаков, что она

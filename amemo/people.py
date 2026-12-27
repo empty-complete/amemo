@@ -457,7 +457,8 @@ def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, g
     met = _with_cards(everyone, _met(conn, [p["who"] for p in everyone]))
     needle = names.fold(q or "")
     mine = next((p for p in everyone if p["who"] == me), None)
-    rows = [g for g in _group(everyone) if not any(p["who"] == me for p in g)]
+    own = {me, *(str(uid) for (uid,) in conn.execute("SELECT uid FROM person_was").fetchall())}   # и мои прежние uid
+    rows = [g for g in _group(everyone) if not any(p["who"] in own for p in g)]
     if needle:
         rows = [g for g in rows if any(needle in names.fold(
             f"{p['name']} {p['label'] or ''} {(p.get('card') or {}).get('about') or ''}") for p in g)]
