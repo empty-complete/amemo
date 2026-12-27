@@ -101,10 +101,11 @@ def run(world):
         _write(fast, tag, "a", many)
         log(f"writes: {time.monotonic() - t0:.1f} s")
     fast.idle()
+    log(out("psql", f"{PG}/postgres", "-At", "-F", " | ", "-c", TOP.format(db="l1fast").replace("45", "12")).stdout)
     if how == "analyzed":
         fast.sql("ANALYZE")
         server.sql("ANALYZE")
-    tables = ("SELECT relname, n_live_tup, n_dead_tup, c.reltuples, last_autoanalyze, last_autovacuum FROM "
+    tables = ("SELECT s.relname, n_live_tup, n_dead_tup, c.reltuples, last_autoanalyze, last_autovacuum FROM "
               "pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid WHERE n_live_tup > 100 ORDER BY 2 DESC")
     log("before:\n" + fast.sql(tables))
     log(out("psql", f"{PG}/postgres", "-qc", "SELECT pg_stat_statements_reset()").stderr)
