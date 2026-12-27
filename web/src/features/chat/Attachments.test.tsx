@@ -1,0 +1,115 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import * as auth from "../../api/auth";
+import type { components } from "../../api/schema";
+import { i18n } from "../../app/i18n";
+import { chatHandlers } from "../../mocks/handlers-chat";
+import { server } from "../../mocks/node";
+import { sampleTalk } from "../../mocks/talk";
+import { renderWithApp } from "../../test/render";
+import { AgentChat } from "./AgentChat";
+import { Attachments, PagesRead } from "./Attachments";
+import { refusal } from "./files";
+
+const create = URL.createObjectURL;
+const revoke = URL.revokeObjectURL;
+const picture = () => new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "image.png");
+
+beforeEach(async () => {
+  URL.createObjectURL = () => "blob:local";
+  URL.revokeObjectURL = vi.fn();
+  await i18n.changeLanguage("en");
+  server.use(...chatHandlers({ ...sampleTalk(), turns: [], unanswered: [], jobs: [] }));
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  URL.createObjectURL = create;
+  URL.revokeObjectURL = revoke;
+  await i18n.changeLanguage("ru");
+});
+
+test("drop, pick and paste stay in the page until Send, then only ids travel with the question", async () => {
+  const user = userEvent.setup();
+  const ids: string[][] = [];
+  const upload = vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) => {
+    const file = (init?.body as FormData).get("file") as File;
+    const image = file.name === "picture";
+    return HttpResponse.json({
+      id: crypto.randomUUID(),
+      name: file.name,
+      type: image ? "image/png" : "text/plain",
+      size: file.size,
+      pages: image ? 0 : 1,
+      kind: image ? "image" : "text",
+    });
+  });
+  const thread = sampleTalk().thread.id;
+  server.use(
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      const body = (await request.json()) as { message: string; client_key: string; files?: string[] };
+      ids.push(body.files ?? []);
+      const turn: components["schemas"]["ChatTurn"] = {
+        id: body.client_key,
+        thread,
+        task: "ask",
+        created_at: new Date().toISOString(),
+        question: body.message,
+        answer: "Reply " + ids.length,
+        sources: [],
+        followups: [],
+        files: body.files?.map((id) => ({ id, kind: "image" })),
+      };
+      return HttpResponse.json(turn);
+    }),
+  );
+  const view = await renderWithApp(<AgentChat />);
+  const field = await screen.findByRole("textbox");
+  const panel = screen.getByRole("region", { name: "Catalyst" });
+  const dataTransfer = { types: ["Files"], files: [new File(["local"], "draft.txt")] };
+  fireEvent.dragOver(panel, { dataTransfer });
+  expect(screen.getByText("Drop the file")).toBeVisible();
+  fireEvent.drop(panel, { dataTransfer });
+  await user.click(await screen.findByRole("button", { name: "Remove draft.txt" }));
+  await user.upload(screen.getByLabelText("Attach a file", { selector: "input" }), picture());
+  await user.click(await screen.findByRole("button", { name: "Remove image.png" }));
+  fireEvent.paste(field, { clipboardData: { files: [picture()] } });
+  expect(await screen.findByRole("img", { name: "Picture" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("aria-disabled", "true");
+  expect(upload).not.toHaveBeenCalled();
+  await user.type(field, "Describe it{Enter}");
+  await screen.findByText("Reply 1");
+  expect(screen.queryByRole("button", { name: "Remove Picture" })).toBeNull();
+  expect(within(screen.getByRole("log")).getByRole("img", { name: "Picture" })).toBeVisible();
+  await user.type(field, "Which side?{Enter}");
+  await screen.findByText("Reply 2");
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(ids[0]).toHaveLength(1);
+  expect(ids[1]).toHaveLength(1);
+  expect(ids[0]).not.toEqual(ids[1]);
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  await user.type(await screen.findByRole("textbox"), "New question{Enter}");
+  await waitFor(() => expect(ids[2]).toEqual([]));
+  expect(upload).toHaveBeenCalledTimes(2);
+  view.unmount();
+  expect(URL.revokeObjectURL).toHaveBeenCalled();
+}, 15_000);
+
+test("pictures are refused on the chip and old turns have a word or a muted missing file", async () => {
+  const image = { id: "one", kind: "image" as const };
+  expect(refusal(image, true, true, false)).toBe("file_scoped");
+  expect(refusal(image, false, false, false)).toBe("file_no_images");
+  const text = { id: "two", kind: "text" as const, name: "Notes.txt", read: 1, total: 3, missing: true };
+  expect(refusal(text, true, false, false)).toBeUndefined();
+  await renderWithApp(
+    <>
+      <Attachments files={[image, text]} />
+      <PagesRead files={[text]} />
+    </>,
+  );
+  expect(screen.getByText("Picture")).toBeVisible();
+  expect(screen.getByTitle("The file is not on this computer")).toHaveTextContent("Notes");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByText("Pages read: 1 of 3")).toBeVisible();
+});

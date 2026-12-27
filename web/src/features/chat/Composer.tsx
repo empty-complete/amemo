@@ -1,16 +1,21 @@
 // Поле вопроса: одна строка, растёт до шести. После диктовки и набора вопрос остаётся в том же черновике.
-import { type Ref, useImperativeHandle, useRef } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FieldRow } from "../field/FieldRow";
 import { sends, useEnterKey } from "../field/keys";
 import { useFieldSpeech } from "../field/useFieldSpeech";
+import { AddFiles } from "../write/CaptureFiles";
 import { useAutoGrow } from "../write/useAutoGrow";
+import { Attachments } from "./Attachments";
+import type { ChatFiles, Chip } from "./files";
 
 export type ComposerHandle = { focus: () => void };
 
 export function Composer({
   value,
   resumeKey,
+  files,
+  chips,
   onChange,
   onSend,
   onCaret,
@@ -21,6 +26,8 @@ export function Composer({
 }: {
   value: string;
   resumeKey: string;
+  files?: ChatFiles;
+  chips?: Chip[];
   onChange: (text: string) => void;
   onSend: () => void;
   onCaret: (offset: number) => void;
@@ -34,7 +41,37 @@ export function Composer({
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
   useAutoGrow(field, value, 1, 6);
   const enterKeyHint = useEnterKey();
-  const ready = canSend && !sending && !!value.trim() && value.length <= 4000;
+  const blocked = chips?.some((chip) => chip.problem || chip.checking);
+  const ready = canSend && !blocked && !sending && !!value.trim() && value.length <= 4000;
+  const [drop, setDrop] = useState(false);
+  const add = files?.add;
+  useEffect(() => {
+    const panel = field.current?.closest<HTMLElement>(".agent-chat");
+    if (!panel || !add) return;
+    function over(e: DragEvent) {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      if (!sending) setDrop(true);
+    }
+    function leave(e: DragEvent) {
+      if (!(e.relatedTarget instanceof Node && panel?.contains(e.relatedTarget))) setDrop(false);
+    }
+    function take(e: DragEvent) {
+      setDrop(false);
+      if (!e.dataTransfer?.files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!sending) add?.(Array.from(e.dataTransfer.files));
+    }
+    panel.addEventListener("dragover", over);
+    panel.addEventListener("dragleave", leave);
+    panel.addEventListener("drop", take);
+    return () => {
+      panel.removeEventListener("dragover", over);
+      panel.removeEventListener("dragleave", leave);
+      panel.removeEventListener("drop", take);
+    };
+  }, [add, sending]);
   const speech = useFieldSpeech(field, value, onChange, () => ready && onSend(), resumeKey);
   return (
     <form
@@ -55,8 +92,15 @@ export function Composer({
         e.stopPropagation();
       }}
     >
+      {drop && <span className="chat-drop">{t("chat.file.drop")}</span>}
+      <Attachments files={chips} remove={files?.remove} />
       <textarea
         ref={field}
+        onPaste={(e) => {
+          if (!add || !e.clipboardData.files.length) return;
+          e.preventDefault();
+          if (!sending) add(Array.from(e.clipboardData.files), true);
+        }}
         rows={1}
         aria-label={t("chat.question")}
         placeholder={t("chat.question")}
@@ -70,7 +114,13 @@ export function Composer({
         onSelect={(e) => onCaret(e.currentTarget.selectionStart)}
       />
       {value.length > 4000 && <p role="alert">{t("chat.tooLong")}</p>}
-      <FieldRow speech={speech} label={t("chat.send")} ready={ready} sending={sending} />
+      <FieldRow
+        add={add && <AddFiles label={t("chat.file.attach")} disabled={sending} onAdd={add} />}
+        speech={speech}
+        label={t("chat.send")}
+        ready={ready}
+        sending={sending}
+      />
     </form>
   );
 }

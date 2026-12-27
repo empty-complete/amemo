@@ -13,6 +13,7 @@ import { useCrystalAttention } from "../../ui/crystal/signals";
 import { Fold } from "../../ui/Fold";
 import { langOf } from "../../ui/lang";
 import { Select } from "../../ui/Select";
+import { Attachments } from "./Attachments";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { Acts, More } from "./Card";
 import { draft, draftKey, launchContext, previewEntries, type Source, updateDraft } from "./context";
@@ -586,6 +587,7 @@ export function DialogueHistory({
             </>
           ) : (
             <>
+              <Attachments files={item.files} />
               <p className="chat-q">{messageTitle(t, item.message)}</p>
               {item.job.report ? (
                 <RevisionReport

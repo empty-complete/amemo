@@ -29,6 +29,7 @@ import {
   visible,
   writeDraft,
 } from "./context";
+import { type ChatFiles, refusal } from "./files";
 import { findMentions, mentionAt } from "./mentions";
 import { type ResearchHandle, ResearchOffer } from "./ResearchOffer";
 import { RevisionStart } from "./RevisionStart";
@@ -61,6 +62,7 @@ export function DialogueComposer({
   onThread,
   onLegacy,
   legacyReady,
+  files,
   legacySending = false,
   composerRef,
   threadsKey,
@@ -71,6 +73,7 @@ export function DialogueComposer({
   onThread: (id: string) => void;
   onLegacy?: (text: string) => void;
   legacyReady: boolean;
+  files?: ChatFiles;
   legacySending?: boolean;
   contextOnly?: boolean;
   composerRef?: Ref<ComposerHandle>;
@@ -173,7 +176,7 @@ export function DialogueComposer({
   const send = useMutation({
     // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
     mutationKey: ["keeper-work", "dialogue", owner],
-    mutationFn: async () => {
+    mutationFn: async (ids?: string[]) => {
       const text = state.text.trim();
       if (revision) {
         let selection: Selection | null;
@@ -236,6 +239,7 @@ export function DialogueComposer({
           }
         : {
             ...contextPayload(text, await renewed(entries, langOf(i18n.language))),
+            ...(ids?.length ? { files: ids } : {}),
             ui_language: langOf(i18n.language),
           };
       const role = entries.find(
@@ -279,6 +283,17 @@ export function DialogueComposer({
   }, [key, resetPick, resetSend]);
   const scoped =
     revision || state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
+  const command =
+    !!revision ||
+    /^\/(?!compare(?:\s|$))/.test(state.text) ||
+    entries.some(
+      (e) =>
+        e.kind === "mention" && e.type === "role" && !["catalyst", "dialectician", "reviewer"].includes(e.id),
+    );
+  const chips = files?.chips.map((chip) => ({
+    ...chip,
+    problem: refusal(chip, !!scoped, files.pictures, command),
+  }));
   // a job runs only while the desktop app is open: said before a start. «/team» and a half-typed command
   // start nothing, «/research» and «/deep_revision» say it in their own cards
   const asleep =
@@ -382,16 +397,19 @@ export function DialogueComposer({
       </div>
       <Composer
         ref={field}
-        value={state.text}
+        value={files?.pending ? "" : state.text}
         resumeKey={key}
-        sending={send.isPending || legacySending}
+        files={files}
+        chips={chips}
+        sending={!!files?.pending || send.isPending || legacySending}
         onPick={first ? () => !pick.isPending && pick.mutate(first) : undefined}
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
         onSend={() => {
           if (team) openTeam();
           else if (research) researchCard.current?.find();
-          else if (scoped) send.mutate();
+          else if (scoped && files?.chips.length) void files.send(state.text, true, send.mutateAsync);
+          else if (scoped) send.mutate(undefined);
           else onLegacy?.(state.text);
         }}
         canSend={

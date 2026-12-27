@@ -1,0 +1,215 @@
+import { useEffect, useRef, useState } from "react";
+import { apiFetch, auth } from "../../api/auth";
+import { ApiError, problemFromResponse } from "../../api/errors";
+import type { components } from "../../api/schema";
+
+export type Receipt = components["schemas"]["ChatAttachment"];
+type Upload = components["schemas"]["ChatUpload"];
+export type Chip = Receipt & {
+  blob?: File;
+  checking?: boolean;
+  problem?: string;
+  pasted?: boolean;
+};
+
+const MB = 1024 * 1024;
+const MAX = 5;
+const path = "/api/v1/chat/files";
+
+// Sniff before showing a preview. Neither a name nor a browser MIME type authorizes image input.
+export async function pictureType(file: File) {
+  const head = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String.fromCharCode(...new Uint8Array(reader.result as ArrayBuffer)));
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(file.slice(0, 12));
+  });
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (head.startsWith("GIF87a") || head.startsWith("GIF89a")) return "image/gif";
+  if (head.startsWith("RIFF") && head.slice(8) === "WEBP") return "image/webp";
+  return null;
+}
+
+async function shrink(file: File) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 2576 / Math.max(bitmap.width, bitmap.height));
+    const webp = file.size > 3 * MB;
+    if (scale === 1 && !webp) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((done) =>
+      canvas.toBlob(done, webp ? "image/webp" : "image/png", 0.9),
+    );
+    return blob ? new File([blob], "picture", { type: blob.type }) : file;
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function prepare(file: File, pasted: boolean): Promise<Partial<Chip>> {
+  const type = await pictureType(file);
+  if (file.size > 20 * MB) {
+    return { kind: type ? "image" : "text", pasted: pasted && !!type, problem: "too_large" };
+  }
+  if (!type) return {};
+  const blob = pasted && typeof createImageBitmap === "function" ? await shrink(file) : file;
+  return {
+    blob,
+    kind: "image",
+    type: blob === file ? type : blob.type,
+    size: blob.size,
+    pasted,
+    problem: blob.size > 5 * MB ? "too_large" : undefined,
+  };
+}
+
+async function upload(file: File, name: string) {
+  const body = new FormData();
+  body.append("file", file, name);
+  const response = await apiFetch(path, { method: "POST", body });
+  if (!response.ok) throw await problemFromResponse(response);
+  return (await response.json()) as Upload;
+}
+
+function discard(ids: string[]) {
+  for (const id of ids) void apiFetch(`${path}/${id}`, { method: "DELETE" }).catch(() => undefined);
+}
+
+const errors = new Set([
+  "too_large",
+  "unsupported_file",
+  "private_only",
+  "no_text",
+  "file_gone",
+  "page_too_long",
+  "file_no_images",
+  "file_scoped",
+  "too_many_files",
+]);
+
+export function refusal(chip: Chip, scoped: boolean, pictures: boolean, command: boolean) {
+  if (chip.problem) return chip.problem;
+  if (command) return "question";
+  if (chip.kind !== "image") return;
+  if (scoped) return "file_scoped";
+  if (!pictures) return "file_no_images";
+}
+
+type Pending = { text: string; chips: Chip[]; uploading: number };
+type Request = (ids: string[]) => Promise<unknown>;
+
+/** Bytes belong only to this mounted talk. Query keys, mutation variables and the draft store get none. */
+export function useAttachments(pictures: boolean) {
+  const [chips, set] = useState<Chip[]>([]);
+  const [pending, setPending] = useState<Pending>();
+  const previews = useRef(new Map<string, Chip>());
+  const last = useRef<Chip[]>([]);
+  const live = useRef(true);
+  const sending = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    const images = previews.current;
+    return () => {
+      live.current = false;
+      images.clear();
+      last.current = [];
+    };
+  }, []);
+
+  function add(files: File[], pasted = false) {
+    if (sending.current) return;
+    const incoming = files.slice(0, MAX + 1).map((blob): Chip => ({
+      blob,
+      name: blob.name,
+      pasted: pasted && blob.type.startsWith("image/"),
+      size: blob.size,
+      id: crypto.randomUUID(),
+      kind: "text",
+      checking: true,
+    }));
+    set((old) => [...old, ...incoming].slice(0, MAX + 1));
+    for (const item of incoming) {
+      if (!item.blob) continue;
+      const finish = (patch: Partial<Chip>) =>
+        set((all) => all.map((c) => (c.id === item.id ? { ...c, ...patch, checking: false } : c)));
+      void prepare(item.blob, pasted).then(finish, () => finish({ problem: "unsupported_file" }));
+    }
+  }
+
+  function show(files?: Receipt[]): Chip[] | undefined {
+    return files?.map((file) => previews.current.get(file.id) ?? file);
+  }
+
+  async function send(text: string, scoped: boolean, request: Request, repeat?: Chip[]) {
+    if (sending.current) return;
+    const selected = repeat ?? chips;
+    const implicit = !repeat && !selected.length && !scoped && pictures;
+    const chosen = implicit ? last.current : selected;
+    if (!chosen.length) return request([]).catch(() => undefined);
+    if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
+    sending.current = true;
+    const identity = auth.generation();
+    const staged: string[] = [];
+    const ids: string[] = [];
+    let posting = false;
+    let index = 0;
+    if (!repeat) set([]);
+    try {
+      for (const chip of chosen) {
+        setPending({ text, chips: chosen, uploading: index });
+        if (chip.blob) {
+          const meta = await upload(chip.blob, chip.pasted ? "picture" : chip.blob.name);
+          staged.push(meta.id);
+          if (!live.current || identity !== auth.generation()) {
+            discard(staged);
+            return;
+          }
+          if (meta.kind === "image" && (scoped || !pictures)) {
+            throw new ApiError(422, "", "", scoped ? "file_scoped" : "file_no_images");
+          }
+          if (meta.kind === "image") previews.current.set(meta.id, { ...chip, id: meta.id });
+          ids.push(meta.id);
+        } else {
+          ids.push(chip.id);
+        }
+        index++;
+      }
+      setPending({ text, chips: chosen, uploading: -1 });
+      posting = true;
+      await request(ids);
+      if (live.current && !scoped) last.current = chosen.filter((c) => c.kind === "image");
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : undefined;
+      const reason = code && errors.has(code) ? code : posting ? undefined : "upload_failed";
+      if (!repeat && live.current) {
+        const failed = Math.min(index, chosen.length - 1);
+        set(chosen.map((c, i) => (reason && i === failed ? { ...c, problem: reason } : c)));
+      }
+      if (!posting || error instanceof ApiError) {
+        for (const id of staged) previews.current.delete(id);
+        discard(staged);
+      }
+    } finally {
+      sending.current = false;
+      setPending(undefined);
+    }
+  }
+
+  return {
+    chips: chips.map((chip, i) => (i < MAX ? chip : { ...chip, problem: "too_many_files" })),
+    pictures,
+    pending,
+    add,
+    send,
+    show,
+    remove: (id: string) => set((all) => all.filter((c) => c.id !== id)),
+  };
+}
+
+export type ChatFiles = ReturnType<typeof useAttachments>;

@@ -131,6 +131,7 @@ export function chatHandlers(sample?: Talk) {
     const asking = state.agents[0]?.connected ? inWork() : null;
     return {
       ...state,
+      agents: state.agents.map((a) => ({ ...a, pictures: a.connected && a.client === "claude-code" })),
       asking,
       activity: asking?.stage ? { state: asking.stage, reason: null } : state.activity,
     };
@@ -146,6 +147,24 @@ export function chatHandlers(sample?: Talk) {
       { type: "about:blank", title: code, status, code, detail: code, ...more },
       { status, headers: { "Content-Type": "application/problem+json" } },
     );
+  type Upload = components["schemas"]["ChatUpload"];
+  const uploads = new Map<string, { meta: Upload; file: File; sent: boolean }>();
+  function receipts(ids: string[] = []) {
+    const files: components["schemas"]["ChatAttachment"][] = [];
+    for (const id of ids) {
+      const row = uploads.get(id);
+      if (!row) return null;
+      const { meta } = row;
+      if (meta.kind === "image") {
+        uploads.delete(id);
+        files.push({ id, kind: "image" });
+      } else {
+        row.sent = true;
+        files.push({ ...meta, read: meta.pages, total: meta.pages });
+      }
+    }
+    return files;
+  }
   let browserPolicy: components["schemas"]["BrowserPolicy"] = {
     enabled: true,
     allowed: [],
@@ -192,6 +211,41 @@ export function chatHandlers(sample?: Talk) {
     ],
   };
   return [
+    http.post("/api/v1/chat/files", async ({ request }) => {
+      const file = (await request.formData()).get("file");
+      if (!file || typeof file === "string") return problem(400, "bad_request");
+      const head = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+      const picture = /^(?:\x89PNG\r\n\x1a\n|\xff\xd8\xff|GIF8[79]a|RIFF[\s\S]{4}WEBP)/.test(head);
+      if (file.size > (picture ? 5 : 20) * 1024 * 1024) return problem(413, "too_large");
+      if (!picture && !head.startsWith("%PDF-") && !head.startsWith("PK")) {
+        const text = await file.text();
+        if (text.includes("\0")) return problem(415, "unsupported_file");
+        if (!text.trim()) return problem(422, "no_text");
+        const publicText = text.replace(/<private>[\s\S]*?(<\/private>|$)/gi, "").trim();
+        if (!publicText) return problem(422, "private_only");
+      }
+      const meta: Upload = {
+        id: crypto.randomUUID(),
+        kind: picture ? "image" : "text",
+        name: file.name,
+        type: file.type || "text/plain",
+        size: file.size,
+        pages: picture ? 0 : 1,
+      };
+      uploads.set(meta.id, { meta, file, sent: false });
+      return HttpResponse.json(meta, { status: 201 });
+    }),
+    http.get("/api/v1/chat/files/:id", ({ params }) => {
+      const row = uploads.get(String(params.id));
+      return row ? new HttpResponse(row.file) : problem(404, "file_gone");
+    }),
+    http.delete("/api/v1/chat/files/:id", ({ params }) => {
+      const row = uploads.get(String(params.id));
+      if (!row) return problem(404, "file_gone");
+      if (row.sent) return problem(409, "file_sent");
+      uploads.delete(row.meta.id);
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.get("/api/v1/catalyst/dialogue/badge", () => HttpResponse.json({ count: 0 })),
     http.post("/api/v1/catalyst/dialogue/threads/:thread", ({ params }) =>
       HttpResponse.json({ items: dialogues.get(String(params.thread)) ?? [] }),
@@ -267,7 +321,12 @@ export function chatHandlers(sample?: Talk) {
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
       const b = (await request.json()) as components["schemas"]["DialogueStart"];
-      if (b.intent !== "open") return problem(409, "connection_required");
+      if (b.intent !== "open" && !(b.context.files?.length && ["chat", "compare"].includes(b.intent))) {
+        return problem(409, "connection_required");
+      }
+      const files = receipts(b.context.files);
+      if (!files) return problem(404, "file_gone");
+      if (files.some((f) => f.kind === "image")) return problem(422, "file_scoped");
       const id = crypto.randomUUID(),
         thread = b.thread ?? crypto.randomUUID(),
         now = new Date().toISOString();
@@ -281,6 +340,7 @@ export function chatHandlers(sample?: Talk) {
         ...(dialogues.get(thread) ?? []),
         {
           message: b.context.message,
+          files,
           created_at: now,
           answered_at: now,
           job: {
@@ -463,14 +523,26 @@ export function chatHandlers(sample?: Talk) {
         : problem(404, "no_thread");
     }),
     http.post(path, async ({ request }) => {
-      const { message, client_key, thread, task } = (await request.json()) as {
+      const { message, client_key, thread, task, files = [] } = (await request.json()) as {
         message: string;
         client_key: string;
         thread?: string;
         task?: Turn["task"];
+        files?: string[];
       };
       const replay = threads.flatMap((x) => x.turns).find((t) => t.id === client_key);
-      if (replay) return HttpResponse.json(replay);
+      if (replay) {
+        const sent = replay.files?.map((f) => f.id) ?? [];
+        return JSON.stringify(sent) === JSON.stringify(files)
+          ? HttpResponse.json(replay)
+          : problem(409, "key_reused");
+      }
+      if (files.length > 5) return problem(409, "too_many_files");
+      const attached = receipts(files);
+      if (!attached) return problem(404, "file_gone");
+      if (attached.some((f) => f.kind === "image") && !agents().agents[0]?.pictures) {
+        return problem(422, "file_no_images");
+      }
       const busy = inWork();
       if (busy) {
         const works = threads.find((x) => x.meta.id === busy.thread);
@@ -493,6 +565,7 @@ export function chatHandlers(sample?: Talk) {
       const turn: Turn = {
         id: client_key,
         question: message,
+        files: attached,
         answer: "Sample reply / Ответ на примере",
         created_at: now,
         answered_at: now,
@@ -530,6 +603,10 @@ export function chatHandlers(sample?: Talk) {
       const at = threads.findIndex((x) => x.meta.id === params.id);
       if (at < 0) return problem(404, "no_thread");
       threads.splice(at, 1);
+      dialogues.delete(String(params.id));
+      const kept = [...threads.flatMap((t) => t.turns), ...Array.from(dialogues.values()).flat()];
+      const linked = new Set(kept.flatMap((turn) => turn.files?.map((file) => file.id) ?? []));
+      for (const [id, row] of uploads) if (row.sent && !linked.has(id)) uploads.delete(id);
       return HttpResponse.json(list());
     }),
     http.get("/api/v1/chat/starters", () =>

@@ -4,6 +4,7 @@ import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { CatalystPass } from "../../ui/crystal/pass/CatalystPass";
@@ -14,6 +15,7 @@ import { useCopy } from "../../ui/useCopy";
 import { reasonBase } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import { Answer } from "./Answer";
+import { Attachments, PagesRead } from "./Attachments";
 import {
   type Agent,
   historyParams,
@@ -28,6 +30,7 @@ import type { ComposerHandle } from "./Composer";
 import { bindNewThread, draft, draftKey, ownerKey, updateDraft } from "./context";
 import { DialogueComposer } from "./DialogueComposer";
 import { DialogueHistory } from "./DialogueHistory";
+import { type Chip, useAttachments } from "./files";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
@@ -45,7 +48,14 @@ import "./chat.css";
 // пары дубликатов с окном объединения грузятся, только когда Каталист их нашёл (бюджет size-limit)
 const DuplicatePairs = lazy(() => import("./DuplicatePairs").then((m) => ({ default: m.DuplicatePairs })));
 
-type Ask = { id: string; text: string; task: Task; thread: string | null; fromField: boolean };
+type Ask = {
+  id: string;
+  text: string;
+  task: Task;
+  thread: string | null;
+  fromField: boolean;
+  files?: string[];
+};
 type History = { thread: unknown; turns: Turn[] };
 
 /** Записи ответа карточками: процитированные списком; без цитат вовсе — все источники. Одиночная ссылка внутри
@@ -60,12 +70,14 @@ function cardsOf(turn: Turn) {
 
 function Exchange({
   turn,
+  files,
   agent,
   onApplied,
   onRetry,
   canRetry,
 }: {
   turn: Turn;
+  files?: Chip[];
   agent: Agent;
   onApplied: (turn: Turn) => void;
   onRetry: () => void;
@@ -76,6 +88,7 @@ function Exchange({
   const cards = useMemo(() => cardsOf(turn), [turn]);
   return (
     <li className="chat-turn">
+      <Attachments files={files} />
       <p className="chat-q">{turn.question}</p>
       <div className="chat-a">
         <CatalystAvatar size="message" />
@@ -85,6 +98,7 @@ function Exchange({
           ) : (
             <Answer text={turn.answer} sources={turn.sources} />
           )}
+          <PagesRead files={turn.files} />
           {turn.statistics && <StatsCard stats={turn.statistics} />}
           {turn.duplicates && turn.duplicates.length > 0 && (
             <Suspense fallback={null}>
@@ -175,6 +189,8 @@ function Conversation({
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   const [last, setLast] = useState<Ask | null>(null);
+  const files = useAttachments(!!agent.pictures);
+  const pending = files.pending;
   const history = useQuery({
     queryKey: keyOf(thread ?? "new"),
     queryFn: async () =>
@@ -199,6 +215,7 @@ function Conversation({
             profile,
             message: ask.text,
             task: ask.task,
+            ...(ask.files?.length ? { files: ask.files } : {}),
             ...(ask.thread ? { thread: ask.thread } : {}),
           },
         }),
@@ -225,15 +242,23 @@ function Conversation({
   useEffect(() => {
     if (thread !== send.variables?.thread && !send.isPending) reset();
   }, [thread, reset, send.variables?.thread, send.isPending]);
-  const busy = send.isPending || !agent.available || !history.data;
-  const submit = (message: string, task: Task = "ask", fromField = false) => {
+  const busy = !!pending || send.isPending || !agent.available || !history.data;
+  const submit = (message: string, task: Task = "ask", fromField = false, repeat?: Chip[]) => {
     if (!message.trim() || busy) return;
-    const value: Ask =
-      last?.text === message && last.task === task && last.thread === thread
-        ? { ...last, fromField }
-        : { id: crypto.randomUUID(), text: message, task, thread, fromField };
-    setLast(value);
-    send.mutate(value);
+    const ask = (ids: string[]) => {
+      const same =
+        last?.text === message &&
+        last.task === task &&
+        last.thread === thread &&
+        JSON.stringify(last.files) === JSON.stringify(ids);
+      const id = same && last ? last.id : crypto.randomUUID();
+      const value = { id, text: message, task, thread, fromField, files: ids };
+      setLast(value);
+      return send.mutateAsync(value);
+    };
+    // A suggested question must never send a file waiting in the field.
+    const reuse = !fromField && (task !== "ask" || files.chips.length > 0) ? [] : undefined;
+    void files.send(message, false, ask, repeat ?? reuse);
     composer.current?.focus();
   };
   const onApplied = (updated: Turn) =>
@@ -245,18 +270,18 @@ function Conversation({
   // empty: no legacy turns and no Catalyst requests in this thread. A thread started by a Catalyst request has no
   // legacy turns, yet it is a conversation; a thread whose turns a policy change hid is empty again.
   const [dialogueItems, setDialogueItems] = useState<number | null>(null);
-  const empty = !turns.length && !send.isPending && !failed && (!thread || dialogueItems === 0);
+  const empty = !turns.length && !pending && !send.isPending && !failed && (!thread || dialogueItems === 0);
   const starters = useStarters(scope, empty && !!history.data);
   const n = turns.length;
   // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
   useEffect(() => {
     const el = log.current;
-    if (!el || !(n || send.isPending)) return;
-    const turn = send.isPending
+    if (!el || !(n || send.isPending || pending)) return;
+    const turn = send.isPending || pending
       ? null
       : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
-  }, [n, send.isPending]);
+  }, [n, send.isPending, pending]);
   const scrollKey = draftKey(owner, thread);
   useEffect(() => {
     const el = log.current;
@@ -295,10 +320,13 @@ function Conversation({
             <Exchange
               key={turn.id}
               turn={turn}
+              files={files.show(turn.files)}
               agent={agent}
               onApplied={onApplied}
-              canRetry={!busy}
-              onRetry={() => submit(turn.question, turn.task)}
+              canRetry={
+                !busy && !files.show(turn.files)?.some((f) => f.missing || (f.kind === "image" && !f.blob))
+              }
+              onRetry={() => submit(turn.question, turn.task, false, files.show(turn.files) ?? [])}
             />
           ))}
           <DialogueHistory
@@ -309,9 +337,10 @@ function Conversation({
           />
           <PendingDecisions scope={scope} thread={thread} />
         </ol>
-        {send.isPending && (
-          <div className="chat-turn">
-            <p className="chat-q">{send.variables.text}</p>
+        {(send.isPending || pending) && (
+          <div className="chat-turn chat-turn--pending">
+            <Attachments files={pending?.chips} uploading={pending?.uploading} />
+            <p className="chat-q">{pending?.text ?? send.variables?.text}</p>
             <WaitingIndicator stage={stage} />
           </div>
         )}
@@ -320,7 +349,9 @@ function Conversation({
             <p className="chat-q">{failed.text}</p>
           </div>
         )}
-        {!send.isPending && <Chips label={t("chat.followups")} items={followups} onPick={submit} />}
+        {!send.isPending && !pending && (
+          <Chips label={t("chat.followups")} items={followups} onPick={submit} />
+        )}
       </div>
       {error && (
         <div className="chat-error" role="alert">
@@ -330,7 +361,17 @@ function Conversation({
               : errorText(error, t("chat.offline"))}
           </p>
           {send.error && last && (
-            <button type="button" className="chat-textbtn" onClick={() => send.mutate(last)}>
+            <button
+              type="button"
+              className="chat-textbtn"
+              disabled={
+                busy || (!!last.files?.length && !files.chips.length) || files.chips.some((c) => !!c.problem)
+              }
+              onClick={() => {
+                if (last.files?.length) submit(last.text, last.task, true);
+                else send.mutate(last);
+              }}
+            >
               {t("chat.retry_send")}
             </button>
           )}
@@ -350,6 +391,7 @@ function Conversation({
         owner={owner}
         composerRef={composer}
         thread={thread}
+        files={auth.token() ? undefined : files}
         onLegacy={(text) => submit(text, "ask", true)}
         legacySending={send.isPending && send.variables.thread === thread}
         legacyReady={!busy}
@@ -439,6 +481,7 @@ export function AgentChat({
   const selected = keeperOf(query.data);
   const qc = useQueryClient();
   const [view, setView] = useState<View>("chat");
+  const [room, setRoom] = useState(0);
   // undefined — ещё не выбран: открывается последний чат; null — новый чат
   const [choice, setChoice] = useState<{ owner: string; id: string | null }>();
   function setOpen(id: string | null) {
@@ -457,6 +500,7 @@ export function AgentChat({
         ? saved
         : undefined;
   const current = open === undefined ? (list[0]?.id ?? null) : open;
+  const automatic = open === undefined ? current : null;
   const ready = !!selected && (open !== undefined || !threads.query.isPending);
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
   const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
@@ -493,6 +537,7 @@ export function AgentChat({
                 label={t("chat.new")}
                 onPress={() => {
                   setOpen(null);
+                  setRoom((n) => n + 1);
                   setView("chat");
                 }}
               />
@@ -588,7 +633,7 @@ export function AgentChat({
         </div>
       ) : selected && ready ? (
         <Conversation
-          key={JSON.stringify([...scope, selected.slot, profileOf(selected)])}
+          key={JSON.stringify([...scope, selected.slot, profileOf(selected), room, automatic])}
           agent={selected}
           thread={current}
           onThread={setOpen}
