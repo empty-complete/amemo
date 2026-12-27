@@ -20,6 +20,7 @@ the caller has authenticated as the human owner.
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -33,6 +34,8 @@ from psycopg.rows import dict_row
 from . import lang, private, records, verbatim, visibility
 from .maintenance import access, attest, runs
 from .ids import uuid7
+
+log = logging.getLogger("amemo.maintenance")
 
 SEMANTIC_RELS = ("answers", "refines", "example_of", "depends_on", "contradicts", "see_also")
 SYMMETRIC = ("contradicts", "see_also")                # the same from either end (vocabulary rel, symmetric)
@@ -588,6 +591,13 @@ def _apply(conn, review_id, read_run: Callable) -> str | None:
                          (state, pending, state, p["id"]))
         return "void:" + reason
 
+    def never(why: str) -> str:
+        """Closed for good and not work done: the verdict has the reason the counters leave out (access.PUT_ASIDE)."""
+        if why != "cloud_record":
+            log.warning("the verdict %s on the proposal %s cannot be applied: %s", review_id, p["id"], why)
+            why = "not_written"
+        return void(why, state="withdrawn", pending=why)
+
     if p["state"] != "pending":
         return void("proposal_closed")
     if p["claimed_by"] != review["reviewer_run_id"] or p["claimed_until"] < reviewer["completed_at"]:
@@ -605,18 +615,18 @@ def _apply(conn, review_id, read_run: Callable) -> str | None:
     if problem == "vetoed":
         return void(problem, state="withdrawn", pending="owner_withdrawn")
     if problem == "rel_not_allowed":                      # the vocabulary lost the relation: nothing to wait for
-        return void(problem, state="withdrawn", pending="not_written")
+        return never(problem)
     if problem:
         return void(problem, pending=problem)
     if review["verdict"] == "reject":
         return _finish(conn, review_id, p["id"], state="rejected", key="rejected")
     if review["verdict"] == "counter":
-        return _counter(conn, review_id, review["counter"], p, principal, void)
+        return _counter(conn, review_id, review["counter"], p, principal, void, never)
     published = _publish(conn, p)
     if published == "external_link":
         return void(published, pending=published)
     if published == "cloud_record":
-        return void(published, state="withdrawn", pending=published)
+        return never(published)
     link_id, created = published
     conn.execute("UPDATE link_proposal SET state = 'published', link_id = %s, link_created = %s WHERE id = %s",
                  (link_id, created, p["id"]))
@@ -700,7 +710,7 @@ def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | str:
     return link_id, True
 
 
-def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void) -> str:
+def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void, never) -> str:
     """Open the reviewer's corrected proposal (its run is the proposer) and close the original as countered."""
     try:
         concept = _concept(conn, body["rel"])
@@ -715,8 +725,7 @@ def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void) -> str
                                                 parent=p["id"], run=principal)
     except Conflict as e:
         if e.code in ("cloud_record", "proposal_unavailable"):       # the correction can never be opened
-            return void(e.code, state="withdrawn",
-                        pending=e.code if e.code == "cloud_record" else "not_written")
+            return never(e.code)
         return void(e.code, state="stale" if e.code == "stale_revision" else "pending",
                     pending=e.code)
     except LinkReviewError as e:

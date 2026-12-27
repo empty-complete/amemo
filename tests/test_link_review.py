@@ -557,6 +557,36 @@ def test_the_guard_refuses_one_verdict_and_the_next_is_published(kb, pair):
     assert [row[2] for row in active_links(kb)] == [uuid.UUID(own[4:])]
 
 
+@pytest.mark.parametrize("gone", ["relation", "correction"])
+def test_a_verdict_closed_for_good_is_no_work_done(kb, pair, monkeypatch, gone):
+    """The vocabulary lost the relation, or the reviewer's correction can never be opened: the reason is one the
+    counters of a pass leave out and the history has words for."""
+    from datetime import datetime, timezone
+
+    from amemo.maintenance import progress, runner
+
+    def unavailable(*_args, **_kwargs):
+        raise link_review.Conflict("proposal_unavailable", "proposal unavailable")
+
+    q, a = pair
+    lnk, rev = running(kb, "linker"), running(kb)
+    pid = propose(kb, pair, lnk)["proposal_id"]
+    if gone == "relation":
+        staged_accept(kb, pid, rev)
+        monkeypatch.setattr(link_review, "_recheck", lambda *_: "rel_not_allowed")
+    else:
+        staged_accept(kb, pid, rev, verdict="counter", reason="it only narrows the question", counter={
+            "rel": "refines", "src": end(kb, a, "два слова"), "dst": end(kb, q, "в книге"), "reason": "it narrows it"})
+        monkeypatch.setattr(link_review, "_insert_proposal", unavailable)
+    assert runner._handled(kb, rev.run_id, "reviewer") == 1
+    assert seal_both(kb, lnk, rev)["void"] == {"not_written": 1}
+    assert proposal_state(kb, pid) == ("withdrawn", "not_written", None, None)
+    assert review_rows(kb, pid)[0][:2] == ("void", "not_written")
+    assert runner._handled(kb, rev.run_id, "reviewer") == 0
+    counts = progress._events(kb, [lnk.run_id, rev.run_id], datetime.now(timezone.utc))[1]
+    assert counts == {"links": 0, "groups": 0, "other": 0, "verdicts": 0}
+
+
 def test_a_relation_that_left_the_vocabulary_holds_up_no_reviewer(kb, pair, monkeypatch):
     propose(kb, pair)
 
