@@ -1,5 +1,6 @@
 import { auth } from "../../api/auth";
 import type { components } from "../../api/schema";
+import { WIKI, wikiParts } from "../../ui/textMarks";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
@@ -45,11 +46,44 @@ export function selectionRange(text: string, from: number, to: number) {
   return { start, end: start + Array.from(quote).length, quote };
 }
 
+const blank = (hidden: string) => " ".repeat(hidden.length);
+/** The stored text with spaces for what the page does not show: addresses of links, the marks of lists, tasks and
+ * callouts, the line under the head of a table. Every letter keeps its place. */
+const withoutHidden = (text: string) =>
+  text
+    .replace(WIKI, (_all, inside: string) => {
+      const { from, till } = wikiParts(inside);
+      return `  ${blank(inside.slice(0, from))}${inside.slice(from, till)}${blank(inside.slice(till))}  `;
+    })
+    .replace(/(?<=\])\([^()\n]*\)|!(?=\[)/g, blank)
+    .replace(/^[ \t>|:-]+$/gm, blank)
+    .replace(/^(?:[ \t>]|(?:[-+*]|\d+[.)])[ \t]|\[[ xX]\][ \t]|\[![^[\]\n]+\][+-]?)+/gm, blank);
+
+/** Where drawn words stand in the stored text: signs of Markdown and spaces between the letters are passed over. */
+function storedPlaces(text: string, quote: string) {
+  const shown = withoutHidden(text);
+  const words = quote.replace(/\s+/g, "");
+  const first = words.charAt(0);
+  const found: [number, number][] = [];
+  for (let from = shown.indexOf(first); first && from >= 0; from = shown.indexOf(first, from + 1)) {
+    let at = from;
+    let n = 0;
+    for (; n < words.length && at < shown.length; at++)
+      if (shown[at] === words[n]) n++;
+      else if (!/[\s*_~=`#>|[\]\\]/.test(shown.charAt(at))) break;
+    if (n === words.length) found.push([from, at]);
+  }
+  return found;
+}
+
 export function renderedRange(root: HTMLElement, text: string, selection: Selection | null) {
   if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
-  const quote = range.toString();
+  // the word of a callout without a title is drawn, not written: it has no place in the text
+  const drawn = range.cloneContents();
+  for (const word of drawn.querySelectorAll("[data-drawn]")) word.remove();
+  const quote = drawn.textContent ?? "";
   if (!quote) return null;
   let from: number;
   if (root.textContent === text || root.textContent === text + "\n") {
@@ -58,6 +92,9 @@ export function renderedRange(root: HTMLElement, text: string, selection: Select
     prefix.setEnd(range.startContainer, range.startOffset);
     from = prefix.toString().length;
   } else {
+    const [place, another] = storedPlaces(text, quote);
+    if (another) return null;
+    if (place) return selectionRange(text, ...place);
     from = text.indexOf(quote);
     if (from < 0 || text.indexOf(quote, from + 1) !== -1) return null;
   }
