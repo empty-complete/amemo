@@ -577,6 +577,18 @@ def test_a_stopped_pass_keeps_what_is_done_and_the_next_one_goes_on_from_there(k
     assert out["result"] == "done" and spawn.read == [second, third]
 
 
+def test_a_pass_stopped_before_its_first_model_has_proposed_nothing(kb, monkeypatch):
+    from test_link_review import note
+
+    other, own = note(kb, "other", "Ten pages a day is enough."), note(kb, "own", "We read ten pages a day.")
+    go(kb, SAME_CLI, store=enrichment.STORE, spawn=Working(kb, own, other))
+    assert progress.progress(kb)["last"]["proposed"]["links"] == 1
+    monkeypatch.setattr(runner, "_duplicates", lambda conn: runs.ask_stop(conn) or {})     # «Пауза» at the start
+    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE)
+    assert out["result"] == "partial" and spawn.seen == []
+    assert progress.progress(kb)["last"]["proposed"]["links"] == 0
+
+
 def test_a_client_gets_time_for_the_record_it_is_at(kb, monkeypatch):
     now = [100.0]
     monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: now[0]))

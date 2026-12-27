@@ -324,7 +324,8 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
 
 def _no_model(conn, *, role: Role, interval_start, interval_end, flags, store, state="done", reason=None) -> dict:
     """A linker run without a start of a model. done — the window is empty: it is recorded as read to its end, so the
-    checkpoint moves. skipped — its turn has not come: the run only marks where this pass began."""
+    checkpoint moves. skipped — its turn has not come, or the person ended the pass before it: the run only marks
+    where this pass began (progress)."""
     run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
                      interval_end=interval_end, flags=[*flags, "empty"], writer_role="catalyst")
     try:
@@ -669,11 +670,11 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
         read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
         rests = read and scheduled and st["links_weekly"] and _linked_lately(conn)     # «Искать связи раз в неделю»
-        waits = _waits(conn, linker, flags, wish, begin) if read and not rests else None
-        if not read or rests:
+        waits = "links_weekly" if rests else _waits(conn, linker, flags, wish, begin) if read else None
+        if not read or waits in runs.AGREED:
             out["linker"] = _no_model(conn, role=linker, interval_start=st["checkpoint"], interval_end=end,
                                       flags=flags, store=store,
-                                      **({"state": "skipped", "reason": "links_weekly"} if rests else {}))
+                                      **({"state": "skipped", "reason": waits} if waits else {}))
         elif waits:
             out["linker"] = {"state": "skipped", "reason": waits}
         else:
