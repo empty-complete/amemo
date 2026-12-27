@@ -34,12 +34,12 @@ export function SelectQuote({
 
 /** Файл Markdown — отрисованным, как тело записи (без HTML, формулы KaTeX); цитата подсвечена. */
 export function MarkdownView({ id, version, quotes }: { id: string; version: number; quotes: string[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const text = useQuery(q.objectText(id, version));
   const box = useRef<HTMLDivElement>(null);
   const src = (text.data?.pages ?? []).join("\n\n");
   const key = quotes.join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key), язык — слова выносок
   useEffect(() => {
     let live = true;
     // [[ссылки]] файла — просто текст: это не записи базы
@@ -47,12 +47,15 @@ export function MarkdownView({ id, version, quotes }: { id: string; version: num
       if (!live || !box.current) return;
       box.current.replaceChildren(frag);
       const first = quotes.map((x) => (box.current ? markQuote(box.current, x) : null)).find(Boolean);
+      // цитата в свёрнутой выноске раскрывает её
+      for (const fold of box.current.querySelectorAll("details"))
+        if (fold.querySelector(".docx__quote")) fold.open = true;
       scrollWithin(first ?? null);
     });
     return () => {
       live = false;
     };
-  }, [src, key]);
+  }, [src, key, i18n.language]);
   if (text.isPending) return <RegionState state="loading" />;
   if (text.isError) return <RegionState state="error" message={errorText(text.error, t("region.offline"))} />;
   if (!src.trim()) return <p className="muted">{t("source.no_preview")}</p>;

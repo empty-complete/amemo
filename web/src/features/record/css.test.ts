@@ -34,3 +34,13 @@ test("сетка, в которой стоит текст, не шире сво�
     expect(css.slice(at, css.indexOf("}", at)), name).toContain("grid-template-columns: minmax(0, 1fr);");
   }
 });
+
+test("в правке у выноски те же цвет и знак, что на странице, а свои цвета есть в обеих темах", () => {
+  const looks = ["note", "tip", "warning", "danger", "quote"];
+  for (const look of looks.slice(1)) {
+    const rule = `\n:is(.callout, .cm-lp-co)[data-look="${look}"] {\n  --co: var(--co-${look});`;
+    expect(src("record/record.css"), look).toContain(rule);
+  }
+  const theme = readFileSync(resolve(process.cwd(), "src/styles/theme.css"), "utf8");
+  for (const look of looks) expect(theme.match(new RegExp(`\n  --co-${look}: #`, "g")), look).toHaveLength(2);
+});
