@@ -148,6 +148,25 @@ it("dictation in the sheet survives closing with Escape and never submits by its
   expect(db.submits).toBe(0);
 });
 
+it("a local service can start dictation and return words without an internet connection", async () => {
+  state();
+  answers({ text: "Offline words" });
+  device(microphone, "speech");
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  await renderWithApp(<DraftsOrHome />);
+  const field = await screen.findByRole("textbox");
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  fireEvent(window, new Event("offline"));
+  try {
+    expect(screen.getByRole("button", { name: "Speak" })).toBeEnabled();
+    await dictate();
+    await waitFor(() => expect(field).toHaveValue("Offline words"));
+  } finally {
+    online.mockRestore();
+    fireEvent(window, new Event("online"));
+  }
+});
+
 it.each([{ owner: false }, { role: "member" }, { off: ["speech"] }])(
   "omits the microphone where speech is unavailable, %o",
   async (scope) => {

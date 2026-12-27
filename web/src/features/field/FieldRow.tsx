@@ -58,7 +58,7 @@ export function FieldRow({
         <DictationButton
           key={speech.button.resumeKey}
           {...speech.button}
-          disabled={disabled || sending || !online}
+          disabled={disabled || sending || (!online && !data?.local)}
         />
       )}
       <Tip text={enter ? `${label}  Enter` : label} placement="top">

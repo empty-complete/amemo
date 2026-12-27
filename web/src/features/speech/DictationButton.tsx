@@ -195,7 +195,7 @@ export function DictationButton({
       for (const track of stream?.getTracks() ?? []) track.stop();
     };
     try {
-      const settings = await client.fetchQuery(speechSettings);
+      const settings = await client.fetchQuery({ ...speechSettings, networkMode: "always" });
       if (signal.aborted) return;
       if (!settings.model || !settings.runtime) {
         finish();
