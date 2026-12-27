@@ -4429,7 +4429,7 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
             "home_links": [{"ref": f"atm:{src}", "target": f"atm:{dst}", "label": home_labels.get(dst, ""),
                             "chain": src not in set(start)} for src, dst in home],
             "server_cards": ("cards" in server[0]) if server else None,
-            # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить файл»
+            # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить»
             "server_files": server_has(conn, remote.crystal, "files_optional"),
             "outgoing": [outgoing.as_json(i) for i in items],
             "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}

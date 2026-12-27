@@ -2412,7 +2412,7 @@ def crystal_sync_records(conn: psycopg.Connection, crystal_id) -> dict:
 
 
 def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs, files=None) -> dict:
-    """Что тянет за собой публикация (sync.publish_preview), без изменений. files — галочки «Отправить файл»
+    """Что тянет за собой публикация (sync.publish_preview), без изменений. files — галочки «Отправить»
     (lit-31): {отпечаток: да или нет}."""
     from . import sync
 

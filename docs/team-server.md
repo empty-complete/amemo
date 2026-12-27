@@ -800,8 +800,8 @@ it, only in the own amemo), «Скопировать» and «Скачать».
 
 A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
 fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
-number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить
-файл» tick (Send file), off by default; pictures of notes go as before. The text of pages and the places of files
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить»
+tick (Send), off by default; pictures of notes go as before. The text of pages and the places of files
 never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared

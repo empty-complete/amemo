@@ -334,7 +334,7 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
 **What leaves the computer, and when.**
 
 - To a cloud crystal: a record, its card, quotes and attached pictures, for records written there or published; a
-  document file only with the **Send file** tick. Publishing shows first what will leave; a record written there goes
+  document file only with the **Send** tick. Publishing shows first what will leave; a record written there goes
   with the next exchange. Page text and file places never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
 - To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
