@@ -129,9 +129,9 @@ test.each([
 );
 
 test.each([
-  ["ru", "Обновление до 0.1.0a17 откатилось: pack core 2.0.0: already loaded", "Попробовать снова"],
-  ["en", "The update to 0.1.0a17 was rolled back: pack core 2.0.0: already loaded", "Try again"],
-] as const)("откат обновления: причина и «Попробовать снова» (%s)", async (lang, text, retry) => {
+  ["ru", "Обновление до 0.1.0a17 не встало: pack core 2.0.0: already loaded", "Попробовать снова"],
+  ["en", "The update to 0.1.0a17 failed: pack core 2.0.0: already loaded", "Try again"],
+] as const)("обновление не встало: причина и «Попробовать снова» (%s)", async (lang, text, retry) => {
   await changeLocale(lang);
   resetUpdates({
     install: "pip",
@@ -148,6 +148,34 @@ test.each([
   expect(screen.getAllByText(/0\.1\.0a17/)).toHaveLength(1);
   await user.click(within(alert).getByRole("button", { name: retry }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+test("приложение для Windows не перешло на новую версию: значок, без «Обновить сейчас»", async () => {
+  const version = "0.1.0a2";
+  resetUpdates({
+    auto_locked: true,
+    install: "source",
+    state: "available",
+    rolled_back: { version, reason: "amemo backup create --json: no space left", by: "app" },
+  });
+  vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
+  try {
+    await renderWithApp(
+      <>
+        <UpdatesSection />
+        <UpdateBadge />
+      </>,
+    );
+    expect(await screen.findByRole("link", { name: "Обновление не встало" })).toHaveAttribute(
+      "data-kind",
+      "failed",
+    );
+    expect(screen.getByRole("button", { name: "Попробовать снова" })).toBeInTheDocument();
+    // приложение уже этой версии: «Обновить сейчас» ответила бы «Обновлений нет»
+    expect(screen.queryByRole("button", { name: "Обновить сейчас" })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("Docker: кнопки установки нет, объяснение — как обновить", async () => {

@@ -30,13 +30,16 @@ pub struct State {
     /// аккаунта появится в Claude Code, и снимает прямую установку (`amemo install claude-code --unless-synced`)
     #[serde(default)]
     pub plugin: Option<String>,
-    /// версия комплекта, переход на которую откатился (upgrade.rs): не пробовать её снова при каждом запуске
+    /// версия комплекта, переход на которую не встал (upgrade.rs): не пробовать её снова при каждом запуске
     #[serde(default)]
     pub skipped_runtime: Option<String>,
-    /// причина отката skipped_runtime — ошибка, с которой упал переход; её показывает служба (Настройки → Профиль,
-    /// amemo/updates.py: rolled_back), а «Попробовать снова» снимает обе метки
+    /// причина skipped_runtime — ошибка, с которой упал переход; её показывает служба (Настройки → Профиль,
+    /// amemo/updates.py: rolled_back), а «Попробовать снова» снимает все метки
     #[serde(default)]
     pub skipped_reason: Option<String>,
+    /// переход skipped_runtime не дошёл до миграций (бэкап, загрузка): при следующем запуске приложения — снова
+    #[serde(default)]
+    pub skipped_retry: bool,
     /// обновления выключены (значок: «Обновлять автоматически»)
     #[serde(default)]
     pub no_auto_update: bool,

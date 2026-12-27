@@ -32,8 +32,9 @@ one program that is the installer wizard, the amemo window and the tray icon.
   `releases/download/updates/latest.json` (`latest-pre.json` for a pre-release app) and installs a newer version at
   once (NSIS passive, the app restarts with the same arguments). The new version then moves amemo to its runtime:
   `amemo backup create`, a copy of the cluster folder and `amemo.toml`, `amemo setup` with the new runtime
-  (migrations), start; if the service does not come up, the copy is put back and the previous runtime runs. Tray:
-  `Update automatically`.
+  (migrations), start; if the service does not come up, the copy is put back and the previous runtime runs. When the
+  backup or the download fails, the previous runtime runs too and the app tries again at its next start. Settings
+  name the reason in both cases. Tray: `Update automatically`.
 - **Uninstall** stops the background, removes the Claude Code and Codex connections, the runtime, logs and state;
   the data folder and `amemo.toml` stay.
 - Commands of the app are allowed to its own pages only (`capabilities/main.json`, `build.rs`); the amemo web UI on

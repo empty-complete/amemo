@@ -8,7 +8,8 @@
 //! - Пауза и выход: служба завершается, кластер останавливается (`amemo pg stop`).
 //!
 //! - Обновление: комплект не той версии, что приложение, — сначала переход на свой (upgrade.rs, Status::Updating);
-//!   служба нового комплекта не поднялась — откат на прежний и запуск с ним.
+//!   служба нового комплекта не поднялась — откат на прежний и запуск с ним. Переход, отложенный до миграций,
+//!   повторяется при следующем запуске приложения, а не при каждом перезапуске службы.
 //!
 //! Вывод службы — `logs\serve.log`.
 
@@ -50,6 +51,8 @@ pub struct Service {
     busy: Mutex<()>,
     watching: AtomicBool,
     reusing: AtomicBool,
+    /// фон с запуска приложения уже поднимали: отложенный переход пробуется только в первый раз
+    raised: AtomicBool,
     restarts: Mutex<Vec<Instant>>,
 }
 
@@ -63,6 +66,7 @@ impl Service {
             busy: Mutex::new(()),
             watching: AtomicBool::new(false),
             reusing: AtomicBool::new(false),
+            raised: AtomicBool::new(false),
             restarts: Mutex::new(Vec::new()),
         })
     }
@@ -115,7 +119,8 @@ impl Service {
     /// Переход на свой комплект, если нужен, затем фон; служба нового комплекта не поднялась — откат и запуск
     /// с прежним.
     fn bring_up(&self) -> Result<(), String> {
-        let pending = upgrade::needed(&self.paths, &self.version).and_then(|old| {
+        let first = !self.raised.swap(true, Ordering::SeqCst);
+        let pending = upgrade::needed(&self.paths, &self.version, first).and_then(|old| {
             match upgrade::prepare(&self.paths, &self.version, old, &|step| self.set(Status::Updating(step.into()))) {
                 Ok(pending) => Some(pending),
                 Err(e) => {

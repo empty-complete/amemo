@@ -855,6 +855,15 @@ def test_app_rollback_reason_is_in_the_status(tmp_path):
     assert status["message"].splitlines()[0] == f"The update to {NEXT} was rolled back: {why}"
 
 
+def test_app_step_before_the_migrations_is_in_the_status_too(tmp_path):
+    """Бэкап перед обновлением не удался: приложение попробует при следующем запуске, а причина видна уже сейчас."""
+    why = "amemo backup create --json: no space left on device"
+    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason=why, skipped_retry=True)
+    status = make(tmp_path, app_state=path).status()
+    contract.component("UpdateStatus", status)
+    assert status["rolled_back"] == {"version": NEXT, "reason": why, "by": "app"}
+
+
 def test_app_rollback_of_an_older_version_is_not_shown(tmp_path):
     """Метка версии не новее текущей (0.1.0a16 у службы 0.1.0a17) — уже не откат: следующая версия встала."""
     path = app_state(tmp_path, skipped_runtime="0.1.0a16", skipped_reason="старое")
@@ -871,7 +880,7 @@ def test_app_rollback_without_reason_from_an_older_app(tmp_path):
 def test_retry_clears_the_app_mark_and_leaves(tmp_path):
     """«Попробовать снова»: метки снимаются, прочее в state.json на месте; служба завершается — приложение поднимет
     её заново и снова перейдёт на свой комплект."""
-    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason="упало", no_auto_update=False)
+    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason="упало", skipped_retry=True, no_auto_update=False)
     left = []
     updater = make(tmp_path, app_state=path, leave=lambda: left.append(True))
     status = updater.retry()

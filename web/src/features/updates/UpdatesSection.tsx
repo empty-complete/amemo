@@ -39,6 +39,8 @@ export function UpdatesSection() {
   const err = act.toggle.error ?? act.check.error ?? act.install.error ?? act.retry.error;
   const msg = readMessage(s.message);
   const rolled = s.rolled_back;
+  // the app itself is of this version already: only «Попробовать снова» below repeats the step that failed
+  const stuck = rolled?.by === "app" && rolled.version === s.latest?.version;
   const releaseLabel =
     s.latest &&
     t(s.state === "available" ? "updates.available" : "updates.release", {
@@ -73,7 +75,7 @@ export function UpdatesSection() {
               releaseLabel
             )}
           </p>
-          {app && s.state === "available" && write && (
+          {app && !stuck && s.state === "available" && write && (
             <Button
               className="pillbtn"
               isPending={appUpdate.isPending}
