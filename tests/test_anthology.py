@@ -45,6 +45,7 @@ def test_select_keeps_verified_and_preferred(world):
     assert refs["@n"] in got
     assert refs["@alt"] not in got          # есть preferred по той же величине того же объекта
     assert refs["@old"] not in got          # deprecated
+    assert anthology.count(pg, bundle.Selection()) == {"records": len(got), "outdated": 0, "private": 0}
     status = pg.execute("SELECT status FROM atom WHERE id = %s", (refs["@guess"][4:],)).fetchone()[0]
     assert (refs["@guess"] in got) == (status == "verified")
 
@@ -75,7 +76,7 @@ def test_empty_anthology_refuses(world, tmp_path):
     nothing = bundle.Selection(tags=("нет",))
     with pytest.raises(bundle.BundleError, match="the anthology is empty") as e:
         anthology.export(pg, store=None, folder=tmp_path / "x", agent=PERSON, selection=nothing)
-    assert e.value.code == "bundle_empty"
+    assert e.value.code == "bundle_empty" and anthology.count(pg, nothing)["records"] == 0
 
 
 def test_report_escapes_html(world, store, docs):

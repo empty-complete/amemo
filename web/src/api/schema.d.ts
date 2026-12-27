@@ -4436,6 +4436,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bundles/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сколько записей возьмёт экспорт с тем же отбором: без файла и без записи в базу */
+        post: operations["countBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bundles/{id}/download": {
         parameters: {
             query?: never;
@@ -21538,6 +21555,42 @@ export interface operations {
                         summary: Record<string, never>;
                         download: string;
                         report?: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    countBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    selection: components["schemas"]["Selection"];
+                    /** @default false */
+                    anthology?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Войдут. Версии одной записи в разных кристаллах — одна запись. Записи, которые придут следом по ссылкам, не считаются: для них нужно читать тела */
+                        records: number;
+                        /** @description Подходят во всём, кроме статуса: deprecated и superseded, которых нет в statuses */
+                        outdated: number;
+                        /** @description Подходят, но личные, а include_private нет. null — спрашивает не владелец базы: личных записей нет ни в одном числе */
+                        private: number | null;
                     };
                 };
             };

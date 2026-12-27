@@ -59,6 +59,13 @@ def select(conn: psycopg.Connection, selection: Selection = Selection(), owner: 
     return [f"atm:{aid}" for aid in sorted(_chosen(conn, selection, owner), key=str)]
 
 
+def count(conn: psycopg.Connection, selection: Selection, *, owner: str | None = None, private: bool = True) -> dict:
+    """bundle.count для антологии: records — войдут, private — вошли бы ещё с include_private; устаревших в ней нет."""
+    taken = set(_chosen(conn, selection if private else replace(selection, include_private=False), owner).values())
+    hidden = set(_chosen(conn, replace(selection, include_private=True), owner).values()) - taken if private else ()
+    return {"records": len(taken), "outdated": 0, "private": len(hidden)}
+
+
 def _text(value) -> str:
     """Текст LangString на языке вызова (amemo.lang.current()) с заменой на другой слот; пусто — «»."""
     return lang.pick(value, lang.current()) or ""

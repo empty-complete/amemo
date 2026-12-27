@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import zipfile
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -132,8 +133,8 @@ def test_a_private_object_above_the_project_stays_at_home(world, tmp_path):
     assert box in _ids(tmp_path / "c" / "atoms.jsonl")
 
 
-def test_crystals_projects_authors_and_tags_mean_the_same_in_the_export_and_the_list(world, tmp_path):
-    """taken — подходят под отбор: их показывает список; brought — приходят следом по ссылкам."""
+def test_crystals_projects_authors_and_tags_mean_the_same_in_the_export_its_count_and_the_list(world, tmp_path):
+    """taken — подходят под отбор: их считает count и показывает список; brought — приходят следом по ссылкам."""
     pg, refs = world
     work = str(crystals.create(pg, "Работа", agent=PERSON)["id"])
     done = records.commit(pg, [Item("atom", entity("@q", cls="project")),
@@ -153,11 +154,23 @@ def test_crystals_projects_authors_and_tags_mean_the_same_in_the_export_and_the_
             ({"tags": ("shared", "dx")}, {m, n, ai, qn}, {s, p, q}, None),          # any of the tags
             ({"tags": ("shared", "dx"), "tags_mode": "all"}, {ai}, set(), {"tag": ["shared", "dx"]}))):
         chosen = bundle.Selection(**selection)
+        assert bundle.count(pg, chosen, owner=PERSON)["records"] == len(taken), selection
         bundle.export(pg, store=None, folder=tmp_path / str(i), selection=chosen, agent=PERSON, owner=PERSON)
         assert _ids(tmp_path / str(i) / "atoms.jsonl") == {_id(ref) for ref in taken | brought}, selection
         if listed:
             page = api.record_list(pg, owner=PERSON, **listed)
             assert {item["ref"] for item in page["items"]} == taken and page["total"] == len(taken), selection
+
+
+def test_a_count_says_what_a_wider_selection_would_add(world):
+    pg, refs = world
+    records.set_status(pg, "atom", _id(refs["@n"]), "deprecated", agent=PERSON)
+    shared = bundle.Selection(tags=("shared",), statuses=("verified",))
+    assert bundle.count(pg, shared) == {"records": 1, "outdated": 1, "private": 1}
+    wide = replace(shared, statuses=bundle.DEFAULT_STATUSES, include_private=True)
+    assert bundle.count(pg, wide) == {"records": 3, "outdated": 0, "private": 0}
+    # кто не владелец базы, о личной записи не узнаёт и по числам
+    assert bundle.count(pg, wide, private=False) == {"records": 2, "outdated": 0, "private": 0}
 
 
 def test_export_private_explicit(world, tmp_path):

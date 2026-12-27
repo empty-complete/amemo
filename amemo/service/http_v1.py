@@ -1272,6 +1272,13 @@ async def export_bundle(request: Request) -> JSONResponse:
     return JSONResponse(_bundle_links(made))
 
 
+async def count_bundle(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.bundle_count(
+        conn, selection=body.get("selection"), anthology=body.get("anthology"), person=_owner(request),
+        private=_review_owner(request))))
+
+
 class HeldFile(StreamingResponse):
     """Файл, открытый до ответа: очистка по сроку, удалившая его между проверкой и отдачей, ответ не обрывает
     (открытый файл читается и после удаления), а удалённый до открытия — 404 (_hold), а не 500. Отдаётся потоком из
@@ -1743,6 +1750,7 @@ ROUTES = [
     Route(f"{API}/updates/install", install_update, methods=["POST"]),
     Route(f"{API}/updates/retry", retry_update, methods=["POST"]),
     Route(f"{API}/bundles/export", export_bundle, methods=["POST"]),
+    Route(f"{API}/bundles/count", count_bundle, methods=["POST"]),
     Route(f"{API}/bundles/inspect", inspect_bundle, methods=["POST"]),
     Route(f"{API}/bundles/import", import_bundle, methods=["POST"]),
     Route(f"{API}/bundles/{{id}}/download", download_bundle, methods=["GET"]),

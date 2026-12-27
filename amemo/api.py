@@ -49,7 +49,7 @@ from . import attachments, crystals, duplicates, identity, link_review, merges, 
 from . import card_pairs, cards, cloud_file
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
-from .anthology import default_title as default_anthology_title, export as anthology_export
+from .anthology import count as anthology_count, default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
 from .model_v1 import Status
@@ -4530,6 +4530,16 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
         _remove(folder)
         raise
     return {"id": bid, "summary": summary, "has_report": is_anthology}
+
+
+def bundle_count(conn: psycopg.Connection, *, selection, anthology=None, person: str | None = None,
+                 private: bool = False) -> dict:
+    """Что взял бы bundle_export по тому же отбору, без файла (bundle.count, anthology.count): records, outdated,
+    private. private=False — спрашивает не владелец базы: о личных записях ответ молчит (null)."""
+    sel = _selection(conn, selection)
+    count = anthology_count if _bool(anthology, "anthology", default=False) else bundle.count
+    found = count(conn, sel, owner=person, private=private)
+    return {**found, "private": found["private"] if private else None}
 
 
 @dataclass(frozen=True)

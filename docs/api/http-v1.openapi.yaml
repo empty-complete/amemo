@@ -4745,6 +4745,35 @@ paths:
                   report: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
 
+  /bundles/count:
+    post:
+      tags: [bundles]
+      operationId: countBundle
+      summary: "Сколько записей возьмёт экспорт с тем же отбором: без файла и без записи в базу"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [selection]
+              properties:
+                selection: { $ref: "#/components/schemas/Selection" }
+                anthology: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records, outdated, private]
+                properties:
+                  records: { type: integer, description: "Войдут. Версии одной записи в разных кристаллах — одна запись. Записи, которые придут следом по ссылкам, не считаются: для них нужно читать тела" }
+                  outdated: { type: integer, description: "Подходят во всём, кроме статуса: deprecated и superseded, которых нет в statuses" }
+                  private: { type: [integer, "null"], description: "Подходят, но личные, а include_private нет. null — спрашивает не владелец базы: личных записей нет ни в одном числе" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /bundles/{id}/download:
     get:
       tags: [bundles]

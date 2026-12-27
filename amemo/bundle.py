@@ -16,7 +16,7 @@ concepts; объект (бывшая сущность) — атом вида с�
 part_of, и атомы о них или в их scope (lookup.project_sql, как в списке записей), authors — чьи записи
 (authorship.check_scope, как в списке). Selection() без условий — вся база. Статус (по умолчанию — все, кроме
 rejected), since и приватность ограничивают всегда; visibility: private исключается, пока не задано
-include_private. Пустой отбор — отказ bundle_empty.
+include_private. Пустой отбор — отказ bundle_empty; count считает записи отбора, не записывая файла.
 Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.ref_fields: about,
 scope.project, sources[].edition, edition_of, derived_from, content.formula.symbols[].term) у записей подборки и
 у записей, пришедших замыканием; связи с обоими концами в подборке (и выведенные из оборота); объекты источников и приложенные файлы;
@@ -78,6 +78,7 @@ FORMAT_CARDS = "amem.bundle/4"
 READABLE = ("amem.bundle/1", "amem.bundle/2", "amem.bundle/3", "amem.bundle/4")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 DEFAULT_STATUSES = tuple(s for s in STATUSES if s != "rejected")
+OUTDATED = ("deprecated", "superseded")
 PARTS = ("atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
 PARTS_V1 = ("entities.jsonl", *PARTS)
 # Optional parts (migration 0017, amemo/derived.py): owner-confirmed splits and molecules whose atoms all travel in the
@@ -208,7 +209,7 @@ _PRIVATE = "coalesce(r.payload->'scope'->>'visibility', '') = 'private'"
 
 
 def _conditions(conn, s: Selection, owner: str | None) -> tuple[str, list[str], dict]:
-    """FROM, условия и параметры отбора, кроме статуса и приватности. rec — запись, r —
+    """FROM, условия и параметры отбора, кроме статуса и приватности: одни у экспорта и у его счёта. rec — запись, r —
     её текущая ревизия, та же, что в atom_current: соединение с самим видом сортировало бы все ревизии базы с телами.
     owner — чьи записи «mine» в authors."""
     unknown = set(s.statuses) - set(STATUSES)
@@ -251,6 +252,29 @@ def _select(conn, s: Selection, owner: str | None = None, columns: str = "rec.id
     where = ["rec.status = ANY(%(statuses)s::text[])", *([] if s.include_private else [f"NOT ({_PRIVATE})"]), *where]
     return conn.execute(f"SELECT {columns} FROM {source} WHERE {' AND '.join(where)}",
                         {**params, "statuses": list(s.statuses)}).fetchall()
+
+
+def count(conn: psycopg.Connection, selection: Selection, *, owner: str | None = None, private: bool = True,
+          outdated: tuple[str, ...] = OUTDATED) -> dict[str, int]:
+    """Сколько записей взял бы export по этому отбору, без файла: records — войдут; outdated — подходят во всём, кроме
+    статуса (outdated, которых нет в statuses); private — подходят, но личные. Вместе — то, что взял бы отбор со всеми
+    ними. Версии одной записи в разных кристаллах — одна запись, как в подборке (_one_version). Записи, которые
+    придут по ссылкам тел, не считаются: для них нужно читать тела.
+
+    private=False — спрашивает не владелец базы: личных записей нет ни в одном числе, даже с include_private."""
+    source, where, params = _conditions(conn, selection, owner)
+    if not private:
+        where.append(f"NOT ({_PRIVATE})")
+    hidden = "false" if selection.include_private else _PRIVATE
+    row = conn.execute(
+        "SELECT count(*) FILTER (WHERE taken), count(*) FILTER (WHERE NOT taken AND open), "
+        "count(*) FILTER (WHERE NOT taken AND NOT open) FROM ("
+        f"SELECT bool_or(rec.status = ANY(%(statuses)s::text[]) AND NOT ({hidden})) AS taken, "
+        f"bool_or(NOT ({hidden})) AS open FROM {source} "
+        f"WHERE {' AND '.join(['rec.status = ANY(%(looked)s::text[])', *where])} "
+        "GROUP BY coalesce(rec.origin, rec.id)) x",
+        {**params, "statuses": list(selection.statuses), "looked": [*selection.statuses, *outdated]}).fetchone()
+    return dict(zip(("records", "outdated", "private"), row))
 
 
 def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]:

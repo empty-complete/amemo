@@ -160,6 +160,18 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     row = timed(f"row «equal» ({EQUAL} equal records written apart)", lambda: view.row_keys(kb, lab, "equal"), times)
     assert len(row) == EQUAL
     timed("folder tree", lambda: folders.tree(kb), times)
+    # what an export would take, asked while the person chooses (POST /bundles/count): a version in a cloud crystal and
+    # the own one are one record
+    counted = timed("count of an export", lambda: api.bundle_count(kb, selection={}, private=True), times)
+    assert counted == {"records": 2 * N + 2 * EQUAL, "outdated": 0, "private": 0}
+    explained("the count of an export", lambda: api.bundle_count(kb, selection={}, private=True))
+    counted = timed("count of an export, one tag", lambda: api.bundle_count(kb, selection={"tags": ["t7"]}), times)
+    assert counted["records"] == 2 * N // 50
+    two = ["mine", "agents"]                                      # printed, as the filter «Агенты» above
+    for name, call in (("list", lambda: api.record_list(kb, author=two, owner=PERSON, limit=50)),
+                       ("folder tree", lambda: folders.tree(kb, author=two, owner=PERSON)),
+                       ("count of an export", lambda: api.bundle_count(kb, selection={"authors": two}, person=PERSON))):
+        timed(f"  {name}, two authors", call, times)
     found = timed("suggestions while typing", lambda: api.suggest(kb, q="Запись 1"), times)
     assert len({s["ref"] for s in found}) == len(found)
     # the newest matches of «Запись 2» are cloud rows edited on the server (clouds[:1000]) whose own versions pass

@@ -113,7 +113,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)
     ("POST", f"{V}/bundles/export"): R, ("GET", f"{V}/bundles/{{id}}/download"): R,
-    ("GET", f"{V}/bundles/{{id}}/report"): R,
+    ("GET", f"{V}/bundles/{{id}}/report"): R, ("POST", f"{V}/bundles/count"): R,
     # MCP: транспорт — читателю, каждый инструмент — по TOOLS
     ("GET", "/mcp"): R, ("POST", "/mcp"): R, ("DELETE", "/mcp"): R,
     # писать записи и связи, раскладывать по папкам, проверять черновики моделей

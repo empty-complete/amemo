@@ -175,6 +175,29 @@ def _own(pg, **fields) -> str:
     return f"atm:{done.revisions[0].record_id}"
 
 
+def test_count_says_what_the_export_takes_and_private_records_only_to_the_person(start, kb, pg, tmp_path):
+    _own(pg, scope={"visibility": "private"})
+    path = "/bundles/count"
+
+    def count(client, selection, **more):
+        body = {"selection": selection, **more}
+        contract.check_request(body, path, "post")
+        response = client.post(f"{V1}{path}", json=body)
+        assert response.status_code == 200, response.text
+        return contract.check(response, path, "post")
+
+    person, model = start(person=True), start()
+    assert count(person, {}) == {"records": 2, "outdated": 0, "private": 1}
+    assert export(person)["summary"]["counts"]["atoms"] == 2
+    assert count(person, {"include_private": True})["records"] == 3
+    assert count(person, {"authors": ["mine"], "tags": ["зима"]})["records"] == 1
+    assert count(person, {"authors": ["agents", "others"]})["records"] == 0             # пусто — число, а не отказ
+    assert count(person, {}, anthology=True) == {"records": 2, "outdated": 0, "private": 0}    # личная — черновик
+    assert len(list((state_dir(tmp_path) / "bundles").iterdir())) == 1                  # счёт файлов не пишет
+    # модель о личной записи не узнаёт ни числом, ни тем, что её попросили посчитать
+    assert count(model, {"include_private": True}) == {"records": 2, "outdated": 0, "private": None}
+
+
 def test_a_blocked_export_names_the_records_and_goes_without_them(start, kb, pg):
     private = _own(pg, scope={"visibility": "private"})
     client, path = start(person=True), "/bundles/export"
@@ -399,6 +422,8 @@ def test_read_only_token_exports_inspects_and_plans(start, kb, tmp_path):
     client = start({"AMEMO_TOKENS": path})
     client.headers["Authorization"] = "Bearer t-read"
     made = export(client)
+    counted = contract.check(client.post(f"{V1}/bundles/count", json={"selection": {}}), "/bundles/count", "post")
+    assert counted == {"records": 2, "outdated": 0, "private": None}
     uploaded = contract.check(upload(client, downloaded(client, made)), "/bundles/inspect", "post")
     plan = contract.check(client.post(f"{V1}/bundles/import", json={"upload_id": uploaded["upload_id"]}),
                           "/bundles/import", "post")
