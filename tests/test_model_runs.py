@@ -168,13 +168,15 @@ def test_a_step_on_an_own_key_has_its_price_and_never_the_key(pg, dsn, monkeypat
 
 # ---------- the runs of the day ----------
 
-def test_a_subscription_run_is_a_run_of_the_day_and_never_touches_the_budget_of_a_key(kb):  # noqa: F811
+def test_a_start_outside_the_jobs_holds_back_only_background_work_on_a_subscription(kb):  # noqa: F811
     policy = resources.DEFAULTS | {"runs": 2, "cost": 2, "tokens": 1024, "calls": 1}
     key = dispatch.Connection("key", "claude-api", "claude-sonnet-5-5", "low", 2, 1024, 1)
     signin = dispatch.Connection("login", "claude-code", "claude-opus-5-5", None, 0, 0, 1)
 
-    def state(spec):
-        return resources.available(kb, OWNER, uuid.uuid4(), policy, {}, spec, background=False)
+    def states():
+        """A key and a sign-in for a job the person waits for, and the sign-in for a background job."""
+        return [resources.available(kb, OWNER, uuid.uuid4(), policy, {}, spec, background=background)
+                for spec, background in ((key, False), (signin, False), (signin, True))]
 
     def start_two(result=Result("done", usage=SAID), **kw):
         with spending.journal(kb, asked=True, **kw):
@@ -183,9 +185,9 @@ def test_a_subscription_run_is_a_run_of_the_day_and_never_touches_the_budget_of_
 
     start_two(ref_kind="job", ref=uuid.uuid4())                         # the ledger of the jobs counts these itself
     start_two(Result("failed", "usage_limit"))                          # nothing ran
-    assert (state(key), state(signin)) == ("ready", "ready")
-    start_two()
-    assert (state(key), state(signin)) == ("ready", "runs_limit")
+    assert states() == ["ready", "ready", "ready"]
+    start_two()                                                         # two cards, or a question of two runs
+    assert states() == ["ready", "ready", "runs_limit"]
     assert kb.execute("SELECT count(*) FROM catalyst_usage").fetchone() == (0,)
 
 

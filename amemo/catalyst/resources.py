@@ -15,8 +15,8 @@ DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
 PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
 SIGNIN = ("claude-code", "codex")
 # cost, tokens and calls bound API keys (money). A subscription has no per-token price: its runs are counted
-# separately ("runs", per rolling 24 hours: jobs, chat and the background pass together), each run bounded in time by
-# the adapter.
+# separately ("runs", per rolling 24 hours), each run bounded in time by the adapter. Background work gives way to every
+# start: jobs, chat, cards and passes together. A job the person waits for is held back only by the steps of jobs.
 # enabled — the rollback switch (plans 02–04): off stops new jobs; running ones finish or are cancelled.
 DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0, "runs": 40,
             "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True}
@@ -32,17 +32,22 @@ def background_runs(policy):
     return policy["runs"] - runs_reserve(policy)
 
 
-def runs_used(conn, owner):
-    """Runs of Claude Code and Codex in the last 24 hours: steps of jobs by the ledger, where a step holds its run
-    until it is settled; every other start by the journal."""
-    steps = conn.execute(
+def job_runs(conn, owner):
+    """Runs of Claude Code and Codex in the last 24 hours that were steps of jobs, by the ledger: a step holds its run
+    until it is settled."""
+    return int(conn.execute(
         """SELECT coalesce(sum(coalesce(b.calls,r.calls)),0) FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
            JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
            LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
            WHERE j.owner=%s AND r.client=ANY(%s)
              AND (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours')""",
-        (owner, list(SIGNIN))).fetchone()[0]
-    return int(steps) + spending.runs_today(conn)
+        (owner, list(SIGNIN))).fetchone()[0])
+
+
+def runs_used(conn, owner):
+    """Every run of Claude Code and Codex in the last 24 hours: the steps of jobs, and the other starts by the
+    journal."""
+    return job_runs(conn, owner) + spending.runs_today(conn)
 
 
 def background_left(conn, agent):
@@ -268,10 +273,11 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
     if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
         return "busy"
     signin = conn_spec.client in SIGNIN
-    # a quarter of the day's runs stays for the open chat: a background job (a revision) does not use them up
-    if signin and admit(max(policy["runs"] - runs_used(conn, owner), 0), runs_reserve(policy) if background else 0,
-                        conn_spec.calls, False) != "ready":
-        return "runs_limit"     # amemo's own runs of the day
+    if signin:
+        # a quarter of the day's runs stays for the open chat: a background job (a revision) does not use them up
+        used, reserve = (runs_used(conn, owner), runs_reserve(policy)) if background else (job_runs(conn, owner), 0)
+        if admit(max(policy["runs"] - used, 0), reserve, conn_spec.calls, False) != "ready":
+            return "runs_limit"     # amemo's own runs of the day
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)
         if upper == 0 or (signin and key == "calls"):
