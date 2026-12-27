@@ -49,6 +49,8 @@ log = logging.getLogger("amemo.agents")
 TIMEOUT = 15
 CHECK_TIMEOUT = 60                            # секунд на один ход без окна в exact()
 TTL = 600                                     # seconds a model list or an account state is reused
+UNKNOWN_TTL = 60                              # …and the state of a client that did not answer about its sign-in
+UNKNOWN = {"state": "unknown", "label": None}
 # псевдонимы Claude Code (code.claude.com/docs/en/model-config, «Model aliases»): сохраняется только точный ID
 ALIASES = ("default", "best", "fable", "opus", "sonnet", "haiku")
 EFFORT = re.compile(r"[a-z]{2,16}")
@@ -92,7 +94,7 @@ def reset() -> None:
 
 def _cached(key, refresh: bool, make):
     hit = _cache.get(key)
-    if hit and not refresh and time.monotonic() - hit[0] < TTL:
+    if hit and not refresh and time.monotonic() - hit[0] < (UNKNOWN_TTL if hit[1] == UNKNOWN else TTL):
         return hit[1]
     value = make()
     _cache[key] = (time.monotonic(), value)
@@ -144,6 +146,8 @@ def _listed(p: Provider, env) -> bool:
 
 
 def _account(p: Provider, env) -> dict:
+    """Вход клиента. Проба, которая не запустилась или промолчала до конца срока (code None), о входе ничего не
+    говорит: unknown, а не signed_out."""
     if _which(p, env) is None:
         return {"state": "missing", "label": None}
     if p.client == "claude-code":
@@ -151,7 +155,7 @@ def _account(p: Provider, env) -> dict:
         code, out, _ = _probe(p, ["--setting-sources=", "auth", "status"], env)
         data = _auth(out)
         if data is None:
-            return {"state": "unknown" if code == 0 else "signed_out", "label": None}
+            return UNKNOWN if code in (0, None) else {"state": "signed_out", "label": None}
         if code != 0 or not data.get("loggedIn"):
             note = _ignored_key(p, env)
             return {"state": "signed_out", "label": None, **({"note": note} if note else {})}
@@ -167,13 +171,13 @@ def _account(p: Provider, env) -> dict:
             return {"state": "signed_in", "label": None}
         if code == 0 and "Logged in using an API key" in text:
             return {"state": "api_key", "label": None}
-        return {"state": "signed_out", "label": None}
+        return UNKNOWN if code is None else {"state": "signed_out", "label": None}
     if p.client == "opencode":
-        try:
-            return {"state": "signed_in" if _opencode(p, env)["models"] else "signed_out", "label": None}
-        except ProviderError:
-            return {"state": "signed_out", "label": None}
-    return {"state": "unknown", "label": None}
+        code, out, _ = _probe(p, ["models"], env)
+        if code is None:
+            return UNKNOWN
+        return {"state": "signed_in" if code == 0 and _opencode_ids(out) else "signed_out", "label": None}
+    return UNKNOWN
 
 
 def _auth(out: str) -> dict | None:
@@ -341,12 +345,15 @@ def _openai(p: Provider, env) -> dict:
     return {"source": "api", "models": [_codex_entry(known[i], i) if i in known else _model(i) for i in ids]}
 
 
+def _opencode_ids(out: str) -> list[str]:
+    return [line.strip() for line in out.splitlines() if _exact(line.strip(), "opencode")]
+
+
 def _opencode(p: Provider, env) -> dict:
     code, out, _ = _probe(p, ["models"], env)
     if code != 0:
         raise ProviderError(503, "models_unavailable", "OpenCode did not list its models")
-    ids = [line.strip() for line in out.splitlines() if _exact(line.strip(), "opencode")]
-    return {"source": "cli", "models": [_model(i) for i in ids]}
+    return {"source": "cli", "models": [_model(i) for i in _opencode_ids(out)]}
 
 
 LISTERS = {"claude-code": _claude, "codex": _codex, "codex-api": _openai, "opencode": _opencode}

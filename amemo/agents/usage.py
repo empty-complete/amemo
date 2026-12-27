@@ -202,10 +202,12 @@ def _entry(p: providers.Provider, state: str, last: dict | None = None) -> dict:
 
 
 def _read(p: providers.Provider, account: dict, env, refresh: bool, system: bool) -> dict:
-    if p.client not in SUPPORTED or account.get("state") != "signed_in" or not system:
-        return _entry(p, "unsupported")
     key = (p.id, account.get("label"))
     hit = _cache.get(key)
+    if p.client in SUPPORTED and system and account.get("state") == "unknown":     # промолчал уже на пробе входа
+        return _entry(p, "unavailable", hit[1] if hit else None)
+    if p.client not in SUPPORTED or account.get("state") != "signed_in" or not system:
+        return _entry(p, "unsupported")
     if hit and time.monotonic() - hit[0] < (5 if refresh else TTL):
         return hit[1]
     try:

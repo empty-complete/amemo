@@ -175,6 +175,23 @@ def test_a_silent_client_holds_neither_the_answer_nor_the_other_figures(tmp_path
     assert calls.read_text().split("\n") == ["login status", "app-server", ""]
 
 
+def test_a_sign_in_check_that_never_answers_does_not_say_signed_out(tmp_path, monkeypatch):
+    """Codex молчит на пробе входа до конца срока: вход неизвестен, цифры — прошлые; через минуту проба идёт снова."""
+    codex_cli(tmp_path)
+    env, gate = env_for(tmp_path), tmp_path / "gate"
+    first = by_id(usage.summary(env))["openai"]
+    codex_cli(tmp_path, silent="login", gate=gate)
+    providers.reset()
+    with monkeypatch.context() as patch:
+        patch.setattr(providers, "TIMEOUT", 0.5)
+        assert by_id(usage.summary(env))["openai"] == {**first, "state": "unavailable"}
+    assert providers.known_account("openai") == {"state": "unknown", "label": None}
+    gate.touch()
+    at, account = providers._cache[("account", "openai")]
+    providers._cache[("account", "openai")] = (at - providers.UNKNOWN_TTL, account)
+    assert by_id(usage.summary(env))["openai"] == first
+
+
 def test_providers_without_a_supported_way_have_no_figure(tmp_path):
     """OpenAI с ключом API, OpenCode: поддерживаемого чтения лимита нет — unsupported, клиент не
     спрашивается."""
