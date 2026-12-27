@@ -47,7 +47,7 @@ function useOffline(crystals: Crystal[]) {
 type Answer = "busy" | "watch" | "done" | "failed";
 type Reply = { entry: Entry; answer: Answer; reason?: string };
 
-function useTrouble(local: boolean) {
+function useTrouble(local: boolean, open: boolean) {
   const qc = useQueryClient();
   const list = useQuery({ ...q.crystals(), refetchInterval: 30_000, retry: false });
   const crystals = list.data?.crystals ?? [];
@@ -153,13 +153,22 @@ function useTrouble(local: boolean) {
       reply(e, "failed");
     }
   };
+  // A failure belongs only to the same entry in this opening of the window.
+  let kept = replies;
   for (const { entry, answer } of Object.values(replies)) {
-    if (answer === "failed") continue;
+    if (answer === "failed") {
+      if (!open || !entries.some((e) => e.id === entry.id && e.order === entry.order)) {
+        if (kept === replies) kept = { ...replies };
+        delete kept[entry.id];
+      }
+      continue;
+    }
     const index = entries.findIndex((e) => e.id === entry.id);
     if (index < 0) entries.push(entry);
     else entries[index] = entry;
   }
-  return { entries: entries.sort((a, b) => a.order - b.order), replies, act };
+  if (kept !== replies) setReplies(kept);
+  return { entries: entries.sort((a, b) => a.order - b.order), replies: kept, act };
 }
 
 function Line({
@@ -223,7 +232,7 @@ function Line({
 
 export function Trouble({ place, local }: { place: Place; local: boolean }) {
   const { t, i18n } = useTranslation();
-  const { entries, replies, act } = useTrouble(local);
+  const { entries, replies, act } = useTrouble(local, place.open === "trouble");
   const present = entries.length > 0;
   const end = useRef<HTMLDivElement>(null);
   const leaving = useExitAnimation(end, present);
@@ -244,7 +253,8 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
     <Line first={first} count={count} place={place}>
       {entries.map((e) => {
         const row = words(t, e, i18n.language, !!desktop());
-        const { answer, reason } = replies[e.id] ?? {};
+        const answer = replies[e.id]?.answer;
+        const reason = replies[e.id]?.reason;
         const done = answer === "done";
         const busy = answer === "busy" || answer === "watch";
         const aside = e.point?.aside;

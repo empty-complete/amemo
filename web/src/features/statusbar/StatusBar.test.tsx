@@ -518,11 +518,47 @@ test("Check answers in place, keeps focus after failure and hands it to Catalyst
   await user.click(check);
   await screen.findByText("It did not work again");
   expect(check).toHaveFocus();
-  await user.click(check);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(item).toHaveFocus());
+  await user.click(item);
+  const retry = await screen.findByRole("button", { name: "Check" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(retry);
   await screen.findByRole("button", { name: "Done" });
-  expect(check).toHaveFocus();
+  expect(retry).toHaveFocus();
   await waitFor(() => expect(item).not.toBeInTheDocument(), { timeout: 2500 });
   expect(footer.querySelector(".sbar__catalyst")).toHaveFocus();
+});
+
+test("a failed retry expires with the trouble even when the window stays open", async () => {
+  const user = userEvent.setup();
+  resetUpdates({ state: "failed" });
+  server.use(
+    crystals({ state: "revoked" }),
+    http.post("/api/v1/updates/install", () => HttpResponse.error()),
+  );
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Meteo: read only · 1 more" }));
+  const win = within(await screen.findByRole("dialog"));
+  const fail = async () => {
+    await user.click(win.getByRole("button", { name: "Try again" }));
+    await win.findByRole("alert");
+  };
+  const change = (state: string) => {
+    act(() => {
+      client.setQueryData(["updates"], { ...update, state });
+    });
+  };
+  await fail();
+  change("idle");
+  await waitFor(() => expect(win.queryByText("Update failed")).toBeNull());
+  change("failed");
+  await win.findByText("Update failed");
+  expect(win.queryByRole("alert")).toBeNull();
+  await fail();
+  change("available");
+  await win.findByText("Update to 0.1.0a2");
+  expect(win.queryByRole("alert")).toBeNull();
 });
 
 test("the browser waits for the install result before saying Done", async () => {
