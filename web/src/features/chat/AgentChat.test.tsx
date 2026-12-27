@@ -515,8 +515,9 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   await user.click(field);
   await user.paste("$dia");
   // the role is listed by its name in the language of the screen, never by its id
-  await user.click(await screen.findByRole("button", { name: "Dialectician" }));
-  await user.click(field);
+  await screen.findByRole("button", { name: "Dialectician" });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(field).toHaveValue("[[Equal label]] $Dialectician "));
   await user.keyboard("{Enter}");
   await waitFor(() => expect(submitted).toHaveLength(1));
   expect(queries).toContain(25);

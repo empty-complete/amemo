@@ -45,7 +45,7 @@ import "./chat.css";
 // пары дубликатов с окном объединения грузятся, только когда Каталист их нашёл (бюджет size-limit)
 const DuplicatePairs = lazy(() => import("./DuplicatePairs").then((m) => ({ default: m.DuplicatePairs })));
 
-type Ask = { id: string; text: string; task: Task; thread: string | null };
+type Ask = { id: string; text: string; task: Task; thread: string | null; fromField: boolean };
 type History = { thread: unknown; turns: Turn[] };
 
 /** Записи ответа карточками: процитированные списком; без цитат вовсе — все источники. Одиночная ссылка внутри
@@ -212,6 +212,8 @@ function Conversation({
       }));
       void qc.invalidateQueries({ queryKey: threadsKey });
       setLast(null);
+      const key = draftKey(owner, ask.thread);
+      if (ask.fromField && draft(key).text === ask.text) updateDraft(key, { text: "", entries: null });
       if (!ask.thread) {
         bindNewThread(owner, turn.thread);
         onThread(turn.thread);
@@ -224,12 +226,12 @@ function Conversation({
     if (thread !== send.variables?.thread && !send.isPending) reset();
   }, [thread, reset, send.variables?.thread, send.isPending]);
   const busy = send.isPending || !agent.available || !history.data;
-  const submit = (message: string, task: Task = "ask") => {
+  const submit = (message: string, task: Task = "ask", fromField = false) => {
     if (!message.trim() || busy) return;
     const value: Ask =
       last?.text === message && last.task === task && last.thread === thread
-        ? last
-        : { id: crypto.randomUUID(), text: message, task, thread };
+        ? { ...last, fromField }
+        : { id: crypto.randomUUID(), text: message, task, thread, fromField };
     setLast(value);
     send.mutate(value);
     composer.current?.focus();
@@ -348,7 +350,8 @@ function Conversation({
         owner={owner}
         composerRef={composer}
         thread={thread}
-        onLegacy={submit}
+        onLegacy={(text) => submit(text, "ask", true)}
+        legacySending={send.isPending && send.variables.thread === thread}
         legacyReady={!busy}
         onThread={onThread}
         threadsKey={threadsKey}
@@ -463,10 +466,12 @@ export function AgentChat({
       className="agent-chat"
       aria-label={t("chat.title")}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && view !== "chat") {
+        if (e.key !== "Escape" || e.defaultPrevented || e.repeat) return;
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+        if (view !== "chat") {
           e.stopPropagation();
           setView("chat");
-        }
+        } else if (e.target instanceof Element && e.target.closest(".chat-compose")) onClose?.();
       }}
     >
       <header className="chat-header">

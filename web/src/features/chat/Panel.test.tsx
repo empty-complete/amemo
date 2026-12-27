@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
@@ -55,7 +55,16 @@ test("Enter sends, Shift+Enter makes a new line, and the field keeps focus", asy
   const user = userEvent.setup();
   const p = await panel();
   const field = await p.findByRole("textbox", { name: "Ask about your records" });
-  await user.click(field);
+  const send = p.getByRole("button", { name: "Send" });
+  expect(send).toHaveAttribute("aria-disabled", "true");
+  expect(send).not.toBeDisabled();
+  expect(p.getByRole("button", { name: "Speak" })).toBeInTheDocument();
+  const long = "x".repeat(4001);
+  fireEvent.change(field, { target: { value: long } });
+  expect(field).toHaveValue(long);
+  expect(send).toHaveAttribute("aria-disabled", "true");
+  expect(p.getByRole("alert")).toHaveTextContent("Use up to 4,000 characters.");
+  await user.clear(field);
   await user.keyboard("First line{Shift>}{Enter}{/Shift}second line");
   expect(field).toHaveValue("First line\nsecond line");
   expect(p.queryByText("Sample reply / Ответ на примере")).toBeNull();
@@ -97,6 +106,8 @@ test("suggestions never show while an answer is being written", async () => {
   expect(p.getByRole("list", { name: "What to ask" })).toBeInTheDocument();
   await user.click(start);
   expect(await p.findByText("Catalyst is working…")).toBeInTheDocument();
+  expect(p.getByRole("textbox")).toHaveAttribute("readonly");
+  expect(p.getByRole("button", { name: "Send" })).toHaveAttribute("aria-busy", "true");
   expect(p.queryByRole("list", { name: "What to ask" })).toBeNull();
   expect(p.queryByRole("list", { name: "Ask next" })).toBeNull();
   release();
@@ -135,6 +146,7 @@ test("an error says what happened and offers to try again", async () => {
   await user.type(await p.findByRole("textbox"), "Hello{Enter}");
   const alert = await p.findByRole("alert");
   expect(alert).toHaveTextContent("No reply in time.");
+  expect(p.getByRole("textbox")).toHaveValue("Hello");
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await p.findByText("Now it works.")).toBeInTheDocument();
 });
