@@ -445,6 +445,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [rejected, setRejected] = useState<{
     draft: Draft;
     issues: FieldIssues | null;
+    // a disputed place was found: the page may still show the record from before the other's save
+    disputed?: boolean;
   } | null>(null);
   // the form of the card is open under the note: the editor would close it with what is typed there. The text of a
   // refused save waits until it is closed
@@ -631,7 +633,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
   // again: the refusal itself asks for the comparison
-  const compares = mergeNow || !!rejected?.issues?.stale || !(changedMeanwhile || mends);
+  const compares =
+    mergeNow || !!rejected?.issues?.stale || !!rejected?.disputed || !(changedMeanwhile || mends);
   // with what is typed in «Исходник»: nothing else would show it, and «Продолжить» writes over the draft
   const conflict = draft && draft.revision !== saved.revision && compares ? asRead(draft) : null;
   stays.current = editing && (!!conflict || !templates.data);
@@ -669,7 +672,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     if ("go" in found) return found.go;
     // the pencil was pressed meanwhile: it opens what there is to compare itself. Whoever left the page finds a line
     if (pressed.current !== mine) return null;
-    setRejected({ draft: found.ask, issues: null });
+    setRejected({ draft: found.ask, issues: null, disputed: true });
     if (!cardForm.current) setEditing(true); // else the line over the note says it
     return null;
   };
