@@ -6,7 +6,7 @@
      fade    opacity and colours only («Выключены», or the system asks to reduce motion)
      still   nothing moves (tests and screenshots: localStorage amemo.motion=still)
    The curves are damped springs, computed once and written as points of linear(); an engine without linear() moves
-   by --ease. Use a spring with its own time: window 460 ms, pop 320, move 420, press 340, size 300. */
+   by --ease. Use a spring with its own time: window 460 ms, pop 300, move 420, press 300, size 300. */
 :root {
   --sp-window: var(--ease);
   --sp-pop: var(--ease);
@@ -130,7 +130,7 @@
   transform-origin: var(--trigger-anchor-point, 50% 0);
   transition:
     opacity var(--dur-micro) ease-out,
-    scale 320ms var(--sp-pop);
+    scale 300ms var(--sp-pop);
 }
 :is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip)[data-entering] {
   opacity: 0;
@@ -140,8 +140,8 @@
   opacity: 0;
   scale: calc((1 + var(--mv-pop)) / 2);
   transition:
-    opacity var(--dur-micro) var(--mv-out),
-    scale var(--dur-micro) var(--mv-out);
+    opacity 100ms var(--mv-out),
+    scale 100ms var(--mv-out);
   pointer-events: none;
 }
 /* the search list is as wide as its field from the first frame */

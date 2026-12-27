@@ -45,6 +45,7 @@ export function UndoToasts() {
         <div
           key={p.id}
           className="undo"
+          data-lived={p.apply ? (p.notice ? "notice" : "undo") : undefined}
           onPointerEnter={() => holdUndo(p.id, true)}
           onPointerLeave={(e) => holdUndo(p.id, e.currentTarget.contains(document.activeElement))}
           onFocus={() => holdUndo(p.id, true)}
