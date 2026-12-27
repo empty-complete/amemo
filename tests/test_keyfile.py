@@ -483,6 +483,78 @@ def test_own_accepted_key_stays_and_the_entered_one_becomes_before(kb, state, me
     assert entered.hex() not in (keyfile.folder(state) / keyfile.NAME).read_text()     # введённый забыт
 
 
+def _card(kb, pair, **kw) -> dict:
+    """Визитка id, как она лежит здесь после «Показать»."""
+    from datetime import date, timedelta
+
+    from amemo import people
+    day = date.today() - timedelta(days=5)
+    env = people.sign_own(pair, pair.id(), n=people.next_n(day, None), today=day, **kw)
+    people.keep_card(kb, env, pair.public(), people.judge_card(env, pair.public())[1])
+    return env
+
+
+def _cards(kb) -> dict:
+    return {r[0]: r[1:] for r in kb.execute("SELECT id, name, about, was, now_id FROM people_card").fetchall()}
+
+
+def _accepted_key(kb, state, me):
+    keyfile.make(kb, state, me)
+    own = keys.derive(secret_of(state), "identity")
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
+               (me, uuid.uuid4(), own.id()))
+    return own
+
+
+def test_a_found_former_key_makes_both_cards_name_each_other(kb, state, me):
+    """net-13, «Нашёлся прежний ключ»: прежняя визитка — указатель на свой id, показанная своя подписана заново с
+    прежним id, её текст тот же, и она снова едет на серверы; второй раз ничего не подписывается."""
+    from amemo import ids, people
+    own, theirs = _accepted_key(kb, state, me), keys.derive(bytes([9]) * 16, "identity")
+    _card(kb, theirs, name="Анна", about="старый текст")
+    _card(kb, own, name="Анна П.", about="новый текст")
+    remote = ids.uuid7()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote,))
+    kb.execute("INSERT INTO people_there (remote, id, want, result, n) VALUES (%s, %s, true, 'seen', 1)",
+               (remote, own.id()))
+    people.save_draft(kb, str(me), {"about": "ещё не показано", "where": [str(remote)]})
+    words = {"words": keyfile.to_words(bytes([9]) * 16)}
+    keyfile.enter(kb, state, PERSON, me, words)
+    assert _cards(kb)[theirs.id()][3] is None                                     # the question alone signs nothing
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)
+    assert _cards(kb) == {theirs.id(): (None, None, None, own.id()),
+                          own.id(): ("Анна П.", "новый текст", [theirs.id()], None)}
+    page = people.mine(kb, str(me), "Анна П.")
+    assert page["draft"] == {"about": "ещё не показано", "where": [str(remote)], "was": [theirs.id()]}
+    assert page["before"] == [] and [(c["want"], c["result"]) for c in page["crystals"]] == [(True, None)]
+    assert page["proven"] == [theirs.id()]                    # nobody has to look for the new id on a site
+    signed = kb.execute("SELECT id, signed FROM people_card ORDER BY id").fetchall()
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)
+    assert kb.execute("SELECT id, signed FROM people_card ORDER BY id").fetchall() == signed
+
+
+def test_a_card_that_was_not_shown_is_not_made_and_the_former_text_waits_in_the_draft(kb, state, me):
+    own, theirs = _accepted_key(kb, state, me), keys.derive(bytes([9]) * 16, "identity")
+    _card(kb, theirs, name="Анна", about="старый текст")
+    keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes([9]) * 16)}, yes=True)
+    assert _cards(kb) == {theirs.id(): (None, None, None, own.id())}
+    draft = kb.execute("SELECT draft FROM people_note WHERE who = %s", (str(me),)).fetchone()[0]
+    assert draft == {"about": "старый текст", "was": [theirs.id()]}
+
+
+def test_a_former_id_i_answered_no_about_is_not_joined_by_its_key(kb, state, me):
+    """«Нет» у «Раньше вы были»: ключ введён и стоит под «Раньше», визитки не меняются."""
+    from amemo import people
+    own, theirs = _accepted_key(kb, state, me), keys.derive(bytes([9]) * 16, "identity")
+    _card(kb, theirs, name="Анна", about="старый текст")
+    _card(kb, own, name="Анна П.")
+    people.not_before(kb, str(me), theirs.id())
+    held = _cards(kb)
+    done = keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes([9]) * 16)}, yes=True)
+    assert done["before"] == keys.shown(theirs.id()) and _cards(kb) == held
+
+
 def test_without_password_puts_the_file_id_into_before(kb, state, me, tmp_path):
     keyfile.make(kb, state, me)
     other = sealed(bytes([5]) * 16, "чужой-пароль-Боба-3", uuid.uuid4(), "Боб")

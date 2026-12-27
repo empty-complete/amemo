@@ -986,7 +986,10 @@ def _take_uid(conn, agent: str, uid: uuid.UUID, other: uuid.UUID | None) -> uuid
 
 
 def _before(conn, state, uid: uuid.UUID, entered: dict, own_id: str, own: Any, yes: bool, base: dict) -> dict:
-    """Свой id принят: введённый — «раньше». Нужны оба секрета; свой locked или absent открывает own."""
+    """Свой id принят: введённый — «раньше». Нужны оба секрета; свой locked или absent открывает own. Здесь же обе
+    визитки называют друг друга (people.found): остальные соединяют их сами."""
+    from . import people
+
     doc = read(state)
     person = doc.get("person") if doc else None
     needs_own = person is None or person["state"] != "open"
@@ -1016,6 +1019,7 @@ def _before(conn, state, uid: uuid.UUID, entered: dict, own_id: str, own: Any, y
         if entered["uid"] is not None and entered["uid"] != uid:
             conn.execute("INSERT INTO person_was (uid, crystal) VALUES (%s, NULL) ON CONFLICT DO NOTHING",
                          (entered["uid"],))
+        people.found(conn, uid, theirs, mine)
     return {**out, "done": True, "before": keys.shown(entered["id"]), "identity": view(conn, state, uid)}
 
 

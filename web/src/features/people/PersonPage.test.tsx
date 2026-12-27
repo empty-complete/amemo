@@ -101,6 +101,44 @@ test("«Id» stands in the form of the Profile and is copied so; a former id is 
   expect(await screen.findByText("Скопировано")).toBeInTheDocument();
 });
 
+test("a former id by both cards without a row of its own: «Разделить» at its line (read-28)", async () => {
+  const user = userEvent.setup();
+  const NOW = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
+  const WAS = "9TRAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";
+  let parted = false;
+  server.use(
+    http.get(`*/api/v1/people/${NOW}`, () =>
+      HttpResponse.json({
+        who: NOW,
+        name: "Анна",
+        num: null,
+        label: null,
+        met: [],
+        removed: false,
+        also: [],
+        me: false,
+        ids: [
+          { id: NOW, now: true, by: null },
+          ...(parted ? [] : [{ id: WAS, now: false, until: "2026-03-03", by: null, both: true }]),
+        ],
+        like: null,
+        same_id: null,
+        card: { name: "Анна", about: "", at: "2026-03-03", gone: false },
+        claim: null,
+        claims: 0,
+      }),
+    ),
+    http.delete(`*/api/v1/people/${NOW}/one`, () => {
+      parted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(NOW));
+  await user.click(await screen.findByRole("button", { name: ru.people.separate }));
+  await waitFor(() => expect(screen.queryByText(/^раньше:/)).toBeNull());
+});
+
 test("«Мой прежний id» on a card of nobody here puts its id into the own draft", async () => {
   const user = userEvent.setup();
   const OLD = "K7QFxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";

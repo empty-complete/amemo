@@ -9677,6 +9677,7 @@ components:
           type: array
           description: "Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF»"
           items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: [string, "null"] } } }
+        proven: { type: array, items: { type: string }, description: "Former ids of the own card proven by their key: both cards name each other" }
         claims: { type: integer, description: "Cards that name the own id as former: «Claim to be you: 2»" }
 
     PeopleSettings:
@@ -9772,6 +9773,7 @@ components:
                   by: { type: [string, "null"] }
                   crystal_id: { type: [string, "null"], format: uuid, description: "The crystal that named this id" }
                   until: { type: string, format: date }
+                  both: { type: boolean, description: "A former id by both cards that has no row of its own here: «Separate» stands at this line" }
             like:
               oneOf:
                 - type: "null"
@@ -9838,6 +9840,7 @@ components:
                     name: { type: [string, "null"] }
                     met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }
                     check: { type: boolean }
+                    both: { type: boolean, description: "Both cards name each other, but the person of the former id also writes where that id is not named: not joined by itself, «Same person» and «No» stand at the line" }
                     old: { type: boolean }
                     before:
                       oneOf:
@@ -12265,12 +12268,12 @@ components:
 
     OtherVersion:
       type: object
-      description: "The small mark of a record that has another version the caller may read: only newer, apart and retired get a mark; same and kept versions none. Search: the row is the version that matched"
+      description: "The small mark of a record that has another version the caller may read: only newer, apart and retired get a mark, and rows of two cloud crystals with different texts; same and kept versions none. Search: the row is the version that matched"
       required: [ref, crystal, state]
       properties:
         ref: { type: string, description: "atm: reference of the other version" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
-        state: { type: string, enum: [newer, mine_newer, apart, retired], description: "Seen from this row: a cloud row that is itself the newer one gets no mark (newer is given only to my row)" }
+        state: { type: string, enum: [newer, mine_newer, apart, retired, also, other_text], description: "Seen from this row: a cloud row that is itself the newer one gets no mark (newer is given only to my row). also — the record stands in another cloud crystal too, with another text, both rows are shown; other_text — the person joined the two rows, the text there is different" }
 
     RecordVersions:
       type: object

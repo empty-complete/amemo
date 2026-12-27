@@ -114,6 +114,19 @@ test("«Раньше вы были» · «Да», then «Показать»: the
   expect(peopleMock.own.draft.was).toEqual([before]);
 });
 
+test("a former id proven by its key asks nobody to put the new id on a site (read-28)", async () => {
+  const [entered, said] = ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ", `${"B".repeat(42)}A`];
+  peopleMock.own.draft = { about: "", where: [], was: [entered] };
+  Object.assign(peopleMock.own, { proven: [entered] });
+  const { unmount } = await renderWithApp(<Card name="Анна" />);
+  expect(await screen.findByRole("button", { name: w.show })).toBeInTheDocument();
+  expect(screen.queryByText(w.put_id)).toBeNull();
+  unmount();
+  peopleMock.own.draft = { about: "", where: [], was: [entered, said] };
+  await renderWithApp(<Card name="Анна" />);
+  expect(await screen.findByText(w.put_id)).toBeInTheDocument();
+});
+
 test("«Раньше вы были» names the former id by the beginning the Profile shows", async () => {
   const id = "K7QFxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";
   Object.assign(peopleMock.own, { before: [{ id, name: "Анна" }] });

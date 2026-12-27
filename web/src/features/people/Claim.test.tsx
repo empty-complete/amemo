@@ -55,6 +55,22 @@ test("an unknown old id is a grey line without «Проверить»", async ()
   expect(screen.queryByRole("button", { name: c.check })).toBeNull();
 });
 
+test("both cards name each other: the line itself offers «Один человек» and «Нет» (read-28)", async () => {
+  const user = userEvent.setup();
+  const said: string[] = [];
+  const both = page({ check: false, both: true, before: null });
+  await renderWithApp(
+    <Claim page={both} onSame={(o) => said.push(`same ${o}`)} onNo={(o) => said.push(`no ${o}`)} />,
+  );
+  expect(
+    screen.getByText(`Говорит: раньше ${shownId(OLD).slice(0, 4)} · Анна · Лаборатория`),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(c.no_old)).toBeNull();
+  await user.click(screen.getByRole("button", { name: c.same }));
+  await user.click(screen.getByRole("button", { name: c.no }));
+  expect(said).toEqual([`same ${OLD}`, `no ${OLD}`]);
+});
+
 test("«Проверить» shows the old card, the new id as the Profile shows it, one line and two buttons; «Один человек» joins", async () => {
   const user = userEvent.setup();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();

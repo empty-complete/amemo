@@ -134,6 +134,8 @@ export default function Card({ name }: { name: string }) {
     }
   };
   const was = own.data.draft.was ?? [];
+  // a former id entered by its key is proven by both cards: nobody has to look for the new id on a site
+  const claimed = was.filter((id) => !own.data?.proven?.includes(id));
   return (
     <span className="people__cardrow">
       {entering && <EnterYours onClose={() => setEntering(false)} />}
@@ -158,7 +160,7 @@ export default function Card({ name }: { name: string }) {
           </Button>
         </span>
       ))}
-      {was.length > 0 && <span className="people__muted">{t("people.card.put_id")}</span>}
+      {claimed.length > 0 && <span className="people__muted">{t("people.card.put_id")}</span>}
       {(own.data.claims ?? 0) > 0 && (
         <span className="people__claim">
           <span>{t("people.card.claims", { count: own.data.claims })}</span>

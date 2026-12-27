@@ -326,7 +326,10 @@ with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards
 they are «Не встречались» until the person meets them; «Очистить» removes them, and «Получать» off reads no new ones
 (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
 the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
-old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right.
+old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
+the old key and enters it («Ввести ключ») needs no such press: the old card is signed as a pointer to the new id, the
+shown new card names the old one, and everybody who has both cards sees one row. «Разделить» parts it again on one's
+own computer.
 
 ### Signatures of texts
 
@@ -675,7 +678,7 @@ by themselves, and one crystal link brings everybody back:
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
-rows until the person says «Одна запись» or «Разные записи».
+rows, each with the mark «Есть и в кристалле …», until the person says «Одна запись» or «Разные записи».
 
 ## Keeping a crystal in brief
 

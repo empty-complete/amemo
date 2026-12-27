@@ -9290,6 +9290,8 @@ export interface components {
                 id: string;
                 name: string | null;
             }[];
+            /** @description Former ids of the own card proven by their key: both cards name each other */
+            proven?: string[];
             /** @description Cards that name the own id as former: «Claim to be you: 2» */
             claims?: number;
         };
@@ -9365,6 +9367,8 @@ export interface components {
                 crystal_id?: string | null;
                 /** Format: date */
                 until?: string;
+                /** @description A former id by both cards that has no row of its own here: «Separate» stands at this line */
+                both?: boolean;
             }[];
             like: null | {
                 who: string;
@@ -9421,6 +9425,8 @@ export interface components {
                 name: string | null;
                 met: components["schemas"]["PersonMet"][];
                 check: boolean;
+                /** @description Both cards name each other, but the person of the former id also writes where that id is not named: not joined by itself, «Same person» and «No» stand at the line */
+                both?: boolean;
                 old: boolean;
                 before: null | {
                     name: string | null;
@@ -12123,16 +12129,16 @@ export interface components {
             /** @description With agent: the effort the model applied, as in its RevisionCredit; null when not known */
             effort?: string | null;
         };
-        /** @description The small mark of a record that has another version the caller may read: only newer, apart and retired get a mark; same and kept versions none. Search: the row is the version that matched */
+        /** @description The small mark of a record that has another version the caller may read: only newer, apart and retired get a mark, and rows of two cloud crystals with different texts; same and kept versions none. Search: the row is the version that matched */
         OtherVersion: {
             /** @description atm: reference of the other version */
             ref: string;
             crystal: components["schemas"]["CrystalRef"];
             /**
-             * @description Seen from this row: a cloud row that is itself the newer one gets no mark (newer is given only to my row)
+             * @description Seen from this row: a cloud row that is itself the newer one gets no mark (newer is given only to my row). also — the record stands in another cloud crystal too, with another text, both rows are shown; other_text — the person joined the two rows, the text there is different
              * @enum {string}
              */
-            state: "newer" | "mine_newer" | "apart" | "retired";
+            state: "newer" | "mine_newer" | "apart" | "retired" | "also" | "other_text";
         };
         /** @description What the strip of a record needs, with the record (RecordView.versions). The service computes state and rights. With several cloud crystals other is the most important one and total says how many versions there are. Absent when the record has no version the caller may read */
         RecordVersions: {

@@ -361,6 +361,11 @@ function Body({ who }: { who: string }) {
           id.until ? (
             <p key={id.id} className="people__muted">
               {t("people.before", { id: shortId(id.id), date: day(id.until, i18n.language) })}
+              {id.both && !p.me && (
+                <Button size="sm" variant="ghost" onPress={() => act.mutate(() => separate(p.who))}>
+                  {t("people.separate")}
+                </Button>
+              )}
             </p>
           ) : (
             <p key={id.id} className="people__id">

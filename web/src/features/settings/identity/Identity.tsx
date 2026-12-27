@@ -80,6 +80,8 @@ export function Identity() {
     else void qc.invalidateQueries({ queryKey: IDENTITY });
     // «Ввести ключ» may take the uid of the file: who the records belong to changes with it
     void qc.invalidateQueries({ queryKey: q.session().queryKey });
+    // a found former key: my card names the former id now (net-13)
+    void qc.invalidateQueries({ queryKey: ["people"] });
     setOpen(null);
     setNote(line);
   };

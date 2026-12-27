@@ -665,3 +665,83 @@ def test_a_known_person_s_card_set_aside_keeps_its_seven_days(kb, monkeypatch):
     monkeypatch.setattr(people, "judge_card", lambda e, p, today=None: judge(e, p, today=ahead))   # clock right
     assert people_net._recheck_aside(kb, remote) == 1
     assert kb.execute("SELECT about FROM people_card WHERE id = %s", (anna.id,)).fetchone() == ("new",)
+
+
+class _Words:
+    """Сервер, который на PUT отвечает словами по очереди; каждый запрос записан: (id визитки, mine)."""
+
+    def __init__(self, *words):
+        self.words, self.asked = list(words), []
+
+    def request(self, method, path, json_body=None):
+        assert (method, path) == ("PUT", "/api/v1/people/cards")
+        claim = keys.parse_signed(json_body["cards"][0]["signed"])
+        self.asked.append((claim["id"], json_body["mine"]))
+        return _Answer(200, {"results": [self.words.pop(0)]})
+
+
+def _found(kb):
+    """Свой id с показанной визиткой, прежний — указатель на него; сервер, где своя уже лежит."""
+    from amemo import ids
+    remote, me, today = type("R", (), {"id": ids.uuid7(), "name": "lab"})(), uuid.uuid4(), date.today()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, NULL, %s, 'own', 'here', "
+               "NULL), (%s, NULL, %s, 'replaced', 'import', %s)", (me, ID, me, OTHER.id(), ID))
+    for pair, fields in ((PAIR, {"name": "Анна", "was": [OTHER.id()]}), (OTHER, {"now": ID})):
+        env = people.sign_own(pair, pair.id(), n=people.next_n(today, None), today=today, **fields)
+        people.keep_card(kb, env, pair.public(), people.judge_card(env, pair.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true)", (remote.id, ID))
+    return remote, me
+
+
+def test_the_pointer_of_a_former_id_goes_only_where_the_own_card_lies(kb):
+    """net-13: своя визитка ещё не принята сервером — указатель не уходит; лежит — уходит один раз. Сервер не знает
+    прежнего id за этим uid (other) — тот же указатель идёт как любая визитка; отказ повторяется не раньше завтра."""
+    from amemo import people_net
+    remote, _ = _found(kb)
+    server = _Words("kept")
+    assert people_net._send_former(kb, remote, server) == 0 and server.asked == []
+    kb.execute("UPDATE people_there SET result = 'kept'")
+    assert people_net._send_former(kb, remote, server) == 1
+    assert server.asked == [(OTHER.id(), sorted([ID, OTHER.id()]))]
+    assert people_net._send_former(kb, remote, server) == 0 and len(server.asked) == 1
+    kb.execute("DELETE FROM people_there WHERE id = %s", (OTHER.id(),))
+    server = _Words("other", "later")
+    assert people_net._send_former(kb, remote, server) == 0
+    assert server.asked == [(OTHER.id(), sorted([ID, OTHER.id()])), (OTHER.id(), [])]
+    assert people_net._send_former(kb, remote, server) == 0 and len(server.asked) == 2
+    kb.execute("UPDATE people_there SET at = at - 1 WHERE id = %s", (OTHER.id(),))
+    assert people_net._send_former(kb, remote, _Words("kept")) == 1
+
+
+def test_the_server_takes_the_pointer_of_a_replaced_id_and_not_its_card(kb, world):
+    """own_word: заменённый id того же uid — указатель kept, обычная визитка other. Список отдаёт указатель всем."""
+    from amemo import people_net, sync_docs
+    from test_person_keys import Who
+    crystal = sync_docs.team_crystal(kb)
+    boris, member = _member(kb, world)
+    old = Who(45)
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, %s, %s, 'replaced', "
+               "'put', %s)", (member.person, crystal, old.id, boris.id))
+    mine = [boris.id, old.id]
+    pointer = _own(old, now=boris.id)
+    cards = [_own(boris, was=[old.id]), _own(old), pointer]
+    assert people_net.take(kb, member, {"cards": cards, "mine": mine}, crystal=crystal)["results"] == \
+        ["kept", "other", "kept"]
+    assert pointer["signed"] in [c["signed"] for c in people_net.listing(kb, after=0, limit=100)["cards"]]
+
+
+def test_a_proven_former_id_stays_in_the_card_when_another_computer_changes_it(kb, tmp_path, monkeypatch):
+    """Второй компьютер: черновик о прежнем id не знает, а обе визитки пришли с сервера. «Готово» подписывает новый
+    текст с тем же was, «Раньше вы были» не спрашивается, указатель поедет ещё раз."""
+    from amemo import keyfile
+    remote, me = _found(kb)
+    kb.execute("INSERT INTO people_there (remote, id, n, result) VALUES (%s, %s, 1, 'kept')", (remote.id, OTHER.id()))
+    assert people.mine(kb, str(me), "Анна")["before"] == []
+    people.save_draft(kb, str(me), {"about": "новое", "where": [str(remote.id)], "was": []})
+    monkeypatch.setattr(keyfile, "read", lambda state: {"person": {"state": "open"}})
+    monkeypatch.setattr(keyfile, "opened", lambda state, opener=None: bytes(range(16)))
+    people.show(kb, tmp_path / "state", str(me), "Анна")
+    assert kb.execute("SELECT about, was FROM people_card WHERE id = %s", (ID,)).fetchone() == ("новое", [OTHER.id()])
+    assert kb.execute("SELECT n, result FROM people_there WHERE id = %s", (OTHER.id(),)).fetchone() == (None, None)

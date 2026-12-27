@@ -1,6 +1,7 @@
 // Заявление «раньше я был…» на странице заявившего (net-13): знаком или назван мной — «Говорит: раньше K7QF · Анна ·
 // Лаборатория» · «Проверить»; не знаком — серая строка без кнопки; прежней визитки нет, прежний id ответил «нет» или
-// ещё пишет — по строке. Само заявление ничего не меняет: соединяет только «Один человек» в окне «Проверить».
+// ещё пишет — по строке. Само заявление ничего не меняет: соединяет только «Один человек» в окне «Проверить». Обе
+// визитки уже называют друг друга (both) — сверять нечего: «Один человек» и «Нет» стоят у самой строки.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,6 +40,22 @@ export function Claim({
           </span>
           <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
             {t("people.claim.check")}
+          </Button>
+        </>
+      ) : claim.both && old ? (
+        <>
+          <span>
+            {t("people.claim.says", {
+              id: shortId(claim.was),
+              name: claim.name ?? "",
+              crystal: crystalsOf(claim.met),
+            })}
+          </span>
+          <Button size="sm" variant="outline" onPress={() => onSame(old)}>
+            {t("people.claim.same")}
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => onNo(old)}>
+            {t("people.claim.no")}
           </Button>
         </>
       ) : (

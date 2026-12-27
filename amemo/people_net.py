@@ -9,7 +9,8 @@
 
 Свой amemo: один обмен читает страницы списка после `remote.people_after`, кладёт свою визитку туда, где стоит
 `people_there.want` без ответа, и убирает её там, где её сняли (`result` = `remove` или `unshow`). Ничего о человеке
-не уходит без «Показать»: строки `want` ставит только people.show.
+не уходит без «Показать»: строки `want` ставит только people.show. Прежняя своя визитка, ставшая указателем
+(people.found), едет следом за своей и только туда, где та уже лежит.
 
 Подпись и проверка — только через amemo/keys.py (people.judge_card зовёт keys.check).
 """
@@ -446,6 +447,7 @@ def in_brief(conn: psycopg.Connection, remote, transport, state: dict, *, card: 
     _remember(conn, remote.id, has)
     if card and has and keyfile.works():
         _send_own(conn, remote, transport, pressed=True)
+        _send_former(conn, remote, transport)
 
 
 def send_in_brief(conn: psycopg.Connection) -> bool:
@@ -479,6 +481,7 @@ def exchange(conn: psycopg.Connection, remote, transport, state: dict) -> dict |
         out["read"] = _recheck_aside(conn, remote)
         out["read"] += _read(conn, remote, transport, state)
         out["sent"] = _send_own(conn, remote, transport)
+        out["sent"] += _send_former(conn, remote, transport)
         out["brought"] = _bring(conn, remote, transport)
     except Exception as e:                # noqa: BLE001 — обмен записей важнее визиток
         log.info("cards with %s: %s", remote.name, e)
@@ -574,7 +577,8 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
         "SELECT c.id, c.source, EXISTS (SELECT 1 FROM people_there t WHERE t.id = c.id) FROM people_card c "
         "WHERE c.signed IS NOT NULL AND c.id <> %s AND NOT EXISTS (SELECT 1 FROM person_key k WHERE k.id = c.id) "
         "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND (n.label IS NOT NULL OR n.one IS NOT NULL "
-        "OR cardinality(coalesce(n.apart, '{}')) > 0)) ORDER BY c.got_at, c.seq", (own,)).fetchall()
+        "OR cardinality(coalesce(n.apart, '{}')) > 0)) AND NOT (c.id = ANY(%s)) ORDER BY c.got_at, c.seq",
+        (own, people.of_known(conn))).fetchall()
     gone = [kid for kid, _, there in rows if not there]
     by_source: dict = {}
     for kid, source, there in rows:
@@ -635,10 +639,14 @@ def _take_home(conn, remote, env, *, page: int, verdict: list | None = None) -> 
 
 
 def _known(conn, kid: str) -> bool:
-    """Знаком (id назван у uid здесь), назван мной («Имя у меня», «Один человек») или назван в чьём-то `was`."""
+    """Знаком (id назван у uid здесь), назван мной («Имя у меня», «Один человек») или назван новым id такого
+    человека: указатель (`now`) подписан его ключом. Прежний id, запрещённый моим кристаллом, никого не называет."""
     return bool(conn.execute(
         "SELECT 1 FROM person_key WHERE id = %(k)s UNION ALL SELECT 1 FROM people_note WHERE who = %(k)s "
-        "AND (label IS NOT NULL OR one IS NOT NULL) LIMIT 1", {"k": kid}).fetchone())
+        "AND (label IS NOT NULL OR one IS NOT NULL) UNION ALL SELECT 1 FROM people_card c WHERE c.now_id = %(k)s "
+        "AND c.signed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM person_key b WHERE b.id = c.id AND b.state = 'barred') "
+        "AND (EXISTS (SELECT 1 FROM person_key p WHERE p.id = c.id) OR EXISTS (SELECT 1 FROM people_note n "
+        "WHERE n.who = c.id AND (n.label IS NOT NULL OR n.one IS NOT NULL))) LIMIT 1", {"k": kid}).fetchone())
 
 
 def _keep_losing_text(conn, kid: str, env: dict, fields: dict) -> None:
@@ -730,6 +738,42 @@ def _send_own(conn, remote, transport, *, pressed: bool = False) -> int:
     except TransportError:
         return 0
     return 0
+
+
+def _send_former(conn, remote, transport) -> int:
+    """«Нашёлся прежний ключ»: the pointers of my former ids go where my own card lies already, so nobody gets one
+    without the other. The server takes it as mine when it knows the former id for my uid (replaced), else as any card,
+    by its signature. An answer other than taken is asked for again the next day."""
+    from .sync import TransportError
+
+    kid = people._own_id(conn)
+    if kid is None:
+        return 0
+    rows = conn.execute(
+        "SELECT c.id, c.signed, c.sig, c.public, c.proof, c.n FROM people_card c "
+        "JOIN person_key k ON k.id = c.id AND k.crystal IS NULL AND k.state = 'replaced' "
+        "JOIN people_there mine ON mine.remote = %(r)s AND mine.id = c.now_id AND mine.want "
+        "AND mine.result IN ('kept', 'same', 'seen') "
+        "LEFT JOIN people_there t ON t.remote = mine.remote AND t.id = c.id "
+        "WHERE c.now_id = %(own)s AND c.signed IS NOT NULL AND coalesce(t.n, 0) < c.n "
+        "AND (t.result IS NULL OR t.at < current_date) ORDER BY c.id", {"r": remote.id, "own": kid}).fetchall()
+    sent = 0
+    for old, signed, sig, public, proof, n in rows:
+        env = envelope_of(signed, sig, public, old, proof)
+        try:
+            word = _put(transport, env, _own_ids(conn, kid))
+            if word in ("other", "wait"):
+                word = _put(transport, env, [])
+        except TransportError:
+            return sent
+        if word is None:
+            return sent
+        there = n if word in ("kept", "same", "older") else None
+        conn.execute("INSERT INTO people_there (remote, id, n, result) VALUES (%s, %s, %s, %s) "
+                     "ON CONFLICT (remote, id) DO UPDATE SET n = coalesce(EXCLUDED.n, people_there.n), "
+                     "result = EXCLUDED.result, at = current_date", (remote.id, old, there, word))
+        sent += word == "kept"
+    return sent
 
 
 # --- передача (net-13; «Передача», «Дома») ---
@@ -849,7 +893,8 @@ def clear(conn) -> dict:
         for (kid,) in conn.execute(
                 "SELECT c.id FROM people_card c WHERE c.signed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM person_key k "
                 "WHERE k.id = c.id) AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND "
-                "(n.label IS NOT NULL OR n.one IS NOT NULL OR cardinality(coalesce(n.apart, '{}')) > 0))").fetchall():
+                "(n.label IS NOT NULL OR n.one IS NOT NULL OR cardinality(coalesce(n.apart, '{}')) > 0)) "
+                "AND NOT (c.id = ANY(%s))", (people.of_known(conn),)).fetchall():
             people.threshold(conn, kid)
             conn.execute("DELETE FROM people_note WHERE who = %s", (kid,))
             gone += 1
