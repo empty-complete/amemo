@@ -178,6 +178,61 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 }, 15_000);
 
+function ChatFromBar() {
+  const [open, show] = useState(false);
+  return (
+    <>
+      {open && <AgentChat />}
+      <StatusBar onChat={() => show(true)} />
+    </>
+  );
+}
+
+test("a failure from another window opens its question before offering to send it again", async () => {
+  const sample = sampleTalk();
+  const failed = sample.unanswered.find((q) => q.state === "failed");
+  if (!failed) throw new Error("Missing failed question");
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  server.use(...chatHandlers({ ...sample, turns: [], jobs: [], unanswered: [failed] }));
+  server.use(
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        activity: { state: "error", reason: "timeout" },
+        enabled: true,
+        paused: false,
+        independent_review: false,
+        agents: [
+          {
+            slot: "linker",
+            client: "claude-code",
+            model: "claude-opus-5-5",
+            connected: true,
+            available: true,
+            source: "settings",
+            reason: null,
+          },
+        ],
+      }),
+    ),
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      requests.push(await request.clone().json());
+    }),
+  );
+  await renderWithApp(<ChatFromBar />);
+  await user.click(await screen.findByRole("button", { name: /Catalyst: Claude did not answer in time/ }));
+  const popup = within(await screen.findByRole("dialog"));
+  await user.click(popup.getByRole("button", { name: "Try again" }));
+  const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
+  await panel.findByText(failed.question);
+  expect(requests).toEqual([]);
+  await user.click(panel.getByRole("button", { name: "Try again" }));
+  await panel.findByText("Sample reply / Ответ на примере");
+  expect(requests).toEqual([
+    expect.objectContaining({ thread: failed.thread, client_key: failed.id, message: failed.question }),
+  ]);
+});
+
 test("a long chat stays whole after a question", async () => {
   const user = userEvent.setup();
   const talk = sampleTalk();

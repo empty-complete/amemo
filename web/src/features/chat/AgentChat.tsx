@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import type { components } from "../../api/schema";
 import { CatalystPass } from "../../ui/crystal/pass/CatalystPass";
 import { IconButton } from "../../ui/IconButton";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
@@ -47,7 +48,7 @@ import "./chat.css";
 const DuplicatePairs = lazy(() => import("./DuplicatePairs").then((m) => ({ default: m.DuplicatePairs })));
 
 type Ask = { id: string; text: string; task: Task; thread: string | null };
-type History = { thread: unknown; turns: Turn[] };
+type History = components["schemas"]["ChatHistory"];
 
 /** Записи ответа карточками: процитированные списком; без цитат вовсе — все источники. Одиночная ссылка внутри
  * предложения — плашка в тексте (render.ts), карточкой она не повторяется. */
@@ -176,7 +177,7 @@ function Conversation({
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   const [last, setLast] = useState<Ask | null>(null);
-  const history = useQuery({
+  const history = useQuery<History>({
     queryKey: keyOf(thread ?? "new"),
     queryFn: async () =>
       thread
@@ -211,6 +212,7 @@ function Conversation({
       qc.setQueryData<History>(keyOf(turn.thread), (old) => ({
         thread: null,
         ...old,
+        unanswered: old?.unanswered?.filter((q) => q.id !== ask.id),
         turns: [...(old?.turns ?? []).filter((row) => row.id !== turn.id), turn].slice(-100),
       }));
       void qc.invalidateQueries({ queryKey: threadsKey });
@@ -242,7 +244,15 @@ function Conversation({
       old ? { ...old, turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
     );
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
-  const failed = send.isError && last && last.thread === thread ? last : null;
+  const saved =
+    stage === "error" && !send.isPending && !send.isError
+      ? history.data?.unanswered?.findLast((q) => q.state === "failed")
+      : undefined;
+  const failed = saved
+    ? { id: saved.id, text: saved.question, task: saved.task, thread: saved.thread }
+    : send.isError && last && last.thread === thread
+      ? last
+      : null;
   // empty: no legacy turns and no Catalyst requests in this thread. A thread started by a Catalyst request has no
   // legacy turns, yet it is a conversation; a thread whose turns a policy change hid is empty again.
   const [dialogueItems, setDialogueItems] = useState<number | null>(null);
@@ -252,12 +262,12 @@ function Conversation({
   // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
   useEffect(() => {
     const el = log.current;
-    if (!el || !(n || send.isPending)) return;
-    const turn = send.isPending
+    if (!el || !(n || send.isPending || saved)) return;
+    const turn = send.isPending || saved
       ? null
       : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
-  }, [n, send.isPending]);
+  }, [n, send.isPending, saved]);
   const scrollKey = draftKey(owner, thread);
   useEffect(() => {
     const el = log.current;
@@ -272,7 +282,7 @@ function Conversation({
   const code = error instanceof ApiError ? error.code : null;
   const lastTurn = turns.at(-1);
   const followups =
-    !send.isPending && !send.error && lastTurn
+    !send.isPending && !send.error && !saved && lastTurn
       ? lastTurn.followups.map((q, i) => ({ key: `${lastTurn.id}-${i}`, text: q, task: "ask" as const }))
       : [];
   const firsts = (starters.data?.starters ?? []).flatMap((id) => {
@@ -323,15 +333,24 @@ function Conversation({
         )}
         {!send.isPending && <Chips label={t("chat.followups")} items={followups} onPick={submit} />}
       </div>
-      {error && (
+      {(error || saved) && (
         <div className="chat-error" role="alert">
           <p>
-            {code
-              ? t(`chat.errors.${code}`, { defaultValue: errorText(error, t("chat.offline")) })
-              : errorText(error, t("chat.offline"))}
+            {saved
+              ? t(`chat.errors.${saved.reason}`, { defaultValue: t("statusbar.failed") })
+              : code
+                ? t(`chat.errors.${code}`, { defaultValue: errorText(error, t("chat.offline")) })
+                : errorText(error, t("chat.offline"))}
           </p>
-          {send.error && last && (
-            <button type="button" className="chat-textbtn" onClick={() => send.mutate(last)}>
+          {failed && (
+            <button
+              type="button"
+              className="chat-textbtn"
+              onClick={() => {
+                setLast(failed);
+                send.mutate(failed);
+              }}
+            >
               {t("chat.retry_send")}
             </button>
           )}
@@ -461,12 +480,32 @@ export function AgentChat({
   const result = useResult(ownerId);
   const request = useRequest(ownerId);
   const panel = useRef<HTMLElement>(null);
+  const retry = !request?.thread && query.data?.activity?.state === "error";
+  const refreshThreads = threads.query.refetch;
+  const [base, generation] = scope;
   useEffect(() => {
     if (result) seenJob(result.id);
   }, [result]);
   useEffect(() => {
     if (!request) return;
     setView("chat");
+    if (retry) {
+      // A question updates its thread when it is asked, even if it got no answer in another window.
+      let closed = false;
+      void refreshThreads().then(({ data }) => {
+        if (closed) return;
+        const id = data?.threads[0]?.id;
+        if (id) {
+          selectedThreads.set(ownerId, id);
+          setChoice({ owner: ownerId, id });
+          void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
+        }
+        takeRequest(request);
+      });
+      return () => {
+        closed = true;
+      };
+    }
     if (request.thread) {
       selectedThreads.set(ownerId, request.thread);
       setChoice({ owner: ownerId, id: request.thread });
@@ -475,7 +514,18 @@ export function AgentChat({
       panel.current?.querySelector<HTMLTextAreaElement>(".chat-compose textarea")?.focus();
       takeRequest(request);
     }
-  }, [request, ownerId, view, threads.query.isPending, query.isPending]);
+  }, [
+    request,
+    ownerId,
+    view,
+    threads.query.isPending,
+    query.isPending,
+    retry,
+    refreshThreads,
+    qc,
+    base,
+    generation,
+  ]);
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
   const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
   const toggle = (next: View) => setView((v) => (v === next ? "chat" : next));

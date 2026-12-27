@@ -195,7 +195,11 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
       } else if (activity?.state === "error" && keeper) {
         const repeat = retryQuestion(person, profileOf(keeper));
         if (repeat) await repeat();
-        else setFailed(true);
+        else {
+          place.show(null);
+          askPanel(person);
+          onChat();
+        }
       } else if (running) await actions.pause.mutateAsync();
       else await actions.run.mutateAsync();
     } catch {
