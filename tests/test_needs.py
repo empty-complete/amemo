@@ -335,6 +335,20 @@ def test_the_other_edit_of_the_record_still_waits_after_the_way_back(own, taken)
     assert standing(kb, [record]) == before and lengths(page(own())) == [188, 190]
 
 
+def test_two_answers_about_one_record_are_taken_back_one_after_the_other(own):
+    kb = own().conn
+    [record] = changed(kb)
+    longer(kb, record)
+    before, undo = standing(kb, [record]), []
+    for _ in range(2):                                       # the older edit, then the newer one
+        row = min(page(own())["items"], key=lambda r: r["values"]["value"]["after"]["amount"])
+        undo.append(uuid.UUID(needs.answer(own(), row["key"], "right")["undo"]))
+    assert page(own())["items"] == []
+    for one in reversed(undo):
+        assert needs.undo(own(), one) == {"undone": 1, "skipped": []}
+    assert standing(kb, [record]) == before and lengths(page(own())) == [188, 190]
+
+
 def test_a_group_later_and_its_cancel(own):
     kb = own().conn
     for n in range(5):

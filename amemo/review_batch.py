@@ -141,15 +141,12 @@ def apply(conn, items, *, agent: str, reason: str | None = None) -> dict:
 
 def changed_since(conn, record_id, status: str, revision_id, at: datetime | None) -> bool:
     """Менялась ли запись после решения: статус не тот, что оно оставило (status), сменился позже at или текст уже не
-    ревизии revision_id. A tag rename, before the decision or after it, is not a change of the record: the text
-    revision under the current head must be the text revision under the one that was decided."""
+    тот, что в ревизии revision_id (authorship.text_stands)."""
     now, changed_at = conn.execute("SELECT status, status_changed_at FROM atom WHERE id = %s",
                                    (record_id,)).fetchone()
-    text = authorship.text_head(conn, record_id)
-    decided = conn.execute(f"SELECT {authorship.text_revision_sql('r.atom_id', 'r.n')} FROM atom_revision r "
-                           "WHERE r.id = %s", (revision_id,)).fetchone()
-    return now != status or bool(changed_at and at and changed_at > at) or text is None or decided is None \
-        or text[0] != decided[0]
+    n = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (revision_id,)).fetchone()[0]
+    return now != status or bool(changed_at and at and changed_at > at) \
+        or not authorship.text_stands(conn, record_id, n)
 
 
 def undo(conn, batch_id, *, agent: str) -> dict:
