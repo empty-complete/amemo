@@ -8,6 +8,9 @@ name: desktop
 #   /health службы, смысловой поиск, хук через запускатель; второй запуск не создаёт второй процесс; --quit
 #   останавливает службу и PostgreSQL; обновление N → N+1 (вторая сборка с версией N+1, latest.json со своего
 #   сервера): приложение, затем комплект с бэкапом, база та же; удаление убирает всё, кроме папки данных.
+# - probe: только вручную, `probe: true` (gh workflow run desktop.yml -f probe=true): взгляд в установленный WebView2 —
+#   клавиши, второе окно, глобальные сочетания (web/tools/webview-probe.mjs) — таблица в сводке job. Обычные jobs тогда
+#   не идут, кроме runtime; сборка со своим помощником (feature `probe` cargo) никуда не загружается.
 # release.yml зовёт его на метке v* с release: true (D8): один выпуск, только ключом владельца; файлы — артефакты
 # desktop-windows-x64 и runtime-windows-x64 этого запуска.
 #
@@ -25,6 +28,11 @@ on:
     branches: [main]
     paths: ["desktop/**", ".github/workflows/desktop.yml", "web/src/setup/**", "web/tools/installed-webview.mjs", "tools/orca-plugin/**"]
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "только взгляд в WebView2 (web/tools/webview-probe.mjs): таблица ответов вместо обычных проверок"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -49,25 +57,29 @@ permissions:
 
 jobs:
   build:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ !inputs.probe && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - &checkout
+        uses: actions/checkout@v4
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: |
             desktop/package-lock.json
             web/package-lock.json
-      - uses: actions/setup-python@v5
+      - &python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable, 2026-12-10
+      - &rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable, 2026-12-10
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0   # v2.9.3
@@ -75,20 +87,25 @@ jobs:
           workspaces: |
             desktop/src-tauri -> target
             desktop/launcher -> target
-      - run: npm ci
-      - name: npm ci (web — pages of the wizard)
+      - &npm
+        run: npm ci
+      - &npm-web
+        name: npm ci (web — pages of the wizard)
         working-directory: web
         run: npm ci
-      - uses: actions/cache@v4
+      - &carousel-cache
+        uses: actions/cache@v4
         with:
           path: web/src/setup/media
           key: carousel-${{ hashFiles('docs/assets/readme/*/demo-*.gif', 'tools/carousel.py') }}
-      - name: Carousel — README animations as WebP (tools/carousel.py), GIFs stay out of the installer
+      - &carousel
+        name: Carousel — README animations as WebP (tools/carousel.py), GIFs stay out of the installer
         run: |
           python -m pip install --quiet pillow
           python ../tools/carousel.py
           if ($LASTEXITCODE) { exit 1 }
-      - name: Icons from web/public/favicon.svg
+      - &icons
+        name: Icons from web/public/favicon.svg
         run: |
           npx tauri icon ../web/public/favicon.svg -o src-tauri/icons
           if ($LASTEXITCODE) { exit 1 }
@@ -175,7 +192,7 @@ jobs:
           retention-days: 14
 
   orca-plugin:
-    if: ${{ (!inputs.release) && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ !inputs.probe && !inputs.release && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -207,7 +224,7 @@ jobs:
     uses: ./.github/workflows/runtime.yml
 
   check:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ !inputs.probe && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     needs: [build, runtime]
     runs-on: windows-latest
     defaults:
@@ -224,11 +241,13 @@ jobs:
         with:
           name: desktop-windows-x64
           path: setup
-      - uses: actions/download-artifact@v4
+      - &runtime-files
+        uses: actions/download-artifact@v4
         with:
           name: runtime-windows-x64
           path: release
-      - name: Silent install for the current user
+      - &install
+        name: Silent install for the current user
         run: |
           $v = ConvertFrom-StringData (Get-Content "$env:SETUP\version.txt" -Raw)
           $version = $v.APP_VERSION
@@ -266,7 +285,8 @@ jobs:
             $standaloneHash = (Get-FileHash "$standalone\amemo-orca\$file" -ErrorAction Stop).Hash
             if ($bundledHash -ne $standaloneHash) { throw "Orca plugin file differs: $file" }
           }
-      - name: Wizard install without a window — runtime and model of this branch from a local server
+      - &wizard
+        name: Wizard install without a window — runtime and model of this branch from a local server
         run: |
           Get-ChildItem $env:RELEASE | Format-Table Name, Length
           $server = Start-Process python -ArgumentList "-m", "http.server", "8790", "--bind", "127.0.0.1", "--directory", $env:RELEASE -PassThru -WindowStyle Hidden
@@ -486,7 +506,8 @@ jobs:
           }
           if (-not (Test-Path "$env:USERPROFILE\Проверка приложения\amemo-data\pg\PG_VERSION")) { throw "удаление тронуло папку данных" }
           Write-Output "установка и удаление без прав администратора: ок; папка данных цела"
-      - if: always()
+      - &logs
+        if: always()
         run: |
           if ($env:SERVER_PID) { Stop-Process -Id $env:SERVER_PID -ErrorAction SilentlyContinue }
           foreach ($log in "app.log", "setup.log", "serve.log") {
@@ -495,3 +516,60 @@ jobs:
           }
           Write-Output "=== postgresql.log"
           Get-Content "$env:USERPROFILE\Проверка приложения\amemo-data\pg\log\postgresql.log" -Tail 40 -ErrorAction SilentlyContinue
+
+  # A look by hand, never a check: one runner builds the program with the helper of the probe, installs it as `check`
+  # does and asks. Red only when the program does not build, install or start.
+  probe:
+    if: ${{ inputs.probe }}
+    needs: runtime
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    env:
+      SETUP: ${{ github.workspace }}\desktop\out
+      RELEASE: ${{ github.workspace }}\release
+    steps:
+      - *checkout
+      - *node
+      - *python
+      - *rust
+      - *npm
+      - *npm-web
+      - *carousel-cache
+      - *carousel
+      - *icons
+      - name: tauri build with the helper of the probe — not signed, not uploaded
+        run: |
+          python -m pip install --quiet packaging
+          $version = python ../tools/release.py semver
+          if ($LASTEXITCODE) { exit 1 }
+          $env:AMEMO_VERSION = (Select-String -Path ../amemo/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          @{ version = $version; bundle = @{ createUpdaterArtifacts = $false } } | ConvertTo-Json -Depth 5 |
+            Set-Content -Encoding utf8NoBOM "$env:RUNNER_TEMP\tauri.probe.json"
+          npx tauri build --ci --features probe --config "$env:RUNNER_TEMP\tauri.probe.json"
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/amemo_${version}_x64-setup.exe" out/
+          "APP_VERSION=$version" | Set-Content -Encoding utf8NoBOM out/version.txt
+      - *runtime-files
+      - *install
+      - *wizard
+      - name: Look into WebView2 — keys, the second window, global shortcuts
+        working-directory: web
+        timeout-minutes: 60
+        env:
+          PROBE_REPORT: ${{ runner.temp }}\webview-probe
+          AMEMO_UPDATE_URL: http://127.0.0.1:8790/no-update.json
+        run: |
+          node tools/webview-probe.mjs
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview-probe
+          path: ${{ runner.temp }}/webview-probe/
+          if-no-files-found: ignore
+          retention-days: 14
+      - *logs

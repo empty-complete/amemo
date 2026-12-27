@@ -65,6 +65,11 @@ npx tauri icon ../web/public/favicon.svg -o src-tauri/icons
 npx tauri build
 ```
 
+How WebView2 itself behaves is asked by hand, never as a check: `gh workflow run desktop.yml --ref <branch> -f
+probe=true` builds the program with its probe helper (cargo feature `probe`, `src-tauri/src/probe.rs`, in no shipped
+build), installs it and writes one table into the summary of the job `probe`: which keys and mouse buttons reach the
+page, what a second transparent window does, which global shortcuts are free (`web/tools/webview-probe.mjs`).
+
 The wizard pages alone run in a browser with a mock of the app (`cd web; npm run dev:setup`, parameters in
 `web/src/setup/mock.ts`).
 
