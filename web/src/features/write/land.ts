@@ -114,6 +114,10 @@ export function othersSee(qc: QueryClient, crystal: string | null): string | nul
   return home?.name ?? "";
 }
 
+/** The crystal of a record, as far as this window knows: it may have been published since the letters were typed. */
+const homeOf = (qc: QueryClient, ref: string, was: string | null) =>
+  qc.getQueryData(q.record(ref).queryKey)?.crystal?.id ?? was;
+
 /** The parts a merge takes from the draft alone (amemo/versions/merge.py, the rule own): a change another person made
  * there is not joined by itself. */
 const unjoined = (payload: object): string => {
@@ -204,6 +208,13 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (draftMark(key) !== null) note(key, was, then);
       else saveDraft(key, { ...text, session: { ...was, ...then } });
     };
+    /** Typed while nobody else saw the record, and published since: nobody pressed for those who see it there. */
+    const published = () => {
+      const home = homeOf(qc, ref, was.crystal);
+      if (othersSee(qc, was.crystal) !== null || othersSee(qc, home) === null) return false;
+      keep({ state: "held", crystal: home, silent: undefined });
+      return true;
+    };
     const unanswered = (e?: unknown) => {
       const away = (e instanceof ApiError && e.code === "needs_connection") || undefined;
       keep({ silent: { times: (was.silent?.times ?? 0) + 1, at: Date.now(), away } });
@@ -242,6 +253,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
 
     try {
       if (unsure(qc)) return unanswered();
+      if (published()) return end("kept");
       // the very same as before, to the letter: whether it was written then is not known
       if (was.sent?.key === keyOf(was)) {
         const { key: sentKey, body } = was.sent;
@@ -316,6 +328,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
           )
         : asIs;
       if (!there()) return end("gone");
+      if (published()) return end("kept"); // the record was read just now
       if ("ask" in joined) return apart(joined.ask, null);
       const going: Proposal = { ...proposal, ...joined.go };
       const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
@@ -385,9 +398,12 @@ export async function endText(
     return "kept";
   }
   // one that had ended was pressed, or is one's own: it only did not get there
-  const held = how === "leave" && was.state !== "ended" && othersSee(qc, was.crystal) !== null;
+  const home = homeOf(qc, refOf(key), was.crystal);
+  const held = how === "leave" && was.state !== "ended" && othersSee(qc, home) !== null;
   const ended = { source: undefined, why: undefined, issues: undefined, hand: HAND } as const;
-  saveDraft(key, { ...text, session: { ...was, ...ended, state: held ? "held" : "ended" } });
+  // a press is for the crystal the record is in now
+  const crystal = held || how === "press" ? home : was.crystal;
+  saveDraft(key, { ...text, session: { ...was, ...ended, crystal, state: held ? "held" : "ended" } });
   return held ? "kept" : landText(qc, key, known, now);
 }
 

@@ -26,7 +26,7 @@ import { selectTrigger } from "../../test/select";
 import { RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { settingsWindow } from "../settings/store";
-import { flushAll, resetQueue } from "../write/submitQueue";
+import { enqueue, flushAll, resetQueue } from "../write/submitQueue";
 import { splitLink } from "./ConnectDialog";
 import { PublishDialog } from "./PublishDialog";
 import { type LinkState, linkState } from "./state";
@@ -712,6 +712,34 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
   await waitFor(() => expect(db.placement[A3]).toBe(TEAM));
+});
+
+test("publish: one's own text that waits goes into the record first, while nobody else sees it", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  const went: string[] = [];
+  const text = { target: "atom" as const, payload: { kind: "note" }, record_id: A3.slice(4) };
+  enqueue({
+    label: "Погрешность",
+    what: "Погрешность",
+    kind: "note",
+    about: [],
+    body: { proposals: [text], links: [] },
+    run: async () => void went.push("text"),
+  });
+  server.use(
+    http.post("/api/v1/crystals/:id/publish", () => {
+      went.push("record");
+      return undefined;
+    }),
+  );
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(ru.team.publish.none);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
+  expect(went).toEqual([]);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
+  await waitFor(() => expect(went).toEqual(["text", "record"]));
 });
 
 test("a person record among the linked ones: its name and why, no choice that cannot end", async () => {

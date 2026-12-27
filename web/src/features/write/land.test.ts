@@ -6,10 +6,11 @@ import { q } from "../../api/queries";
 import views from "../../mocks/fixtures/records-b.json";
 import me from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
+import { connectTeam, remote, TEAM, TEAM_NAME } from "../../mocks/team";
 import { ID, N1, revisionId, type Service, typedService, watchWords } from "../../test/typedService";
 import { authorOf, draftKey, loadDraft, saveDraft } from "./drafts";
 import { HAND, livingHands } from "./hands";
-import { type Fate, landText, nextTry, tryAgain } from "./land";
+import { endText, type Fate, landText, nextTry, tryAgain } from "./land";
 import { type Draft, fromPayload, type Template } from "./proposal";
 import { type Session, type SessionState, touch } from "./session";
 import { flushAll, resetQueue, wayOf } from "./submitQueue";
@@ -109,6 +110,21 @@ test("a text another window took meanwhile is not sent by this one", async () =>
   flushAll();
   expect(seen.sent).toEqual([]);
   expect(loadDraft(KEY)?.label).toBe(`${TYPED} М-2`);
+});
+
+test("typed while the record was one's own and published since: it waits there for a press", async () => {
+  connectTeam();
+  const seen = typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
+  lay();
+  const qc = known();
+  const crystals = [{ id: TEAM, name: TEAM_NAME, main: false, remote: remote() }];
+  qc.setQueryData(q.crystals().queryKey, { crystals } as never);
+  expect(await landText(qc, KEY, {}, true)).toBe("kept");
+  expect(seen.sent).toEqual([]);
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "held", crystal: TEAM } });
+  // the press is for those who see it there
+  expect(await endText(qc, KEY, "press", {}, true)).toBe("written");
+  expect(seen.sent).toHaveLength(1);
 });
 
 test("after a sign-in a text goes only for the one who typed it", async () => {
