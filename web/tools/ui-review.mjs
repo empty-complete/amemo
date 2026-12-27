@@ -1616,7 +1616,7 @@ function placeOf(r) {
     return { ...at, state: "step", action: "show", reason: "by_hand", step };
   }
   if (r.state === "not_connected") return { ...at, state: "not_connected", action: "connect" };
-  const menu = r.actions.filter((a) => a === "check" || a === "disconnect");
+  const menu = ["check", "crystals", "disconnect"].filter((x) => x === "crystals" || r.actions.includes(x));
   return { ...at, state: r.last_seen ? "connected" : "waiting", menu };
 }
 function wslPlaces() {
@@ -1629,7 +1629,7 @@ function wslPlaces() {
   const called = { state: "connected", last_seen: new Date(Date.now() - 60 * 60_000).toISOString() };
   return [
     { ...at, id: "claude-code@wsl:Debian", where: "Debian", ...left },
-    { ...at, id: "claude-code@wsl:work", where: "work", ...called, menu: ["look", "disconnect"] },
+    { ...at, id: "claude-code@wsl:work", where: "work", ...called, menu: ["look", "crystals", "disconnect"] },
   ];
 }
 function familiesOf(programs) {
@@ -2182,9 +2182,8 @@ const scenes = {
     await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
     await wizard.waitFor({ state: "detached" });
   },
-  // 40. «Подключения», доступ включён: первым — «Чат просит доступ» (отмечены все кристаллы, главная кнопка «Читать
-  // и писать»); блок «Облачные чаты» с чатом прежней версии (только читает, один кристалл, «Разрешить всё»);
-  // затем код для страницы входа
+  // 40. «Подключения», доступ включён: первым — «Claude просит доступ»; блок «Облачные чаты» с приложением, которое
+  // видит не всё и только читает; окно «Доступ для Claude» с правами до нажатия; затем код для страницы входа
   async "40-connections-cloud"(page) {
     const soon = new Date(Date.now() + 8 * 60_000).toISOString();
     const now = new Date().toISOString();
@@ -2223,10 +2222,7 @@ const scenes = {
               approved: false,
             },
           ],
-          crystals: [
-            { id: main, name: "Основной", main: true, team: false },
-            { id: "01900000-0000-7000-8000-0000000000cc", name: "Метеостанция", main: false, team: true },
-          ],
+          rights: rightsPage(SOME_CRYSTALS, "grant:new"),
         }),
     );
     await page.route(
@@ -2265,9 +2261,11 @@ const scenes = {
           crystals: [main, "01900000-0000-7000-8000-0000000000cc"],
         }),
     );
+    await fakeAgents(page);
     await openPlace(page, "apps");
     const ask = page.locator(".cloud-asks");
-    await ask.getByRole("button", { name: t("cloud.allow_write"), exact: true }).waitFor();
+    const look = ask.getByRole("button", { name: `${t("cloud.look")}: Claude`, exact: true });
+    await look.waitFor();
     await page.waitForTimeout(500);
     await shot(page, "40-connections-cloud-ask");
     const block = page.locator(".cloud-set");
@@ -2275,7 +2273,12 @@ const scenes = {
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
     await shot(page, "40-connections-cloud");
-    await ask.getByRole("button", { name: t("cloud.allow_write"), exact: true }).click();
+    await look.click();
+    const dialog = page.getByRole("dialog", { name: t("cloud.access_for", { name: "Claude" }), exact: true });
+    await dialog.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "40-connections-cloud-window", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("cloud.allow"), exact: true }).click();
     await ask.getByText(t("cloud.never_share")).waitFor();
     await ask.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
@@ -6633,8 +6636,8 @@ const scenes = {
     await shot(page, "118-owner-signs-elsewhere");
   },
   // 119–121. Права агентов (a20): «Каталист › Кристаллы» с исключениями, открытое меню выбранного кристалла, «Вернуть»
-  // в строке ушедшего к своей группе, строка памяти, которой некуда писать; сорок кристаллов с поиском; сообщение
-  // обновления в «Новом»
+  // в строке ушедшего к своей группе, строка памяти, которой некуда писать; окно прав программы и окно «Агенты»
+  // кристалла; сорок кристаллов с поиском; сообщение обновления в «Новом»
   async "119-rights-crystals"(page) {
     await fakeRights(page, [
       ["Метеоплощадка", "own"],
@@ -6662,6 +6665,29 @@ const scenes = {
     const memory = page.getByText(t("rights.nowhere"));
     await memory.scrollIntoViewIfNeeded();
     await shot(page, "119-rights-memory", { line: await box(memory) });
+  },
+  async "119-rights-windows"(page) {
+    await connectionMocks(page);
+    await fakeRights(page, SOME_CRYSTALS, "claude-code");
+    await fakeAgents(page);
+    await openPlace(page, "apps");
+    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code`, exact: true });
+    await more.click();
+    await page.getByRole("menuitem", { name: t("settings.s_storage"), exact: true }).click();
+    const name = t("rights.title", { name: "Claude Code" });
+    const rights = page.getByRole("dialog", { name, exact: true });
+    await rights.getByText(t("rights.apart")).first().waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "119-rights-app", { dialog: await box(rights) });
+    await rights.getByRole("button", { name: t("rights.done"), exact: true }).click();
+    await rights.waitFor({ state: "detached" });
+    await openStorage(page);
+    const row = page.locator(".cryrow__item").first();
+    await row.getByRole("button", { name: t("rights.agents"), exact: true }).click();
+    const agents = page.getByRole("dialog", { name: new RegExp(`^${t("rights.agents")} · `) });
+    await agents.getByText(t("rights.others")).first().waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "119-rights-agents", { dialog: await box(agents) });
   },
   async "120-rights-many"(page) {
     await fakeRights(
@@ -7354,11 +7380,20 @@ const NEWS_EVENTS = [
   },
 ];
 
-/** «Кристаллы» агента (GET и PUT /api/v1/rights): ответ и сохранение подменены, в базе ничего не меняется. Строка:
- * имя, свой или облачный, отличия (mode — выбран по имени). */
-async function fakeRights(page, rows) {
-  const rights = { version: 0, who: "catalyst", own: { mode: "service" }, cloud: { mode: "read" } };
-  rights.crystals = rows.map(([name, sort, more = {}], i) => {
+/** Свои и облачные кристаллы, один не как все: для окна входа и для окна программы. */
+const SOME_CRYSTALS = [
+  ["Метеоплощадка", "own"],
+  ["Работа", "own"],
+  ["Дневник", "own", { mode: "deny" }],
+  ["Стройка", "cloud"],
+  ["Наука", "cloud"],
+];
+
+/** Права агента who, как их отдаёт GET /api/v1/rights. Строка: имя, свой или облачный, отличия (mode — выбран по
+ * имени). */
+function rightsPage(rows, who = "catalyst") {
+  const rights = { version: 0, who, own: { mode: "service" }, cloud: { mode: "read" } };
+  const crystals = rows.map(([name, sort, more = {}], i) => {
     const mode = more.mode ?? rights[sort].mode;
     return {
       id: `0193b7c2-0000-7000-8000-00000000d${String(i).padStart(3, "0")}`,
@@ -7373,6 +7408,12 @@ async function fakeRights(page, rows) {
       ...more,
     };
   });
+  return { ...rights, crystals };
+}
+
+/** «Кристаллы» агента (GET и PUT /api/v1/rights): ответ и сохранение подменены, в базе ничего не меняется. */
+async function fakeRights(page, rows, who) {
+  const rights = rightsPage(rows, who);
   await page.route(
     (u) => u.pathname === "/api/v1/rights",
     (route) => {
@@ -7385,6 +7426,52 @@ async function fakeRights(page, rows) {
             Object.assign(c, { mode, effective: mode, named: c.id === crystal });
       }
       return json(route, rights);
+    },
+  );
+}
+
+/** Агенты образца: программа, приложение, которое вошло (сцена 40), и ключ — у «Приложений» и у строки кристалла. */
+async function fakeAgents(page) {
+  const since = "2026-12-20T10:00:00Z";
+  const agents = [
+    { who: "catalyst", kind: "catalyst", name: null, since: null, seen: 5, writes: 3 },
+    { who: "claude-code", kind: "program", name: "Claude Code", since: null, seen: 4, writes: 2 },
+    {
+      who: "grant:01900000-0000-7000-8000-0000000000dd",
+      kind: "site",
+      name: "ChatGPT",
+      since,
+      seen: 1,
+      writes: 0,
+    },
+    {
+      who: "grant:01900000-0000-7000-8000-0000000000de",
+      kind: "key",
+      name: "Cursor",
+      since,
+      seen: 5,
+      writes: 3,
+    },
+    { who: "*", kind: "other", name: null, since: null, seen: 5, writes: 3 },
+  ];
+  await page.route(
+    (u) => u.pathname === "/api/v1/rights/agents",
+    (route) => json(route, { version: 0, total: 5, own: 3, agents }),
+  );
+  await page.route(
+    (u) => u.pathname.startsWith("/api/v1/rights/crystals/"),
+    (route) => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-1);
+      const right = (a) => (a.kind === "site" ? "read" : a.kind === "program" ? "deny" : "service");
+      return json(route, {
+        version: 0,
+        crystal: { id, name: "Метеоплощадка", sort: "own", server: "service" },
+        agents: agents.map(({ seen: _seen, writes: _writes, ...a }) => ({
+          ...a,
+          mode: right(a),
+          effective: right(a),
+        })),
+      });
     },
   );
 }
