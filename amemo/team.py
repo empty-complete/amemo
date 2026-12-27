@@ -59,7 +59,7 @@ AUTHORS_MAX = 200                      # авторов без участия в
 # «Личность» и «Люди» дописывают свои. Отказы у двери новых имён не получают: join_refused с detail.what
 ACTIONS = ("team_init", "invite", "device_invite", "device_invite_for_member", "invitation_delete", "join",
            "join_device", "join_refused", "token_revoke", "role_change", "member_remove", "sign_in_refused",
-           "ask", "ask_answer", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
+           "ask", "ask_answer", "ask_reopen", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
            "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel",
            "people_close", "people_open", "people_brought",
            # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8)

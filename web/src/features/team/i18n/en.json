@@ -158,6 +158,7 @@
         "join_refused": "invitation refused",
         "ask": "request",
         "ask_answer": "request answered",
+        "ask_reopen": "answer to a request undone",
         "join_key": "joined by key",
         "admit": "members let in",
         "name_change": "name changed",
