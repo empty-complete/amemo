@@ -423,6 +423,8 @@ test("the own records of the copy: bringing them home is a question of its own b
     await within(home).findByText(where);
     expect(line(home, where)).toHaveTextContent(`${where}3`);
     expect(line(home, ru.team.off_removed)).toHaveTextContent("9");
+    // the copy goes here too: from then on the server is asked for every record
+    expect(within(home).getByText(ru.team.off_seen)).toBeInTheDocument();
     return home;
   };
   // left in the copy: the question of disconnecting says so

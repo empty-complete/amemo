@@ -173,7 +173,7 @@ export function LeaveDialog({
               </Row>
             )}
           </Group>
-          {action === "disable" && <p>{t("team.off_seen")}</p>}
+          {removes && <p>{t("team.off_seen")}</p>}
           {failure && (
             <p className="crymerge__error" role="alert">
               {failure}
