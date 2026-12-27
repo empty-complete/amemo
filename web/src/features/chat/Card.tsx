@@ -29,10 +29,24 @@ export function Card({
 }
 
 /** What only an attentive reader wants: how it was made and counted. */
-export function More({ children }: { children: ReactNode }) {
+export function More({
+  children,
+  open,
+  onOpenChange,
+}: {
+  children: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   return (
-    <Fold summary={t("dialogue.revision_details")} level={4} className="cat-more">
+    <Fold
+      summary={t("dialogue.revision_details")}
+      level={4}
+      className="cat-more"
+      open={open}
+      onOpenChange={onOpenChange}
+    >
       {children}
     </Fold>
   );

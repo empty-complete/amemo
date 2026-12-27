@@ -16,7 +16,7 @@ test("reopening and comparing revision reports projects both sides after a cryst
     const panel = page.getByRole("region", { name: "Каталист", exact: true });
     if (!(await panel.isVisible())) await nav.getByRole("button", { name: "Каталист", exact: true }).click();
     await panel.getByRole("button", { name: "Чаты", exact: true }).click();
-    await panel.getByText("Отчёты ревизий", { exact: true }).click();
+    await panel.getByRole("button", { name: "Проверки", exact: true }).click();
     await panel.locator(`[data-report="${reports[1]}"]`).click();
     return panel;
   };
@@ -43,7 +43,8 @@ test("reopening and comparing revision reports projects both sides after a cryst
   panel = await open();
   const report = panel.getByRole("article");
   // the app's select: a button named by its value and label, the entries in a list
-  await panel.getByRole("button", { name: /Сравнить с отчётом$/ }).click();
+  await report.getByRole("button", { name: "Подробнее" }).click();
+  await panel.getByRole("button", { name: /Сравнить с проверкой$/ }).click();
   await page.locator(`[role="option"]:has([data-value="${reports[0]}"])`).click();
   await expect(report).toContainText(labels[1]);
   const policy = await (await page.request.get("/api/v1/catalyst/policy")).json();
@@ -55,5 +56,5 @@ test("reopening and comparing revision reports projects both sides after a cryst
   await expect(report).not.toContainText(labels[1], { timeout: 15000 });
   await expect(report).toContainText(labels[0]);
   await expect(report).not.toContainText("Разрешение подтверждено");
-  await expect(report.locator("dl div").filter({ hasText: "Записей всего" }).locator("dd")).toHaveText("1");
+  await expect(report.getByRole("status")).toHaveText(/из 1$/);
 });

@@ -13,7 +13,7 @@ import "./ResourceDecision.css";
 import { waitKind, when } from "./jobState";
 
 type Job = components["schemas"]["CatalystJob"];
-type Action = "confirm" | "wait" | "cancel";
+type Action = "confirm" | "wait" | "resume" | "cancel";
 
 /** A step by its role's name (or the team's own label), never its code. */
 export function stepName(
@@ -50,18 +50,20 @@ export function asks(job: Job) {
 
 /** One sentence per job — what it waits for — and the answers: the free one first, then going on for money with its
  *  price in the button, then the stop. `title` names the job when several are listed together. `after` says where
- *  the focus goes when an answer from the keyboard takes the block away (the report's title, the next job in
- *  Settings). */
+ *  the focus goes when an answer from the keyboard takes the block away (the report's line, the next job in
+ *  Settings). `resume`: with no key to pay the wait can be tried again at once (a check of the base). */
 export function ResourceDecision({
   job,
   refresh,
   title,
   after,
+  resume = false,
 }: {
   job: Job;
   refresh: () => void;
   title?: string;
   after?: () => Element | null;
+  resume?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
@@ -222,6 +224,11 @@ export function ResourceDecision({
             {p.cost == null
               ? t("dialogue.resource.pay_unknown")
               : t("dialogue.resource.pay", { cost: usd(p.cost, i18n.language) })}
+          </Button>
+        )}
+        {resume && waiting && !paid && !signIn && (
+          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("resume")}>
+            {t("dialogue.revision_resume")}
           </Button>
         )}
         <Button size="sm" variant="ghost" aria-disabled={busy} onPress={() => send("cancel")}>

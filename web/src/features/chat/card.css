@@ -20,6 +20,10 @@
   padding-block: var(--s-2xs);
   white-space: normal;
 }
+/* an icon link among them keeps its own size */
+.cat-acts > .iconbtn {
+  flex: none;
+}
 .cat-more .uifold__in {
   display: grid;
   gap: var(--s-2xs);

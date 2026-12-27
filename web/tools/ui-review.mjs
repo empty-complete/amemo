@@ -5132,7 +5132,7 @@ const scenes = {
   ...fxScenes("off"),
 
   // 70–77. Каталист (спецификация 2026-12-21-amemo-catalyst-design): подсказка команд в чате, исследование, отказ
-  // с текстом на языке интерфейса, конструктор команды, отчёт ревизии, пределы задач и куда идут записи, личная
+  // с текстом на языке интерфейса, конструктор команды, отчёт проверки, пределы задач и куда идут записи, личная
   // память, настройки браузера, мастер онтологии. Модели в CI нет: ответы Каталиста подставлены, остальное — служба.
   async "70-catalyst-commands"(page) {
     const panel = await catalystChat(page);
@@ -5186,13 +5186,22 @@ const scenes = {
   },
   async "74-catalyst-revision"(page) {
     const panel = await catalystChat(page, { reports: true });
-    await panel.getByRole("button", { name: t("chat.threads") }).click();
-    await panel.getByRole("button", { name: t("dialogue.revision_history") }).click();
-    await panel.locator(`[data-report="${REPORT.id}"]`).click();
-    const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
-    await report.waitFor();
-    await report.scrollIntoViewIfNeeded();
+    const report = await openReport(panel, REPORT.id);
     await shot(page, "74-catalyst-revision", { report: await box(report) });
+    // «Подробнее»: способ, счётчики и сравнение с прошлой проверкой
+    await report.getByRole("button", { name: t("dialogue.revision_details") }).click();
+    await report.getByRole("button", { name: new RegExp(`${t("dialogue.revision_compare")}$`) }).click();
+    await page.locator(`[role="option"]:has([data-value="${REPORT_BEFORE.id}"])`).click();
+    const change = report.getByText(`${t("dialogue.revision_new")} · `);
+    await change.waitFor();
+    await change.scrollIntoViewIfNeeded();
+    await shot(page, "74-catalyst-revision-compare", { report: await box(report) });
+    // удаление спрашивает
+    await report.getByRole("button", { name: t("dialogue.revision_delete") }).click();
+    const remove = report.getByRole("button", { name: t("dialogue.revision_delete_confirm") });
+    await remove.waitFor();
+    await remove.scrollIntoViewIfNeeded();
+    await shot(page, "74-catalyst-revision-delete", { button: await box(remove) });
   },
   async "75-catalyst-resources"(page) {
     await keeperMocks(page);
@@ -5307,7 +5316,7 @@ const scenes = {
     });
   },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
-  // попытки, тихая строка повторённой попытки в истории и причина, по которой ревизия остановилась.
+  // попытки, тихая строка повторённой попытки в истории и причина, по которой проверка остановилась.
   async "79-catalyst-question"(page) {
     for (const reason of SWITCH_REASONS) {
       const panel = await catalystChat(page, { items: [questionItem(reason)] });
@@ -5334,23 +5343,13 @@ const scenes = {
     await quiet.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-replaced", { line: await box(quiet) });
     const panel = await catalystChat(page, { reports: true, stopped: true });
-    await panel.getByRole("button", { name: t("chat.threads") }).click();
-    await panel.getByRole("button", { name: t("dialogue.revision_history") }).click();
-    await panel.locator(`[data-report="${REPORT_STOPPED.id}"]`).click();
-    const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
-    await report.waitFor();
-    await report.scrollIntoViewIfNeeded();
+    const report = await openReport(panel, REPORT_STOPPED.id);
     await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
     // a revision that waits for the subscription says so, not «Ожидает бюджета»
     const waits = await catalystChat(page, { reports: true, waiting: true });
-    await waits.getByRole("button", { name: t("chat.threads") }).click();
-    await waits.getByRole("button", { name: t("dialogue.revision_history") }).click();
-    await waits.locator(`[data-report="${REPORT_WAITING.id}"]`).click();
-    const waitingReport = waits.locator("article").filter({ hasText: t("dialogue.revision_title") });
-    await waitingReport.waitFor();
-    await waitingReport.scrollIntoViewIfNeeded();
+    const waitingReport = await openReport(waits, REPORT_WAITING.id);
     if (((await waitingReport.textContent()) ?? "").includes(t("dialogue.states.waiting_budget")))
-      throw new Error("ревизия, которая ждёт подписку, говорит «Ожидает бюджета»");
+      throw new Error("проверка, которая ждёт подписку, говорит «Ожидает бюджета»");
     await shot(page, "79-catalyst-revision-waiting", { report: await box(waitingReport) });
     // Settings: several waiting jobs, each block says which job it is
     await keeperMocks(page);
@@ -5384,7 +5383,7 @@ const scenes = {
 
   // 80. Каталист отвечает тем, что предлагает: «что нового» карточками и пустой ответ одной строкой; предложение
   // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; ответ одной модели по файлу,
-  // прочитанному не целиком; оценка ревизии в днях.
+  // прочитанному не целиком; вопрос перед долгой проверкой.
   async "80-catalyst-offer"(page) {
     const hits = await (
       await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
@@ -5537,12 +5536,12 @@ const scenes = {
     const field = panel.getByRole("textbox").last();
     await field.fill("/deep_revision");
     await field.press("Enter");
-    const days = panel.getByText(t("dialogue.revision_days_many").replace("{{count}}", "6"));
-    await days.waitFor();
-    await days.scrollIntoViewIfNeeded();
-    await shot(page, "80-catalyst-revision-days", { line: await box(days) });
+    const ask = panel.getByRole("region", { name: t("dialogue.revision_ask", { name: "Образец" }) });
+    await ask.waitFor();
+    await ask.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-revision-days", { card: await box(ask) });
+    await ask.getByRole("button", { name: t("chat.cancel") }).click();
     // a record chosen by [[ is a chip with its title, never its id (the service answers the mention list)
-    await field.fill("");
     await field.fill("Что пишут о [[точка");
     const choice = panel.locator("button.chat-chip").first();
     await choice.waitFor();
@@ -6351,6 +6350,12 @@ const REPORT_FULL = {
     },
   ],
 };
+const REPORT_BEFORE = {
+  ...REPORT,
+  id: "0193b7c2-0000-7000-8000-00000000d007",
+  created: new Date(Date.now() - 50 * 3600_000).toISOString(),
+  finished: new Date(Date.now() - 49 * 3600_000).toISOString(),
+};
 const REPORT_STOPPED = {
   ...REPORT_FULL,
   id: "0193b7c2-0000-7000-8000-00000000d003",
@@ -6500,8 +6505,8 @@ const MEMORY = {
   ],
 };
 
-/** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
- * с одним отчётом. Возвращает панель. */
+/** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — «Проверки»
+ * с отчётом и прошлой проверкой. Возвращает панель. */
 async function catalystChat(
   page,
   { reports = false, stopped = false, waiting = false, items = null, turns = [] } = {},
@@ -6556,11 +6561,18 @@ async function catalystChat(
     const shown = stopped ? REPORT_STOPPED : waiting ? REPORT_WAITING : REPORT_FULL;
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/catalyst/reports"),
-      (route) => route.fulfill(json({ reports: [shown] })),
+      (route) => route.fulfill(json({ reports: [shown, REPORT_BEFORE] })),
     );
+    // сравнение с прошлой проверкой: первая находка новая, вторая сохранилась
+    const comparison = shown.findings.map((finding, i) => ({
+      topic: finding.topic,
+      finding,
+      change: i ? "persistent" : "new",
+    }));
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/catalyst/reports/${shown.id}`),
-      (route) => route.fulfill(json(shown)),
+      (route) =>
+        route.fulfill(json(route.request().url().includes("against=") ? { ...shown, comparison } : shown)),
     );
   }
   await open(page, "/ui/");
@@ -6571,6 +6583,17 @@ async function catalystChat(
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.waitForTimeout(600);
   return panel;
+}
+
+/** Отчёт проверки из «Чаты» → «Проверки». */
+async function openReport(panel, id) {
+  await panel.getByRole("button", { name: t("chat.threads") }).click();
+  await panel.getByRole("button", { name: t("dialogue.revision_history"), exact: true }).click();
+  await panel.locator(`[data-report="${id}"]`).click();
+  const report = panel.locator(".cat-report");
+  await report.waitFor();
+  await report.scrollIntoViewIfNeeded();
+  return report;
 }
 
 const NEWS_BY = { uid: "0193b7c2-0000-7000-8000-00000000b001", name: "Борис Ким", agent: "person:boris" };

@@ -7,17 +7,16 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
-import { useCrystalAttention } from "../../ui/crystal/signals";
 import { Fold } from "../../ui/Fold";
-import { usd } from "../../ui/format";
+import { dayText } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
+import { Acts, Card, More } from "./Card";
 import { codeWord, stateText } from "./jobState";
-import { ResourceDecision } from "./ResourceDecision";
+import { asks, ResourceDecision } from "./ResourceDecision";
+import { RevisionStart } from "./RevisionStart";
 import type { RevisionOffer } from "./revision";
-import { useCatalystSession } from "./session";
-import "../keeper/catalyst-ui.css";
 
 type Finding = components["schemas"]["RevisionFinding"];
 
@@ -108,7 +107,8 @@ function RevisionFinding({
           ))}
         </ul>
       )}
-      <div className="cat-finding__buttons">
+      {decline.error && <p role="alert">{errorText(decline.error, t("chat.offline"))}</p>}
+      <Acts>
         {atoms.length > 0 && (
           // exactly the finding's records on the map, at depth 0, with the links between them
           <Link
@@ -121,14 +121,13 @@ function RevisionFinding({
             <Icon name="mapNodes" />
           </Link>
         )}
+        {!item.unverified &&
+          !!item.evidence.length &&
+          renderResearch?.({ report, topic: item.topic, claim: item.claim })}
         <Button size="sm" variant="ghost" onPress={() => decline.mutate(true)}>
           {t("dialogue.revision_decline")}
         </Button>
-      </div>
-      {decline.error && <p role="alert">{errorText(decline.error, t("chat.offline"))}</p>}
-      {!item.unverified &&
-        !!item.evidence.length &&
-        renderResearch?.({ report, topic: item.topic, claim: item.claim })}
+      </Acts>
     </section>
   );
 }
@@ -148,6 +147,7 @@ function usePolicyVersion(owner: string) {
 }
 
 const OPEN_STATES = ["queued", "running", "paused", "waiting_user", "waiting_budget"];
+const DONE = ["completed", "partial"];
 
 export function RevisionReport({
   id,
@@ -168,7 +168,7 @@ export function RevisionReport({
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [offer, setOffer] = useState<RevisionOffer | null>(null);
   const [next, setNext] = useState("");
-  const session = useCatalystSession();
+  const [details, setDetails] = useState(false);
   const policy = usePolicyVersion(owner);
   const report = useQuery({
     queryKey: ["revision-report", owner, id, against, policy],
@@ -214,39 +214,9 @@ export function RevisionReport({
       onDeleted?.();
     },
   });
-  const repeat = useMutation({
-    mutationFn: async (mode: "incremental" | "full") =>
-      data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } })),
-    onSuccess: setOffer,
-  });
-  const start = useMutation({
-    // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
-    mutationKey: ["keeper-work", "dialogue", owner],
-    mutationFn: async () => {
-      if (!offer) return;
-      data(
-        await api.POST("/catalyst/dialogue", {
-          body: {
-            intent: "deep_revision",
-            thread: null,
-            client_key: offer.report,
-            context: {
-              message: "/deep_revision",
-              scope: offer.scope,
-              sources: [],
-              confirm: true,
-              report: offer.report,
-            },
-          },
-        }),
-      );
-      setNext(offer.report);
-      setOffer(null);
-      refresh();
-    },
-  });
-  // the estimate waits for the person to start or cancel the revision; once Start is pressed it no longer does
-  useCrystalAttention(!!offer && !start.isPending);
+  const preview = async (mode: RevisionOffer["mode"]) =>
+    data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } }));
+  const repeat = useMutation({ mutationFn: () => preview("incremental"), onSuccess: setOffer });
   // an answer from the keyboard that takes the question away leaves the focus on the report's state line
   const stateLine = useRef<HTMLParagraphElement>(null);
   if (next)
@@ -274,38 +244,80 @@ export function RevisionReport({
   const r = report.data;
   if (!r) return null;
   const active = OPEN_STATES.includes(r.job.state);
-  const error = action.error ?? remove.error ?? repeat.error ?? start.error;
-  // the first two counters always; the others only when they are not zero, under «Подробнее»
-  const more = COVERAGE.slice(2).filter((field) => r.coverage[field] > 0);
+  // a check that waits says only what it waits for; its findings so far stay below
+  const asking = asks(r.job);
+  const running = r.job.state === "running" || r.job.state === "queued";
+  const error = action.error ?? remove.error ?? repeat.error;
+  // why it was closed, in one sentence; without a reason — its state, unless it is done: the numbers say how far
+  const stopped = r.ended
+    ? t(`dialogue.codes.${r.ended}`)
+    : r.stopped &&
+      (((r.job.switch || r.job.offered) && t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
+        t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") }));
+  const state =
+    DONE.includes(r.state) || stopped ? null : stateText(t, r.state, { waiting: r.waiting, switch: r.cause });
+  const counters = COVERAGE.filter((field) => r.coverage[field] > 0);
   const reasons = Object.entries(r.skip_reasons).filter(([, count]) => count > 0);
   const compare = others.filter((other) => other.id !== id);
   return (
-    <article className="cat-ui cat-card cat-report">
-      <h4>
-        {t("dialogue.revision_title")}{" "}
-        <time className="muted" dateTime={r.created}>
-          {new Date(r.created).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" })}
-        </time>
-      </h4>
-      <p ref={stateLine} role="status" className="cat-result__state">
-        {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })} · {t("dialogue.revision_" + r.mode)}
-      </p>
-      <p className="muted">
-        {t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}
-      </p>
-      <p className="muted">{t("dialogue.revision_reads")}</p>
-      <dl>
-        {COVERAGE.slice(0, 2).map((field) => (
-          <div key={field}>
-            <dt>{t("dialogue.coverage_" + field)}</dt>
-            <dd>{r.coverage[field]}</dd>
-          </div>
-        ))}
-      </dl>
-      {(more.length > 0 || reasons.length > 0) && (
-        <Fold summary={t("dialogue.revision_details")} level={4} className="cat-report__more">
+    <Card
+      title={t("dialogue.revision_title", { date: dayText(r.created, i18n.language) })}
+      className="cat-report"
+    >
+      {asking ? (
+        <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} resume />
+      ) : (
+        <p ref={stateLine} role="status" className="cat-result__state">
+          {[
+            state,
+            t("dialogue.revision_read", {
+              read: r.coverage.model + r.coverage.reused,
+              total: r.coverage.atoms,
+            }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+      {!asking && stopped && <p>{stopped}</p>}
+      {active && !asking && (
+        <Acts>
+          <Button
+            size="sm"
+            variant="outline"
+            isDisabled={action.isPending}
+            onPress={() => action.mutate(running ? "pause" : "resume")}
+          >
+            {t(running ? "dialogue.revision_pause" : "dialogue.revision_resume")}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            isDisabled={action.isPending}
+            onPress={() => action.mutate("cancel")}
+          >
+            {t("dialogue.resource.cancel")}
+          </Button>
+        </Acts>
+      )}
+      {r.findings.map((item) => (
+        <RevisionFinding
+          key={item.topic}
+          item={item}
+          renderResearch={renderResearch}
+          report={id}
+          refresh={() => report.refetch()}
+        />
+      ))}
+      {!asking && (
+        <More open={details} onOpenChange={setDetails}>
+          <p>{t("dialogue.revision_" + r.mode)}</p>
+          <p>
+            {t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}
+          </p>
+          <p>{t("dialogue.revision_reads")}</p>
           <dl>
-            {more.map((field) => (
+            {counters.map((field) => (
               <div key={field}>
                 <dt>{t("dialogue.coverage_" + field)}</dt>
                 <dd>{r.coverage[field]}</dd>
@@ -318,127 +330,68 @@ export function RevisionReport({
               </div>
             ))}
           </dl>
-        </Fold>
-      )}
-      {r.stopped && (
-        <p>
-          {((r.job.switch || r.job.offered || r.job.ended === "key_budget") &&
-            t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
-            t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}
-        </p>
-      )}
-      {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
-      {active && (
-        <div className="cat-finding__buttons">
-          {(r.job.state === "running" || r.job.state === "queued") && (
-            <Button size="sm" variant="outline" onPress={() => action.mutate("pause")}>
-              {t("dialogue.revision_pause")}
-            </Button>
+          {compare.length > 0 && (
+            <Select label={t("dialogue.revision_compare")} value={against} onChange={setAgainst}>
+              <option value="">{t("dialogue.revision_compare_none")}</option>
+              {compare.map((other) => (
+                <option key={other.id} value={other.id}>
+                  {new Date(other.created).toLocaleString(i18n.language, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </option>
+              ))}
+            </Select>
           )}
-          {(r.job.state === "paused" || r.job.state === "waiting_budget") && (
-            <Button size="sm" variant="outline" onPress={() => action.mutate("resume")}>
-              {t("dialogue.revision_resume")}
-            </Button>
-          )}
-          {/* a queued revision without the app's session: its question below has the Stop */}
-          {r.job.state !== "waiting_user" &&
-            !r.job.proposal &&
-            !(r.job.state === "queued" && r.job.session === false) && (
-              <Button size="sm" variant="ghost" onPress={() => action.mutate("cancel")}>
-                {t("dialogue.revision_stop")}
-              </Button>
-            )}
-          <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} />
-        </div>
-      )}
-      {compare.length > 0 && (
-        <Select label={t("dialogue.revision_compare")} value={against} onChange={setAgainst}>
-          <option value="">{t("dialogue.revision_compare_none")}</option>
-          {compare.map((other) => (
-            <option key={other.id} value={other.id}>
-              {new Date(other.created).toLocaleString(i18n.language, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              })}
-            </option>
+          {r.comparison?.map((c) => (
+            <p key={c.topic}>
+              {t("dialogue.revision_" + c.change)} · {c.finding.claim}
+            </p>
           ))}
-        </Select>
+        </More>
       )}
-      {r.comparison?.map((c) => (
-        <p key={c.topic}>
-          <span className="muted">{t("dialogue.revision_" + c.change)}</span> · {c.finding.claim}
-        </p>
-      ))}
-      {r.findings.map((item) => (
-        <RevisionFinding
-          key={item.topic}
-          item={item}
-          renderResearch={renderResearch}
-          report={id}
-          refresh={() => report.refetch()}
-        />
-      ))}
-      {!active && (
-        <div className="cat-finding__buttons">
-          {offer ? (
-            <>
-              <p>{offer.crystal_names.join(", ")}</p>
-              {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
-              <p>
-                {t("dialogue.revision_estimate", {
-                  atoms: offer.atoms,
-                  crystals: offer.scope.crystals.length,
-                  calls: offer.max_calls,
-                  cost: usd(offer.max_cost, i18n.language),
-                })}
-              </p>
-              {offer.days ? <p>{t("dialogue.revision_days", { count: offer.days })}</p> : null}
-              <Button size="sm" isDisabled={start.isPending} onPress={() => start.mutate()}>
-                {t("dialogue.revision_start")}
-              </Button>
-              <Button size="sm" variant="ghost" onPress={() => setOffer(null)}>
-                {t("chat.cancel")}
-              </Button>
-            </>
-          ) : (
-            (["incremental", "full"] as const).map((mode) => (
-              <Button
-                size="sm"
-                variant="outline"
-                key={mode}
-                isDisabled={repeat.isPending}
-                onPress={() => repeat.mutate(mode)}
-              >
-                {t("dialogue.repeat_" + mode)}
-              </Button>
-            ))
-          )}
-          {deleteConfirm ? (
-            <>
-              <Button size="sm" variant="danger" onPress={() => remove.mutate()}>
-                {t("dialogue.revision_delete_confirm")}
-              </Button>
-              <Button size="sm" variant="ghost" onPress={() => setDeleteConfirm(false)}>
-                {t("chat.cancel")}
-              </Button>
-            </>
-          ) : (
+      {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
+      {!active &&
+        (offer ? (
+          <RevisionStart
+            owner={owner}
+            thread={null}
+            first={offer}
+            again={preview}
+            onStart={(_, started) => {
+              setNext(started);
+              setOffer(null);
+              refresh();
+            }}
+            onCancel={() => setOffer(null)}
+          />
+        ) : deleteConfirm ? (
+          <Acts>
+            <Button size="sm" variant="danger" isDisabled={remove.isPending} onPress={() => remove.mutate()}>
+              {t("dialogue.revision_delete_confirm")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => setDeleteConfirm(false)}>
+              {t("chat.cancel")}
+            </Button>
+          </Acts>
+        ) : (
+          <Acts>
+            <Button size="sm" variant="outline" isDisabled={repeat.isPending} onPress={() => repeat.mutate()}>
+              {t("dialogue.revision_repeat")}
+            </Button>
             <IconButton
               icon="trash"
               label={t("dialogue.revision_delete")}
               onPress={() => setDeleteConfirm(true)}
             />
-          )}
-        </div>
-      )}
-      {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-    </article>
+          </Acts>
+        ))}
+    </Card>
   );
 }
 
+// the counters under «Подробнее»; what was read of the whole stands in the line of the report itself
 const COVERAGE = [
-  "atoms",
-  "model",
   "structural",
   "reused",
   "skipped",

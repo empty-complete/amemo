@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import session from "../../mocks/fixtures/session.json";
@@ -73,14 +74,19 @@ test("находка: вид и состояние словами, без код
   expect(screen.queryByText(/contradiction|needs_context/)).toBeNull();
 });
 
-test("рецензент на той же модели: отчёт не называет проверку независимой", async () => {
+test("отчёт: дата, одна строка о прочитанном и находки; способ и счётчики — под «Подробнее»", async () => {
+  const user = userEvent.setup();
   await show(false);
-  expect(await screen.findByText(/Другая модель выводы не проверяла/)).toBeInTheDocument();
-});
-
-test("the report says how much of a record was read", async () => {
-  await show(true);
-  expect(await screen.findByText("Читается только начало записи или выбранный фрагмент.")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: /^Проверка 21 декабря/ })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent(/^Прочитано 2 из 2$/);
+  const more = screen.getByRole("button", { name: "Подробнее" });
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  await user.click(more);
+  expect(more).toHaveAttribute("aria-expanded", "true");
+  const details = within(more.closest(".cat-more") as HTMLElement);
+  // рецензент на той же модели: независимой проверка не названа
+  expect(details.getByText(/Другая модель выводы не проверяла/)).toBeInTheDocument();
+  expect(details.getByText("Читается только начало записи или выбранный фрагмент.")).toBeInTheDocument();
 });
 
 test("ревизия остановилась: отчёт говорит почему", async () => {
@@ -108,12 +114,12 @@ test("отклонённая находка остаётся свёрнутой 
     }),
   );
   const first = await renderWithApp(<RevisionReport id={ID} owner="owner-decline" />);
-  (await screen.findByRole("button", { name: "Отклонить находку" })).click();
-  expect(await screen.findByRole("button", { name: "Показать отклонённую находку" })).toBeInTheDocument();
+  (await screen.findByRole("button", { name: "Скрыть" })).click();
+  expect(await screen.findByRole("button", { name: "Показать скрытое" })).toBeInTheDocument();
   expect(sent).toEqual([{ topic: "t1", declined: true }]);
   first.unmount();
   await renderWithApp(<RevisionReport id={ID} owner="owner-decline-reload" />);
-  expect(await screen.findByRole("button", { name: "Показать отклонённую находку" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Показать скрытое" })).toBeInTheDocument();
   expect(screen.queryByText("Две записи называют разную высоту мачты.")).toBeNull();
 });
 
@@ -171,9 +177,9 @@ test("новая редакция документа: находка проси�
   expect(await screen.findByText(/Есть новая редакция документа/)).toBeInTheDocument();
 });
 
-test("счётчики: первые два всегда, нулевые не видны, остальные под «Подробнее»; цитата без версии и диапазона", async () => {
+test("взятое из прошлой проверки тоже прочитано; нулевых счётчиков нет; цитата без версии", async () => {
   const value = report(true);
-  value.coverage = { ...value.coverage, model: 0, skipped: 3 };
+  value.coverage = { ...value.coverage, model: 0, reused: 1, skipped: 1 };
   value.findings = value.findings.map((f) => ({
     ...f,
     evidence: [
@@ -195,11 +201,98 @@ test("счётчики: первые два всегда, нулевые не в
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(value)),
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-counters" />);
-  expect(await screen.findByText("Записей всего")).toBeVisible();
-  expect(screen.getByText("Прочитано")).toBeVisible();
+  expect(await screen.findByText("Прочитано 1 из 2")).toBeVisible();
   // zero counters are not shown at all; a non-zero one waits under «Подробнее»
   expect(screen.queryByText("Осталось")).toBeNull();
+  expect(screen.getByText("Пропущено")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("link", { name: "Датчик влажности В-2" })).toBeInTheDocument();
   expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
+});
+
+test("проверка ждёт: одна фраза и один способ продолжить — ни строки счёта, ни паузы", async () => {
+  const waiting = {
+    id: "0193b7c2-0000-7000-8000-0000000000d1",
+    step: "analyst",
+    switch: "provider_limit" as const,
+    clients: ["codex-api" as const],
+    cost: 28,
+    waiting: "subscription" as const,
+    retry: Math.floor(Date.now() / 1000) - 60,
+  };
+  const value = report(true);
+  const job = { ...value.job, state: "waiting_budget" as const, proposal: waiting };
+  const sent: unknown[] = [];
+  let clients = waiting.clients;
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () =>
+      HttpResponse.json({
+        ...value,
+        state: "waiting_budget",
+        waiting: "subscription",
+        cause: "provider_limit",
+        job: { ...job, proposal: { ...waiting, clients } },
+      }),
+    ),
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      sent.push(((await request.json()) as { action: string }).action);
+      return HttpResponse.json({ id: job.id, state: "queued", version: 4 });
+    }),
+  );
+  const names = () => {
+    const ask = screen.getByRole("group", { name: "Как продолжить задачу" });
+    return within(ask)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+  };
+  const first = await renderWithApp(<RevisionReport id={ID} owner="owner-waits" />);
+  expect(await screen.findByText("Сейчас продолжится")).toBeInTheDocument();
+  expect(names()).toEqual([expect.stringMatching(/^Продолжить за деньги, до/), "Остановить"]);
+  expect(screen.queryByText(/Прочитано/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
+  first.unmount();
+  // без ключа API единственный способ — попробовать снова сейчас
+  clients = [];
+  await renderWithApp(<RevisionReport id={ID} owner="owner-waits-free" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
+  expect(names()).toEqual(["Продолжить", "Остановить"]);
+  await waitFor(() => expect(sent).toEqual(["resume"]));
+});
+
+test("отчёт сравнивается с прошлым под «Подробнее»; удаление спрашивает", async () => {
+  const user = userEvent.setup();
+  const before = "0193b7c2-0000-7000-8000-0000000000a0";
+  const value = report(true);
+  let deleted = false;
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, ({ request }) => {
+      const against = new URL(request.url).searchParams.get("against");
+      const comparison = value.findings.map((f) => ({ topic: f.topic, finding: f, change: "new" }));
+      return HttpResponse.json({ ...value, ...(against === before ? { comparison } : {}) });
+    }),
+    http.delete(`*/api/v1/catalyst/reports/${ID}`, () => {
+      deleted = true;
+      return HttpResponse.json({ deleted: true });
+    }),
+  );
+  const gone = vi.fn();
+  await renderWithApp(
+    <RevisionReport
+      id={ID}
+      owner="owner-compare"
+      others={[{ id: before, created: "2026-12-20T10:00:00Z" }]}
+      onDeleted={gone}
+    />,
+  );
+  await user.click(await screen.findByRole("button", { name: "Подробнее" }));
+  await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
+  await user.click(await screen.findByRole("option", { name: /20 дек/ }));
+  expect(await screen.findByText(/^Новая · Две записи называют/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Удалить отчёт" }));
+  expect(deleted).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Удалить этот отчёт" }));
+  await waitFor(() => expect(gone).toHaveBeenCalled());
+  expect(deleted).toBe(true);
 });

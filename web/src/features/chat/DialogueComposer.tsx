@@ -1,5 +1,4 @@
 import "./dialogue-i18n/CatalystTexts";
-import { Button } from "@heroui/react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type Ref,
@@ -15,9 +14,6 @@ import { api, data } from "../../api/client";
 import { errorText, LocalError } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
-import { Check } from "../../ui/Check";
-import { useCrystalAttention } from "../../ui/crystal/signals";
-import { usd } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { TeamBuilder } from "../keeper/TeamEntry";
@@ -42,6 +38,7 @@ import {
 } from "./context";
 import { findMentions, mentionAt } from "./mentions";
 import { ResearchOffer } from "./ResearchOffer";
+import { RevisionStart } from "./RevisionStart";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
 import { useCatalystSession } from "./session";
 
@@ -56,6 +53,11 @@ function ontologyRequest(raw: string): Record<string, unknown> | null {
     return null;
   }
 }
+
+type Selection =
+  | components["schemas"]["RevisionPreviewRequest"]
+  | { prior: string; mode: RevisionOffer["mode"] };
+const revisionOffer = async (body: Selection) => data(await api.POST("/catalyst/revision/preview", { body }));
 
 export function DialogueComposer({
   owner,
@@ -129,32 +131,43 @@ export function DialogueComposer({
     },
   });
   const request = useRef<{ fp: string; id: string } | null>(null);
-  const [revisionMode, setRevisionMode] = useState<"incremental" | "full">("incremental");
-  const [offer, setOffer] = useState<{
-    key: string;
-    value: RevisionOffer;
-  } | null>(null);
+  // the check of the base the person is asked about, with what it was asked for
+  const [check, setCheck] = useState<{ selection: Selection; offer: RevisionOffer } | null>(null);
   const revision = revisionCommand(state.text);
   const session = useCatalystSession();
-  const revisionKey = JSON.stringify([key, state.text, entries, revisionMode, i18n.language]);
-  const activeOffer = offer?.key === revisionKey ? offer.value : null;
+  /** A request is queued: the draft it was made of is used up, a new thread is bound, and the lists are read again. */
+  const started = async (id: string, used: string) => {
+    const remaining = entries.filter((e) => e.pinned);
+    if (draft(key).text === used)
+      updateDraft(key, {
+        text: "",
+        explicitEmpty: false,
+        scoped: !!remaining.length,
+        entries: remaining.length ? remaining : null,
+      });
+    if (!thread) {
+      bindNewThread(owner, id);
+      onThread(id);
+    }
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: threadsKey }),
+      qc.invalidateQueries({ queryKey: ["dialogue-history", owner, id] }),
+    ]);
+  };
   const send = useMutation({
     // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
     mutationKey: ["keeper-work", "dialogue", owner],
-    mutationFn: async (confirmed: boolean) => {
+    mutationFn: async () => {
       const text = state.text.trim();
       if (/^\/team(?:\s|$)/.test(text)) {
         setTeamCommand(text.slice(5).trim());
         updateDraft(key, { text: "" });
         return;
       }
-      if (revision && !confirmed) {
-        let selection:
-          | components["schemas"]["RevisionPreviewRequest"]
-          | { prior: string; mode: "full" }
-          | null;
+      if (revision) {
+        let selection: Selection | null;
         if (text.startsWith("/")) {
-          selection = revisionRequest(text, entries, revisionMode, langOf(i18n.language));
+          selection = revisionRequest(text, entries, "incremental", langOf(i18n.language));
         } else {
           const history = thread
             ? data(await api.GET("/catalyst/dialogue/threads/{thread}", { params: { path: { thread } } }))
@@ -167,8 +180,9 @@ export function DialogueComposer({
         }
         if (!selection || (state.explicitEmpty && !entries.length))
           throw new LocalError(t("dialogue.revision_scope"));
-        const value = data(await api.POST("/catalyst/revision/preview", { body: selection }));
-        setOffer({ key: revisionKey, value });
+        setCheck({ selection, offer: await revisionOffer(selection) });
+        // the question stands in a card now, the field is free; the chips go with the start
+        if (draft(key).text === state.text) updateDraft(key, { text: "" });
         return;
       }
       // /ontology in plain words: one ontologist run for the crystal; a built-in name or JSON is previewed here
@@ -201,7 +215,6 @@ export function DialogueComposer({
           return { key, text, entries, impact: preview as Preview, label: crystal.label };
         }
       }
-      if (confirmed && (!revision || !activeOffer)) throw new LocalError(t("dialogue.revision_scope"));
       const context = ontologyWords
         ? {
             scope: { crystals: [ontologyWords.crystal], atoms: null },
@@ -209,15 +222,7 @@ export function DialogueComposer({
             sources: [],
             ui_language: langOf(i18n.language),
           }
-        : revision && activeOffer
-          ? {
-              message: "/deep_revision",
-              scope: activeOffer.scope,
-              sources: [],
-              report: activeOffer.report,
-              confirm: true,
-            }
-          : { ...contextPayload(text, entries), ui_language: langOf(i18n.language) };
+        : { ...contextPayload(text, entries), ui_language: langOf(i18n.language) };
       const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
       const role = entries.find(
         (e) =>
@@ -235,9 +240,8 @@ export function DialogueComposer({
           e.kind === "source" ? [e.source.atom] : e.kind === "document" ? [`${e.object}:${e.version}`] : [],
         ),
       );
-      const intent = revision
-        ? "deep_revision"
-        : (command ?? (role?.kind === "mention" ? role.id : pair || sources.size > 1 ? "compare" : "chat"));
+      const intent =
+        command ?? (role?.kind === "mention" ? role.id : pair || sources.size > 1 ? "compare" : "chat");
       const fp = JSON.stringify([thread, intent, context]);
       if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
       const result = data(
@@ -245,27 +249,9 @@ export function DialogueComposer({
           body: { intent, thread, context, client_key: request.current.id },
         }),
       );
-      setOffer(null);
-      const remaining = entries.filter((e) => e.pinned);
-      if (draft(key).text === state.text)
-        updateDraft(key, {
-          text: "",
-          explicitEmpty: false,
-          scoped: !!remaining.length,
-          entries: remaining.length ? remaining : null,
-        });
-      if (!thread) {
-        bindNewThread(owner, result.thread);
-        onThread(result.thread);
-      }
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: threadsKey }),
-        qc.invalidateQueries({ queryKey: ["dialogue-history", owner, result.thread] }),
-      ]);
+      await started(result.thread, state.text);
     },
   });
-  // the estimate waits for the person to start or cancel the revision; once it is sent it no longer does
-  useCrystalAttention(!!activeOffer && !send.isPending);
   const lastKey = useRef(key);
   const resetSend = send.reset,
     resetPick = pick.reset;
@@ -273,6 +259,7 @@ export function DialogueComposer({
     if (lastKey.current === key) return;
     lastKey.current = key;
     setTeamCommand(null);
+    setCheck(null);
     setCaret(0);
     resetPick();
     resetSend();
@@ -280,11 +267,12 @@ export function DialogueComposer({
   const scoped =
     revision || state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
   // a job runs only while the desktop app is open: said before a start. «/team» and a half-typed command
-  // start nothing, «/research» says it in its own offer
+  // start nothing, «/research» and «/deep_revision» say it in their own cards
   const asleep =
     scoped &&
     session === false &&
     !commandHints(state.text).length &&
+    !revision &&
     !/^\/(team|research|literature_review)(?:\s|$)/.test(state.text);
   const preview =
     send.data &&
@@ -301,6 +289,7 @@ export function DialogueComposer({
     !state.text &&
     !pending &&
     !preview &&
+    !check &&
     teamCommand === null
   )
     return (
@@ -398,37 +387,19 @@ export function DialogueComposer({
           </Suspense>
         )}
         {asleep && <p className="muted chat-note">{t("dialogue.no_session")}</p>}
-        {revision && (
-          <fieldset className="cat-ui">
-            <legend>{t("dialogue.revision_title")}</legend>
-            <Check
-              checked={revisionMode === "full" || !state.text.trim().startsWith("/")}
-              onChange={(on) => setRevisionMode(on ? "full" : "incremental")}
-            >
-              {t("dialogue.revision_full_check")}
-            </Check>
-            {activeOffer && (
-              <div className="cat-finding__buttons">
-                <p>{activeOffer.crystal_names.join(", ")}</p>
-                <p>
-                  {t("dialogue.revision_estimate", {
-                    atoms: activeOffer.atoms,
-                    crystals: activeOffer.scope.crystals.length,
-                    calls: activeOffer.max_calls,
-                    cost: usd(activeOffer.max_cost, i18n.language),
-                  })}
-                </p>
-                {activeOffer.days ? <p>{t("dialogue.revision_days", { count: activeOffer.days })}</p> : null}
-                <p className="muted">{t("dialogue.revision_reads")}</p>
-                <Button size="sm" isDisabled={send.isPending} onPress={() => send.mutate(true)}>
-                  {t("dialogue.revision_start")}
-                </Button>
-                <Button size="sm" variant="ghost" isDisabled={send.isPending} onPress={() => setOffer(null)}>
-                  {t("chat.cancel")}
-                </Button>
-              </div>
-            )}
-          </fieldset>
+        {check && (
+          <RevisionStart
+            key={check.offer.report}
+            owner={owner}
+            thread={thread}
+            first={check.offer}
+            again={(mode) => revisionOffer({ ...check.selection, mode })}
+            onStart={(id) => {
+              setCheck(null);
+              void started(id, "");
+            }}
+            onCancel={() => setCheck(null)}
+          />
         )}
       </div>
       <Composer
@@ -438,7 +409,7 @@ export function DialogueComposer({
         onCaret={setCaret}
         onSend={() => {
           if (/^\/(research|literature_review)(?:\s|$)/.test(state.text)) return;
-          if (scoped) send.mutate(false);
+          if (scoped) send.mutate();
           else if (onLegacy) {
             onLegacy(state.text);
             updateDraft(key, { text: "", entries: null });
