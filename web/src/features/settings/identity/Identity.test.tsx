@@ -74,6 +74,17 @@ test("a server names an id of this person: «Ключ на другом комп
   expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
 });
 
+test("«Сделать» refused because the key is elsewhere leads to the button of this very row", async () => {
+  const user = userEvent.setup();
+  keyMock.refuse.make = { status: 409, code: "key_elsewhere" };
+  const region = await profile();
+  const row = await keyRow(region);
+  await user.click(within(row).getByRole("button", { name: "Сделать" }));
+  const line = await within(region).findByText(/^Ключ на другом компьютере\. Профиль →/);
+  const button = within(row).getByRole("button", { name: "Ввести" }).textContent;
+  expect(line.textContent).toBe(`Ключ на другом компьютере. Профиль → Личный ключ → «${button}».`);
+});
+
 test("«Это вы?» — the name, the id and one «Да»: the id is of this computer now, its key stays there", async () => {
   const user = userEvent.setup();
   const crystal = "0193b000-0000-7000-8000-00000000c001";

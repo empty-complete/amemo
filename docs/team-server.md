@@ -220,8 +220,8 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - A device invitation pasted into the amemo of another computer that still has its own id takes the member's id only
   with the person's yes: the window shows «Вы там: <name>» before «Подключить», and `amemo remote add` refuses with
   `409 identity_mismatch` before the code is used unless `--this-is-me` is given; it then prints the new id. The own
-  records of that computer move to the id. Or, in Settings there, enter the key file of the first device first
-  («Ввести ключ», Enter key: the file carries the member's id), then connect with the same code.
+  records of that computer move to the id. Or enter the key file of the first device there first (Settings → Profile →
+  «Личный ключ» → «Ввести», Private key → Enter: the file carries the member's id), then connect with the same code.
 - One amemo has one person id. A computer already connected to a cloud crystal under its own id keeps it: a link of
   «Добавить компьютер» (Add a computer) and an invitation made for another id are refused there («другой id», another
   id) before a code is used, and nothing changes. Make an ordinary invitation and connect with it: that computer joins
@@ -299,9 +299,9 @@ their private key; without that step it is made in Settings → Profile → «Л
 as a password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the
 server: the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is
 entered in your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the
-member enters the key file or the words (`«Ввести ключ»`); a lost key is replaced with «Новый ключ», and old records
-keep their id. A backup of the member's own amemo does not contain the key (`amemo backup create` says so): keep the
-file.
+member enters the key file or the words («Личный ключ» → «Ввести»); a lost key is replaced with «Новый ключ», and old
+records keep their id. A backup of the member's own amemo does not contain the key (`amemo backup create` says so):
+keep the file.
 
 ### People of the crystals
 
@@ -346,9 +346,9 @@ they are «Не встречались» until the person meets them; «Очис
 (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
 the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
 old card and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
-the old key and enters it («Ввести ключ») needs no such press: the old card is signed as a pointer to the new id, the
-shown new card names the old one, and everybody who has both cards sees one row. «Разделить» parts it again on one's
-own computer.
+the old key and enters it («Ввести другой ключ» in the menu of «Личный ключ») needs no such press: the old card is
+signed as a pointer to the new id, the shown new card names the old one, and everybody who has both cards sees one row.
+«Разделить» parts it again on one's own computer.
 
 ### Signatures of texts
 
