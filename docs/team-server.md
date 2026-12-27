@@ -322,10 +322,11 @@ own base, also when that base becomes a server. It reaches a server only after �
 keeps it only for an id it knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every
 member's amemo checks the signature and keeps the card, so it stays when the server is gone; a changed or foreign card
 is not kept. «Изменить» signs the changed card again with the same key, and «Обновить у всех» sends it where the card is
-shown; it is signed again in the last month of its year too, since a card older than a year is not taken. Turned off for
-every crystal, it is removed: «Убрать» lays a revocation, which reaches the others too. It is signed together with the
-card, and until then lies only in the member's own base, so no password is asked. A card shown by an older amemo or
-changed on another computer has none there: when the key is saved with a password, the window offers a field for it;
+shown: each server is asked first, so a card taken off there with another computer of the member stays off. It is signed
+again in the last month of its year too, since a card older than a year is not taken. Turned off for every crystal, it
+is removed: «Убрать» lays a revocation, which reaches the others too. It is signed together with the card, and until
+then lies only in the member's own base, so no password is asked. A card shown by an older amemo or changed on another
+computer has none there: when the key is saved with a password, the window offers a field for it;
 without it the servers drop the card by the token and copies others hold may stay. After «Новый ключ» the card shown
 with the former id stays where the new one is not shown: the Profile names it («Старая карточка: Кухня»), and «Убрать»
 beside it takes it off that server only. Without a connection the line is «Уйдёт при связи: Кухня», and the same

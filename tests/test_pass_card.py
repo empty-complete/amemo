@@ -264,15 +264,16 @@ class _Answer:
 
 
 class _Server:
-    """Сервер с пустым списком: берёт всё и помнит, чьи визитки ему принесли и какие из них — отзывы."""
+    """Сервер со списком cards: берёт всё и помнит, чьи визитки ему принесли и какие из них — отзывы."""
 
-    def __init__(self):
+    def __init__(self, *cards: dict):
+        self.cards = list(cards)
         self.brought: list[str] = []
         self.revoked: list[bool] = []
 
     def request(self, method, path, json_body=None):
         if method != "PUT":
-            return _Answer({"cards": [], "next": 0, "more": False})
+            return _Answer({"cards": self.cards, "next": 0, "more": False})
         claims = [keys.parse_signed(c["signed"]) for c in json_body["cards"]]
         self.brought += [c["id"] for c in claims]
         self.revoked += [c.get("gone", False) for c in claims]
@@ -438,12 +439,118 @@ def test_another_own_computer_knows_where_the_card_stands(kb, me):
     def places(page: dict) -> dict:
         return {c["remote"]: (c["want"], c["result"]) for c in page["crystals"]}
     assert places(people.mine(kb, me, "Анна")) == {lab: (True, "seen"), kitchen: (False, None)}
+    with kb.transaction(force_rollback=True):                # визитка прежнего id там же: это не «старая» — новая рядом
+        kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, true, 'seen')",
+                   (lab, OTHERS[0]))
+        assert not any(c.get("former") for c in people.mine(kb, me, "Анна")["crystals"])
     with kb.transaction(force_rollback=True):
         assert places(people.remove_own(kb, None, me, "Анна")) == {lab: (False, "remove"), kitchen: (False, None)}
     with kb.transaction(force_rollback=True):
         assert places(people.deny(kb, None, me, "Анна", OPEN)) == {lab: (True, None), kitchen: (False, None)}
     people.save_draft(kb, me, {"about": "раз", "where": [kitchen]})
     assert places(people.show(kb, None, me, "Анна", OPEN)) == {lab: (False, "unshow"), kitchen: (True, None)}
+
+
+def _from_another_computer(kb, sync: bool = True):
+    """Визитку показал в «Лаборатории» другой свой компьютер, этот прочёл её в списке: (кристалл, её оболочка)."""
+    from amemo import people_net
+    from versions_support import cloud_crystal
+    remote, today = type("R", (), {"id": uuid.UUID(_remote(kb)), "name": "lab"})(), date.today()
+    kb.execute("UPDATE remote SET crystal = %s, sync = %s WHERE id = %s", (cloud_crystal(kb), sync, remote.id))
+    env = people.sign_own(PAIR, ID, name="Анна", about="раз", n=people.next_n(today, None), today=today)
+    env["public"] = {ID: keys.b64url(PAIR.public())}
+    assert people_net._take_home(kb, remote, env, page=0) == 1
+    return remote, env
+
+
+def _place(kb, me, remote) -> tuple:
+    return next((c["want"], c["result"]) for c in people.mine(kb, me, "Анна")["crystals"]
+                if c["remote"] == str(remote.id))
+
+
+@pytest.mark.parametrize("press", ["not me", "another text", "one more crystal"])
+@pytest.mark.parametrize("here", [False, True])
+def test_a_card_taken_off_with_another_own_computer_is_not_laid_there_again(kb, me, press, here):
+    """Снятую визитку список сервера не называет, и этот компьютер о ней не узнал. Любое нажатие, где кристалл отмечен
+    сам собой, сначала спрашивает: нет её там — не кладёт и больше не считает показанной, есть — кладёт новую версию.
+    here — её показывали и отсюда. Включённый заново кристалл кладёт её как в первый раз."""
+    from amemo import people_net
+    remote, env = _from_another_computer(kb)
+    if here:
+        kb.execute("UPDATE people_there SET want = true, result = 'seen'")
+    where = [str(remote.id), *([_remote(kb, "kitchen")] if press == "one more crystal" else [])]
+
+    def go() -> tuple:
+        if press == "not me":
+            people.deny(kb, None, me, "Анна", OPEN)
+        else:
+            people.save_draft(kb, me, {"about": "два" if press == "another text" else "раз", "where": where})
+            people.show(kb, None, me, "Анна", OPEN)
+        return _place(kb, me, remote)
+    with kb.transaction(force_rollback=True):
+        stands = _Server(env)
+        assert go() == (True, None)
+        people_net._send_own(kb, remote, stands)
+        assert stands.brought == [ID] and _place(kb, me, remote) == (True, "kept")
+    gone = _Server()
+    assert go() == (True, None)
+    for _ in range(2):
+        people_net._send_own(kb, remote, gone)
+    assert gone.brought == [] and _place(kb, me, remote) == (False, None)
+    people.save_draft(kb, me, {"where": [str(remote.id)]})
+    people.show(kb, None, me, "Анна", OPEN)
+    people_net._send_own(kb, remote, gone)
+    assert gone.brought == [ID]
+
+
+@pytest.mark.parametrize("here", [False, True])
+def test_a_card_taken_off_elsewhere_is_not_said_to_be_seen_after_a_day(kb, me, monkeypatch, here):
+    """Раз в день, когда список дочитан, обмен спрашивает, стоит ли она ещё. Иначе «Видят: Лаборатория» держалось бы
+    месяцами. Стоит — остаётся; сервер не ответил — тоже."""
+    from amemo import keyfile, people_net
+    monkeypatch.setattr(keyfile, "works", lambda: True)
+    remote, env = _from_another_computer(kb)
+    state = {"features": ["keys", "people"], "key_sets": [keys.SET], "people": 1}
+    kb.execute("UPDATE remote SET people_after = 1")
+    if here:
+        kb.execute("UPDATE people_there SET want = true, result = 'seen'")
+
+    class Silent:
+        def request(self, method, path, json_body=None):
+            return type("A", (), {"status": 503, "json": lambda self: None})()
+    for server, place in ((_Server(), (True, "seen")), (Silent(), (True, "seen")), (_Server(env), (True, "seen")),
+                          (_Server(), (True, "seen")), (_Server(), (False, None))):
+        people_net.exchange(kb, remote, server, state)             # первый и четвёртый — в тот же день: не спрашивает
+        assert _place(kb, me, remote) == place
+        if place[0] and not (isinstance(server, _Server) and server.cards):
+            kb.execute("UPDATE people_there SET at = current_date - 1")
+    assert people.sign(kb, None, me, "Анна", OPEN)["card"]["about"] == "раз"        # не стоит нигде: меняется и так
+
+
+def test_a_press_reaches_a_crystal_in_brief_where_another_own_computer_showed_the_card(kb, me, monkeypatch):
+    """Список кристалла «кратко» не читается, и вопрос с новой версией идут этим нажатием. Список длинный — вопрос
+    продолжается с прочитанного места."""
+    from amemo import far, people_net, sync
+    remote, env = _from_another_computer(kb, sync=False)
+    boris = keys.derive(bytes([44]) * 16, "identity")
+    other, asked = _keep(kb, boris, name="Борис"), []
+
+    class Long(_Server):
+        def request(self, method, path, json_body=None):
+            if method == "PUT":
+                return super().request(method, path, json_body)
+            asked.append(int(path.split("after=")[1].split("&")[0]))
+            last = asked[-1] == 4
+            return _Answer({"cards": [env if last else other], "next": asked[-1] + 1, "more": not last})
+    server = Long()
+    monkeypatch.setattr(sync, "get", lambda conn, name: remote)
+    monkeypatch.setattr(far, "bring", lambda conn, r, card: people_net._send_own(conn, r, server, pressed=card))
+    people.save_draft(kb, me, {"about": "два", "where": [str(remote.id)]})
+    people.show(kb, None, me, "Анна", OPEN)
+    assert people_net.send_in_brief(kb) is True and (server.brought, asked) == ([], [0, 1, 2])
+    assert _place(kb, me, remote) == (True, None)
+    assert people_net.send_in_brief(kb) is True and (server.brought, asked[3:]) == ([ID], [3, 4])
+    assert _place(kb, me, remote) == (True, "kept")
 
 
 def test_a_card_in_the_last_month_of_its_year_is_signed_anew_with_the_same_text(kb, me):

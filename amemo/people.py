@@ -1041,8 +1041,15 @@ _OLD_CARD = ("f.id <> %(own)s AND f.want AND coalesce(f.result, '') NOT IN ('wai
 _OLD_LEAVES = "f.id <> %(own)s AND NOT f.want AND f.result IN ('remove', 'unshow')"
 
 
-# показана отсюда или с другого своего компьютера: там её назвал сервер, а нажатий здесь не было
-_SHOWN = "(want OR n IS NOT NULL AND result IS NULL)"
+# people_there.result, которого сервер не говорит: нажали там, где визитка уже стояла. Снять её мог другой свой
+# компьютер или администратор, а список сервера о снятых молчит: обмен спросит раньше, чем положит (people_net._still)
+CHECK = "check"
+# t — строка своей визитки в people_there. Показана отсюда (want) или с другого своего компьютера: там её назвал сервер
+# (n), а нажатий здесь не было
+_SHOWN = f"(t.want OR t.n IS NOT NULL AND coalesce(t.result, '{CHECK}') = '{CHECK}')"
+# по последнему слову сервера она там стоит, и есть место, с которого о ней спросить
+LIES = (f"(CASE WHEN t.want THEN t.page IS NOT NULL AND coalesce(t.result, '') IN ('kept', 'same', 'seen', 'old', "
+        f"'{CHECK}') ELSE {_SHOWN} END)")
 
 
 def _clouds(conn) -> list[dict]:
@@ -1057,19 +1064,22 @@ def _clouds(conn) -> list[dict]:
         "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), CASE WHEN t.want OR r.token <> '' "
         "THEN t.result END, r.crystal, (SELECT bool_or(NOT f.want) FROM people_there f WHERE f.remote = r.id "
         f"AND r.token <> '' AND NOT coalesce(t.want, false) AND ({_OLD_CARD} OR {_OLD_LEAVES})), "
-        "CASE WHEN t.result IS NULL THEN t.n END FROM remote r "
+        f"CASE WHEN {_SHOWN} THEN t.n END FROM remote r "
         "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %(own)s ORDER BY 2", {"own": kid or ""}).fetchall()
     has = people_net.servers_with_cards(conn)
     stands = conn.execute("SELECT n FROM people_card WHERE id = %s", (kid,)).fetchone()[0] if (
         _stands(conn, kid) and kid not in hidden(conn)) else None
     out = []
     for rid, name, want, result, cid, leaves, there in rows:
+        asked = result == CHECK                    # «ждёт связи», как у только что показанной
         if stands and there and not want:
             want, result = True, "seen" if there >= stands else "old"
+        if asked:
+            result = None
         older = has.get(str(rid)) is False
         row = {"remote": str(rid), "crystal": name, "want": want, "result": result, "older": older,
                "crystal_id": str(cid) if cid else None}
-        if kid and leaves is not None and not older:
+        if kid and leaves is not None and not older and not want:
             row |= {"former": True, "result": result or ("unshow" if leaves else None)}
         out.append(row)
     return out
@@ -1421,8 +1431,9 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
          today: date | None = None, denies: bool = False) -> dict:
     """«Показать» и «Готово» показанной: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой
     черновика, новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает
-    обмен. Ключ, о котором никто не знает (keyfile.loose), пока сервер называет другой id этого человека, — тоже «Ключ
-    на другом компьютере»: показанная визитка оставила бы у одного человека два id."""
+    обмен; где визитка уже стояла, он сначала спросит, стоит ли ещё (CHECK). Ключ, о котором никто не знает
+    (keyfile.loose), пока сервер называет другой id этого человека, — тоже «Ключ на другом компьютере»: показанная
+    визитка оставила бы у одного человека два id."""
     from . import keyfile, people_net
 
     today = today or _utc_today()
@@ -1450,15 +1461,16 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
         # быть, а прежняя там лежит: убрать просят всегда, где её не было — ничего не изменится
         # (сервер без визиток об этом не спрашивают: строка не ждёт)
         none = [rid for rid, has in people_net.servers_with_cards(conn).items() if not has]
-        conn.execute("UPDATE people_there SET want = false, result = CASE WHEN remote::text = ANY(%s) THEN NULL "
-                     f"ELSE 'unshow' END WHERE id = %s AND {_SHOWN} AND NOT (remote::text = ANY(%s))",
+        conn.execute("UPDATE people_there t SET want = false, result = CASE WHEN t.remote::text = ANY(%s) THEN NULL "
+                     f"ELSE 'unshow' END WHERE t.id = %s AND {_SHOWN} AND NOT (t.remote::text = ANY(%s))",
                      (none, kid, where))
         for remote in where:
             # ответ пуст и у той же подписи: обмен положит визитку ещё раз — администратор мог убрать её и вернуть id
-            # («Вернуть на сервер»), а этому компьютеру об этом никто не скажет (read-18 people-records-1)
-            conn.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, id) "
-                         "DO UPDATE SET want = true, result = NULL, n = CASE WHEN %s THEN people_there.n END",
-                         (remote, kid, same))
+            # («Вернуть на сервер»), а этому компьютеру об этом никто не скажет (read-18 people-records-1). Где она уже
+            # стоит (LIES), её меняют, а не показывают заново: снятую с другого своего компьютера нажатие не вернёт
+            conn.execute("INSERT INTO people_there AS t (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, "
+                         f"id) DO UPDATE SET want = t.want OR NOT {LIES}, result = CASE WHEN {LIES} THEN '{CHECK}' "
+                         f"END, n = CASE WHEN %s OR {LIES} THEN t.n END", (remote, kid, same))
         # my pointers go there after it once more: «Убрать» took them off the server together with the card
         conn.execute("UPDATE people_there t SET n = NULL, result = NULL FROM people_card c WHERE c.id = t.id "
                      "AND (c.now_id = %s OR c.id = ANY(%s::text[])) AND t.remote::text = ANY(%s)",
@@ -1560,8 +1572,8 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
             keep_card(conn, *ready)
         else:
             threshold(conn, kid, today=today)
-        conn.execute("UPDATE people_there SET want = false, result = 'remove' WHERE id = %s "
-                     f"AND (want OR result = 'held' OR NOT %s AND {_SHOWN})", (kid, revoked))
+        conn.execute("UPDATE people_there t SET want = false, result = 'remove' WHERE t.id = %s "
+                     f"AND (t.want OR t.result = 'held' OR NOT %s AND {_SHOWN})", (kid, revoked))
     return mine(conn, uid, name)
 
 
