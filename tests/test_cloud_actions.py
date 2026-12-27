@@ -218,7 +218,8 @@ def test_a_member_files_only_into_folders_the_cloud_crystal_has(member_app, two)
     moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": "Мой дневник",
                                                        "create": False}, headers=PERSON)
     assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
-    assert folder_of(two["server"], record) is None
+    # refused here: the server would answer the same to a member, but the name would have left by then
+    assert moves(a) == [] and folder_of(two["server"], record) is None
 
 
 def test_the_name_of_an_own_folder_does_not_leave_through_another_record(member_app, two, monkeypatch):
