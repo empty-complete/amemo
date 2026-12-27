@@ -76,32 +76,35 @@ mark {
   --scroll-thumb-hover: color-mix(in oklab, var(--foreground) 42%, transparent);
 }
 /* Chromium (the app, Playwright): the WebKit pseudo-elements draw a bar without arrow buttons. Setting the
-   standard scrollbar-width or scrollbar-color would make Chromium ignore them, so those are for other engines. */
+   standard scrollbar-width or scrollbar-color would make Chromium ignore them, so those are for other engines.
+   A touch screen keeps its own bar, which lies over the page: a drawn one takes 8 px of the right side. */
 @supports selector(::-webkit-scrollbar) {
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-    background: transparent;
-  }
-  ::-webkit-scrollbar-button,
-  ::-webkit-scrollbar-corner {
-    display: none;
-    background: transparent;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: 999px;
-    background: transparent;
-    background-clip: padding-box;
-  }
-  :is(:hover, [data-scrolling])::-webkit-scrollbar-thumb {
-    background-color: var(--scroll-thumb);
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--scroll-thumb-hover);
+  @media not (pointer: coarse) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+      background: transparent;
+    }
+    ::-webkit-scrollbar-button,
+    ::-webkit-scrollbar-corner {
+      display: none;
+      background: transparent;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 999px;
+      background: transparent;
+      background-clip: padding-box;
+    }
+    :is(:hover, [data-scrolling])::-webkit-scrollbar-thumb {
+      background-color: var(--scroll-thumb);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scroll-thumb-hover);
+    }
   }
 }
 @supports not selector(::-webkit-scrollbar) {

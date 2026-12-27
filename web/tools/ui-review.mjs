@@ -20,7 +20,7 @@ const out = process.argv[5] ?? join(tmpdir(), "ui-review");
 const here = dirname(fileURLToPath(import.meta.url));
 const VIEWPORTS = {
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 };
 const device = VIEWPORTS[viewportName];
 if (!device) throw new Error(`нет размера окна ${viewportName}: ${Object.keys(VIEWPORTS).join(", ")}`);
@@ -490,6 +490,9 @@ async function openPlace(page, id) {
   await page.mouse.move(2, 2);
   await page.mouse.move(3, 3);
 }
+
+/** The pointer rests on the element: only a mouse can. On the phone what opens so is opened by a press. */
+const rest = (locator) => (phone ? null : locator.hover());
 
 const lines = [
   "Проверить В-2 после ночи с инеем",
@@ -2357,7 +2360,7 @@ const scenes = {
   async "02-capture-info"(page) {
     await open(page, "/ui/");
     const tip = page.locator(".thought-composer .infotip__btn");
-    await tip.hover();
+    await (phone ? tip.click() : tip.hover());
     await page.locator(".thought-composer .infotip[data-open] .infotip__text").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "02-capture-info", { tip: await box(page.locator(".thought-composer .infotip__text")) });
@@ -3361,7 +3364,7 @@ const scenes = {
     await page.getByRole("button", { name: t("record.more") }).click();
     const item = page.getByRole("menuitem", { name: t("crystals.move_menu") });
     await item.waitFor();
-    await item.hover();
+    await rest(item);
     await shot(page, "35-move-menu");
     await item.click();
     await page.locator(".modal").waitFor();
@@ -3622,9 +3625,11 @@ const scenes = {
         .locator(".teamstate")
         .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
     });
-    await page.locator("[data-team-crystal] .teamstate").nth(2).hover();
-    await page.locator(".icontip").waitFor();
-    await shot(page, "41-team-list-tip", { tip: await page.locator(".icontip").textContent() });
+    if (!phone) {
+      await page.locator("[data-team-crystal] .teamstate").nth(2).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "41-team-list-tip", { tip: await page.locator(".icontip").textContent() });
+    }
     await page
       .locator("[data-team-crystal]")
       .first()
@@ -3760,7 +3765,7 @@ const scenes = {
     await page.getByRole("button", { name: t("record.more") }).click();
     const item = page.getByRole("menuitem", { name: t("version.menu_own") });
     await item.waitFor();
-    await item.hover();
+    await rest(item);
     await shot(page, "52-versions-own-menu");
     await item.click();
     await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
@@ -4130,9 +4135,11 @@ const scenes = {
     await open(page, "/ui/changes?since=ever", 800);
     await page.locator(".ev").first().waitFor();
     await shot(page, "66-authors-changes");
-    const bubble = page.locator(".author__ai").first();
-    await bubble.hover().catch(() => {});
-    await shot(page, "66-authors-tooltip");
+    if (!phone) {
+      const bubble = page.locator(".author__ai").first();
+      await bubble.hover().catch(() => {});
+      await shot(page, "66-authors-tooltip");
+    }
     // the versions list: Анна's own revision and one her agent wrote with a known model
     const ref = await find("Проверить крепление мачты");
     await fakeVersions(page, ref, {
@@ -4749,7 +4756,7 @@ const scenes = {
     await page.getByRole("button", { name: t("record.more") }).click();
     const item = page.getByRole("menuitem", { name: t("merge.menu") });
     await item.waitFor();
-    await item.hover();
+    await rest(item);
     await shot(page, "46-merge-menu");
     await item.click();
     const field = page.getByRole("searchbox", { name: t("merge.find") });
@@ -4769,7 +4776,7 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     const bar = page.locator(".mergebar").first();
     await bar.waitFor();
-    await bar.getByRole("button", { name: t("merge.undo") }).hover();
+    await rest(bar.getByRole("button", { name: t("merge.undo") }));
     await shot(page, "47-merged-bar-survivor", { bar: await box(bar) });
     await bar.getByRole("link").click();
     await page.locator(".mergebar").first().waitFor();
@@ -4876,7 +4883,7 @@ const scenes = {
     await open(page, "/ui/review");
     const button = page.getByRole("button", { name: t("dup.scan") });
     await button.waitFor();
-    await button.hover();
+    await rest(button);
     await page.waitForTimeout(300);
     await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".review__top")) });
     await button.click();
