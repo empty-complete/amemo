@@ -44,9 +44,8 @@ test("обычные статусы скрыты, неактуальные за�
   await renderWithApp(<SearchResults params={p("погрешность")} />);
   const rows = await screen.findAllByRole("link");
   for (const row of rows.slice(0, 4)) expect(row).not.toHaveTextContent(/Черновик|Ждёт проверки|Проверено/);
-  expect(rows[4]).toHaveTextContent("Устарело");
-  expect(rows[5]).toHaveTextContent("Заменено");
-  expect(rows[6]).toHaveTextContent("Отклонено");
+  for (const row of rows.slice(4)) expect(row).toHaveTextContent("Убрана");
+  expect(document.querySelectorAll(".rowgrid__open[tabindex='0']")).toHaveLength(1);
 });
 
 test("ошибка службы — что сломалось и «Повторить»", async () => {

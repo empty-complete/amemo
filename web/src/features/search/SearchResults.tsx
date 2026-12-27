@@ -13,13 +13,12 @@ import { Unfold } from "../../ui/Fold";
 import { plainPreview } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
-import { StatusText } from "../../ui/StatusText";
+import { RowGrid } from "../../ui/RowGrid";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
 import { FarSearch } from "../crystals/far/FarSearch";
 import { kindChoice, kindCode } from "../records/kindChoice";
 import { recordPath } from "../records/RecordList";
-import { RowSyncMark } from "../team/marks";
 import "../records/records.css";
 import type { SearchParams } from "./params";
 import { ScopeSelect } from "./ScopeSelect";
@@ -27,7 +26,6 @@ import type { Scope } from "./scope";
 import "./search.css";
 import { CreditAuthor } from "../../ui/Author";
 import { useKindVocab } from "../crystals/kindVocab";
-import { RowVersionMark } from "../versions/marks";
 
 type Hit = components["schemas"]["SearchHit"];
 
@@ -75,21 +73,22 @@ function RecentMine() {
       ) : recent.data.items.length === 0 ? (
         <RegionState state="empty" text={t("search.recentEmpty")} />
       ) : (
-        <ul className="rows">
-          {recent.data.items.map((r) => (
-            <li key={r.ref}>
-              <Link className="row" {...recordPath(r.ref)}>
-                <span className="main">
-                  <span className="ttl">{r.label}</span>
-                  <span className="search-meta">
-                    <AuthorText author={r.author} credit={r.credit} />
-                    {labels && r.crystal && <CrystalLabel name={r.crystal.name} />}
-                  </span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <RowGrid
+          aria-labelledby="search-recent-title"
+          rows={recent.data.items.map((r) => ({
+            id: r.ref,
+            title: r.label,
+            state: r.status,
+            at: r.recorded_at,
+            snippet: (
+              <span className="search-meta">
+                <AuthorText author={r.author} credit={r.credit} />
+                {labels && r.crystal && <CrystalLabel name={r.crystal.name} />}
+              </span>
+            ),
+          }))}
+          open={(r, props) => <Link {...props} {...recordPath(r.id)} />}
+        />
       )}
     </section>
   );
@@ -134,7 +133,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
   // explicit choices per original; otherwise a group opens when Back returns to one of its parts
   const [opened, setOpened] = useState<Map<string, boolean>>(() => new Map());
 
-  function remember(e: MouseEvent<HTMLAnchorElement>, ref: string) {
+  function remember(e: MouseEvent<HTMLElement>, ref: string) {
     if (!key || e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)
       return;
     visits.set(key, {
@@ -201,71 +200,74 @@ export function SearchResults({ params }: { params: SearchParams }) {
     ancestors.add(parent);
     parent = byRef.get(parent)?.part_of;
   }
-  const row = (h: Hit, part = false) => {
-    const exact = h.matches.some((m) => m.channel === "code_exact");
-    const snippet = excerpt(h.label, h.snippet);
-    return (
-      <Link
-        className="row"
-        {...recordPath(h.ref)}
-        ref={visit?.ref === h.ref ? source : undefined}
-        onClick={(e) => remember(e, h.ref)}
-      >
-        <span className="main">
-          <span className="ttl">{h.label ?? h.ref}</span>
-          {snippet && (
-            <span className="search-snippet">
-              <Highlight text={snippet} query={params.q} />
-            </span>
-          )}
-          {exact && <span className="exact">{t("search.exactCode")}</span>}
-          {part && <span className="search-part">{t("search.part")}</span>}
-          {labels && h.crystal ? (
-            <span className="search-meta">
-              <AuthorText author={h.author} credit={h.credit} />
-              <CrystalLabel name={h.crystal.name} />
-            </span>
-          ) : (
+  function results(hits: Hit[], id?: string, label?: string): ReactElement {
+    const rows = hits.map((h) => {
+      const snippet = excerpt(h.label, h.snippet);
+      const kind = h.kind ?? h.entity_class;
+      return {
+        id: h.ref,
+        title: h.label ?? t("thoughtSuggestions.untitled"),
+        state: h.status,
+        about: h.about?.[0]?.label ?? undefined,
+        kind: kind ? { code: kind, word: kindChoice(vocab.data, kind, i18n.language) } : undefined,
+        hit: h,
+        snippet: (
+          <span className="search-meta">
+            {snippet && (
+              <span className="search-snippet">
+                <Highlight text={snippet} query={params.q} />
+              </span>
+            )}
+            {h.matches.some((m) => m.channel === "code_exact") && <span>{t("search.exactCode")}</span>}
+            {id && <span className="search-part">{t("search.part")}</span>}
             <AuthorText author={h.author} credit={h.credit} />
-          )}
-          <RowSyncMark recordRef={h.ref} />
-          <RowVersionMark other={h.other_version} />
-          {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
-            <StatusText status={h.status} />
-          )}
-        </span>
-      </Link>
-    );
-  };
-
-  function resultItem(hit: Hit, nested = false): ReactElement {
-    const parts = (hit.parts ?? []).flatMap((ref) => byRef.get(ref) ?? []);
-    if (!parts.length) return <li key={hit.ref}>{row(hit, nested)}</li>;
-    const open = opened.get(hit.ref) ?? ancestors.has(hit.ref);
-    const listId = `${groupId}-${hit.ref}`;
+            {labels && h.crystal && <CrystalLabel name={h.crystal.name} />}
+          </span>
+        ),
+      };
+    });
     return (
-      <li key={hit.ref} className="search-group">
-        {row(hit, nested)}
-        <button
-          type="button"
-          className="chipbtn search-group-toggle"
-          aria-expanded={open}
-          aria-controls={listId}
-          onClick={() => setOpened((m) => new Map(m).set(hit.ref, !open))}
-        >
-          {t(open ? "search.partsHide" : "search.partsShow", { count: parts.length })}
-        </button>
-        {/* a group that Back opened stands open at once: the row the person came from is measured now */}
-        <Unfold open={open} still={!opened.has(hit.ref)}>
-          <ul
-            id={listId}
-            className="rows search-parts"
-            aria-label={t("search.partsOf", { label: hit.label ?? hit.ref })}
-          >
-            {parts.map((part) => resultItem(part, true))}
-          </ul>
-        </Unfold>
-      </li>
+      <RowGrid
+        aria-label={label}
+        aria-labelledby={id ? undefined : "search-title"}
+        id={id}
+        rows={rows}
+        open={(r, props) => (
+          <Link
+            {...props}
+            {...recordPath(r.id)}
+            ref={visit?.ref === r.id ? source : undefined}
+            onClick={(e) => {
+              props.onClick(e);
+              remember(e, r.id);
+            }}
+          />
+        )}
+        after={({ hit }) => {
+          const parts = (hit.parts ?? []).flatMap((ref) => byRef.get(ref) ?? []);
+          if (!parts.length) return null;
+          const open = opened.get(hit.ref) ?? ancestors.has(hit.ref);
+          const listId = `${groupId}-${hit.ref}`;
+          return (
+            <div className="search-group">
+              <button
+                type="button"
+                className="chipbtn search-group-toggle"
+                aria-expanded={open}
+                aria-controls={listId}
+                onClick={() => setOpened((m) => new Map(m).set(hit.ref, !open))}
+              >
+                {t(open ? "search.partsHide" : "search.partsShow", { count: parts.length })}
+              </button>
+              <Unfold open={open} still={!opened.has(hit.ref)}>
+                <div className="search-parts">
+                  {results(parts, listId, t("search.partsOf", { label: hit.label ?? hit.ref }))}
+                </div>
+              </Unfold>
+            </div>
+          );
+        }}
+      />
     );
   }
 
@@ -382,9 +384,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
         />
       ) : (
         <>
-          <ul className="rows">
-            {res.data.items.filter((h) => !(h.part_of && byRef.has(h.part_of))).map((h) => resultItem(h))}
-          </ul>
+          {results(res.data.items.filter((h) => !(h.part_of && byRef.has(h.part_of))))}
           {res.data.candidate_count > res.data.items.length && params.limit < 100 && (
             <div className="more">
               <Button

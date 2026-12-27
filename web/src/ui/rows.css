@@ -1,81 +1,147 @@
-/* RowGrid (ui/RowGrid.tsx). Three forms by the width of the list: a phone (below 26rem) — the title in up to
-   two lines, everything else under it; narrow — one line of title, the kind under it; wide (from 40rem) — the
-   kind in its own column. The first form needs no container query, so an engine without them still shows a
-   right list. A width is 0 until some row needs the column. */
+/* A row has no frame. Its tick and menu stand in the margins of the column. */
 .rowgrid {
-  --rg-tick: 0px;
-  --rg-kind: 0px;
-  --rg-state: 0px;
-  --rg-time: 0px;
-  --rg-menu: 0px;
-  --rg-top: var(--s-xs);
   container: rowgrid / inline-size;
-  list-style: none;
+  --rg-gutter: var(--s-sm);
+  --rg-kind: 0px;
+  --rg-date: 0px;
+  --rg-about: 0px;
   margin: 0;
   padding: 0;
-  overflow: hidden;
-  border-radius: var(--r-panel);
-  background: var(--surface);
-  box-shadow: var(--surface-shadow);
+  list-style: none;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
 }
+.rowgrid[data-menu],
 .rowgrid[data-tick] {
-  --rg-tick: 44px;
+  --rg-gutter: calc(var(--s-lg) + var(--s-sm));
 }
-/* 108 of the word and 12 to the title; 88 of the time and 12 before it */
 .rowgrid[data-kind] {
-  --rg-kind: 120px;
-}
-.rowgrid[data-state] {
-  --rg-state: 44px;
+  --rg-kind: calc(6.5rem + var(--s-md));
 }
 .rowgrid[data-time] {
-  --rg-time: 100px;
+  --rg-date: calc(3.75rem + var(--s-md));
 }
-.rowgrid[data-menu] {
-  --rg-menu: 44px;
-}
-
 .rowgrid__row {
   position: relative;
+  margin-inline: calc(-1 * var(--rg-gutter));
+  color: var(--foreground);
+  scroll-margin-block: 4rem;
+}
+.rowgrid__open {
   display: grid;
-  grid-template-columns: var(--rg-tick) minmax(0, 1fr) var(--rg-menu);
-  min-height: 56px;
+  align-content: center;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) var(--rg-about) var(--rg-kind) minmax(var(--rg-date), max-content);
+  grid-template-areas: "head about kind date" "snippet snippet snippet snippet";
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0 var(--rg-gutter);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.rowgrid > li + li {
-  box-shadow: inset 0 1px 0 var(--separator);
+.rowgrid__row:has(> .rowgrid__menu:is(:hover, :focus-within, :has([aria-expanded="true"]))) > .rowgrid__open,
+.rowgrid__row:has(> .rowgrid__tick:hover) > .rowgrid__open,
+.rowgrid__open:is(:hover, :focus) {
+  background: var(--quiet);
 }
-.rowgrid > li:first-child {
-  border-start-start-radius: var(--r-panel);
-  border-start-end-radius: var(--r-panel);
+.rowgrid__row[data-selected] > .rowgrid__open {
+  background: var(--select);
 }
-.rowgrid > li:last-child {
-  border-end-start-radius: var(--r-panel);
-  border-end-end-radius: var(--r-panel);
-}
-.rowgrid__row:is(:hover, [data-selected]) {
-  background: var(--surface-secondary);
-}
-.rowgrid__row:has(> .rowgrid__open:active) {
-  background: var(--surface-tertiary);
+.rowgrid__row[data-away] {
+  color: var(--muted);
 }
 .rowgrid__row[data-dragging] {
   opacity: 0.55;
 }
-/* the ring is on the whole row */
-.rowgrid__row:has(> .rowgrid__open:focus-visible) {
+.rowgrid__open:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-
-/* the tick: the box stands on the first line, the native one covers the cell */
-.rowgrid__tick {
-  position: relative;
-  grid-column: 1;
+.rowgrid__head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  min-width: 0;
+}
+.rowgrid__title,
+.rowgrid__kind,
+.rowgrid__about,
+.rowgrid__snippet,
+.rowgrid__need,
+.rowgrid__away {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowgrid__need,
+.rowgrid__away {
+  flex: none;
+  max-width: 60%;
+  color: var(--warn);
+}
+.rowgrid__away,
+.rowgrid__kind,
+.rowgrid__about,
+.rowgrid__time {
+  color: var(--muted);
+}
+.rowgrid__about {
+  grid-area: about;
+  display: none;
+  margin-inline-start: var(--s-md);
+}
+.rowgrid__kind {
+  grid-area: kind;
+  margin-inline-start: var(--s-md);
+}
+.rowgrid__kind[data-value] {
+  color: inherit;
+}
+.rowgrid__time {
+  grid-area: date;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: var(--s-md);
+}
+.rowgrid__open:has(.rowgrid__snippet) {
+  min-height: 3.75rem;
+}
+.rowgrid__snippet {
+  grid-area: snippet;
+  color: var(--ink-2);
+}
+.rowgrid__tick,
+.rowgrid__menu {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  width: var(--rg-gutter);
+  height: 2.5rem;
   display: grid;
-  justify-items: center;
-  align-content: start;
-  padding-top: calc(var(--rg-top) + 4px);
+  place-items: center;
+  opacity: 0;
+  transition: opacity var(--dur-micro) var(--ease);
+}
+.rowgrid__menu {
+  right: 0;
+}
+.rowgrid__tick {
+  left: 0;
+}
+.rowgrid[data-choosing] > li > .rowgrid__tick,
+.rowgrid__row:is(:hover, :focus-within, :has([aria-expanded="true"])) > :is(.rowgrid__tick, .rowgrid__menu) {
+  opacity: 1;
 }
 .rowgrid__chk {
   position: absolute;
@@ -87,228 +153,82 @@
   cursor: pointer;
 }
 .rowgrid__tick .uicheck__box {
-  opacity: 0.35;
   pointer-events: none;
+  border-color: var(--muted);
 }
 .rowgrid__tick svg {
   visibility: hidden;
 }
-.rowgrid__row:hover .uicheck__box,
-.rowgrid:has(.rowgrid__chk:checked) .uicheck__box,
-.rowgrid__chk:focus-visible + .uicheck__box {
-  opacity: 1;
-}
 .rowgrid__chk:checked + .uicheck__box {
   border-color: var(--foreground);
   background: var(--foreground);
+  color: var(--background);
 }
 .rowgrid__chk:checked + .uicheck__box svg {
   visibility: visible;
 }
-.rowgrid__chk:focus-visible {
-  outline: none;
+.rowgrid__wait {
+  height: 2.5rem;
+  background: linear-gradient(var(--quiet) 0 0) left center / 60% 1rem no-repeat;
 }
-.rowgrid__chk:focus-visible + .uicheck__box {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.rowgrid__open {
-  grid-column: 2;
-  display: grid;
-  grid-template-columns: fit-content(108px) minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "title title title title"
-    "kind place state time";
-  align-items: baseline;
-  align-content: start;
-  row-gap: var(--s-3xs);
-  min-width: 0;
-  padding: var(--rg-top) var(--s-md);
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  text-decoration: none;
-  cursor: pointer;
-}
-.rowgrid__open:focus-visible {
-  outline: none;
-}
-.rowgrid[data-tick] .rowgrid__open {
-  padding-inline-start: 0;
-}
-.rowgrid[data-menu] .rowgrid__open {
-  padding-inline-end: var(--s-2xs);
-}
-.rowgrid__title {
-  grid-area: title;
-  min-width: 0;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow-wrap: anywhere;
-  font-size: var(--t-body);
-  line-height: 24px;
-}
-.rowgrid__kind,
-.rowgrid__place,
-.rowgrid__time {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 18px;
-  white-space: nowrap;
-}
-.rowgrid__kind {
-  grid-area: kind;
-  color: var(--ink-2);
-  text-overflow: ellipsis;
-}
-/* the colour repeats the word, it says nothing by itself */
-.rowgrid__kind::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-inline-end: var(--s-xs);
-  border-radius: 50%;
-  background: var(--dot);
-  vertical-align: 1px;
-}
-.rowgrid__kind[data-family="source"] {
-  --dot: var(--fam-source);
-}
-.rowgrid__kind[data-family="work"] {
-  --dot: var(--fam-work);
-}
-.rowgrid__kind[data-family="object"] {
-  --dot: var(--fam-object);
-}
-/* a long name is cut, the others keep their place */
-.rowgrid__place {
-  grid-area: place;
-  display: flex;
-}
-.rowgrid__place > * {
-  flex: 0 1 auto;
-  min-width: 3ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* a mark is short and may carry a dot at its edge */
-.rowgrid__place > .recmark {
-  flex-shrink: 0;
-  overflow: visible;
-}
-.rowgrid__place > * + *::before,
-.rowgrid__kind ~ .rowgrid__place:not(:empty)::before {
-  content: "·";
-  margin-inline: var(--s-2xs);
-}
-.rowgrid__state {
-  grid-area: state;
-  display: inline-flex;
-  align-self: center;
-  align-items: center;
-  gap: var(--s-2xs);
-  margin-inline-start: var(--s-sm);
-}
-/* an icon says it here; the word is its tooltip and for screen readers */
-.rowgrid__state .recmark__word {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.rowgrid__time {
-  grid-area: time;
-  margin-inline-start: var(--s-sm);
-  overflow: visible;
-  font-variant-numeric: tabular-nums;
-}
-.rowgrid__menu {
-  grid-column: 3;
-  display: grid;
-  place-items: center;
-}
-
-@container rowgrid (min-width: 26rem) {
-  .rowgrid__row {
-    height: 56px;
-    --rg-top: 7px;
+@container rowgrid (min-width: 53rem) {
+  .rowgrid[data-about] > .rowgrid__row {
+    --rg-about: calc(16.25rem + var(--s-md));
   }
-  .rowgrid[data-tick] .rowgrid__row {
-    --rg-tick: 40px;
+  .rowgrid__about {
+    display: block;
+  }
+}
+@container rowgrid (width < 40rem) {
+  .rowgrid__row {
+    --rg-gutter: var(--s-md);
   }
   .rowgrid__open {
-    grid-template-columns: fit-content(108px) minmax(0, 1fr) var(--rg-state) var(--rg-time);
-    grid-template-rows: 24px 18px;
-    grid-template-areas:
-      "title title state time"
-      "kind place place place";
-    row-gap: 0;
+    grid-template-columns: fit-content(70%) minmax(0, 1fr);
+    grid-template-areas: "head head" "kind date" "snippet snippet";
+    min-height: 3.5rem;
+    padding-block: var(--s-xs);
   }
   .rowgrid__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .rowgrid__kind,
+  .rowgrid__time {
+    text-align: start;
+    margin-inline-start: 0;
+  }
+  .rowgrid__kind + .rowgrid__time::before {
+    content: "·";
+    margin-inline: var(--s-xs);
+  }
+  .rowgrid[data-links] > li > .rowgrid__open {
+    grid-template-columns: minmax(0, 1fr) fit-content(45%);
+    grid-template-areas: "head kind";
+    min-height: 2.75rem;
+    column-gap: var(--s-xs);
+  }
+  .rowgrid[data-links] .rowgrid__title {
     display: block;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .rowgrid__state {
-    justify-self: center;
-    margin-inline-start: 0;
+  .rowgrid__tick,
+  .rowgrid__menu {
+    opacity: 0;
+    pointer-events: none;
+    width: 0;
+    overflow: hidden;
   }
-  /* a date longer than its column grows to the left, never past the right edge */
-  .rowgrid__time {
-    justify-self: end;
-    margin-inline-start: 0;
+  .rowgrid[data-choosing] > li > .rowgrid__tick {
+    pointer-events: auto;
+    width: 2.75rem;
+    height: 100%;
   }
-}
-
-@container rowgrid (min-width: 40rem) {
-  .rowgrid__open {
-    grid-template-columns: var(--rg-kind) minmax(0, 1fr) var(--rg-state) var(--rg-time);
-    grid-template-areas:
-      "kind title state time"
-      ". place place place";
-  }
-  .rowgrid__kind {
-    margin-inline-end: var(--s-sm);
-  }
-  .rowgrid__kind ~ .rowgrid__place:not(:empty)::before {
-    content: none;
-  }
-}
-
-/* the rows that are on their way */
-.rowgrid__wait {
-  display: grid;
-  align-content: center;
-  gap: var(--s-xs);
-  height: 56px;
-  padding-inline: var(--s-md);
-}
-.rowgrid__wait::before,
-.rowgrid__wait::after {
-  content: "";
-  height: 10px;
-  border-radius: 6px;
-  background: var(--surface-secondary);
-}
-.rowgrid__wait::before {
-  width: min(60%, 24rem);
-}
-.rowgrid__wait::after {
-  width: min(30%, 12rem);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rowgrid__wait::before,
-  .rowgrid__wait::after {
-    animation: amemo-pulse 1.4s var(--ease) infinite;
+  .rowgrid[data-choosing] > li > .rowgrid__open {
+    padding-inline-start: 2.75rem;
   }
 }
