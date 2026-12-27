@@ -17,12 +17,16 @@ import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
+import { sampleTalk } from "./talk";
 import { handlersTeam } from "./team";
 import { handlersTeamWork } from "./teamWork";
 import { handlersVersions, versionsMock } from "./versions";
 
 // the sample record shows a newer version in the cloud crystal «Лаборатория»
 versionsMock.state = "newer";
+
+// «?talk» in the address: a talk with Catalyst is there already, with one question in work
+const talk = new URLSearchParams(location.search).has("talk") ? sampleTalk() : undefined;
 
 const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
 
@@ -37,7 +41,7 @@ export const worker = setupWorker(
   ...handlersTeamWork,
   ...handlersCrystals,
   ...handlersTags,
-  ...chatHandlers(),
+  ...chatHandlers(talk),
   ...handlersLinking,
   ...handlersE,
   ...handlersD,
