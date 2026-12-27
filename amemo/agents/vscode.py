@@ -41,7 +41,8 @@ def command(env: Mapping[str, str], which: Callable[[str, Mapping[str, str]], st
     system, home = platforms.system_name(), home_(env)
     if system == "windows":
         roots = [Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Programs"]
-        roots += [Path(env[name]) for name in ("ProgramFiles", "ProgramFiles(x86)") if env.get(name)]
+        # большими буквами: служба передаёт dict(os.environ), а ключи os.environ в Windows такие
+        roots += [Path(env[name]) for name in ("PROGRAMFILES", "PROGRAMFILES(X86)") if env.get(name)]
         places = [root / "Microsoft VS Code" / "bin" / "code.cmd" for root in roots]
     elif system == "darwin":
         places = [root / "Visual Studio Code.app" / "Contents" / "Resources" / "app" / "bin" / "code"

@@ -14,7 +14,7 @@ from test_connections import plugin_dir
 from test_connections import release_ref as release_ref
 
 from amemo import cli, places
-from amemo.agents import connections, families, hostpath, seen, vscode, wsl
+from amemo.agents import connections, families, hostpath, platforms, seen, vscode, wsl
 
 LOOK = ["wsl.exe", "--distribution", "Debian", "--exec", "/bin/sh", "-s"]
 
@@ -163,6 +163,21 @@ def test_vs_code_adds_the_server_itself_and_amemo_removes_only_its_own(env, home
     config.write_text(json.dumps({"servers": {"amemo": {"command": "my own"}}}))
     assert connections.disconnect("vscode", env).changed is False
     assert connections.connect("vscode", env).code == "other_entry"
+
+
+@pytest.mark.parametrize("name", ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"])
+def test_vs_code_of_windows_is_found_without_a_path_by_the_names_the_service_has(env, tmp_path, monkeypatch, name):
+    """The service hands over dict(os.environ): its keys on Windows are in upper case, and a plain dict looks no
+    further."""
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "windows")
+    root = tmp_path / "programs"
+    code = (root / "Programs" if name == "LOCALAPPDATA" else root) / "Microsoft VS Code" / "bin" / "code.cmd"
+    code.parent.mkdir(parents=True)
+    code.touch()
+    env |= {"APPDATA": str(tmp_path / "roaming"), name: str(root)}
+    vscode.user_dir(env).mkdir(parents=True)
+    place = shown(env)["vscode"]
+    assert vscode.command(env, connections._which) == str(code) and (place["action"], place["does"]) == ("connect", "ask")
 
 
 # --- WSL ---
