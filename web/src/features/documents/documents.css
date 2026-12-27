@@ -440,16 +440,20 @@ fieldset.docs-filters__set {
   border-inline-start: 3px solid var(--border, currentColor);
 }
 
-/* «Экспорт» (literature 8.1): the programs, the buttons, the remembered files with «Обновить». */
-.docs-export__acts {
+/* «Экспорт» (literature 8.1): the switch, the remembered files with «Обновить», the quiet button of one more. */
+.docs-export__paths {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+  font-size: var(--t-label);
+}
+.docs-export__keep {
+  align-self: flex-start;
 }
 .docs-export__files {
   list-style: none;
-  margin: 12px 0 0;
+  margin: 0;
   padding: 0;
 }
 .docs-export__file {
@@ -487,15 +491,17 @@ fieldset.docs-filters__set {
   width: 100%;
 }
 
-/* «Импорт» (literature 8.2): the counts, the first entries as read, the encoding, the lines not read. */
+/* «Импорт» (literature 8.2): the counts, the first entries as read, the lines not read, the encoding. */
 .docs-import__counts {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
-  margin: 12px 0 0;
+}
+.docs-import__counts:empty {
+  display: none;
 }
 .docs-import__first {
-  margin: 8px 0 0;
+  margin: 0;
   padding-inline-start: 20px;
 }
 .docs-import__first li {
@@ -509,11 +515,9 @@ fieldset.docs-filters__set {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
 }
 .docs-import__unread {
   display: flex;
   flex-direction: column;
-  margin-top: 8px;
   overflow-wrap: anywhere;
 }

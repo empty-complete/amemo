@@ -33,3 +33,8 @@
   color: var(--press-ink);
   font-size: var(--t-label);
 }
+/* the bar has the colour of a button: its button takes the other one, or it is seen as plain text */
+.updbanner .pillbtn {
+  background: var(--press-ink);
+  color: var(--press);
+}

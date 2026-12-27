@@ -1,16 +1,15 @@
 import { Button } from "@heroui/react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
-import { Icon } from "../../ui/icons";
+import { Field, type Wrong } from "../../ui/Field";
+import { useCopy } from "../../ui/useCopy";
+import { LinkRefused, type LinkTrouble, LinkWait, OWN_SERVICE } from "./LinkCard";
 
 type Joined = components["schemas"]["TeamJoined"];
 type Seen = components["schemas"]["TeamInvitationPreview"];
-
-/** Своя служба amemo на этом компьютере: «Открыть в amemo» ведёт туда с ссылкой во фрагменте (#open=). */
-export const OWN_SERVICE = "http://127.0.0.1:8767";
 
 /** Код приглашения — во фрагменте адреса (https://<адрес>/join#<код>): на сервер он не уходит. Страница забирает
  * его один раз и сразу убирает из адресной строки и истории. */
@@ -62,7 +61,9 @@ export function browserDevice(): string {
   return fresh;
 }
 
-type Refusal = "invalid" | "too_many" | "tomorrow" | "failed" | "not_yours" | "bad_name" | "hidden";
+/** «Войти здесь» отвечает ещё тремя словами: приглашение для человека и имя, которое не подходит. */
+type Refusal = Exclude<LinkTrouble, "no_code"> | "not_yours" | "bad_name" | "hidden";
+const NAME: readonly Refusal[] = ["bad_name", "hidden"];
 
 /** Отказ сервера словами страницы: неверный, истёкший и использованный код неотличимы. Приглашение для человека
  * (identity_mismatch) берут в своём amemo; имя, которое сервер не принял (400), — слово об имени; «Нет связи» —
@@ -91,46 +92,36 @@ async function post(path: string, payload: Record<string, unknown>) {
 }
 
 /** Страница сервера за ссылкой приглашения: что даёт ссылка (предпросмотр, код не тратится), «Открыть в amemo» —
- * своя служба этого компьютера, «Войти здесь» — вход этого браузера. */
+ * своя служба этого компьютера, «Войти здесь» — вход этого браузера. Отказ — LinkRefused. */
 export function JoinPage() {
   const { t } = useTranslation();
   const [code] = useState(takeJoin);
   const [device] = useState(browserDevice);
   const [seen, setSeen] = useState<Seen | null>(null);
   const [failure, setFailure] = useState<Refusal | null>(null);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const [here, setHere] = useState(false);
   const [name, setName] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [joined, setJoined] = useState<Joined | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copy, message } = useCopy(t("signin.copy_failed"));
   // этот браузер уже вошёл: сначала «Открыть», новый токен заменит прежний только после «Войти заново»
   const [again, setAgain] = useState(() => !auth.token());
   const link = `${typeof window === "undefined" ? "" : window.location.origin}/join#${code}`;
 
-  useEffect(() => {
-    if (!code) return;
-    let live = true;
+  const look = useCallback(() => {
+    setFailure(null);
     post("/api/v1/join/preview", { code, device })
       .then(({ status, body, wait }) => {
-        if (!live) return;
         if (status === 200) setSeen(body as Seen);
         else setFailure(refused(status, body, wait));
       })
-      .catch(() => live && setFailure("failed"));
-    return () => {
-      live = false;
-    };
+      .catch(() => setFailure("failed"));
   }, [code, device]);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
+  useEffect(() => {
+    if (code) look();
+  }, [code, look]);
 
   const forMember = seen?.device === true;
   const submit = async (e: FormEvent) => {
@@ -138,6 +129,7 @@ export function JoinPage() {
     if ((!forMember && !name.trim()) || busy) return;
     setBusy(true);
     setFailure(null);
+    setWrong(null);
     try {
       // повтор после потерянного ответа — то же нажатие: тот же код и устройство, сервер даст новый токен
       const { status, body, wait } = await post("/api/v1/join", {
@@ -155,7 +147,8 @@ export function JoinPage() {
         setJoined(body as Joined);
       } else {
         const why = refused(status, body, wait);
-        setFailure(why);
+        if (!forMember && NAME.includes(why)) setWrong({ text: t(`join.${why}`) });
+        else setFailure(why);
         if (why === "not_yours") setHere(false); // путь, который работает: «Открыть в amemo»
       }
     } catch {
@@ -165,99 +158,105 @@ export function JoinPage() {
     }
   };
 
+  if (!code) return <LinkRefused why="no_code" retry={look} />;
   if (joined)
     return (
       <main className="signin">
         <div className="signin__box">
           <h1 className="title">{t("join.done", { crystal: joined.crystal.name ?? "" })}</h1>
-          <a className="pillbtn" href="/ui/">
-            {t("join.open")}
-          </a>
+          <div className="signin__foot">
+            <a className="pillbtn" href="/ui/">
+              {t("join.open")}
+            </a>
+          </div>
         </div>
       </main>
     );
+  if (failure && (!seen || failure === "invalid"))
+    return (
+      <LinkRefused
+        why={failure === "not_yours" || failure === "bad_name" || failure === "hidden" ? "invalid" : failure}
+        retry={look}
+      />
+    );
+  if (!seen) return <LinkWait />;
 
-  const error = failure && (
-    <p className="fielderr" role="alert">
-      {t(`join.${failure}`)}
-    </p>
-  );
   return (
     <main className="signin">
-      <form className="signin__box" onSubmit={submit} aria-busy={!!code && !seen && !failure}>
-        {!code ? (
-          <p className="fielderr" role="alert">
-            {t("join.no_code")}
-          </p>
-        ) : !seen ? (
-          (error ?? <p className="muted">…</p>)
-        ) : (
+      <form className="signin__box" onSubmit={submit}>
+        <h1 className="title">{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</h1>
+        <p className="muted">{t("join.role", { role: t(`join.roles.${seen.role}`) })}</p>
+        {forMember && seen.member?.name && (
+          <p className="muted">{t("join.you", { name: seen.member.name })}</p>
+        )}
+        {!again && <p className="muted">{t("join.signed_in")}</p>}
+        {again && here && (
           <>
-            <h1 className="title">{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</h1>
-            <p className="muted">{t("join.role", { role: t(`join.roles.${seen.role}`) })}</p>
-            {forMember && seen.member?.name && (
-              <p className="muted">{t("join.you", { name: seen.member.name })}</p>
-            )}
-            {!again ? (
-              <>
-                <p className="muted">{t("join.signed_in")}</p>
-                <div className="signin__row">
-                  <a className="pillbtn" href="/ui/">
-                    {t("join.open")}
-                  </a>
-                  <Button type="button" variant="ghost" onPress={() => setAgain(true)}>
-                    {t("join.again")}
-                  </Button>
-                </div>
-              </>
-            ) : !here ? (
-              <div className="signin__row">
-                <a
-                  className="pillbtn"
-                  href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t("join.open_app")}
-                </a>
-                <Button type="button" variant="ghost" onPress={() => setHere(true)}>
-                  {t("join.here")}
-                </Button>
-                <Button
-                  type="button"
-                  isIconOnly
-                  variant="ghost"
-                  aria-label={t("signin.copy")}
-                  onPress={() => void copy()}
-                >
-                  <Icon name={copied ? "check" : "copy"} />
-                </Button>
-              </div>
-            ) : (
-              <>
-                {!forMember && (
-                  <label className="fl">
-                    <span>{t("join.name")}</span>
-                    <input
-                      className="fld"
-                      autoComplete="name"
-                      maxLength={200}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </label>
+            {!forMember && (
+              <Field label={t("join.name")} wrong={wrong}>
+                {(field) => (
+                  <input
+                    {...field}
+                    className="fld"
+                    autoComplete="name"
+                    maxLength={200}
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setWrong(null);
+                    }}
+                  />
                 )}
-                <Check className="chk" checked={remember} onChange={setRemember}>
-                  {t("signin.remember")}
-                </Check>
-                <Button type="submit" className="pillbtn" isDisabled={(!forMember && !name.trim()) || busy}>
-                  {t("join.enter")}
-                </Button>
-              </>
+              </Field>
             )}
-            {error}
+            <Check className="chk" checked={remember} onChange={setRemember}>
+              {t("signin.remember")}
+            </Check>
           </>
         )}
+        {failure && (
+          <p className="fielderr" role="alert">
+            {t(`join.${failure}`)}
+          </p>
+        )}
+        <div className="signin__foot">
+          {!again ? (
+            <>
+              <Button type="button" size="sm" variant="ghost" onPress={() => setAgain(true)}>
+                {t("join.again")}
+              </Button>
+              <a className="pillbtn" href="/ui/">
+                {t("join.open")}
+              </a>
+            </>
+          ) : here ? (
+            <Button type="submit" size="sm" isDisabled={(!forMember && !name.trim()) || busy}>
+              {t("join.enter")}
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onPress={() => void copy(link, t("signin.copied"))}
+              >
+                {message || t("join.copy_link")}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onPress={() => setHere(true)}>
+                {t("join.here")}
+              </Button>
+              <a
+                className="pillbtn"
+                href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t("join.open_app")}
+              </a>
+            </>
+          )}
+        </div>
       </form>
     </main>
   );

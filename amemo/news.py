@@ -17,7 +17,7 @@ uid — и модели человека пишут с его uid) не пока
 search_document, без журнала поиска.
 
 Чтение «Нового» отметку не двигает. Двигает только read (человек нажал «прочитано» или долистал): до cursor ответа
-«Нового», только вперёд.
+«Нового», только вперёд. Первую отметку участника сервера ставит вход (first_mark): записанное до него — не новое.
 """
 from __future__ import annotations
 
@@ -258,6 +258,12 @@ def read(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID, up_
                      "DO UPDATE SET at = greatest(read_mark.at, EXCLUDED.at)", (crystal, person, target))
     seq, at = _mark(conn, crystal, person)
     return {"crystal": str(crystal), "mark": str(seq) if _server(conn) else at.isoformat()}
+
+
+def first_mark(conn: psycopg.Connection, person: uuid.UUID) -> None:
+    """Вход участника на сервер (team._join_new): что записано до него, ему не новое. Прежняя отметка остаётся."""
+    conn.execute("INSERT INTO read_mark (crystal, person, seq) SELECT c.id, %s, (SELECT coalesce(max(seq), 0) "
+                 "FROM sync_log) FROM crystal c ON CONFLICT (crystal, person) DO NOTHING", (person,))
 
 
 def count(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | None) -> int:

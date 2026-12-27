@@ -12,10 +12,13 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { More } from "../../ui/More";
 import { oneText } from "../../ui/textOf";
+import { useCopy } from "../../ui/useCopy";
 import { draftFile } from "../write/drafts";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
+import { Face } from "./Face";
 import { anyText, asRoom, type OwnText, partAside, slotText } from "./fields";
 import { findKept, Keeper, type Kept, keptHere } from "./kept";
 import { Left } from "./Left";
@@ -862,27 +865,30 @@ export function TogetherBar({
   if (unsaved && !shared) return <UnsavedBar together={together} />;
   if (shared?.ended) return <Ended together={together} own={own} />;
   if (shared) {
-    const others = liveLine(
-      shared.people.filter((p) => p.n !== shared.you),
-      undefined,
-      false,
-      t("live.someone"),
-    );
-    const line =
-      shared.state === "offline"
-        ? t("live.offline")
-        : shared.state === "joining" && agreed
-          ? t("live.agreed", { name: agreed })
-          : others
-            ? words(others, t)
-            : "";
+    const there = shared.people.filter((p) => p.n !== shared.you);
+    const others = liveLine(there, undefined, false, t("live.someone"));
+    let line = "";
+    let faces: typeof there = [];
+    if (shared.state === "offline") line = t("live.offline");
+    else if (shared.state === "joining" && agreed) line = t("live.agreed", { name: agreed });
+    else if (others) {
+      line = words(others, t);
+      faces = others.key === "many" ? there.slice(0, 1) : there;
+    }
     const saved = shared.saved && Date.now() - shared.saved.at < SAVED_FOR ? shared.saved : null;
     const news = shared.news;
     const left = shared.left.length + Object.keys(shared.aside).length;
     if (!line && !refused && !saved && !news && !shared.variants && !left) return null;
     return (
       <div className="recsync together" aria-live="polite">
-        {line && <span>{line}</span>}
+        {line && (
+          <span className="together__who">
+            {faces.map((p) => (
+              <Face key={p.n} {...userOf(p.name, p.color, t("live.someone"))} />
+            ))}
+            <span>{line}</span>
+          </span>
+        )}
         {refused === "private" && <span className="muted">{t("live.private")}</span>}
         {refused === "too_large" && <span className="muted">{t("live.too_long")}</span>}
         {refused === "id" && <span className="muted">{t("live.link_by_name")}</span>}
@@ -952,17 +958,19 @@ export function TogetherBar({
   return null;
 }
 
-/** «Своя версия» from the text on the screen; note — a question or a refusal, beside the button. */
+/** «Сохранить своей версией» from the text on the screen; note — a question or a refusal, beside the button. */
 export interface OwnAction {
   make: () => void;
   busy: boolean;
   note?: ReactNode;
 }
 
-/** «Доступ закрыт, текст здесь», «Дальше вы одни»: the text stays on the screen and in the draft; one press makes an
- * own record of it, or copy it, or take it as a file. */
+/** «Доступ закрыт, текст у вас», «Дальше вы одни»: the text stays on the screen and in the draft. One press makes an
+ * own record of it; to copy it or take it as a file is under ⋯. On the server page there is no own crystal: these two
+ * are the buttons there. */
 function Ended({ together, own }: { together: Together; own?: OwnAction }) {
   const { t } = useTranslation();
+  const { copy, message } = useCopy(t("record.copy_failed"));
   const shared = together.shared;
   if (!shared?.ended) return null;
   const text = shared.text.toString();
@@ -974,23 +982,31 @@ function Ended({ together, own }: { together: Together; own?: OwnAction }) {
     a.click();
     URL.revokeObjectURL(url);
   };
+  const rest = [
+    { id: "copy", label: t("live.copy"), run: () => void copy(text, t("record.copied")) },
+    { id: "file", label: t("live.download"), run: download },
+  ];
   return (
     <div className="recsync together" role="alert">
       {/* a text that was shared until now: «Вместе не вышло» would not be true of it */}
       <span>
         {t(shared.ended === "not_together" && shared.opened ? "live.alone" : `live.${shared.ended}`)}
       </span>
-      {own && (
-        <Button size="sm" variant="primary" onPress={own.make} isPending={own.busy} isDisabled={own.busy}>
-          {t("live.own")}
-        </Button>
+      {message && <span className="muted">{message}</span>}
+      {own ? (
+        <>
+          <Button size="sm" variant="primary" onPress={own.make} isPending={own.busy} isDisabled={own.busy}>
+            {t("live.save_own")}
+          </Button>
+          <More deeds={rest} />
+        </>
+      ) : (
+        rest.map((d, i) => (
+          <Button key={d.id} size="sm" variant={i ? "ghost" : "primary"} onPress={d.run}>
+            {d.label}
+          </Button>
+        ))
       )}
-      <Button size="sm" variant="ghost" onPress={() => void navigator.clipboard?.writeText(text)}>
-        {t("live.copy")}
-      </Button>
-      <Button size="sm" variant="ghost" onPress={download}>
-        {t("live.download")}
-      </Button>
       {own?.note}
     </div>
   );

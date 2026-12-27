@@ -40,7 +40,16 @@ test.use({
 const row = (page: Page, name: string) =>
   page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
 const folderFilter = (page: Page) => selectButton(page, "Folder");
-const filters = (page: Page) => page.getByRole("button", { name: "Filters", exact: true });
+const filters = (page: Page) => page.getByRole("button", { name: /^Filters/ });
+const panel = (page: Page) => page.getByRole("dialog", { name: "Filters" });
+/** The choices of the map stand behind «Filters»; the map under the open panel is no longer read out. */
+async function chooseFolder(page: Page, folder: string) {
+  await filters(page).click();
+  await chooseValue(page, folderFilter(page), folder);
+  await panel(page).press("Escape");
+}
+const chosen = (page: Page, folder: string) =>
+  page.getByRole("button", { name: `Remove the filter «${folder}»` });
 const filteredList = (folder: string) => `./records?folder=${encodeURIComponent(folder)}`;
 
 async function dragBranch(page: Page, branch: Branch) {
@@ -50,23 +59,21 @@ async function dragBranch(page: Page, branch: Branch) {
 
 test("Home restores the moved descendant and renders its record", async ({ page, branch }) => {
   await page.goto("./?view=map");
-  await filters(page).click();
-  await chooseValue(page, folderFilter(page), branch.folder);
+  await chooseFolder(page, branch.folder);
   await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   await page.goto("./records");
   await dragBranch(page, branch);
   await page.goto("./?view=map");
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText(`Folder · ${branch.moved}/Pages`)).toBeVisible();
+  await expect(chosen(page, `${branch.moved}/Pages`)).toBeVisible();
+  await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   await filters(page).click();
   await expect(selectValue(folderFilter(page))).toHaveValue(`${branch.moved}/Pages`);
-  await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
 });
 
 test("a previously saved missing folder can be cleared on Home", async ({ page, branch }) => {
   await page.goto("./?view=map");
-  await filters(page).click();
-  await chooseValue(page, folderFilter(page), branch.folder);
+  await chooseFolder(page, branch.folder);
   await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   const renamed = await page.request.patch(`/api/v1/folders/${branch.name}`, {
     headers: { origin: new URL(page.url()).origin },
@@ -76,11 +83,11 @@ test("a previously saved missing folder can be cleared on Home", async ({ page, 
   await page.goto("./?view=map");
   await expect(page.getByText("No links yet. They appear when there is a reason.")).toBeVisible();
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText(`Folder · ${branch.folder}`)).toBeVisible();
+  await expect(chosen(page, branch.folder)).toBeVisible();
   await filters(page).press("Enter");
   await expect(selectValue(folderFilter(page))).toHaveValue(branch.folder);
-  await folderFilter(page).press("Escape");
-  await page.getByRole("button", { name: "Clear filters" }).press("Enter");
+  await panel(page).getByRole("button", { name: "Clear filters" }).press("Enter");
+  await panel(page).press("Escape");
   await expect(filters(page)).toBeFocused();
   await expect(page.getByRole("application")).toHaveAccessibleName(/Memory Map\. [1-9]\d+ records,/);
   await page.goto("./?view=map");

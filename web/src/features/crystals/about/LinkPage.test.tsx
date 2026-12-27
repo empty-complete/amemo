@@ -1,10 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import main from "../../../i18n/ru.json";
 import { server } from "../../../mocks/node";
 import team from "../../team/i18n/ru.json";
-import { OWN_SERVICE } from "../../team/JoinPage";
-import ru from "./i18n/ru.json";
+import { OWN_SERVICE } from "../../team/LinkCard";
 import { AboutLinkPage } from "./LinkPage";
 
 test("a stranger opens the link: the code goes to /about/look and the page shows the crystal", async () => {
@@ -26,16 +26,16 @@ test("a stranger opens the link: the code goes to /about/look and the page shows
   expect(screen.getByText("Ножи и рецепты")).toBeInTheDocument();
   expect(screen.getByText("Записей: 410")).toBeInTheDocument();
   expect(asked).toEqual([{ link: "secret-code-1" }]);
-  // «Открыть в amemo» stands on top and carries the whole link to the own amemo
+  // «Открыть в amemo» stands under it all and carries the whole link to the own amemo
   const link = `${window.location.origin}/about#secret-code-1`;
-  expect(screen.getByRole("link", { name: "Открыть в amemo" })).toHaveAttribute(
-    "href",
-    `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`,
-  );
+  const open = screen.getByRole("link", { name: "Открыть в amemo" });
+  expect(open).toHaveAttribute("href", `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`);
+  const after = screen.getByText("Записей: 410").compareDocumentPosition(open);
+  expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(window.location.hash).toBe("");
 });
 
-test("a closed link says «Ссылка закрыта»", async () => {
+test("a closed link says that it does not work and leads to amemo", async () => {
   server.use(
     http.post("/api/v1/about/look", () =>
       HttpResponse.json(
@@ -46,8 +46,8 @@ test("a closed link says «Ссылка закрыта»", async () => {
   );
   window.history.replaceState(null, "", "/ui/about#closed-code-1");
   render(<AboutLinkPage />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.about.link_closed);
-  expect(screen.queryByRole("link", { name: "Открыть в amemo" })).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent(main.join.invalid + main.join.invalid_text);
+  expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([`${OWN_SERVICE}/ui/`]);
 });
 
 test("«Попросить здесь»: the code stays in this browser, only its hash goes; the same link shows the answer and «Войти»", async () => {

@@ -1,8 +1,9 @@
 // The line of who edits a cloud record (spec «Сейчас», «Что видит человек»), in the one strip of the record, after
 // unsaved text and before a failed exchange and the version. «Анна правит» with «с 14:05» on hover; in the open
 // editor «Анна тоже правит». Buttons only in reading, for a person who may edit: «Вместе» (the pencil and the question
-// in one press, Together.tsx) and «Своя версия» (an own record from the cloud one, its editor opens). A reader sees
-// only the line. In the open editor «Вместе» stands above the text.
+// in one press, Together.tsx) and «Своя версия» (an own record from the cloud one, its editor opens); on a phone the
+// second one stands in the menu of the page alone. A reader sees only the line. In the open editor «Вместе» stands
+// above the text.
 //
 // On an own version (a record of a personal crystal paired with a cloud one) the line names the cloud record:
 // «Анна правит в кристалле «Лаборатория»» · «Открыть».
@@ -75,7 +76,7 @@ export function LiveStrip({
             </Button>
           )}
           {onOwn && (
-            <Button size="sm" variant="secondary" onPress={onOwn}>
+            <Button size="sm" variant="ghost" className="livestrip__own" onPress={onOwn}>
               {t("live.own")}
             </Button>
           )}

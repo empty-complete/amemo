@@ -900,7 +900,7 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(sets().at(-1)).toEqual(["atm:1"]);
   });
 
-  it("«Ваше» pressed without an answer: the line goes once the room has the value", async () => {
+  it("«Моё» pressed without an answer: the line goes once the room has the value", async () => {
     let down = true;
     const { e, opens } = withBoris({}, (body) => {
       if (body.type !== "room.set" || !down) return undefined;
@@ -1020,7 +1020,7 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect([e.missing(start), e.unsent(start)]).toEqual([["body"], []]);
   });
 
-  it("one property both changed: the rest goes in, and «Ваше» keeps what came since (read-24)", async () => {
+  it("one property both changed: the rest goes in, and «Моё» keeps what came since (read-24)", async () => {
     const q = (property: string, value_text: string) => ({ property, value_text });
     const { e, sets } = withBoris({ fields: { ...start, qualifiers: [q("status", "новая")] } });
     const theirs = (version: number, ...value: unknown[]) =>
@@ -1035,7 +1035,7 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(sets().at(-1)).toEqual([...mine, q("height", "12 м")]);
   });
 
-  it("one value of the content both changed: the rest goes in, «Ваше» keeps what came since", async () => {
+  it("one value of the content both changed: the rest goes in, «Моё» keeps what came since", async () => {
     const v = (property: string, amount: number) => ({ property, amount });
     const was = { values: [v("strength", 5), v("thickness", 4)] };
     const { e, sets } = withBoris({ fields: { ...start, content: was } });

@@ -4,7 +4,9 @@ import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import type { RecordFilter } from "../../api/queries";
 import { db } from "../../mocks/db";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { RecordList } from "./RecordList";
@@ -271,12 +273,35 @@ test("выбор: флажок и Shift — диапазон; «Все N» и п
   expect(within(bar).getByText("Выбрано 4")).toBeInTheDocument();
   await user.click(within(bar).getByRole("button", { name: `Все ${total}` }));
   expect(within(bar).getByText(`Выбрано ${total}`)).toBeInTheDocument();
-  await user.click(within(bar).getByRole("button", { name: "В папку" }));
+  await user.click(await within(bar).findByRole("button", { name: "В папку" }));
   const dlg = await screen.findByRole("dialog");
   await user.click(within(dlg).getByRole("radio", { name: "Архив" }));
   await user.click(within(dlg).getByRole("button", { name: /^Перенести/ }));
   await waitFor(() => expect(db.records.every((r) => r.folder === "Архив")).toBe(true));
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();
+});
+
+test.each<[string, () => void]>([
+  [
+    "a login that only reads",
+    () => server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, can_write: false }))),
+  ],
+  [
+    "records of a crystal that is only read",
+    () => {
+      connectTeam({ role: "reader" });
+      for (const r of db.records) db.placement[r.ref] = TEAM;
+    },
+  ],
+])("«В папку» is not offered to %s", async (_name, given) => {
+  given();
+  const user = userEvent.setup();
+  await renderWithApp(<FilterHarness />);
+  const [first] = await screen.findAllByRole("checkbox", { name: /^Выбрать «/ });
+  await user.click(first as HTMLElement);
+  const bar = within(screen.getByRole("toolbar", { name: "Выбранные записи" }));
+  expect(bar.getByRole("button", { name: "Экспорт" })).toBeInTheDocument();
+  await waitFor(() => expect(bar.queryByRole("button", { name: "В папку" })).toBeNull());
 });
 
 test("clearing the selection also clears the starting row for Shift-click", async () => {

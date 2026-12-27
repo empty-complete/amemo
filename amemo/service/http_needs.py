@@ -1,0 +1,104 @@
+"""«Новое» (design of 27 December, part 6; amemo/needs.py, amemo/catalyst/done.py).
+
+GET /needs — the questions only this person can answer, their number, the cloud crystals with something unread and what
+Catalyst did since it was last looked at. POST /needs/{key} {answer} — the answer → {undo}; POST /needs/{key}/later and
+DELETE — «Позже» and «Отменить»; POST /needs/{key}/seen — opened; POST /needs/answers/{id}/undo — «Вернуть».
+A person only, also on a team server: there a member gets what is addressed to them.
+
+GET /catalyst/done — the last 30 days of Catalyst, ?day=&group= — one group of a day; POST /catalyst/done/seen;
+POST /catalyst/done/undo {key} or {day, group}. The own amemo only."""
+from __future__ import annotations
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+from .. import api, identity, needs, person_keys
+from ..catalyst import done
+from ..catalyst.dispatch import Refused
+from . import problems, session
+from .app import API
+from .http_v1 import _body, _call
+
+WHAT = "the list of what needs an answer"
+NEEDS, DONE = API + "/needs", API + "/catalyst/done"
+
+
+async def _run(request: Request, operation, *, status: int = 200) -> Response:
+    """operation(call) for the person of the request; on a server access.py has let in only a person."""
+    state = request.app.state
+    principal = getattr(request.state, "team", None)
+    if principal is None:
+        session.person_only(request, WHAT)
+
+    def run(conn):
+        if principal is not None:
+            return operation(needs.Call(conn, principal.person, principal.agent, role=principal.role,
+                                        address=getattr(request.state, "address", None)))
+        agent = request.state.agent
+        return operation(needs.Call(conn, api._reader(conn, agent) or identity.ensure(conn, agent), agent,
+                                    state=state.settings.state, settings=state.settings, store=state.store,
+                                    owner=state.catalyst_owner))
+    try:
+        out = await _call(request, run)
+    except needs.NeedError as e:
+        raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
+    except (person_keys.KeysRefused, Refused) as e:
+        raise problems.Problem(e.status, e.code, str(e).replace("_", " ")) from None
+    if status == 204:
+        return Response(status_code=204)
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+async def page(request: Request) -> Response:
+    return await _run(request, needs.page)
+
+
+async def answer(request: Request) -> Response:
+    body = await _body(request)
+    if set(body) != {"answer"}:
+        raise problems.Problem(400, "bad_request", "answer: the chosen answer is expected")
+    return await _run(request, lambda call: needs.answer(call, request.path_params["key"], body["answer"]))
+
+
+async def later(request: Request) -> Response:
+    key = request.path_params["key"]
+    if request.method == "DELETE":
+        return await _run(request, lambda call: needs.not_later(call, key), status=204)
+    return await _run(request, lambda call: needs.later(call, key))
+
+
+async def seen(request: Request) -> Response:
+    return await _run(request, lambda call: needs.seen(call, request.path_params["key"]), status=204)
+
+
+async def undo(request: Request) -> Response:
+    return await _run(request, lambda call: needs.undo(call, request.path_params["id"]))
+
+
+async def done_view(request: Request) -> Response:
+    q = request.query_params
+    return await _run(request, lambda call: done.view(call.conn, q.get("day"), q.get("group")))
+
+
+async def done_seen(request: Request) -> Response:
+    return await _run(request, lambda call: done.seen(call.conn, call.person), status=204)
+
+
+async def done_undo(request: Request) -> Response:
+    body = await _body(request)
+    if set(body) not in ({"key"}, {"day", "group"}):
+        raise problems.Problem(400, "bad_request", "key, or day and group, is expected")
+    return await _run(request, lambda call: done.undo(call.conn, agent=call.agent, **body))
+
+
+ROUTES = [
+    Route(NEEDS, page, methods=["GET"]),
+    Route(f"{NEEDS}/answers/{{id:uuid}}/undo", undo, methods=["POST"]),
+    Route(f"{NEEDS}/{{key}}", answer, methods=["POST"]),
+    Route(f"{NEEDS}/{{key}}/later", later, methods=["POST", "DELETE"]),
+    Route(f"{NEEDS}/{{key}}/seen", seen, methods=["POST"]),
+    Route(DONE, done_view, methods=["GET"]),
+    Route(f"{DONE}/seen", done_seen, methods=["POST"]),
+    Route(f"{DONE}/undo", done_undo, methods=["POST"]),
+]

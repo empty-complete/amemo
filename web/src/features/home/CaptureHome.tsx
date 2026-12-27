@@ -23,7 +23,7 @@ function greeting(hour: number) {
   return "capture.evening";
 }
 
-export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
+export function CaptureHome() {
   const { t } = useTranslation();
   const { name } = useProfileName();
   const session = useQuery(q.session());
@@ -63,19 +63,13 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
       const noteRef = active instanceof HTMLElement ? active.dataset.thoughtRef : undefined;
       const selector = noteRef
         ? ".thought-suggestions h2"
-        : [searchInput, ".map-entry"].find((candidate) => active?.closest(candidate));
+        : active?.closest(searchInput) && searchInput;
       if (selector) returnFocus.set(state.__TSR_key, { selector, noteRef });
       else returnFocus.delete(state.__TSR_key);
     });
   }, [router]);
   return (
     <div className="capture-home">
-      {mapEnabled && (
-        <Link to="/" search={{ view: "map" }} className="map-entry">
-          <Icon name="mapNodes" />
-          {t("map.name")}
-        </Link>
-      )}
       <section className="capture-center" aria-labelledby="capture-greeting">
         <h1 id="capture-greeting">
           {name

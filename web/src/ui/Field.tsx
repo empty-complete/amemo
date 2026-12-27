@@ -4,7 +4,11 @@ import { type ReactNode, useEffect, useId } from "react";
 import "./ui.css";
 
 /** What is wrong with a field. A new object for every press: the cursor goes to the field each time. */
-export type Wrong = { text: string };
+export type Wrong = {
+  text: string;
+  /** Said before any press: the cursor stays where it is. */
+  quiet?: boolean;
+};
 
 export function Field({
   label,
@@ -22,7 +26,7 @@ export function Field({
 }) {
   const id = useId();
   useEffect(() => {
-    if (wrong) document.getElementById(id)?.focus();
+    if (wrong && !wrong.quiet) document.getElementById(id)?.focus();
   }, [wrong, id]);
   return (
     <div className="uifield">

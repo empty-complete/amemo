@@ -139,6 +139,16 @@ def apply(conn, items, *, agent: str, reason: str | None = None) -> dict:
     return {"batch": str(batch), "applied": applied, "skipped": skipped}
 
 
+def changed_since(conn, record_id, status: str, revision_id, at: datetime | None) -> bool:
+    """Менялась ли запись после решения: статус не тот, что оно оставило (status), сменился позже at или текст уже не
+    тот, что в ревизии revision_id (authorship.text_stands)."""
+    now, changed_at = conn.execute("SELECT status, status_changed_at FROM atom WHERE id = %s",
+                                   (record_id,)).fetchone()
+    n = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (revision_id,)).fetchone()[0]
+    return now != status or bool(changed_at and at and changed_at > at) \
+        or not authorship.text_stands(conn, record_id, n)
+
+
 def undo(conn, batch_id, *, agent: str) -> dict:
     """Отменить групповое решение: вернуть статусы записей, которые с тех пор не менялись, и поставить их пункты
     заново. Ответ: {batch, undone: [{item, ref, reopened}], skipped: [{item, code}]}."""
@@ -164,17 +174,8 @@ def undo(conn, batch_id, *, agent: str) -> dict:
             records._ensure_agent(conn, agent)
             last = records._lock(conn, "atom", record_id)
             now = max(datetime.now(timezone.utc), last)
-            status, changed_at = conn.execute("SELECT status, status_changed_at FROM atom WHERE id = %s",
-                                              (record_id,)).fetchone()
             current = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
-            # a tag rename, before the decision or after it, is not a change of the record: the text revision under
-            # the current head must be the text revision under the item's revision
-            text = authorship.text_head(conn, record_id)
-            decided = conn.execute(
-                f"SELECT {authorship.text_revision_sql('r.atom_id', 'r.n')} FROM atom_revision r WHERE r.id = %s",
-                (revision_id,)).fetchone()
-            if status != after or (changed_at and changed_at > at) or current is None or text is None \
-                    or decided is None or text[0] != decided[0]:
+            if changed_since(conn, record_id, after, revision_id, at):
                 skipped.append({"item": str(item), "code": "changed_since"})
                 continue
             revision_id = current[0]                        # the items come back on the current revision

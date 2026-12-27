@@ -191,36 +191,10 @@
   }
 }
 
-/* where the note goes (K-08): the whole name or only the glyph, never a cut name */
-.crystal-target {
-  position: relative;
-  display: inline-flex;
-  align-self: center;
-  flex: 0 0 auto;
-  min-width: 0;
-}
-.crystal-target .crylabel__name {
-  max-width: none;
-}
-.crystal-target__measure {
-  position: absolute;
-  top: 0;
-  left: 0;
-  visibility: hidden;
-  pointer-events: none;
-  white-space: nowrap;
-}
-.crystal-target__glyph {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  color: var(--muted);
-  cursor: default;
-}
-.crystal-target__glyph:focus-visible {
-  outline: 2px solid var(--focus);
+/* where a new thought goes (K-08): the name always stands, cut with «…» when the row is full */
+.crysel.crystal-target {
+  flex: 0 1 auto;
+  min-width: 96px;
 }
 
 /* «Проекты»: репозитории, которые просят писать записи агентов в кристалл */

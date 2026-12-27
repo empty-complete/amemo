@@ -106,6 +106,12 @@ HTTP: dict[tuple[str, str], Rule] = {
     # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
     # только сам человек: модель (X-Amemo-Agent) — 403
     ("GET", f"{V}/crystals/{{id}}/news"): R, ("POST", f"{V}/crystals/{{id}}/read"): _r(READER, person=True),
+    # страница «Новое»: вопросы, адресованные самому человеку, — никогда не модели; отвечает тот, кто пишет
+    ("GET", f"{V}/needs"): _r(READER, person=True), ("POST", f"{V}/needs/{{key}}"): _r(MEMBER, person=True),
+    ("POST", f"{V}/needs/{{key}}/later"): _r(MEMBER, person=True),
+    ("DELETE", f"{V}/needs/{{key}}/later"): _r(MEMBER, person=True),
+    ("POST", f"{V}/needs/{{key}}/seen"): _r(MEMBER, person=True),
+    ("POST", f"{V}/needs/answers/{{id:uuid}}/undo"): _r(MEMBER, person=True),
     # канал «сейчас» («Сейчас», «Адреса»): поток, посылки и список «кто правит» — только человек; читателю — beat
     ("GET", f"{V}/live"): _r(READER, person=True), ("POST", f"{V}/live"): _r(READER, person=True),
     ("GET", f"{V}/live/editing"): _r(READER, person=True),
@@ -255,6 +261,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/catalyst/team"): CAT, ("POST", f"{V}/catalyst/team/preview"): CAT,
     ("POST", f"{V}/catalyst/team/apply"): CAT, ("POST", f"{V}/catalyst/team/compare"): CAT,
     ("GET", f"{V}/catalyst/team/github"): CAT,
+    ("GET", f"{V}/catalyst/done"): CAT, ("POST", f"{V}/catalyst/done/seen"): CAT,
+    ("POST", f"{V}/catalyst/done/undo"): CAT,
     ("GET", f"{V}/catalyst/jobs"): CAT, ("POST", f"{V}/catalyst/jobs"): CAT,
     ("GET", f"{V}/catalyst/jobs/{{id:uuid}}"): CAT, ("POST", f"{V}/catalyst/jobs/{{id:uuid}}/actions"): CAT,
     ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,

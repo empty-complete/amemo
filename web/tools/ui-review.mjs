@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
+import windowScenes from "./window-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
 const theme = process.argv[3] ?? "light";
@@ -519,6 +520,22 @@ async function openMenu(page) {
   await page.locator(".bar__menu").click();
   await page.locator("#sidebar[data-open]").waitFor();
   await page.waitForTimeout(400);
+}
+
+/** «Фильтры» of the map: a panel under the button, on the phone a sheet. */
+const mapFilters = (page) => page.getByRole("dialog", { name: t("filters.title") });
+
+/** The records of the map have found their places: two pictures of it in a row are the same. */
+async function mapRests(page) {
+  const map = page.locator(".memory-map");
+  await map.waitFor();
+  let before = null;
+  for (let i = 0; i < 40; i++) {
+    const now = await map.screenshot();
+    if (before?.equals(now)) return;
+    before = now;
+    await page.waitForTimeout(250);
+  }
 }
 
 /** Настройки кнопкой с именем: место «Профиль», на телефоне — список мест. */
@@ -2456,30 +2473,18 @@ const scenes = {
     await page.locator(".memory-map").waitFor();
     await shot(page, "04-map");
   },
-  // 5. карта со «Статистикой графа»; якоря кнопки и панели
-  async "05-map-stats"(page) {
-    await open(page, "/ui/?view=map", 3000);
-    const button = page.getByRole("button", { name: t("roles.stats"), exact: true });
-    await button.click();
-    const panel = page.locator(".home__stats");
-    await panel.waitFor();
-    await page.waitForTimeout(800);
-    anchors.stats = anchor(await box(button), await box(panel));
-    await shot(page, "05-map-stats");
-  },
-  // 6. карта с открытыми фильтрами
+  // 6. карта с открытыми фильтрами: под кнопкой, на телефоне — листом снизу
   async "06-map-filters"(page) {
     await open(page, "/ui/?view=map", 3000);
     const button = page.getByRole("button", { name: t("filters.title"), exact: true });
     await button.click();
-    const panel = page.locator(".home__filter-panel");
-    await panel.waitFor();
-    await page.waitForTimeout(600);
-    anchors.filters = anchor(await box(button), await box(panel));
+    await mapFilters(page).waitFor();
+    if (!phone) anchors.filters = anchor(await box(button), await box(page.locator(".uifilter__panel")));
     await shot(page, "06-map-filters");
   },
   // 6b. the tag field of the map filters: with nothing typed — the newest tags, then the frequent ones (a pool
-  // larger than one list, a tag written once on top); typed — any tag by its start; a picked tag becomes a pill
+  // larger than one list, a tag written once on top); typed — any tag by its start; a picked tag is a chip over
+  // the map
   async "06b-map-filters-tags"(page) {
     const recent = [
       { tag: "новый-тег", count: 1 },
@@ -2508,17 +2513,18 @@ const scenes = {
     );
     await open(page, "/ui/?view=map", 3000);
     await page.getByRole("button", { name: t("filters.title"), exact: true }).click();
-    const panel = page.locator(".home__filter-panel");
-    await panel.waitFor();
+    const panel = mapFilters(page);
     const field = panel.getByRole("combobox", { name: t("filters.tag") });
     await field.click();
     await panel.getByRole("option").first().waitFor();
     await shot(page, "06b-map-filters-tags", { options: await panel.getByRole("option").count() });
     await field.fill("мет");
     await panel.getByRole("option", { name: /#метрология/ }).click();
-    await panel.locator(".pill").first().waitFor();
-    await page.waitForTimeout(800);
-    await shot(page, "06b-map-filters-tag-chosen", { panel: await box(panel) });
+    await page.locator(".home__chosen .uifilter__chip").waitFor();
+    await panel.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    await mapRests(page);
+    await shot(page, "06b-map-filters-tag-chosen");
   },
   // 7. карта во весь экран
   async "07-map-fullscreen"(page) {
@@ -2548,6 +2554,40 @@ const scenes = {
     anchors.fullscreen.afterEscape = await page.evaluate(
       () => !document.querySelector(".memory-map-window[data-full]"),
     );
+  },
+  // 7b. the card of a chosen record and the map around it
+  async "07b-map-card"(page) {
+    await open(page, "/ui/?view=map");
+    await mapRests(page);
+    await page.getByRole("application").press("ArrowRight");
+    const card = page.locator(".mapcard");
+    await card.waitFor();
+    await idle(page);
+    await mapRests(page);
+    await shot(page, "07b-map-card", { card: await box(card) });
+    await card.getByRole("button", { name: t("map.around") }).click();
+    await page.locator(".memory-map__depth").waitFor();
+    await idle(page);
+    await mapRests(page);
+    await shot(page, "07b-map-around");
+  },
+  // 7c. the map in 3D
+  async "07c-map-3d"(page) {
+    await open(page, "/ui/?view=map");
+    await page.getByRole("button", { name: t("map.three"), exact: true }).click();
+    await page.locator(".memory-map canvas[data-engine]").waitFor();
+    await mapRests(page);
+    await shot(page, "07c-map-3d");
+  },
+  // 7d. the map of a crystal without records
+  async "07d-map-empty"(page) {
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/graph"),
+      routeJson({ ref: null, nodes: [], edges: [], truncated: false, total: 0 }),
+    );
+    await open(page, "/ui/?view=map");
+    await page.locator(".home--empty").waitFor();
+    await shot(page, "07d-map-empty");
   },
   // 8. поиск с выпадающим списком; якоря поля и списка
   async "08-search-dropdown"(page) {
@@ -3011,7 +3051,7 @@ const scenes = {
     await openMenu(page);
     await shot(page, "15-phone-menu");
   },
-  // 16. область авторства — тот же список React Aria, что у кристаллов: на карте, в поиске и в подвале колонки
+  // 16. область авторства — тот же список React Aria, что у кристаллов: в поиске и в подвале колонки
   // (значок справа в строке профиля, список вверх; выбор не «Все» — метка у заголовка библиотеки)
   async "16-author-scope"(page) {
     // the pill in the page, not the side panel's icon button of the same choice
@@ -3024,17 +3064,17 @@ const scenes = {
       await button.click();
       await page.locator(".crymenu").getByRole("option", { name, exact: true }).click();
     };
-    await open(page, "/ui/?view=map");
+    // on the map it is one of the filters: a chip of the head
+    await open(page, "/ui/?view=map&author=keeper");
+    await page.locator(".home__chosen .uifilter__chip").waitFor();
+    await mapRests(page);
+    await shot(page, "16-scope-map-keeper");
+    await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
     await pill().waitFor();
     await pill().click();
     const options = await page.locator(".crymenu").getByRole("option").allTextContents();
-    await shot(page, "16-scope-map-open", { options, select: await box(pill()) });
+    await shot(page, "16-scope-search-open", { options, select: await box(pill()) });
     await page.keyboard.press("Escape");
-    await choose(pill(), t("search.scope_keeper"));
-    await page.waitForTimeout(800);
-    await shot(page, "16-scope-map-keeper", { url: page.url() });
-    await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
-    await pill().waitFor();
     await choose(pill(), t("search.scope_agents"));
     await idle(page);
     await page.waitForTimeout(600);
@@ -3235,8 +3275,7 @@ const scenes = {
     );
     const openJoin = async () => {
       await page.goto(`${base}/join#${code}`);
-      await page.locator(".signin__box").waitFor();
-      await page.waitForTimeout(600);
+      await page.locator(".signin__box .title").waitFor();
     };
     await openJoin();
     // предпросмотр сразу: кристалл, роль, «Открыть в amemo» и «Войти здесь»
@@ -3265,6 +3304,24 @@ const scenes = {
     await openJoin();
     await page.getByRole("alert").waitFor();
     await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
+    // the server does not answer yet: a grey box after a moment, then no connection and «Повторить»
+    let fail = () => {};
+    await page.route("**/api/v1/join/preview", async (route) => {
+      await new Promise((resolve) => {
+        fail = () => resolve(undefined);
+      });
+      await route.abort();
+    });
+    await page.goto("about:blank");
+    await page.goto(`${base}/join#${code}`);
+    await page.waitForFunction(() => {
+      const box = document.querySelector(".signin__box--wait");
+      return !!box && getComputedStyle(box).opacity === "1";
+    });
+    await shot(page, "18-join-wait");
+    fail();
+    await page.getByRole("button", { name: t("region.retry") }).waitFor();
+    await shot(page, "18-join-offline");
   },
   // 18b. доступ к облачному кристаллу потерян (ответ 401): экран входа и черновики, оставшиеся в этом браузере
   async "18-signin-drafts"(page) {
@@ -3280,9 +3337,14 @@ const scenes = {
     await drafts.waitFor();
     await page.waitForTimeout(600);
     await shot(page, "18-signin-drafts", {
-      names: await drafts.getByRole("listitem").allTextContents(),
+      names: await drafts.locator(".signin__name").allTextContents(),
       box: await box(drafts),
     });
+    // the red line under the field of a key that did not work
+    await page.getByLabel(t("signin.token")).fill("wrong-key");
+    await page.getByRole("button", { name: t("signin.enter"), exact: true }).click();
+    await page.getByRole("alert").waitFor();
+    await shot(page, "18-signin-wrong");
   },
   // 30. переключатель кристалла: поиск со всеми кристаллами, открытый список, один выбранный кристалл
   async "30-crystal-search"(page) {
@@ -3338,36 +3400,98 @@ const scenes = {
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
     await idle(page);
     await page.waitForTimeout(600);
-    // K-08: one crystal chosen — the composer names where the note goes
+    // where the note goes is chosen in the pill of the field alone: the list has not changed it
     await page.locator("textarea[data-home-input]").fill(lines[0]);
-    await page.locator(".crystal-target").waitFor();
-    const target = page.locator(".crystal-target");
-    const compact = (await target.getAttribute("data-compact")) !== null;
+    const target = page.locator(".thought-composer .crystal-target");
+    if ((await target.textContent())?.includes("Obsidian"))
+      throw new Error("кристалл, выбранный в списке, стал местом новой записи");
+    await target.getByRole("button").click();
+    await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
+    await target.filter({ hasText: "Obsidian" }).waitFor();
     await shot(page, "31-crystal-home-one", {
       target: await box(target),
-      compact,
-      cut: await target.evaluate((el) =>
-        [...el.querySelectorAll(":scope > .crylabel .crylabel__name")].some(
-          (n) => n.scrollWidth > n.clientWidth,
-        ),
-      ),
+      cut: await target.locator(".crysel__value").evaluate((el) => el.scrollWidth > el.clientWidth),
     });
-    if (compact) {
-      // the glyph alone: its tooltip from the keyboard
-      for (let i = 0; i < 8; i++) {
-        await page.keyboard.press("Tab");
-        if (await page.locator(".crystal-target__glyph:focus").count()) break;
-      }
-      await page.locator(".icontip").waitFor();
-      await shot(page, "31-crystal-home-one-tip", { tip: await box(page.locator(".icontip")) });
-    }
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
       switcher: await crystalSwitcher(page).textContent(),
     });
   },
-  // 32. карта памяти: переключатель рядом с фильтром автора
+  // 31b. «Все записи», когда не всё гладко: ответ ещё идёт; список не отвечает (500); нет службы — это видно по всей
+  // программе; имя в 200 букв; человек, который может только читать
+  async "31b-records-states"(page) {
+    const list = (url) => url.pathname.endsWith("/api/v1/records");
+    const retry = page.getByRole("button", { name: t("region.retry"), exact: true });
+    await open(page, "/ui/records");
+    let answer = () => {};
+    const asked = new Promise((resolve) => {
+      answer = () => resolve(undefined);
+    });
+    await page.route(list, async (route) => {
+      await asked;
+      await route.fulfill(problemJson(500, "internal"));
+    });
+    await page.reload();
+    await page.locator(".main .skeleton-row").first().waitFor();
+    await shot(page, "31b-records-loading");
+    answer();
+    await retry.first().waitFor();
+    await shot(page, "31b-records-error", { text: await page.getByRole("alert").first().textContent() });
+    await page.unroute(list);
+    await page.route("**/api/v1/**", (route) => route.abort());
+    await page.reload();
+    await retry.first().waitFor();
+    await idle(page);
+    await shot(page, "31b-records-offline");
+    await page.unroute("**/api/v1/**");
+    const words = "Сравнение показаний двух датчиков влажности на мачте метеостанции ";
+    const name = words.repeat(4).slice(0, 200);
+    await page.route(list, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.items[0]) body.items[0].label = name;
+      await route.fulfill({ response, json: body });
+    });
+    await open(page, "/ui/records");
+    await page.locator(".main .rows").getByText(name).waitFor();
+    await shot(page, "31b-records-long-name");
+    await page.unroute(list);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/session"),
+      async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), can_write: false } });
+      },
+    );
+    await open(page, "/ui/records");
+    await page.locator(".main .rows").waitFor();
+    await shot(page, "31b-records-reader");
+    // a chosen row: the bar offers only what one who reads may do
+    const tick = page.locator(".row__chk").nth(1);
+    await tick.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await tick.click({ force: true });
+    await page.locator(".choicebar").waitFor();
+    await shot(page, "31b-records-reader-chosen", { bar: await box(page.locator(".choicebar")) });
+  },
+  // 31c. служба обновилась, а страница открыта со старой версией: полоса с «Перезагрузить»
+  async "31c-update-reload"(page) {
+    let asked = 0;
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/updates"),
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        // «ready» is asked again in five seconds: the second answer comes from the new version
+        const next = asked++ ? { state: "idle", current: "0.1.0a99" } : { state: "ready" };
+        await route.fulfill({ response, json: { ...body, latest: null, ...next } });
+      },
+    );
+    await open(page, "/ui/records");
+    await page.locator(".updbanner").waitFor();
+    await shot(page, "31c-update-reload", { banner: await box(page.locator(".updbanner")) });
+  },
+  // 32. карта памяти: переключатель рядом с фильтрами
   async "32-crystal-map"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/?view=map", 4500);
@@ -3778,6 +3902,30 @@ const scenes = {
     await open(page, "/ui/records");
     await page.locator(".recmark").first().waitFor();
     await shot(page, "43-team-records-list", { marks: await page.locator(".recmark").count() });
+    // a value filled in on a record of a cloud crystal that takes no values: the line says who sees it. Nothing goes
+    // to the service
+    const sensor = await find("Датчик влажности В-2");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [sensor] });
+    await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/submit"),
+      (route) => route.abort(),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(sensor)}?view=human`);
+    await page
+      .locator(".props-view")
+      .getByRole("button", { name: t("card.need"), exact: true })
+      .first()
+      .click();
+    const value = page.locator(".fillform input");
+    await value.fill("-40");
+    await value.press("Enter");
+    const line = page.locator(".undo");
+    await line.getByText(t("session.saved_own"), { exact: true }).waitFor();
+    await shot(page, "43-team-record-value", { line: await box(line) });
+    await line.getByRole("button", { name: t("write.undo") }).click();
+    await line.waitFor({ state: "hidden" });
   },
   async "44-team-publish"(page) {
     const ref = await find("Погрешность влажности В-2");
@@ -3889,7 +4037,7 @@ const scenes = {
     const { strip } = await sharedRoom(page);
     await shot(page, "113-together", { strip: await box(strip) });
   },
-  // 114. «Не вошло: 1» · «Показать»: the value in the room and the one of a revision saved outside it, side by side
+  // 114. «Не вошло: 1» · «Показать»: the value in the room, marked, and under it the one of a revision saved outside
   async "114-left-out"(page) {
     const value = { ru: "Проверить растяжки мачты" };
     const { strip } = await sharedRoom(page, {
@@ -3899,7 +4047,7 @@ const scenes = {
     await page.waitForTimeout(200);
     await shot(page, "114-left-out", { strip: await box(strip) });
   },
-  // 115. «Доступ закрыт, текст здесь» · «Своя версия» · «Скопировать» · «Скачать»: the next letter is refused (the
+  // 115. «Доступ закрыт, текст у вас» · «Сохранить своей версией» · ⋯, no «Записать»: the next letter is refused (the
   // token revoked), the text stays on the screen
   async "115-access-ended"(page) {
     const { strip } = await sharedRoom(page, { revoked: true });
@@ -4786,18 +4934,23 @@ const scenes = {
       await shot(page, "39-drafts-home", { card: after });
     }
     await open(page, "/ui/drafts");
-    await page.locator(".drafts .rows li").first().waitFor();
-    await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
-    await page.locator(".drafts .rows li").first().locator(".row__chk").check();
+    const rows = page.locator(".drafts .rowgrid__row");
+    await rows.first().waitFor();
+    await shot(page, "39-drafts-list", { rows: await rows.count() });
+    await rows.first().locator(".rowgrid__chk").check();
     await page.locator(".drafts .choicebar").waitFor();
     await shot(page, "39-drafts-selected");
-    await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
-    await page
-      .locator(".drafts .rows li")
-      .first()
-      .getByRole("button", { name: t("drafts.delete") })
+    await rows.first().locator(".rowgrid__chk").uncheck();
+    // a failed draft: on a phone its one button stands under ⋯
+    await rows
+      .nth(1)
+      .getByRole("button", { name: t("record.more"), exact: true })
       .click();
-    await page.getByRole("dialog").waitFor();
+    const remove = page.getByRole("menuitem", { name: t("drafts.delete") });
+    await remove.waitFor();
+    await shot(page, "39-drafts-row-menu");
+    await remove.click();
+    await page.getByRole("dialog", { name: t("drafts.ask_one").split("{{")[0].trim() }).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "39-drafts-delete");
     await page
@@ -5776,8 +5929,8 @@ const scenes = {
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты.");
-    await page.locator(".tw-form__missing").waitFor();
-    await page.locator(".tw-form__foot").scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: t("teamwork.deviation.save") }).click();
+    await page.getByText(t("teamwork.deviation.missing.decided")).waitFor();
     await shot(page, "64-deviation-error");
   },
   async "65-deviation-filled"(page) {
@@ -5850,7 +6003,7 @@ const scenes = {
     await page.getByRole("menuitem", { name: t("teamwork.answer.new") }).waitFor();
     await shot(page, "68-question-answer-menu");
     await page.getByRole("menuitem", { name: t("teamwork.answer.pick") }).click();
-    const dialog = page.getByRole("dialog", { name: t("teamwork.answer.pick") });
+    const dialog = page.getByRole("dialog", { name: t("teamwork.answer.which") });
     await dialog.waitFor();
     await dialog.getByRole("combobox").fill("Мачту");
     await dialog.getByRole("option").first().waitFor();
@@ -6538,7 +6691,7 @@ const scenes = {
               topics: ["ветер", "осадки", "поверка приборов"],
               records: 410,
               moved: null,
-              features: ["asks"],
+              features: ["ask"],
               key_sets: [],
             }),
           })
@@ -6548,6 +6701,10 @@ const scenes = {
     await page.locator(".signin__box .title").waitFor();
     await page.waitForTimeout(400);
     await shot(page, "99-about-link", { codeInUrl: page.url().includes(code) });
+    const ask = page.getByRole("button", { name: t("team.ask.here"), exact: true });
+    await ask.click();
+    await page.getByLabel(t("team.ask.name")).fill("Вера Петрова");
+    await shot(page, "99-about-link-ask");
     open = false;
     // the page takes the code from the address at once: open it anew, as a second visitor would
     await page.goto("about:blank");
@@ -7734,6 +7891,21 @@ const literature = await literatureScenes({
 Object.assign(scenes, literature.scenes);
 Object.assign(ONLY, literature.only);
 Object.assign(STORAGE, literature.storage);
+// the windows and cards of records that had no picture (window-scenes.mjs)
+const windows = windowScenes({
+  t,
+  open,
+  openMenu,
+  shot,
+  box,
+  find,
+  json,
+  phone,
+  team: { fake: fakeTeam, crystal: { id: teamId(0), name: NAMES[0] }, url: TEAM_URL, me: ME_UID },
+});
+for (const name of Object.keys(windows))
+  if (name in scenes) throw new Error(`the scene «${name}» is there twice`);
+Object.assign(scenes, windows);
 
 // tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
 // stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the

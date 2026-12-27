@@ -18,6 +18,7 @@ import { handlersF } from "./handlers-f";
 import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
+import { handlersNeeds } from "./needs";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
 import { sampleTalk } from "./talk";
@@ -37,6 +38,7 @@ export const worker = setupWorker(
   ...handlersF(async () => (await fetch(bundleZipUrl)).arrayBuffer()),
   ...handlersAutobackup,
   ...handlersCare,
+  ...handlersNeeds,
   ...handlersDocuments,
   ...handlersU,
   ...handlersConnections,

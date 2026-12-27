@@ -1,12 +1,12 @@
 // A batch of edits alone names no crystal: the service writes each into the crystal of its record, and refuses a batch
-// that names another one. The switcher decides only for what is new.
+// that names another one. The place chosen for new thoughts decides only for what is new.
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { rememberCrystal } from "../crystals/choice";
+import { rememberTarget } from "../crystals/choice";
 import type { Proposal } from "./proposal";
 import { flushAll, resetQueue } from "./submitQueue";
 import { useSubmit } from "./useSubmit";
@@ -15,7 +15,7 @@ const LAB = "0193b7c2-0000-7000-8000-0000000000e1";
 const NOTE = "0193b7c2-5e1a-7d40-9f2e-00000000001e";
 
 afterEach(() => {
-  rememberCrystal(null);
+  rememberTarget(null);
   resetQueue();
 });
 
@@ -42,7 +42,7 @@ test.each<[string, Proposal[], string | undefined, string | undefined]>([
   ["an edit whose batch names a crystal", [edit], NOTE, NOTE],
 ])("the crystal of %s", async (_name, proposals, crystal, expected) => {
   db.crystals.push({ id: LAB, name: "Лаборатория", main: false, created_at: "2026-12-14T09:00:00Z" });
-  rememberCrystal(LAB);
+  rememberTarget(LAB);
   const sent: { crystal?: string }[] = [];
   server.use(
     http.post("/api/v1/submit", async ({ request }) => {

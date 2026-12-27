@@ -1,9 +1,11 @@
 // The lines of a list: each line as the style printed it, its marks beside it in a quiet tag. The marks are of the
-// window only: the copied and saved text is the lines without them.
+// window only: the copied and saved text is the lines without them. «Нет года» leads to the field of the year.
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { ReferenceList } from "../../api/references";
 import { namesText } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { recordPath } from "../record/ref";
 
 const MARK: Record<string, string> = {
   no_year: "refs.incomplete_year",
@@ -15,11 +17,14 @@ export function Lines({
   lines,
   missing = [],
   left = [],
+  onLeave,
 }: {
   lines: ReferenceList["lines"];
   missing?: string[];
   /** Cited files whose work is not in the list, and chosen rows without a card. */
   left?: string[];
+  /** The person goes to a card: the window closes. */
+  onLeave: () => void;
 }) {
   const { t } = useTranslation();
   const absent = (
@@ -59,6 +64,11 @@ export function Lines({
             {line.marks.map((m) => (
               <span key={m} className="refs__mark">
                 {t(MARK[m] ?? "refs.incomplete")}
+                {m === "no_year" && (
+                  <Link {...recordPath(line.id)} search={{ field: "issued" } as never} onClick={onLeave}>
+                    {t("refs.do.add")}
+                  </Link>
+                )}
               </span>
             ))}
           </li>

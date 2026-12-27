@@ -391,7 +391,7 @@ def set_state(conn: psycopg.Connection, remote_id: uuid.UUID, state: str, error:
                  (state, (error or "")[:2000] or None, remote_id))
     if state in ("revoked", "detached"):
         # доступа больше нет: кэш «Нового» (подписи, полученные, пока он был) не показывается и не хранится
-        conn.execute("UPDATE remote SET news = NULL WHERE id = %s", (remote_id,))
+        conn.execute("UPDATE remote SET news = NULL, needs = NULL WHERE id = %s", (remote_id,))
 
 
 def _classify(answer: Answer) -> SyncError:
@@ -2786,6 +2786,7 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         except SyncError as e:
             failed = e
     refresh_news(conn, get(conn, name), transport)
+    refresh_needs(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
@@ -3062,6 +3063,30 @@ def refresh_news(conn: psycopg.Connection, remote: Remote, transport: Transport 
               "fetched_at": datetime.now(timezone.utc).isoformat()}
     conn.execute("UPDATE remote SET news = %s WHERE id = %s", (Jsonb(cached), remote.id))
     return cached
+
+
+NEEDS_CACHED = 50              # вопросов одного сервера в remote.needs: группа — одна строка
+
+
+def refresh_needs(conn: psycopg.Connection, remote: Remote, transport: Transport | None = None) -> bool:
+    """Вопросы этому человеку с сервера — в remote.needs: страница «Новое» показывает их и без связи (amemo/needs.py).
+    Сбой — остаётся прежнее. Сервер без адреса /needs (0.1.0a19 и старше) отвечает 404: вопросов от него нет."""
+    if remote.crystal is None:
+        return False
+    transport = transport or transport_for(conn, remote.name)
+    try:
+        answer = transport.request("GET", "/api/v1/needs")
+        body = answer.json() if answer.status == 200 else None
+    except (TransportError, SyncError):
+        return False
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return False
+    from .sync_ids import Ids
+    items = [i for i in body["items"] if isinstance(i, dict) and isinstance(i.get("key"), str)
+             and isinstance(i.get("kind"), str)][:NEEDS_CACHED]
+    conn.execute("UPDATE remote SET needs = %s WHERE id = %s",
+                 (Jsonb({"items": Ids(conn, remote.id, remote.crystal).inward(items)}), remote.id))
+    return True
 
 
 def _local_record(conn, remote: Remote, wire) -> str:

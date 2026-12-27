@@ -8,20 +8,24 @@ const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 test.describe("English memory map", () => {
   test.use({ storageState: stillProfile(MOCK_APP) });
 
-  test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({ page }) => {
+  test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({
+    page,
+    isMobile,
+  }) => {
     await page.goto("./");
+    // on a phone the map is in the menu
+    if (isMobile) await page.locator(".bar__menu").click();
     await page.getByRole("link", { name: "Memory Map", exact: true }).click();
-    await expect(page.locator(".home__line")).toHaveText("31 records");
+    await expect(page.locator(".home__line")).toHaveText("31 records · 35 links");
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
-    const review = page.getByRole("button", { name: "Awaiting a decision" });
     const folder = selectButton(page, "Folder");
-    const switches = page.getByRole("toolbar", { name: "Highlight on the map" });
-    for (const control of [review, folder, switches]) await expect(control).toBeHidden();
+    const switches = page.getByRole("group", { name: "Highlight on the map" });
+    for (const control of [folder, switches]) await expect(control).toBeHidden();
     await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "3D", exact: true })).toBeVisible();
     await filters.press("Enter");
-    for (const control of [review, folder, switches]) await expect(control).toBeVisible();
+    for (const control of [folder, switches]) await expect(control).toBeVisible();
     await folder.press("Escape");
     await expect(filters).toBeFocused();
     await expect(filters).toHaveAttribute("aria-expanded", "false");
@@ -29,7 +33,7 @@ test.describe("English memory map", () => {
 
   test("overview and selection name the records shown", async ({ page }) => {
     await page.goto("./?view=map");
-    await expect(page.locator(".home__line")).toHaveText("31 records");
+    await expect(page.locator(".home__line")).toHaveText("31 records · 35 links");
     await expect(page.getByRole("application")).toMatchAriaSnapshot(
       '- application "Memory Map. 31 records, 35 links. Arrows follow links, Enter opens, Esc clears"',
     );
@@ -49,101 +53,63 @@ test.describe("English memory map", () => {
 
   test("a filter with no matches reports an empty map", async ({ page }) => {
     await page.goto("./?kind=absent-test-kind");
-    await expect(page.getByText("Filtered map · 0 records")).toBeVisible();
+    await expect(page.getByText("Filtered map · 0 records · 0 links")).toBeVisible();
     await expect(page.getByRole("application")).toHaveAccessibleName(/^Memory Map\. 0 records, 0 links\./);
-    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    await expect(page.getByText("Kind · absent-test-kind", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAccessibleDescription(
-      "Kind · absent-test-kind",
-    );
-    await page.getByRole("button", { name: "Clear filters" }).press("Enter");
+    const filters = page.getByRole("button", { name: /^Filters/ });
+    await expect(filters).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: "Remove the filter «absent-test-kind»" })).toBeVisible();
+    await filters.press("Enter");
+    const panel = page.getByRole("dialog", { name: "Filters" });
+    await panel.getByRole("button", { name: "Clear filters" }).press("Enter");
+    await panel.press("Escape");
     await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
-    await expect(page.locator(".home__line")).toHaveText("31 records");
+    await expect(page.locator(".home__line")).toHaveText("31 records · 35 links");
     expect(new URL(page.url()).searchParams.has("kind")).toBe(false);
   });
 
   test("clearing a neighbourhood highlight preserves the overview folder", async ({ page }) => {
-    await page.goto(`./?center=${E3}&folder=Archive&f=object&pending=true`);
-    await expect(page.getByText("Highlighted · Objects, Awaiting a decision")).toBeVisible();
-    await page.getByRole("button", { name: "Clear filters" }).click();
-    await expect(page.getByRole("button", { name: "Clear filters" })).toBeHidden();
+    await page.goto(`./?center=${E3}&folder=Archive&f=object`);
+    const highlight = page.getByRole("button", { name: "Remove the filter «Objects»" });
+    await highlight.click();
+    await expect(highlight).toBeHidden();
     const query = new URL(page.url()).searchParams;
     expect(query.get("center")).toBe(E3);
     expect(query.get("folder")).toBe("Archive");
-    expect(query.has("pending")).toBe(false);
     expect(query.has("f")).toBe(false);
     await page.getByRole("button", { name: "Whole memory map" }).click();
-    await expect(page.getByText("Folder · Archive")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    await expect(page.getByRole("button", { name: "Remove the filter «Archive»" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAttribute("aria-expanded", "false");
   });
 
-  /** This scenario looks at the motion itself: the page moves as it does for a person. */
-  const moving = (page: Page) => page.addInitScript(() => localStorage.removeItem("amemo.motion"));
-
-  test("statistics open over the map without moving it", async ({ page }) => {
-    await moving(page);
-    await page.goto("./?view=map&project=roles");
-    const canvas = page.locator(".memory-map__canvas").first();
-    await expect(canvas).toBeVisible();
-    const before = await canvas.boundingBox();
-    await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    const stats = page.getByRole("region", { name: "Statistics", exact: true });
-    await expect(stats).toContainText("Records");
-    expect(await canvas.boundingBox()).toEqual(before);
-    expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).not.toBe("0s");
-  });
-
-  test("with reduced motion the panels only fade in", async ({ page }) => {
-    await moving(page);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("./?view=map&project=roles");
-    await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    const stats = page.getByRole("region", { name: "Statistics", exact: true });
-    await expect(stats).toBeVisible();
-    const moves = await stats.evaluate((el) => {
-      const { transitionProperty, transitionDuration } = getComputedStyle(el);
-      return { what: transitionProperty, time: transitionDuration.split(", ")[0] };
-    });
-    expect(moves).toEqual({ what: "opacity, color, background-color, border-color", time: "0.12s" });
-  });
-
-  test("the author dropdown is as tall as the map header buttons", async ({ page, isMobile }) => {
-    test.skip(isMobile, "touch screens use 44 px targets");
-    await page.goto("./?view=map");
-    const select = await page
-      .locator("main")
-      .getByRole("button", { name: /Whose records/ })
-      .boundingBox();
-    const stats = await page.getByRole("button", { name: "Statistics", exact: true }).boundingBox();
-    expect(Math.abs((select?.height ?? 0) - (stats?.height ?? 0))).toBeLessThanOrEqual(1);
-  });
-
-  test("filters open under their button without moving the map", async ({ page, isMobile }) => {
+  test("filters open under their button without moving the map, on a phone in a sheet", async ({
+    page,
+    isMobile,
+  }) => {
     await page.goto("./?view=map");
     const canvas = page.locator(".memory-map__canvas").first();
     await expect(canvas).toBeVisible();
     const before = await canvas.boundingBox();
-    await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Statistics", exact: true })).toBeHidden();
-    const filters = page.getByRole("region", { name: "Memory Map filters" });
+    const pill = page.getByRole("button", { name: "Filters", exact: true });
+    const button = await pill.boundingBox();
+    await pill.click();
+    const filters = page.getByRole("dialog", { name: "Filters" });
     await expect(filters).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(before);
-    // measure where the panel rests after its short fade
-    await filters.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-    // it opens under its button, right edges aligned (on a phone it spans the stage under the button)
-    const panel = await filters.boundingBox();
-    const button = await page.getByRole("button", { name: "Filters", exact: true }).boundingBox();
-    if (!panel || !button) throw new Error("no layout");
+    // measure where the panel rests
+    const box = page.locator(isMobile ? ".modal" : ".uifilter__panel");
+    await box.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const panel = await box.boundingBox();
+    if (!panel || !button || !before) throw new Error("no layout");
+    if (isMobile) {
+      // the sheet stands on the lower edge and leaves the map above it in sight
+      expect(panel.y + panel.height).toBeGreaterThanOrEqual((page.viewportSize()?.height ?? 0) - 1);
+      expect(panel.y - before.y).toBeGreaterThan(before.height / 4);
+      await filters.getByRole("button", { name: "Show" }).click();
+      await expect(filters).toHaveCount(0);
+      return;
+    }
     expect(panel.y).toBeGreaterThanOrEqual(button.y + button.height);
     expect(panel.y - (button.y + button.height)).toBeLessThanOrEqual(8);
-    if (isMobile) return;
     expect(Math.abs(panel.x + panel.width - (button.x + button.width))).toBeLessThanOrEqual(2);
   });
 });
@@ -216,7 +182,7 @@ async function placedNode(page: Page, id: string) {
 
 test("карта памяти: атом открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
   await page.goto("./?view=map");
-  await expect(page.locator(".home__line")).toHaveText("31 запись");
+  await expect(page.locator(".home__line")).toHaveText("31 запись · 35 связей");
   await expect(page.getByRole("application")).toMatchAriaSnapshot(
     '- application "Карта памяти. 31 запись, 35 связей. Стрелки — связи, Enter — открыть, Esc — сброс"',
   );
@@ -321,14 +287,15 @@ test("фильтр «Объекты» приглушает записи и по�
   await page.goto("./?view=map");
   await placedNode(page, E3);
   await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  await page.getByRole("button", { name: "Объекты" }).click();
+  const filters = page.getByRole("dialog", { name: "Фильтры" });
+  await filters.getByRole("button", { name: "Объекты" }).click();
   await expect(page).toHaveURL(/f=object/);
   const dim = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.dim());
   expect(dim).toContain(A3);
   expect(dim).not.toContain(E3);
-  await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  await expect(page.getByText("Выделено · Объекты")).toBeVisible();
-  await expect(page.locator(".home__line")).toHaveText("31 запись");
+  await filters.press("Escape");
+  await expect(page.getByRole("button", { name: "Убрать фильтр «Объекты»" })).toBeVisible();
+  await expect(page.locator(".home__line")).toHaveText("31 запись · 35 связей");
 });
 
 test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
@@ -537,11 +504,7 @@ test("карта памяти запоминает фильтр по виду п
   await expect.poll(count).toBeGreaterThan(0);
   const all = await count();
   await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  await chooseValue(
-    page,
-    selectButton(page.getByRole("group", { name: "Фильтры карты памяти" }), "Вид"),
-    "parameter",
-  );
+  await chooseValue(page, selectButton(page.getByRole("dialog", { name: "Фильтры" }), "Вид"), "parameter");
   await expect(page).toHaveURL(/kind=parameter/);
   await expect.poll(count).toBeLessThan(all);
   const some = await count();
@@ -550,10 +513,7 @@ test("карта памяти запоминает фильтр по виду п
   await page.goto("./?view=map");
   await expect(page).toHaveURL(/kind=parameter/);
   await expect.poll(count).toBe(some);
-  await expect(page.getByRole("button", { name: "Фильтры", exact: true })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  await page.getByRole("button", { name: "Сбросить фильтры" }).click();
+  await expect(page.getByRole("button", { name: /^Фильтры/ })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Убрать фильтр «Параметр»" }).click();
   await expect.poll(count).toBe(all);
 });

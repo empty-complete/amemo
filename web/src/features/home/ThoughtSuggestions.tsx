@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { CrystalLabel } from "../../ui/CrystalLabel";
+import { FirstLine } from "../../ui/FirstLine";
 import { Icon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { CrystalSelect } from "../crystals/CrystalSelect";
@@ -66,9 +67,12 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
                     <span className="thought-suggestions__title">
                       {note.title || t("thoughtSuggestions.untitled")}
                     </span>
-                    {labels && <CrystalLabel name={note.crystal.name} />}
+                    <span className="thought-suggestions__sub">
+                      {labels && <CrystalLabel name={note.crystal.name} />}
+                      <FirstLine recordRef={note.ref} />
+                      <RelativeTime at={note.recorded_at} />
+                    </span>
                   </span>
-                  <RelativeTime at={note.recorded_at} />
                 </Link>
               </li>
             ))}

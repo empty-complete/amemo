@@ -1,4 +1,5 @@
-// lit-23b. The window «Список»: opened from the record selection bar, Elsevier chosen, a line marked incomplete.
+// lit-23b. The window «Список»: opened from the record selection bar, Elsevier chosen, a line without a year
+// and the way to its field.
 // The lines are fixed here: the sample has no document cards to print, and the shot is of the window, not of a style.
 const TEXT = [
   "[1] J.D. Watson, F.H.C. Crick, Molecular structure of nucleic acids, Nature 171 (1953) 737–738.",

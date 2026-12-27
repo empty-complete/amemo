@@ -94,26 +94,22 @@ test("a bounded view ignores missing endpoints and collapses duplicate records a
   expect(s.total).toBe(80);
 });
 
-test("records: objects are marked, pending records are flagged", () => {
+test("records: objects are marked", () => {
   const s = model();
   const e3 = s.byId.get(E3);
-  const a3 = s.byId.get(A3);
   expect(e3?.object).toBe(true);
   expect(e3?.r).toBeCloseTo(nodeRadius(s.neighbours.get(E3)?.size ?? 0));
-  expect(a3?.pending).toBe(true);
   expect(s.neighbours.get(A3)?.has(E3)).toBe(true);
   expect(s.total).toBe(31);
 });
 
 test("фильтр приглушает, а не убирает", () => {
   const s = model();
-  const d = dimmed(s, { families: new Set(["object"]), pendingOnly: false });
+  const d = dimmed(s, { families: new Set(["object"]) });
   expect(d.has(A3)).toBe(true);
   expect(d.has(E3)).toBe(false);
   expect(s.nodes).toHaveLength(31);
-  const p = dimmed(s, { families: new Set(), pendingOnly: true });
-  expect(p.has(A3)).toBe(false);
-  expect(p.has(E3)).toBe(true);
+  expect(dimmed(s, { families: new Set() }).size).toBe(0);
 });
 
 test("the full overview leaves lines clear, selection and zoom reveal record titles", () => {

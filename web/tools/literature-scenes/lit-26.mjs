@@ -1,5 +1,5 @@
 // lit-26. «Экспорт» of a chosen row of «Документы» (П8.16): the window names programs, not formats, and opens on
-// «LaTeX · .bib»; the formats stand as small tails.
+// «LaTeX · .bib»; the formats stand as small tails; one button saves, and the folder is a quiet button.
 export default ({ t, open, shot }) => ({
   async "lit26-export"(page) {
     // «Экспорт» takes cards with fields only: the one card of the sample is of before them, so it gets its type here
@@ -24,9 +24,9 @@ export default ({ t, open, shot }) => ({
       .getByRole("button", { name: t("docs.export.do.export") })
       .click();
     const dialog = page.getByRole("dialog", { name: t("docs.export.do.export") });
-    await dialog.getByRole("radio", { name: t("docs.export.latex") }).waitFor();
+    await dialog.getByRole("button", { name: t("docs.export.do.save") }).waitFor();
     await shot(page, "lit26-export", {
-      latex: await dialog.getByRole("radio", { name: t("docs.export.latex") }).isChecked(),
+      latex: await dialog.locator(".uisel__value").textContent(),
     });
   },
 });

@@ -49,186 +49,15 @@
   overflow-wrap: anywhere;
 }
 .home__actions,
-.home__scope,
-.home__current {
+.home__chosen {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s-xs);
-}
-.home__disclosure[aria-expanded="true"] svg {
-  rotate: 180deg;
-}
-/* «Статистика графа» and «Фильтры» look like the author and crystal choices beside them (not HeroUI's tinted
-   tertiary button) */
-.home__actions .home__disclosure {
-  height: 32px;
   min-width: 0;
-  padding: 0 var(--s-xs);
-  gap: var(--s-2xs);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
-  color: var(--ink-2);
-  font-size: var(--t-meta);
-  font-weight: 400;
 }
-.home__actions .home__disclosure:hover {
-  background: var(--surface-tertiary);
-}
-.home__actions .home__disclosure[aria-expanded="true"] {
-  background: var(--select);
-  color: var(--foreground);
-}
-.home__actions .home__disclosure svg {
-  color: var(--muted);
-}
-.home__current {
+.home__chosen {
   flex-basis: 100%;
-  min-width: 0;
-  color: var(--map-ink);
-  font-size: var(--t-label);
-  overflow-wrap: anywhere;
-}
-.home__reset {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-/* panels over the map stage: they never push the map; with motion switched off they only fade in */
-.home__overlay:not([hidden]) {
-  position: absolute;
-  z-index: 4;
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: var(--s-xs);
-  padding: var(--s-sm);
-  border: 1px solid var(--separator);
-  border-radius: var(--r-panel);
-  background: var(--surface);
-  box-shadow: var(--overlay-shadow);
-  overflow: hidden auto;
-  opacity: 1;
-  translate: 0 0;
-  transition:
-    opacity var(--dur-micro) ease-out,
-    translate 160ms ease-out;
-}
-/* both panels open under their button, right edges aligned (anchor.ts sets top, right and the limits) */
-.home__stats:not([hidden]) {
-  top: var(--s-xs);
-  right: var(--s-md);
-  width: 34rem;
-}
-@starting-style {
-  .home__overlay:not([hidden]) {
-    opacity: 0;
-  }
-  .home__stats:not([hidden]) {
-    translate: 0 -6px;
-  }
-}
-.home__filter-panel:not([hidden]) {
-  top: var(--s-xs);
-  right: var(--s-md);
-  width: 20rem;
-}
-@starting-style {
-  .home__filter-panel:not([hidden]) {
-    translate: 0 -6px;
-  }
-}
-.home__label {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--t-label);
-  font-weight: 500;
-}
-.home__scope,
-.home__filters {
-  max-width: 100%;
-}
-/* the tag field of the map filters: the same pills as the kind and folder choices, chosen tags as pills */
-.home__scope .refs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-  width: 100%;
-}
-.home__scope .pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-3xs);
-  height: 28px;
-  padding: 0 var(--s-3xs) 0 var(--s-sm);
-  border-radius: 999px;
-  background: var(--select);
-  color: var(--foreground);
-  font-size: var(--t-meta);
-  font-weight: 500;
-}
-.home__scope .pill button {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.home__scope .pill button:hover {
-  color: var(--foreground);
-}
-/* the panel scrolls, so the tag list flows under the field and the panel grows to show it */
-.home__scope .suggest__wrap {
-  display: contents;
-}
-.home__scope .suggest {
-  position: static;
-  flex-basis: 100%;
-  min-width: 0;
-  max-width: none;
-}
-.home__scope .fld--inline {
-  height: 32px;
-  padding: 0 var(--s-xs);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-meta);
-}
-.home__scope .fld--inline:hover {
-  background-color: var(--surface-tertiary);
-}
-/* the tag field, «Любой вид» and «Любая папка» are one width with one arrow (the field opens the tag list) */
-.home__scope .fld--inline,
-.home__scope .uisel {
-  width: 100%;
-  max-width: 100%;
-}
-.home__scope .uisel__pill {
-  width: 100%;
-}
-.home__scope .fld--inline {
-  padding-inline-end: calc(var(--s-sm) + 14px);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%236d6a64' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right var(--s-xs) center;
-  background-size: 14px;
-}
-/* the colour of the arrow is --muted of each theme: a picture cannot read the variable */
-[data-theme="dark"] .home__scope .fld--inline {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%23aaa8a1' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
-}
-.home__scope .fld--inline:focus-visible,
-.home__scope .pill button:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
 }
 .home__head h1 {
   margin: 0;
@@ -240,33 +69,9 @@
   color: var(--map-muted);
   font-size: var(--t-label);
 }
-/* wrapped chips read as separate pills: no separator lines at the start of a row */
-.home__filters .toggle-button-group__separator {
-  display: none;
-}
-.home__filters {
-  /* two even columns: the marks stand under each other and in line with the fields below */
-  display: grid;
-  grid-template-columns: repeat(2, auto);
-  justify-content: start;
-  justify-items: start;
-  gap: var(--s-3xs) var(--s-xs);
-  background: color-mix(in oklab, var(--map-bg) 70%, transparent);
-  border-radius: var(--radius);
-}
-.home__chip {
-  gap: var(--s-2xs);
-  padding-inline: var(--s-xs);
-  color: var(--map-ink);
-  background: transparent;
-}
-.home__chip:hover {
-  background: color-mix(in oklab, var(--map-ink) 12%, transparent);
-}
-.home__chip[data-selected] {
-  background: color-mix(in oklab, var(--map-ink) 22%, transparent);
-}
-.home__chip i {
+/* what to highlight: each family with the colour it has on the map */
+.home__family::before {
+  content: "";
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -281,9 +86,6 @@
 [data-family="object"] {
   --dot: var(--fam-object);
 }
-.home__chip[data-family="pending"] i {
-  border: 1px dashed var(--map-ink);
-}
 .home__card {
   position: absolute;
   top: var(--s-md);
@@ -293,16 +95,6 @@
   max-height: calc(100% - 44px - 2 * var(--s-md));
   overflow-y: auto;
   box-shadow: var(--overlay-shadow);
-}
-/* the selected record's card stays visible to the left of the filters */
-.home__stage:has(> .home__filter-panel:not([hidden])) .home__card {
-  right: calc(min(20rem, 100%) + var(--s-md));
-}
-@media (max-width: 40rem) {
-  /* on a phone the panel covers the map; the card waits under it at its usual place */
-  .home__stage:has(> .home__filter-panel:not([hidden])) .home__card {
-    right: var(--s-md);
-  }
 }
 .home__foot {
   display: flex;
@@ -341,64 +133,16 @@
   }
 }
 @media (max-width: 40rem) {
-  .home__head:not(:has(.navlink)) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+  /* the title and its line, then the controls in one row: the name of a crystal shortens */
+  .home__intro,
+  .home__actions {
+    flex-basis: 100%;
   }
-  .home__head:not(:has(.navlink)) .home__intro {
-    display: contents;
-  }
-  /* the heading, its summary and the actions (author, statistics, filters) each get a full row: the heading never
-     shares its row with the controls, so it stays on one line */
-  .home__head:not(:has(.navlink)) .home__intro h1 {
-    grid-column: 1 / -1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .home__head:not(:has(.navlink)) .home__actions {
-    grid-column: 1 / -1;
+  .home__actions:not(:has(> .navlink)) {
     flex-wrap: nowrap;
+  }
+  .home__actions > .crysel {
     min-width: 0;
-  }
-  .home__line,
-  .home__current {
-    grid-column: 1 / -1;
-  }
-  /* one row of equal controls: author, crystal (its name shortens), then «Статистика графа» and «Фильтры» as icons;
-     their words stay in the button (font-size 0), so the name for readers and tests does not change */
-  .home__actions .scopesel {
-    flex-shrink: 0;
-  }
-  .home__actions > :not(.scopesel, .home__disclosure) {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-  .home__actions .home__disclosure {
-    flex-shrink: 0;
-    width: 32px;
-    padding: 0;
-    justify-content: center;
-    font-size: 0;
-  }
-  .home__actions .home__disclosure svg {
-    display: none;
-  }
-  .home__actions .home__disclosure::before {
-    content: "";
-    width: 16px;
-    height: 16px;
-    background: currentColor;
-    mask: var(--home-icon) center / contain no-repeat;
-  }
-  /* bars: the statistics of the graph */
-  .home__actions .home__disclosure[aria-controls$="-stats"] {
-    --home-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M3.5 13V8.5M8 13V3.5M12.5 13V6.5'/%3E%3C/svg%3E");
-  }
-  /* the funnel of ui/icons.tsx: the filters */
-  .home__actions .home__disclosure:not([aria-controls$="-stats"]) {
-    --home-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M2.6 3.2h10.8L9.2 8.4v4.2l-2.4 1.2V8.4Z'/%3E%3C/svg%3E");
   }
   .home__keys {
     display: none;
@@ -410,18 +154,8 @@
 }
 @media (pointer: coarse) {
   .home__actions button,
-  .home__reset,
-  .home__chip,
-  .home__scope .uisel__pill,
-  .home__scope .pill,
-  .home__scope .fld--inline,
   .home__foot .navlink {
     min-height: 44px;
-  }
-}
-@media (pointer: coarse) and (max-width: 40rem) {
-  .home__actions .home__disclosure {
-    width: 44px;
   }
 }
 @media (max-height: 36rem) {
@@ -435,29 +169,4 @@
   .home--empty {
     grid-template-rows: 1fr;
   }
-}
-
-.home__stats dl {
-  justify-self: stretch;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-  gap: 8px 16px;
-  margin: 0;
-}
-.home__stats dl > div {
-  display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  gap: 2px;
-}
-.home__stats dt {
-  font-size: 0.75rem;
-  line-height: 1.25;
-  opacity: 0.75;
-}
-.home__stats dd {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
