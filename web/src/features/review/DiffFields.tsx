@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type FieldChange, type Piece, paragraphs } from "./diff";
+import { drawn, type Piece } from "../versions/changes";
+import { type FieldChange, paragraphs } from "./diff";
 import "./review.css";
 
 /** A run of unchanged paragraphs this long or longer folds into one line that opens it. */
@@ -10,7 +11,7 @@ function Words({ pieces }: { pieces: Piece[] }) {
   const { t } = useTranslation();
   return (
     <>
-      {pieces.map((p, i) =>
+      {drawn(pieces).map((p, i) =>
         p.op === "same" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: куски сравнения неизменны и упорядочены
           <span key={i}>{p.text}</span>
