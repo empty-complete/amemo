@@ -39,7 +39,7 @@ import { RecordPage } from "./RecordPage";
 const KEY = draftKey("edit", N1);
 const OLD = "Проверить крепление мачты после ветра";
 const TYPED = "Крепление мачты";
-const PENCIL = { name: /^Править,/ };
+const PENCIL = { name: /^(Править|Готово),/ };
 
 // an editor left with a text in it sends it: nothing of it goes into the next test
 afterEach(async () => {

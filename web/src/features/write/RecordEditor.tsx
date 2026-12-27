@@ -1022,7 +1022,7 @@ export function RecordEditor(p: RecordEditorProps) {
         {/* a shared text that is over here cannot be written: the bar above saves it as an own version */}
         {!over && (
           <Button className="pillbtn" onPress={press} isDisabled={busy || idle()}>
-            {t("edit.save")}
+            {t(asks ? "edit.save" : "edit.done")}
           </Button>
         )}
         {asks && (
@@ -1033,7 +1033,7 @@ export function RecordEditor(p: RecordEditorProps) {
         <span className="editor__keys">
           {!over && (
             <>
-              <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+              <kbd>{MOD}Enter</kbd> {t(asks ? "edit.k_save" : "edit.k_done")}{" "}
             </>
           )}
           <kbd>

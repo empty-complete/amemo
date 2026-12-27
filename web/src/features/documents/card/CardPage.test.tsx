@@ -291,7 +291,7 @@ function noteCard(refuse = false) {
   return { sent, now };
 }
 
-/** The title of the note is changed and «Записать» is pressed; the card is opened within the time to undo. */
+/** The title of the note is changed and «Готово» is pressed; the card is opened within the time to undo. */
 async function noteThenCard() {
   const user = userEvent.setup();
   await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
@@ -299,7 +299,7 @@ async function noteThenCard() {
   const heading = await screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(heading);
   await user.type(heading, "Отчёт за год");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.type(screen.getByLabelText("Название"), "Отчёт 17");
   return user;

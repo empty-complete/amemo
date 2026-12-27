@@ -851,6 +851,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     />
   );
 
+  const finishing = writing && !conflict && !together.showing;
+  const pencil = t(finishing ? "edit.finish" : "edit.edit");
   return (
     <div className="recpage">
       <article
@@ -862,18 +864,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           <StatusText status={view.status} />
           <span className="modes">
             {person && (
-              <Tip text={t("edit.edit")}>
+              <Tip text={pencil}>
                 <Button
-                  isIconOnly
+                  isIconOnly={!finishing}
                   size="sm"
                   variant="ghost"
-                  aria-label={t("edit.edit")}
-                  aria-pressed={editing}
+                  aria-label={pencil}
+                  aria-pressed={together.showing || conflict ? editing : undefined}
                   isDisabled={shut && !editing}
                   isPending={!!opening}
                   onPress={() => toggle.current()}
                 >
-                  <Icon name="pencil" />
+                  {finishing ? <span>{t("edit.done")}</span> : <Icon name="pencil" />}
                 </Button>
               </Tip>
             )}

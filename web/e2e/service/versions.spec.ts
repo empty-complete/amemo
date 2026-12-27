@@ -12,14 +12,14 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
     page.waitForResponse(
       (response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/submit"),
     );
-  const save = async () => {
+  const save = async (name = "Готово") => {
     const req = submitted();
-    await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+    await page.getByRole("main").getByRole("button", { name, exact: true }).click();
     const res = await req;
     expect(res.status()).toBe(200);
     return (await res.json()).records[0].ref as string;
   };
-  const ref = await save();
+  const ref = await save("Записать");
   const version = async (n?: number) => {
     const response = await page.request.get(`/api/v1/records/${ref}${n ? `?revision=${n}` : ""}`);
     expect(response.ok()).toBeTruthy();
@@ -76,7 +76,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   };
   await meanwhile("Заказать жёлтый чехол.");
   // both changed the one line: the comparison opens in the same press, and nothing is written
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
   const conflict = page.getByRole("region", { name: "Сверьте черновик с записью" });
   await expect(conflict.locator("del").first()).toContainText("жёлтый");
   await expect(conflict.locator("ins").first()).toContainText("зелёный");
@@ -130,7 +130,7 @@ test("a typed text outlives its window, and is written once", async ({ page, con
     const pencil = tab.getByRole("button", { name: /Править,/ });
     await pencil.click();
     await tab.getByRole("textbox", { name: "Заголовок" }).fill(title);
-    if (ended) await pencil.click();
+    if (ended) await tab.getByRole("button", { name: /^Готово,/ }).click();
     await tab.close();
     tab = await context.newPage();
     await tab.goto("./records");
