@@ -1,6 +1,5 @@
 // Requirement L1: quick capture keeps the thought's exact text and its own language, whatever the interface says.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { TopBar } from "../../app/shell/TopBar";
@@ -39,7 +38,7 @@ function capture(requests: Sent[], answer: () => Response = () => HttpResponse.j
 }
 
 async function openCapture() {
-  await userEvent.click(screen.getByRole("button", { name: i18n.t("nav.write") }));
+  fireEvent.keyDown(window, { code: "KeyN", ctrlKey: true });
   return within(await screen.findByRole("dialog")).getByRole("textbox");
 }
 

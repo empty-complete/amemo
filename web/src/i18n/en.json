@@ -205,11 +205,8 @@
   },
   "nav": {
     "search": "Find in memory",
-    "review": "Review",
-    "changes": "Changes",
     "write": "Remember",
     "menu": "Menu",
-    "theme": "Switch theme",
     "settings": "Settings",
     "base": "About this crystal",
     "bundles": "Bundles",
@@ -218,10 +215,41 @@
     "forward": "Forward",
     "capture": "Capture",
     "library": "Library",
-    "collapse": "Collapse the column",
-    "expand": "Expand the column",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
     "news": "New",
-    "documents": "Documents"
+    "documents": "Documents",
+    "find": "Find",
+    "quick": "Quick note",
+    "skip": "Skip to content"
+  },
+  "menu": {
+    "new_record": "New record",
+    "new_tab": "New tab",
+    "reopen": "Reopen closed tab",
+    "bigger": "Zoom in",
+    "smaller": "Zoom out",
+    "actual": "Actual size",
+    "dark": "Dark theme",
+    "settings": "Settings",
+    "keys": "Keyboard shortcuts",
+    "updates": "Updates",
+    "update_out": "{{version}} is out",
+    "quit": "Quit amemo"
+  },
+  "tabs": {
+    "title": "Tabs",
+    "open_beside": "Open in new tab",
+    "click": "Ctrl + click",
+    "close": "Close",
+    "delete_hint": "Delete closes",
+    "said_opened": "Opened in a tab: {{name}}",
+    "said_there": "Already open in a tab: {{name}}",
+    "said_closed": "Closed: {{name}}",
+    "said_back": "Tab is back: {{name}}"
+  },
+  "page": {
+    "not_found": "Not found"
   },
   "folders": {
     "expand_folder": "Expand {{name}}",
@@ -237,22 +265,14 @@
     "moved": "Moved to “{{to}}”",
     "rename": "Rename",
     "delete": "Delete",
-    "new_inside": "New folder inside",
     "new_name": "New folder name",
     "menu": "Folder “{{name}}”: actions",
     "move_to": "Move to folder",
-    "move_action": "Move…",
-    "move_branch": "Move “{{name}}”",
-    "move_confirm": "Move",
     "cancel": "Cancel",
     "root": "Top level",
-    "name": "Folder name",
     "move_title": "Move to",
     "drag": "Drag onto a folder on the left",
     "width": "Column width",
-    "new_note": "New note",
-    "open_list": "Open as list",
-    "all_list": "All records as list",
     "collapse": "Collapse all folders",
     "root_menu": "Library: actions"
   },
@@ -355,7 +375,8 @@
     "scope_agents": "Agents",
     "scope_keeper": "Catalyst",
     "scope_ai": "Agents and Catalyst",
-    "authorKeeper": "Catalyst"
+    "authorKeeper": "Catalyst",
+    "scope_others": "Others"
   },
   "status": {
     "draft": "Draft",
@@ -374,7 +395,7 @@
   "region": {
     "loading": "Loading",
     "retry": "Retry",
-    "offline": "No connection to the amemo service. Check that it is running."
+    "offline": "amemo is not answering"
   },
   "settings": {
     "profile": "Profile",
@@ -1537,9 +1558,16 @@
     "share": "Share…",
     "share_title": "Share notes",
     "share_hint": "One file with the notes and their documents. Others open it in «Import».",
-    "move": "Move to folder…",
+    "move": "Move",
     "clear": "Clear selection",
-    "import": "Import"
+    "move_to": "Move to",
+    "full": "not empty",
+    "taken": "There is a folder “{{name}}” already",
+    "more": "{{n}} more",
+    "authors_one": "{{count}} author",
+    "authors_few": "{{count}} authors",
+    "authors_many": "{{count}} authors",
+    "authors_other": "{{count}} authors"
   },
   "issue": {
     "rejected": "The check rejected the record: {{first}}",
@@ -1683,7 +1711,7 @@
       "review_forbidden": "This item is not yours to resolve.",
       "review_claimed": "Someone else is on this item now.",
       "review_bad": "The decision is not accepted. Open the record again.",
-      "folder_exists": "The folder already exists.",
+      "folder_exists": "This folder exists already.",
       "folder_not_empty": "The folder is not empty.",
       "folder_not_found": "No such folder.",
       "folder_invalid": "The folder name is not valid.",

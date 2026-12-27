@@ -33,7 +33,7 @@ type HomeVisit = {
   selected: string | null;
   depth: number;
   view?: MapView;
-  focus: "map" | "search" | { href: string };
+  focus: "map" | { href: string };
 };
 // One small snapshot per Home history entry in this document, by the router's unique key: indexes are reused by a
 // push after Back and shared by the tabs.
@@ -135,16 +135,13 @@ export function HomeMap({
       router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
         const state = fromLocation?.state;
         if (!state?.__TSR_key || tabs.stays(state, toLocation.state)) return;
-        const active = document.activeElement;
-        const href = active?.closest(".home__card a")?.getAttribute("href");
+        const href = document.activeElement?.closest(".home__card a")?.getAttribute("href");
         visits.set(state.__TSR_key, {
           key: state.__TSR_key,
           selected,
           depth,
           view: readView.current?.(),
-          focus:
-            returnFocus.current ??
-            (href ? { href } : active?.matches('[role="search"] input') ? "search" : "map"),
+          focus: returnFocus.current ?? (href ? { href } : "map"),
         });
       }),
     [router, selected, depth],
@@ -163,13 +160,11 @@ export function HomeMap({
     if (!focus) return;
     returnFocus.current = undefined;
     const target =
-      focus === "search"
-        ? document.querySelector<HTMLElement>('[role="search"] input')
-        : typeof focus === "object"
-          ? Array.from(home.current.querySelectorAll<HTMLAnchorElement>(".home__card a")).find(
-              (a) => a.getAttribute("href") === focus.href,
-            )
-          : null;
+      typeof focus === "object"
+        ? Array.from(home.current.querySelectorAll<HTMLAnchorElement>(".home__card a")).find(
+            (a) => a.getAttribute("href") === focus.href,
+          )
+        : null;
     (
       target ??
       home.current.querySelector<HTMLElement>('[role="application"]') ??

@@ -857,7 +857,8 @@ input[type="number"]::-webkit-outer-spin-button {
 .choicebar {
   position: sticky;
   z-index: 2;
-  top: 0;
+  /* in a narrow window the page goes under the head of the program (app/shell/shell.css) */
+  top: var(--page-top, 0px);
   display: flex;
   align-items: center;
   gap: var(--s-xs);

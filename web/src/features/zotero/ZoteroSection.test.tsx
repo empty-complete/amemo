@@ -147,7 +147,7 @@ test("служба отказала: переключатель на прежн�
   await renderWithApp(<ZoteroSection />);
   const toggle = await screen.findByRole("switch", { name: "Zotero" });
   await userEvent.click(toggle);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Нет связи со службой amemo.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("amemo не отвечает");
   expect(toggle).not.toBeChecked();
   expect(toggle).toBeEnabled();
 });

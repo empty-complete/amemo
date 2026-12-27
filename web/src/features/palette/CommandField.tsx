@@ -48,8 +48,12 @@ function OpenOnHits({ hits, settled }: { hits: readonly unknown[]; settled: bool
   return null;
 }
 
-/** Поле поиска и командная строка: записи по запросу и команды реестра; Enter без выбора — все результаты. */
-export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_, ref) {
+/** Поле поиска и командная строка: записи по запросу и команды реестра; Enter без выбора — все результаты.
+ * onDone: выбор сделан, окно с полем закрывается. */
+export const CommandField = forwardRef<HTMLInputElement, { onDone?: () => void }>(function CommandField(
+  { onDone },
+  ref,
+) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
@@ -110,12 +114,14 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
     if (!it) return;
     setText("");
     setMine(false);
+    onDone?.();
     if (it.kind === "record") navigate(recordPath(it.hit.ref));
     else it.cmd.run({ navigate: (to) => navigate({ to: to as never }) });
   };
   const toResults = () => {
     const v = text.trim();
     if (!v && !mine) return;
+    onDone?.();
     navigate({
       to: "/search",
       search: { q: v, kind: [], status: [], limit: 10, author: mine ? "mine" : "all" },

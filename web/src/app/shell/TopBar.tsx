@@ -1,21 +1,33 @@
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { CommandField } from "../../features/palette/CommandField";
-import { UpdateBadge } from "../../features/updates/UpdateBadge";
+import { showsMap } from "../../features/home/entry";
+import { useOff } from "../../features/team/off";
 import { placeStore, useWritePlace } from "../../features/write/place";
 import { type CaptureCommands, QuickWrite } from "../../features/write/QuickWrite";
-import { IconButton } from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
+import { Icon, type IconName } from "../../ui/icons";
 import { FirstRun } from "../first/FirstRun";
 import { useHotkeys } from "../keys";
-import { applyTheme, readTheme, resolveTheme } from "../theme";
+import { useTabs } from "../tabs/store";
+import { findWindow } from "./find";
+import { foldColumn } from "./fold";
 import { menuStore, useMenuOpen } from "./menu";
+import { useNewsCount } from "./news";
+import { useSidebarRail } from "./sidebarRail";
 import { dragRegion, inApp, WindowControls } from "./WindowControls";
+import { useWidth } from "./width";
 
-export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
+/** Whether the page is the field of a new thought itself. */
+const useCapturing = () =>
+  useRouterState({
+    select: ({ location }) =>
+      location.pathname === "/" && !showsMap(location.search as Parameters<typeof showsMap>[0]),
+  });
+
+/** The head of the frame: everything in it stands on its place, the column open or folded. In a narrow window it takes
+ * the magnifier and the quick note from the closed column. */
+export function TopBar() {
   const { t } = useTranslation();
-  const input = useRef<HTMLInputElement>(null);
   const capture = useRef<CaptureCommands>(null);
   const navigate = useNavigate();
   const router = useRouter();
@@ -39,91 +51,152 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
     });
     return () => placeStore.bindEditors(null);
   }, [navigate, about, router]);
+  useHotkeys({ focusSearch: findWindow.open });
+
+  const width = useWidth();
+  const slim = width === "slim";
   const menuOpen = useMenuOpen();
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const over = width !== "wide" && menuOpen;
+  useEffect(() => {
+    if (width === "wide") menuStore.set(false);
+  }, [width]);
   useEffect(() => {
     if (!menuOpen) return;
-    const column = document.getElementById("sidebar");
-    column?.focus({ preventScroll: true });
+    document.getElementById("sidebar")?.focus({ preventScroll: true });
+    // whatever stands over the column (a menu, a window) takes its own Escape first
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return;
-      if (event.target === menuButton.current || column?.contains(event.target)) {
-        event.preventDefault();
-        menuStore.set(false);
-      }
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      menuStore.set(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen]);
-  const focusSearch = () => input.current?.focus();
-  useHotkeys({ focusSearch });
 
-  const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "light" : "dark");
-
+  const rail = useSidebarRail();
+  const shown = width === "wide" ? !rail : menuOpen;
+  const news = useNewsCount();
+  const off = useOff();
+  const capturing = useCapturing();
+  const fold = t(shown ? "nav.collapse" : "nav.expand");
+  const parts: ReactNode[] = [
+    <Link
+      key="mark"
+      to="/"
+      search={{}}
+      className="wordmark"
+      aria-label={t("app.home")}
+      data-tip={t("nav.capture")}
+    >
+      amemo
+    </Link>,
+    <span key="menu" className="bar__dots" />,
+  ];
+  const foldButton = (
+    <button
+      key="fold"
+      type="button"
+      className="iconbtn bar__fold bar__menu"
+      aria-label={fold}
+      data-tip={fold}
+      aria-expanded={shown}
+      aria-controls="sidebar"
+      aria-keyshortcuts="Control+B Meta+B"
+      data-dot={(width !== "wide" && !menuOpen && news > 0) || undefined}
+      onClick={foldColumn}
+    >
+      <Icon name="sidebar" />
+    </button>
+  );
   return (
     <header className="bar" data-app={inApp ? "tauri" : undefined} {...dragRegion}>
-      <button
-        type="button"
-        ref={menuButton}
-        className="iconbtn bar__menu"
-        aria-label={t("nav.menu")}
-        title={t("nav.menu")}
-        aria-expanded={menuOpen}
-        aria-controls="sidebar"
-        onClick={() => {
-          onMenu?.();
-          menuStore.set(!menuOpen);
-        }}
-      >
-        <Icon name={menuOpen ? "cross" : "menu"} />
-        <span className="hide-s">{t("nav.menu")}</span>
-      </button>
-      {/* назад и вперёд по истории, как в Obsidian: в приложении у окна нет кнопок браузера */}
-      <span className="hide-s">
-        <span className="bar__nav">
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("nav.back")}
-            title={t("nav.back")}
-            onClick={() => router.history.back()}
-          >
-            <Icon name="chev" style={{ rotate: "180deg" }} />
-          </button>
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("nav.forward")}
-            title={t("nav.forward")}
-            onClick={() => router.history.forward()}
-          >
-            <Icon name="chev" />
-          </button>
-        </span>
-      </span>
-      <Link to="/" search={{}} className="wordmark" aria-label={t("app.home")}>
-        amemo
-      </Link>
-      {/* biome-ignore lint/a11y/useSemanticElements: role=search — стандартный ориентир; <search> ещё не во всех чтецах */}
-      <div role="search" className="bar__searchwrap">
-        <CommandField ref={input} />
-      </div>
-      <div className="bar__end">
-        <IconButton
-          icon="remember"
-          label={t("nav.write")}
+      {/* on a phone the button stands before the sign: the eye and Tab go the same way */}
+      {slim ? [foldButton, ...parts] : [...parts, foldButton]}
+      {inApp && !slim && <Steps />}
+      <span className="bar__gap" {...dragRegion} />
+      {/* the place of Catalyst on a phone, which has no status bar (features/statusbar fills it) */}
+      <span id="status-keeper" />
+      {width !== "wide" && !(slim && over) && (
+        <HeadButton icon="search" label={t("nav.find")} keys="Control+K Meta+K" onPress={findWindow.open} />
+      )}
+      {(width === "mid" || (slim && !inApp)) && !off.has("write") && (
+        <HeadButton
+          icon="note"
+          label={t("nav.quick")}
+          keys="Control+N Meta+N"
           className="bar__write"
-          aria-keyshortcuts="Control+N Meta+N"
+          // its place stays: on «Запись» and beside the open column nothing in the head moves
+          hidden={capturing || over}
           onPress={placeStore.openCapture}
         />
-        <IconButton icon="theme" label={t("nav.theme")} className="hide-s" onPress={toggleTheme} />
-      </div>
-      <div className="bar__system">
-        <UpdateBadge />
-        <WindowControls />
-      </div>
-      <QuickWrite ref={capture} about={about} focusSearch={focusSearch} />
+      )}
+      <WindowControls />
+      <QuickWrite ref={capture} about={about} focusSearch={findWindow.open} />
       <FirstRun />
     </header>
+  );
+}
+
+function HeadButton({
+  icon,
+  label,
+  keys,
+  className,
+  hidden,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  keys: string;
+  className?: string;
+  hidden?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={className ? `iconbtn ${className}` : "iconbtn"}
+      style={hidden ? { visibility: "hidden" } : undefined}
+      aria-label={label}
+      data-tip={label}
+      aria-keyshortcuts={keys}
+      onClick={onPress}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+/** Назад и вперёд по шагам вкладки: у окна приложения нет кнопок браузера. Идти некуда — кнопка бледная, но на месте. */
+function Steps() {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const { tabs, front } = useTabs();
+  const tab = tabs.find((other) => other.id === front);
+  const at = tab?.index ?? 0;
+  const step = (label: string, keys: string, can: boolean, go: () => void, turn?: string) => (
+    <button
+      type="button"
+      className="iconbtn bar__step"
+      aria-label={label}
+      data-tip={label}
+      aria-keyshortcuts={keys}
+      aria-disabled={!can || undefined}
+      onClick={() => can && go()}
+    >
+      <Icon name="arrow" style={turn ? { rotate: turn } : undefined} />
+    </button>
+  );
+  return (
+    <>
+      {step(t("nav.back"), "Alt+ArrowLeft", at > 0, () => router.history.back())}
+      {step(
+        t("nav.forward"),
+        "Alt+ArrowRight",
+        at < (tab?.entries.length ?? 1) - 1,
+        () => router.history.forward(),
+        "180deg",
+      )}
+    </>
   );
 }

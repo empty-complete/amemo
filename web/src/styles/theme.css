@@ -96,7 +96,9 @@
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --bar-h: 56px;
+  --bar-h: 2.75rem;
+  /* the ground of a row under the pointer in the frame of the program and in its menus */
+  --hover: var(--select);
 }
 
 [data-theme="dark"] {
@@ -155,4 +157,5 @@
   --lane-3: oklch(80% 0.12 80);
   --lane-4: oklch(74% 0.15 350);
   --lane-5: oklch(76% 0.1 130);
+  --hover: #2f2f2c;
 }

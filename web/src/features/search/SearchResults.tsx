@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { findWindow } from "../../app/shell/find";
 import { tabs } from "../../app/tabs/store";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { FilterChip, FilterPill } from "../../ui/FilterPill";
@@ -190,7 +191,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
   const active = [...kinds.map((k) => label("kind", k)), ...params.status.map((s) => label("status", s))];
   const editQuery = {
     label: t("nav.search"),
-    onPress: () => document.querySelector<HTMLInputElement>('[role="search"] input')?.focus(),
+    onPress: findWindow.open,
   };
 
   // An original and its parts that are all hits of this (already scoped) result fold into one group.

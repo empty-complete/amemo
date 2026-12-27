@@ -19,7 +19,7 @@ test.each(cases)("%s agrees with the service privacy contract", (_name, text, ex
 });
 
 async function openCapture() {
-  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  fireEvent.keyDown(window, { code: "KeyN", ctrlKey: true });
   return within(await screen.findByRole("dialog")).getByRole("textbox");
 }
 

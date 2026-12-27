@@ -9,11 +9,7 @@ export function DraftsEntry() {
   const { rows } = useDrafts();
   if (!rows.length) return null;
   return (
-    <Link
-      className="library__all library__drafts"
-      to="/drafts"
-      title={t("drafts.count", { count: rows.length })}
-    >
+    <Link className="library__all library__drafts" to="/drafts">
       <Icon name="text" />
       <span>{t("drafts.title")}</span> <span className="n">{rows.length}</span>
     </Link>
