@@ -80,7 +80,7 @@ test("две быстрые галочки: вторая не снимает п�
 test("отмеченные группа и коллекция, которых в Zotero больше нет, видны и снимаются", async () => {
   const gone = [{ library: "group:57", enabled: true, read_at: "2026-12-27T09:00:00Z" }];
   const sent = await open({ picked: ["C9D9E9F9"], groups: gone }, []);
-  expect(await screen.findByRole("button", { name: "Обновить" })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Обновить" })).toBeEnabled());
   await userEvent.click(await screen.findByRole("checkbox", { name: "C9D9E9F9: нет в Zotero" }));
   await userEvent.click(screen.getByRole("checkbox", { name: "57: нет в Zotero" }));
   await waitFor(() => expect(sent).toEqual([{ whole: false, picked: [] }, { groups: [] }]));
@@ -185,5 +185,5 @@ test("Zotero не отдал выделения: итог говорит об э
   };
   await open({ whole: true, notes: true, read_at: at, job }, []);
   expect(await screen.findByText("Новых: 4 · Без выделений")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "Выделения из PDF" })).toBeChecked();
+  expect(await screen.findByRole("checkbox", { name: "Выделения из PDF" })).toBeChecked();
 });

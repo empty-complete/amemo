@@ -53,11 +53,31 @@ test("the open card stays when the spare card of a file joins it and leaves its 
         ...views[A3],
         ref: B,
         sources: [],
-        payload: { kind: "document", label: { ru: "Отчёт" }, bib: { type: "report", title: "Отчёт" }, aliases },
+        payload: {
+          kind: "document",
+          label: { ru: "Отчёт" },
+          bib: { type: "report", title: "Отчёт" },
+          aliases,
+        },
       }),
     ),
     http.get(`/api/v1/documents/${B.slice(4)}`, () =>
-      HttpResponse.json({ code: "not_found", title: "no such document" }, { status: 404 }),
+      HttpResponse.json({
+        id: B.slice(4),
+        card: B.slice(4),
+        revision: "0193b7c2-5e1a-7d40-9f2e-0000000000b2",
+        label: "Отчёт",
+        type: "report",
+        status: "draft",
+        bib: { type: "report", title: "Отчёт" },
+        bib_en: null,
+        bib_by: {},
+        records: 0,
+        proposals: 0,
+        files: [],
+        zotero: null,
+        unread: false,
+      }),
     ),
   );
   const { client } = await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
