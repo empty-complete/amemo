@@ -16,7 +16,8 @@ from typing import Any
 
 import psycopg
 
-from .. import visibility
+from .. import lang as lang_
+from .. import search, visibility
 from . import content, store
 from . import family as fam
 from .state import Kind
@@ -780,7 +781,10 @@ def _text(value) -> str | None:
 
 def changes(conn: psycopg.Connection, a: Mapping[str, Any], b: Mapping[str, Any]) -> list[dict]:
     """VersionChange list from a to b. References compare by their shared id and files by digest (the version key
-    rules), so the same target under another local id is no difference; values come as readable labels."""
+    rules), so the same target under another local id is no difference; values come as readable labels. The words of
+    `description` that one side wrote into the body are no difference either: both are read with one text then."""
+    if bool(lang_.texts(a.get("description"))) != bool(lang_.texts(b.get("description"))):
+        a, b = search.one_text(a), search.one_text(b)
     keys = store.Keys(conn)
     keys.prepare([a, b])
     ka = content.key_body(a, ids=keys.ids, files=keys.files)
