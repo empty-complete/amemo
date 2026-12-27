@@ -610,7 +610,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 executors=executors, store=store, env=env, amemo=list(amemo), begin=begin,
                 prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each returned cursor, "
                        f"until it answers complete: true; it lists every atom changed since {since}, up to "
-                       f"{end.isoformat()}. The pass counts only if you page through all of it. "
+                       f"{end.isoformat()}, and an older one whose linked cloud record changed: look for its links "
+                       "again. The pass counts only if you page through all of it. "
                        f"rules_version={RULES_VERSION}.")
         if out["linker"]["state"] != "done":
             out["result"] = out["linker"]["state"]
