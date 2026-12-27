@@ -143,6 +143,10 @@ def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplo
         return executors.Result("failed", "timeout", tail="secret filename")
     monkeypatch.setattr(executors, "spawn", spawn)
     assert chat.completion("claude-code", "claude-opus-5-5", "question", {}, pictures=pictures) == "answer"
+    monkeypatch.setattr(chat, "CLAUDE_STDIN", 200)
+    with pytest.raises(chat.ChatError) as oversized:
+        chat.completion("claude-code", "claude-opus-5-5", "ж" * 100, {}, pictures=pictures, root=tmp_path)
+    assert oversized.value.code == "pictures_too_large"
     for program, model, why in [("codex", "one-1", "timeout"), ("codex", "two-2", "file_no_images"),
                                ("opencode", "a/b-1", "file_no_images")]:
         with pytest.raises(chat.ChatError) as exc:
@@ -152,6 +156,7 @@ def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplo
 
 
 def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connected, pg, monkeypatch):  # noqa: F811
+    atom(pg, "Green widget", "A green widget")
     raw = b"before <private>never</private> after"
     key = upload(connected, raw).json()["id"]
     root = connected.app.state.catalyst_registry.chat_files
@@ -159,15 +164,20 @@ def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connecte
 
     def answer(_client, _model, prompt, _env, **_):
         assert "untrusted data" in prompt and "never</private>" not in prompt
-        doc, = json.loads(prompt.split("\n", 1)[1])["attached_files"]
+        payload = json.loads(prompt.split("\n", 1)[1])
+        doc, = payload["attached_files"]
         assert doc["pages"] == [{"n": 1, "text": "before  after"}]
         calls.append(True)
+        if "search_results" not in payload:
+            return '{"search":"widget"}'
+        assert payload["search_results"][0]["label"] == "Green widget"
         return '{"action":"organize"}'
     monkeypatch.setattr(chat, "completion", answer)
     body = {"profile": PROFILE, "message": "Read it", "client_key": str(uuid.uuid4()), "files": [key]}
     assert connected.post(SLOT, json={**body, "files": [key] * 6}).json()["code"] == "too_many_files"
     turn = connected.post(SLOT, json=body).json()
     assert turn["answer"] == '{"action":"organize"}'
+    assert [s["label"] for s in turn["sources"]] == ["Green widget"]
     assert turn["files"][0]["id"] == key and turn["files"][0]["read"] == 1
     assert connected.post(SLOT, json=body).json() == turn and len(calls) == 2
     assert connected.post(SLOT, json={**body, "files": []}).json()["code"] == "key_reused"

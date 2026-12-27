@@ -28,6 +28,7 @@ from . import accounts, chat_files, grouping, memory, providers
 
 SLOTS = ("linker", "reviewer")
 ANSWER_LIMIT = 16_000
+CLAUDE_STDIN = 10_000_000
 TIMEOUT = 90
 STOP_WAIT = 2                   # seconds «Стоп» waits for the stopped work to end; it takes a part of one
 # Границы чатов: у человека (login) и места (slot) не больше THREAD_LIMIT чатов — с ответом в новом чате сверх него
@@ -779,7 +780,7 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
                                                                  "data": base64.b64encode(raw).decode("ascii")}})
                 message = {"role": "user", "content": content}
                 prompt = json.dumps({"type": "user", "message": message}, ensure_ascii=False) + "\n"
-                if len(prompt.encode("utf-8")) > 10_000_000:
+                if len(prompt.encode("utf-8")) > CLAUDE_STDIN:
                     raise ChatError(413, "pictures_too_large", "pictures and text exceed the client limit")
         started = spending.now()
         result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, cancel=cancel, input_text=prompt)
