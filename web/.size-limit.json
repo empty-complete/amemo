@@ -54,6 +54,10 @@
       "!python/amemo_web/dist/assets/CatalystTexts-*.js",
       "!python/amemo_web/dist/assets/Versions-*.js",
       "!python/amemo_web/dist/assets/ZoteroSection-*.js",
+      "!python/amemo_web/dist/assets/PassCard-*.js",
+      "!python/amemo_web/dist/assets/CardStep-*.js",
+      "!python/amemo_web/dist/assets/CardWindow-*.js",
+      "!python/amemo_web/dist/assets/KeyWindows-*.js",
       "!python/amemo_web/dist/assets/en-*.js"
     ],
     "limit": "660 kB",
@@ -168,6 +172,20 @@
     "gzip": true
   },
   {
+    "name": "Лениво: Pass Card (карточка с портретом, первый запуск, окно карточки, окна ключа)",
+    "path": [
+      "python/amemo_web/dist/assets/PassCard-*.js",
+      "python/amemo_web/dist/assets/PassCard-*.css",
+      "python/amemo_web/dist/assets/CardStep-*.js",
+      "python/amemo_web/dist/assets/CardStep-*.css",
+      "python/amemo_web/dist/assets/CardWindow-*.js",
+      "python/amemo_web/dist/assets/KeyWindows-*.js",
+      "python/amemo_web/dist/assets/KeyWindows-*.css"
+    ],
+    "limit": "28 kB",
+    "gzip": true
+  },
+  {
     "name": "Лениво: раздел Zotero в настройках и его тексты на двух языках",
     "path": "python/amemo_web/dist/assets/ZoteroSection-*.js",
     "limit": "4 kB",
@@ -259,7 +277,10 @@
       "!python/amemo_web/dist/assets/AgentChat-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css",
       "!python/amemo_web/dist/assets/team-work-*.css",
-      "!python/amemo_web/dist/assets/Versions-*.css"
+      "!python/amemo_web/dist/assets/Versions-*.css",
+      "!python/amemo_web/dist/assets/PassCard-*.css",
+      "!python/amemo_web/dist/assets/CardStep-*.css",
+      "!python/amemo_web/dist/assets/KeyWindows-*.css"
     ],
     "limit": "70 kB",
     "gzip": true
