@@ -283,9 +283,9 @@ def test_the_limit_of_a_call_ends_with_the_call(kb):
         assert str(crystals.main_id(kb)) in inside and str(lab) not in inside
         with rights.using(kb, rights.of(kb, OWNER, ("gemini",))):     # never wider than the step around
             assert setting() == inside and lab not in rights.writable()
-        with rights.exchanging(kb):
-            assert setting() == "" and rights.writable() is None
-        assert setting() == inside
+        with rights.exchanging(kb):                                   # a crystal closed to the program is received too
+            assert setting() == "" and rights.writable() is None and visibility.current() is None
+        assert setting() == inside and visibility.current() == limit.visible
     assert setting() == "" and rights.writable() is None
     with pytest.raises(RuntimeError), rights.using(kb, limit):
         raise RuntimeError

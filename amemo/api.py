@@ -357,7 +357,8 @@ def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=N
 
 def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
     """Crystal filter or place of new records (amemo.crystals): None and an empty string — none (every crystal,
-    or the main one for writing); not a UUID — BadRequest; no such crystal — CrystalError not_found (404)."""
+    or the main one for writing); not a UUID — BadRequest; no such crystal — CrystalError not_found (404), and the same
+    for a crystal closed to this agent (amemo.visibility)."""
     if value is None or value == "":
         return None
     if isinstance(value, uuid.UUID):
@@ -367,7 +368,9 @@ def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
             crystal_id = uuid.UUID((_str(value, "crystal") or "").strip())
         except ValueError:
             raise BadRequest(f"crystal {value!r}: the UUID of a crystal is required (GET /crystals)") from None
-    if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (crystal_id,)).fetchone() is None:
+    seen = visibility.current()
+    if (seen is not None and crystal_id not in seen) or \
+            conn.execute("SELECT 1 FROM crystal WHERE id = %s", (crystal_id,)).fetchone() is None:
         raise crystals.CrystalError(f"no crystal {crystal_id}", code="not_found")
     return crystal_id
 
@@ -1549,7 +1552,8 @@ def object_upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         Path(part).unlink(missing_ok=True)
         raise
     version, created = objects.upload(conn, store, docs, part, key, agent=agent)
-    return {**object_view(conn, version.object_id), "uploaded_version": version.n}, created
+    with visibility.own_files([version.object_id]):
+        return {**object_view(conn, version.object_id), "uploaded_version": version.n}, created
 
 
 def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, path, status, *, agent: str,
@@ -1589,11 +1593,12 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
 # --- словарь, база, бэкапы ---
 
 def _schema_crystal(conn, value):
-    from . import visibility
+    """Чей словарь: названный кристалл; агенту без имени — единственный, что он видит, иначе основной, если он его
+    видит."""
     allowed = visibility.current()
     if allowed is not None:
-        if not value and len(allowed) == 1:
-            return next(iter(allowed))
+        if not value:
+            value = next(iter(allowed)) if len(allowed) == 1 else crystals.main_id(conn)
         if str(value) not in {str(uid) for uid in allowed}:
             raise Forbidden("select an authorized crystal")
     return _crystal(conn, value)
@@ -1676,7 +1681,7 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
            "SELECT r.id, 'atom' AS target, r.kind AS kind_or_class, "
            "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
            "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
-           "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') {only}"
+           f"WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') AND {visibility.sql('r')} {{only}}"
            "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[])) "
            "AND (%(crystal)s::uuid IS NULL OR r.crystal = %(crystal)s::uuid)) x "
            f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
@@ -4019,8 +4024,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                 continue
             rid = proposal.get("record_id")
             if rid is None:
-                if (crystal or crystals.main_id(conn)) not in allowed or visibility.current_atoms() is not None:
+                if visibility.current_atoms() is not None:
                     raise Forbidden("the destination is outside the delegated scope")
+                if (crystal or crystals.main_id(conn)) not in allowed:
+                    raise rights.shut_place()
             else:
                 records.resolve(conn, f"atm:{rid}")
         # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)

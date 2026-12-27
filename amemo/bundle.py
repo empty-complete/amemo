@@ -279,7 +279,7 @@ def count(conn: psycopg.Connection, selection: Selection, *, owner: str | None =
 
 def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]:
     """Текущие ревизии записей одним запросом: id → строка записи и ревизии. target — только atom (entity — то же,
-    устаревшее имя)."""
+    устаревшее имя). Записи, которой вызов не видит (visibility), для него нет."""
     if not ids:
         return {}
     with conn.cursor(row_factory=dict_row) as cur:
@@ -288,7 +288,7 @@ def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]
             "r.schema_version, "
             "r.content_hash, r.payload, r.review_state, r.recorded_at, r.changeset_id, cs.agent FROM atom_current r "
             "JOIN atom rec ON rec.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
-            "WHERE rec.id = ANY(%s)", (list(ids),)).fetchall()
+            f"WHERE rec.id = ANY(%s) AND {visibility.sql('rec')}", (list(ids),)).fetchall()
     return {r["record_id"]: r for r in rows}
 
 
@@ -343,6 +343,10 @@ def _closure(conn, s: Selection, chosen: dict[uuid.UUID, dict], *,
         return atoms, []
     held = _held(refs, refused)
     left = _blocked(chosen, held)
+    if not leave_out and visibility.current() is not None:
+        # an agent does not see some of them: none is named (amemo.rights)
+        raise BundleError("records of the bundle refer to records that cannot be exported — leave out the records "
+                          "that refer to them (leave_out)", code="bundle_blocked", blocked=[], records=left)
     if not leave_out:
         targets = ", ".join(f"atm:{atom_id} ({'no current revision' if why == 'missing' else why})"
                             for atom_id, why in refused.items())

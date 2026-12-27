@@ -28,8 +28,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, names, objects, records, review, \
-    rights, sync, sync_docs, tasks, team, updates, vocab
+from .. import api, binding, bundle, cloud_scope, db, embed, graph_roles, link_review, mine, names, objects, records, \
+    review, rights, sync, sync_docs, tasks, team, updates, vocab
 from .. import remote as remote_mod
 from ..canon import CanonError
 from ..check import CheckError
@@ -175,6 +175,8 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(409, "snapshot_stale", f"{message}: read /graph/roles again")
     if isinstance(exc, (records.RecordNotFound, api.Missing)):
         return Problem(404, "not_found", message)
+    if isinstance(exc, cloud_scope.OutsideGrant):       # the answer is about what this agent does not see
+        return Problem(404, "not_found", "no such record")
     if isinstance(exc, review.ReviewError):
         status, code = REVIEW.get(exc.code, (400, "review_bad"))
         if exc.code == "closed":
@@ -272,6 +274,24 @@ def to_problem(exc: BaseException) -> Problem:
     return Problem(500, "internal", "internal service error; the details are in the service log")
 
 
+def cleaned(conn, scope, problem: Problem) -> Problem:
+    """The refusal without what the agent does not see: detail and the extensions go through cloud_scope.clean strictly
+    (a string that names it is dropped whole); what still names it leaves a common sentence. Nothing to drop — the same
+    problem."""
+    try:
+        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
+        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
+    except cloud_scope.OutsideGrant:
+        detail, extra = None, {}
+    if detail == problem.detail and extra == dict(problem.extra or {}):
+        return problem
+    if detail is None and problem.detail is not None:
+        detail = "the request was refused"
+    out = Problem(problem.status, problem.code, detail, headers=problem.headers)
+    out.extra = extra                       # the keys of the details are any, as in to_problem
+    return out
+
+
 async def handle(request: Request, exc: Exception) -> JSONResponse:
     problem = to_problem(exc)
     if problem.code == "db_unavailable":
@@ -294,5 +314,6 @@ HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnl
            updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
            objects.ObjectError, CheckError, VersionError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,
-           api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException, ValueError, Exception)
+           cloud_scope.OutsideGrant, api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException,
+           ValueError, Exception)
 HANDLERS = {cls: handle for cls in HANDLED}

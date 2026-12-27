@@ -421,7 +421,7 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
                 and name not in access.CLOUD_NEVER_VISIBLE:
             every = {row[0] for row in conn.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
             if not every <= visibility.current() or visibility.current_atoms() is not None:
-                raise api.Forbidden("this tool requires device-wide access")
+                raise api.Forbidden(rights.not_whole(rights.acting()))
         limited = replace(caller, scope=visible) if cloud or name in {"amemo_news", "amemo_vocab"} else caller
         refused = None
         with conn.transaction() if write else contextlib.nullcontext():
@@ -441,21 +441,11 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):
-    """Ошибка облачного вызова без чужого: detail, issues и warnings проходят cloud_scope.clean строго (строка,
-    где упомянуто чужое, убирается целиком); что осталось назвать чужое — общее сообщение без подробностей."""
-    from .. import cloud_scope
-
+    """Ошибка вызова без того, чего агент не видит (problems.cleaned); внутренняя — как есть."""
     problem = exc.problem if isinstance(exc, _Refused) else problems.to_problem(exc)
     if problem.code == "internal":
         return exc                                  # подробностей наружу и так нет; в журнал — как прежде
-    try:
-        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
-        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
-    except cloud_scope.OutsideGrant:
-        detail, extra = None, {}
-    if detail is None and problem.detail is not None:
-        detail = "the request was refused"
-    return problems.Problem(problem.status, problem.code, detail, headers=problem.headers, **extra)
+    return problems.cleaned(conn, scope, problem)
 
 
 GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})

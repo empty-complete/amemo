@@ -7,8 +7,9 @@ sql(alias) даёт условие на строку atom под этим име
 до ранжирования и предела), кандидаты проверки дублей (check/level4, duplicates.candidates). Запись вне выдачи
 для такого вызова не существует: тот же ответ «нет записи», то же число находок. Вне using условие — TRUE.
 
-Тем же правилом ограничены инструменты агента этого компьютера (catalyst/scope.operation) и его хуки
-(agents/hooks.seen): им видны кристаллы, которые человек открыл агенту. Страница amemo и команды CLI — без него.
+Тем же правилом ограничены инструменты агента этого компьютера (catalyst/scope.operation), его хуки
+(agents/hooks.seen), его команды CLI (cli/context.connect) и его запросы к HTTP (service/app.connection): им видны
+кристаллы, которые человек открыл агенту (amemo/rights.py). Страница amemo и команды самого человека — без него.
 """
 from __future__ import annotations
 
@@ -31,6 +32,8 @@ _crystals: ContextVar[frozenset[uuid.UUID] | None] = ContextVar("amemo_visible_c
 # найти, хотя чату они не видны; только на время этого вызова и только эти id
 _atoms: ContextVar[frozenset[uuid.UUID] | None] = ContextVar("amemo_visible_atoms", default=None)
 _kept: ContextVar[frozenset[str]] = ContextVar("amemo_kept_records", default=frozenset())
+# файлы, которые принёс сам вызов (own_files)
+_files: ContextVar[frozenset[uuid.UUID]] = ContextVar("amemo_own_files", default=frozenset())
 
 
 def current() -> frozenset[uuid.UUID] | None:
@@ -64,6 +67,31 @@ def using(crystals: Iterable[uuid.UUID], *, atoms: Iterable[uuid.UUID] | None = 
         _atoms.reset(selection)
         _kept.reset(kept)
         _crystals.reset(token)
+
+
+@contextlib.contextmanager
+def whole() -> Iterator[None]:
+    """Обмен с сервером, начатый внутри вызова агента (rights.exchanging): он ничей и видит всё, иначе пришедшая запись
+    закрытого агенту кристалла сочлась бы ошибкой."""
+    barrier, crystals = _revocation.set(None), _crystals.set(None)
+    atoms, kept = _atoms.set(None), _kept.set(frozenset())
+    try:
+        yield
+    finally:
+        _kept.reset(kept)
+        _atoms.reset(atoms)
+        _crystals.reset(crystals)
+        _revocation.reset(barrier)
+
+
+@contextlib.contextmanager
+def own_files(ids: Iterable) -> Iterator[None]:
+    """Файлы ids принёс сам вызов: он их видит, хотя их ещё не цитирует ни одна запись (api.object_upload)."""
+    token = _files.set(_files.get() | frozenset(uuid.UUID(str(i)) for i in ids))
+    try:
+        yield
+    finally:
+        _files.reset(token)
 
 
 def keep(ids) -> None:
@@ -180,10 +208,11 @@ def object_sql(column: str, version: str | None = None) -> str:
     if version is not None:
         attachment += f", 'object_version', {version}"
     attachment += ")"
+    own = "".join(f" OR {column} = '{file}'::uuid" for file in sorted(_files.get()))
     return (f"(EXISTS (SELECT 1 FROM source vis_s JOIN atom_current vis_r ON vis_r.id=vis_s.atom_revision_id "
             f"JOIN atom vis_a ON vis_a.id=vis_r.atom_id WHERE vis_s.object_id={column}{revision} AND {sql('vis_a')}) "
             "OR EXISTS (SELECT 1 FROM atom_current vis_r JOIN atom vis_a ON vis_a.id=vis_r.atom_id "
-            f"WHERE vis_r.payload->'attachments' @> jsonb_build_array({attachment}) AND {sql('vis_a')}))")
+            f"WHERE vis_r.payload->'attachments' @> jsonb_build_array({attachment}) AND {sql('vis_a')}){own})")
 
 
 def all_sql(array: str) -> str:

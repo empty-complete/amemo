@@ -35,12 +35,14 @@ class CrystalReadOnly(Exception):
     """A write into a crystal this agent may only read. Nothing hidden is named: a crystal that is not seen at all is
     «no such record» instead (closed)."""
 
-    def __init__(self, message: str, *, crystal: uuid.UUID, name: str | None, ref: str | None = None):
+    def __init__(self, message: str, *, crystal: uuid.UUID | None, name: str | None = None, ref: str | None = None):
         super().__init__(message)
         self.crystal, self.name, self.ref = crystal, name, ref
 
     @property
     def extra(self) -> dict:
+        if self.crystal is None:
+            return {}
         return {"crystal": {"id": str(self.crystal), "name": self.name}, **({"ref": self.ref} if self.ref else {})}
 
 
@@ -167,10 +169,10 @@ def pressed(conn, crystals: Iterable) -> Iterator[None]:
 def exchanging(conn) -> Iterator[None]:
     """An exchange with a server that began inside a call of an agent: it brings and sends what is due, whoever waits
     for it. A right never changes what is received or sent."""
-    if writable() is None:
+    if writable() is None and visibility.current() is None:
         yield
         return
-    with _limited(conn, None):
+    with visibility.whole(), _limited(conn, None):
         yield
 
 
@@ -260,6 +262,19 @@ def sentence(crystal, who: tuple[str, ...] = (), *, server: str = "service") -> 
         return f"you can only read the crystal {crystal}: its server gives this person no right to write"
     en, ru = _where(who)
     return f"you can only read the crystal {crystal}: the person opens it for writing in amemo, {en} ({ru})"
+
+
+def shut_place() -> CrystalReadOnly:
+    """No crystal was named and the usual one is closed to the agent: which one it is, is not told."""
+    en, ru = _where(acting())
+    return CrystalReadOnly(f"the crystal for new records is closed to you: the person opens it in amemo, {en} ({ru})",
+                           crystal=None)
+
+
+def not_whole(who: tuple[str, ...]) -> str:
+    """For what is not divided by crystals: only an agent that reads every one of them may ask it."""
+    en, ru = _where(who)
+    return f"this needs every crystal and one is closed to you: the person opens it in amemo, {en} ({ru})"
 
 
 def _where(who: tuple[str, ...]) -> tuple[str, str]:

@@ -92,13 +92,13 @@ def _row(row, now: datetime) -> dict:
     return task
 
 
-def _seen() -> str:
+def _seen(file: str = "task.object_id") -> str:
     """Задача о файле, который цитируют только закрытые для агента записи, для него не существует. Файл, который ещё
     никто не цитирует, — как раз работа для агента; человеку видно всё (visibility.current() — None)."""
     if visibility.current() is None:
         return "TRUE"
-    return (f"({visibility.object_sql('task.object_id')} "
-            "OR NOT EXISTS (SELECT 1 FROM source seen_s WHERE seen_s.object_id = task.object_id))")
+    return (f"({visibility.object_sql(file)} "
+            f"OR NOT EXISTS (SELECT 1 FROM source seen_s WHERE seen_s.object_id = {file}))")
 
 
 def _lock(conn, task_id: uuid.UUID, now: datetime) -> tuple[dict, tuple]:
@@ -139,8 +139,8 @@ def create(conn: psycopg.Connection, kind: str, object_id: uuid.UUID, version: i
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise TaskError(f"version {version!r}: a version number from 1 is required", code="invalid")
     now = _now(now)
-    found = conn.execute("SELECT kind FROM object_version WHERE object_id = %s AND n = %s",
-                         (object_id, version)).fetchone()
+    found = conn.execute("SELECT kind FROM object_version WHERE object_id = %s AND n = %s "
+                         f"AND {_seen('object_version.object_id')}", (object_id, version)).fetchone()
     if found is None:
         raise TaskError(f"the object {object_id} has no version {version}", code="not_found")
     if kind == "parse" and found[0] != "file":
