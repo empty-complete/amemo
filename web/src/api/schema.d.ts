@@ -3946,6 +3946,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/tidy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tidy the layout of the text of one record: paragraphs, lists, spaces, minus and dash signs, headings, tables; words, numbers and codes stay. A new revision of the same author, status and open questions; nothing is written when there is nothing to tidy (changed false). Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; a record of a connected cloud crystal — 409 team_remote; another revision came after n — 409 version_moved; a version waits for a decision — 409 version_waits */
+        post: operations["tidyRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/duplicates/distinct/{id}/withdraw": {
         parameters: {
             query?: never;
@@ -21411,6 +21428,45 @@ export interface operations {
                     };
                 };
             };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    tidyRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The number of the current revision the person saw */
+                    n: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        /** @description The number of the current revision after the request */
+                        revision: number;
+                        changed: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];

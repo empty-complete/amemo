@@ -13,9 +13,9 @@ the authenticated agent of revision 1 (the owner's session — owner; a model cl
 X-Amemo-Agent, a client name, the reason text or provenance.origin_agent never make a model's write the person's.
 Until such a channel exists, a model's verbatim copy of a dictation is classed agent, not owner.
 
-Author filters classify the current revision writer; a tag rename and the service revision of 0029 (service_sql) are
-looked through. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's
-own notes), agent (any other model:…), person (another human) and unknown.
+Author filters classify the current revision writer; a tag rename, a tidied layout and the service revision of 0029
+(neutral_sql) are looked through. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT —
+the vault keeper's own notes), agent (any other model:…), person (another human) and unknown.
 Scopes: all — every visible record. AUTHORS — mine: class owner; agents: class agent (models and agents of anybody,
 except the keeper); keeper: class keeper; others: classes person and unknown. A filter may hold several authors and
 single names (the id of a writer, person:… or model:…): a record of any of them passes, and the four together are all.
@@ -64,11 +64,29 @@ def tag_report(source: str, target: str) -> dict:
     return {"format": TAG_REPORT, "from": source, "to": target}
 
 
+FORM_REPORT = "amem.form/1"            # changeset.check_report of a tidied layout: written only by amemo.tags.tidy
+
+
+def form_report() -> dict:
+    """check_report of a changeset that only tidied the layout of a text at a person's press (amemo/textform.py): the
+    words are the same, so the text and its author are of the revision under it, as with tag_report."""
+    return {"format": FORM_REPORT}
+
+
+RELABELLED = (TAG_REPORT, FORM_REPORT)
+
+
 def renamed_sql(changeset: str) -> str:
     """SQL condition: a tag rename (tag_report) wrote the changeset. The format of a report has a column of its own,
     report_format (0082): the check report of a package describes each of its records and may take hundreds of
     kilobytes, so a question about the kind of a package never opens it."""
     return f"(coalesce({changeset}.report_format, '') = '{TAG_REPORT}')"
+
+
+def relabelled_sql(changeset: str) -> str:
+    """SQL condition: the changeset renamed a tag or tidied the layout (tag_report, form_report). An import and the
+    versions of a record ask for renamed_sql alone: to them a tidied text is an edit made here."""
+    return f"(coalesce({changeset}.report_format, '') IN {RELABELLED!r})"
 
 
 def service_sql(changeset: str, n: str) -> str:
@@ -79,12 +97,13 @@ def service_sql(changeset: str, n: str) -> str:
 
 
 def neutral_sql(changeset: str, n: str) -> str:
-    """SQL condition: the changeset left the text of its revision (number n) as it was: a tag rename or 0029."""
-    return f"({renamed_sql(changeset)} OR {service_sql(changeset, n)})"
+    """SQL condition: the changeset left the words of its revision (number n) as they were: a tag rename, a tidied
+    layout or 0029."""
+    return f"({relabelled_sql(changeset)} OR {service_sql(changeset, n)})"
 
 
 def _text_revision(record: str, n: str, column: str, service: bool = True) -> str:
-    neutral = neutral_sql("t_cs", "t_r.n") if service else renamed_sql("t_cs")
+    neutral = neutral_sql("t_cs", "t_r.n") if service else relabelled_sql("t_cs")
     return (f"(SELECT {column} FROM atom_revision t_r JOIN changeset t_cs ON t_cs.id = t_r.changeset_id "
             f"WHERE t_r.atom_id = {record} AND t_r.n <= {n} "
             f"AND (t_r.n = {n} OR t_r.review_state IN ('none', 'accepted')) "
@@ -93,10 +112,11 @@ def _text_revision(record: str, n: str, column: str, service: bool = True) -> st
 
 def text_revision_sql(record: str, n: str, *, service: bool = True) -> str:
     """SQL expression: the id of the revision that holds the text of the record — its current revision (number n),
-    or, when a tag rename (TAG_REPORT) or the upgrade to 0029 (service_sql) wrote that one, the newest acting revision
-    under it that they did not write; NULL when there is none. service=False — look through tag renames only. record
-    and n are SQL expressions from code, never from a request. The caller passes the number of the current revision
-    itself: a condition on a column does not reach inside the view atom_current (see profile.py)."""
+    or, when a tag rename, a tidied layout (relabelled_sql) or the upgrade to 0029 (service_sql) wrote that one, the
+    newest acting revision under it that they did not write; NULL when there is none. service=False — do not look
+    through 0029. record and n are SQL expressions from code, never from a request. The caller passes the number of
+    the current revision itself: a condition on a column does not reach inside the view atom_current (see
+    profile.py)."""
     return _text_revision(record, n, "t_r.id", service)
 
 

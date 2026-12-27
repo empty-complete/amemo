@@ -178,12 +178,15 @@ def test_the_roles_of_a_unit_are_read_together_and_are_those_of_each_revision(si
         return [r[0] for r in a.conn.execute("SELECT id FROM atom_revision WHERE changeset_id = %s",
                                              (made["changeset_id"],)).fetchall()]
 
-    typed = written(doc("Ель одна"), doc("Ель две"), {**doc("Ель три"), "tags": ["ель"]})
+    typed = written(doc("Ель одна"), doc("Ель две", body={"ru": "Срок  14 дней."}),
+                    {**doc("Ель три"), "tags": ["ель"]})
     model = written(doc("Сосна от модели"), agent="model:claude")
     tags.rename(a.conn, "ель", "ёлка", agent=a.agent)           # a rename keeps the role of the text under it
+    [untidy] = a.conn.execute("SELECT atom_id FROM atom_current WHERE payload->'label'->>'ru' = 'Ель две'").fetchone()
+    assert tags.tidy(a.conn, untidy, 1, agent=a.agent) == (2, True)             # and a tidied layout too
     renamed = [r[0] for r in a.conn.execute("SELECT r.id FROM atom_revision r JOIN changeset c ON c.id = "
-                                            "r.changeset_id WHERE c.check_report->>'format' = 'amem.tags/1'")]
-    assert len(typed) == 3 and len(model) == len(renamed) == 1
+                                            "r.changeset_id WHERE c.report_format IN ('amem.tags/1', 'amem.form/1')")]
+    assert len(typed) == 3 and len(model) == 1 and len(renamed) == 2
     everything = typed + model + renamed
     want = {**{r: "author" for r in typed + renamed}, model[0]: "agent"}
     many, few = _Counted(a.conn), _Counted(a.conn)

@@ -527,6 +527,14 @@ async def rename_tag(request: Request) -> JSONResponse:
         conn, body.get("from"), body.get("to"), agent=request.state.agent, merge=body.get("merge"))))
 
 
+async def tidy_record(request: Request) -> JSONResponse:
+    """Поправить оформление текста записи (amemo/textform.py): только человек в своей сессии приложения."""
+    session.person_only(request, "tidying a text")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.record_tidy(
+        conn, request.path_params["ref"], body.get("n"), agent=request.state.agent)))
+
+
 def get_suggest(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.suggest(conn, q=_q(request, "q"), target=_q(request, "target"),
@@ -1766,6 +1774,7 @@ ROUTES = [
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),
     Route(f"{API}/records/{{ref}}/merge/undo", undo_merge_of_record, methods=["POST"]),
+    Route(f"{API}/records/{{ref}}/tidy", tidy_record, methods=["POST"]),
     Route(f"{API}/review/stats", get_review_stats, methods=["GET"]),
     Route(f"{API}/tasks", list_tasks, methods=["GET"]),
     Route(f"{API}/tasks", create_task, methods=["POST"]),

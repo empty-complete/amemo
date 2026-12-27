@@ -39,7 +39,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .catalyst import credits
-from . import authorship, derived, link_review, private, records, verbatim, visibility
+from . import authorship, derived, link_review, private, records, textform, verbatim, visibility
 from .maintenance import access, runs
 from .ids import uuid7
 
@@ -469,7 +469,7 @@ def _is_title(body) -> bool:
 
 
 def _human_head(conn, atom_id) -> None:
-    # a tag rename (authorship.TAG_REPORT) does not make the person the author of a model's text
+    # a tag rename or a tidied layout (authorship.relabelled_sql) does not make a model's text the person's
     author = conn.execute(f"SELECT coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, cs.agent) "
                           "FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
                           "WHERE c.atom_id = %s", (atom_id,)).fetchone()[0]
@@ -1248,11 +1248,12 @@ _APPLY = {"classify": _apply_classify, "split": _apply_split, "group": _apply_gr
 
 
 def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: dict) -> int:
-    """Move the pending proposals pinned to revision old_n of the atom onto new_n, when a tag rename wrote new_n
-    (amemo/tags.py) and what each proposal rests on still stands: a title proposal while the title is the one it
-    would replace, a wording edit while its passage stands once in the text, a split while the text it cuts is the
-    same; a kind or a group rests on no text. What cannot move stays pinned and closes as stale when it is used.
-    old and new are the bodies of the two revisions; the atom is locked. Returns how many proposals moved."""
+    """Move the pending proposals pinned to revision old_n of the atom onto new_n, when a tag rename or a tidied
+    layout wrote new_n (amemo/tags.py) and what each proposal rests on still stands: a title proposal while the title
+    is the one it would replace, a wording edit while its passage stands once in the text, a split while the text it
+    cuts is the same or only its layout changed; a kind or a group rests on no text. What cannot move stays pinned
+    and closes as stale when it is used. old and new are the bodies of the two revisions; the atom is locked. Returns
+    how many proposals moved."""
     ref = _ref(atom_id)
     moved = 0
     for pid, op, inputs, body in conn.execute(
@@ -1275,8 +1276,7 @@ def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: d
                 if not isinstance(text, str) or text.count(body.get("before") or "\x00") != 1:
                     continue
                 body["source_hash"] = hashlib.sha256(text.encode()).hexdigest()
-        elif op == "split" and body.get("parent") == ref and \
-                link_review.revision_text(new) != link_review.revision_text(old):
+        elif op == "split" and body.get("parent") == ref and not _move_parts(body["parts"], old, new):
             continue                                    # its parts are offsets in that text
         _repin(body, ref, old_n, new_n)
         digest = _digest({"op": op, "body": body})
@@ -1288,6 +1288,23 @@ def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: d
                      (Jsonb(pins), Jsonb(body), digest, pid))
         moved += 1
     return moved
+
+
+def _move_parts(parts: list[dict], old: dict, new: dict) -> bool:
+    """Move the parts of a split to the same letters of the new text (textform.moved), in place; False — a part has
+    no place there."""
+    before, after = link_review.revision_text(old), link_review.revision_text(new)
+    if before == after:
+        return True
+    for part in parts:
+        at = textform.moved(before, after, part["start"], part["end"])
+        if at is None or before[part["start"]:part["end"]] != part["quote"]:
+            return False
+        quote = after[at[0]:at[1]]
+        if part["text"] == part["quote"]:
+            part["text"] = quote
+        part.update(start=at[0], end=at[1], quote=quote)
+    return True
 
 
 def _repin(value, ref: str, old_n: int, new_n: int) -> None:

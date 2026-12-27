@@ -1657,6 +1657,19 @@ def tags_rename(conn: psycopg.Connection, source, to, *, agent: str, merge=None)
     return tags.rename(conn, source, to, agent=agent, merge=_bool(merge, "merge", default=False))
 
 
+def record_tidy(conn: psycopg.Connection, ref, n, *, agent: str) -> dict:
+    """{ref, revision, changed}: the layout of the text of one record tidied (tags.tidy); n — the revision the person
+    saw. Only a person."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise Forbidden(f"only a person (person:) tidies a text, not {agent}")
+    seen = _int(n, "n", low=1)
+    if seen is None:
+        raise BadRequest("n: the number of the revision is required")
+    _, record_id = records.resolve(conn, _atm(_str(ref, "ref")))
+    revision, changed = tags.tidy(conn, record_id, seen, agent=agent)
+    return {"ref": f"atm:{record_id}", "revision": revision, "changed": changed}
+
+
 SUGGEST_LIMIT = 8
 
 

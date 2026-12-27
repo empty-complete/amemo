@@ -31,7 +31,7 @@ from typing import Callable, Iterable, Protocol
 import psycopg
 from psycopg.rows import dict_row
 
-from . import lang, private, records, verbatim, visibility
+from . import lang, private, records, textform, verbatim, visibility
 from .maintenance import access, attest, runs
 from .ids import uuid7
 
@@ -846,14 +846,16 @@ def _same(old: str, new: str) -> list[tuple[int, int, int]]:
 def _moved(old: str, new: str, start: int, end: int,
            same: list[tuple[int, int, int]] | None = None) -> tuple[int, int] | None:
     """Where the quote old[start:end] stands in new: the place it moved to when it lies in a piece both texts share
-    (_same: a title cut at another word or a hashtag renamed elsewhere does not lose it), else its first occurrence
-    in new; None when the quote no longer stands in new (it held the changed hashtag). same — _same(old, new), when
-    the caller already has it."""
+    (_same: a title cut at another word or a hashtag renamed elsewhere does not lose it), else the same letters in the
+    text with the tidied layout (textform.moved), else its first occurrence in new; None when the quote no longer
+    stands in new (it held the changed hashtag). same — _same(old, new), when the caller already has it."""
     if old == new:
         return start, end
     for o, n, size in same if same is not None else _same(old, new):
         if o <= start and end <= o + size:
             return n + start - o, n + end - o
+    if at := textform.moved(old, new, start, end):
+        return at
     at = new.find(old[start:end])               # its own place is gone (a title cut earlier), the same words stand
     return None if at < 0 else (at, at + end - start)
 
@@ -861,8 +863,9 @@ def _moved(old: str, new: str, start: int, end: int,
 def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_texts: list[str]) -> int:
     """Move the pending and published proposals pinned to revision old_n of the atom onto new_n where the quote still
     stands in the text; return how many sides moved. What it cannot move is left for reconcile(). Used by a tag
-    rename (amemo/tags.py), which changes a label and not the content: its staged verdicts stay. old_texts and
-    new_texts — revision_text() of the exact and the canonical body of each revision (verbatim.payloads)."""
+    rename and a tidied layout (amemo/tags.py), which do not change the content: its staged verdicts stay; a quote
+    takes the layout of the new text. old_texts and new_texts — revision_text() of the exact and the canonical body
+    of each revision (verbatim.payloads)."""
     moved = 0
     aligned: dict[tuple[int, int], list] = {}        # each pair of texts is aligned once per record
 
@@ -884,11 +887,12 @@ def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_te
                 continue
             old = next((i for i, t in enumerate(old_texts) if t[start:end] == quote), None)
             at = None if old is None else next(
-                (m for m in (place(old, i, start, end) for i in range(len(new_texts))) if m is not None), None)
+                ((text, m) for i, text in enumerate(new_texts) if (m := place(old, i, start, end)) is not None), None)
             if at is None:
                 continue
-            conn.execute(f"UPDATE link_proposal SET {side}_revision = %s, {side}_start = %s, {side}_end = %s "
-                         "WHERE id = %s", (new_n, at[0], at[1], pid))
+            text, (start, end) = at
+            conn.execute(f"UPDATE link_proposal SET {side}_revision = %s, {side}_quote = %s, {side}_start = %s, "
+                         f"{side}_end = %s WHERE id = %s", (new_n, text[start:end], start, end, pid))
             moved += 1
     return moved
 

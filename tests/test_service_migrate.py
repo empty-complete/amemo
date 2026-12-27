@@ -133,6 +133,21 @@ def test_a_note_edited_in_amemo_is_not_overwritten_without_the_box(start, kb, va
     assert "Другой текст" in str(_record(kb, crystal, "Входящие/Идея.md")[1])
 
 
+def test_a_note_tidied_in_amemo_keeps_its_layout(start, kb, vault):
+    """«Поправить оформление» — правка в amemo: повторный перенос не пишет поверх неё прежнее оформление."""
+    client = start(person=True)
+    idea = vault / "Входящие" / "Идея.md"
+    idea.write_text("Нужно:\n- трос\n- смазка\n", encoding="utf-8")
+    crystal = _migrated(client, vault)
+    rid = _record(kb, crystal, "Входящие/Идея.md")[0]
+    n = kb.execute("SELECT n FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+    assert client.post(f"{V1}/records/atm:{rid}/tidy", json={"n": n}).json()["changed"] is True
+    idea.write_text("Нужно:\n- трос\n- смазка\n- ветошь\n", encoding="utf-8")
+    again = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}).json()["id"])
+    assert again["report"]["kept"] == ["Входящие/Идея.md"]
+    assert _record(kb, crystal, "Входящие/Идея.md")[1]["body"] == {"ru": "Нужно:\n\n- трос\n- смазка"}
+
+
 def test_records_moved_before_the_source_was_recorded_are_matched_by_their_notes(start, kb, vault, monkeypatch):
     """Записи, перенесённые до того, как источник стал записываться: то ли это хранилище, решают заметки — при
     совпадении путей это повторный перенос."""

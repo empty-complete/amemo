@@ -99,7 +99,8 @@ CRYSTAL = {"destination": (409, "system_destination"), "exists": (409, "crystal_
            "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid"),
            "service": (409, "crystal_service"), "version_there": (409, "version_there")}
 TAG = {"not_found": (404, "tag_not_found"), "exists": (409, "tag_exists"), "invalid": (422, "tag_invalid"),
-       "unwritable": (409, "tag_unwritable")}
+       "unwritable": (409, "tag_unwritable"),
+       "team": (409, "team_remote"), "moved": (409, "version_moved"), "pending": (409, "version_waits")}   # tags.tidy
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
         "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
