@@ -8,12 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
+import contract
 import fake_zotero
-from amemo import check, doc_jobs, objects
+from amemo import check, doc_jobs, document_list, objects, visibility
 from amemo.check import Proposal
 from amemo.zotero import files, read
+from amemo.zotero.client import ZoteroError
 from amemo.zotero.files import FileRefused
-from test_service_write import PERSON
+from test_service_write import PERSON, V1
 
 pytest_plugins = ["test_service_write"]
 
@@ -234,6 +236,86 @@ def test_a_row_and_the_card_of_a_document_from_zotero_name_its_item(kb, store, d
     row = next(r for r in got if r["card"] == str(atom_id))
     assert row["zotero"] == {"library": "user", "item": REPORT, "trash": False}
     assert card["zotero"] == row["zotero"]
+
+
+def read_cards(kb, store, docs, zotero) -> uuid.UUID:
+    """«Прочитать» without «Прочитать файлы»; the card of REPORT."""
+    read.set_settings(kb, {"enabled": True, "whole": True})
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    return kb.execute("SELECT atom_id FROM zotero_item WHERE item_key = %s AND attachment_key = ''",
+                      (REPORT,)).fetchone()[0]
+
+
+def in_documents(kb, store, atom_id) -> tuple[dict, dict]:
+    """(the row of «Документы», the card) of atom_id."""
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        got = document_list.rows(kb, store, limit=200)["items"]
+        return next(r for r in got if r["card"] == str(atom_id)), document_list.card(kb, store, atom_id)
+
+
+def test_an_unread_file_stands_in_zotero_and_the_card_reads_only_its_own(kb, store, docs, zotero):
+    """After «Прочитать» every row said «Без файла», and the only way to a file was «Прочитать файлы» for all."""
+    atom_id = read_cards(kb, store, docs, zotero)
+    row, card = in_documents(kb, store, atom_id)
+    assert (row["state"], row["object"]) == ("in_zotero", None)
+    assert card["unread"] is True and card["files"] == []
+    version = files.read_card(kb, store, atom_id, agent=PERSON)
+    assert version_of(kb, FILE)[:2] == (version.object_id, version.n)
+    assert kb.execute("SELECT count(*) FROM zotero_item WHERE object_id IS NOT NULL").fetchone()[0] == 1
+    row, card = in_documents(kb, store, atom_id)
+    assert (row["state"], row["object"]) == ("in_zotero", str(version.object_id))
+    assert card["unread"] is False and [f["object"] for f in card["files"]] == [str(version.object_id)]
+    assert files.read_card(kb, store, atom_id, agent=PERSON) is None                    # nothing is left to read
+
+
+def test_an_unread_file_in_the_trash_of_zotero_can_still_be_read(kb, store, docs, zotero):
+    atom_id = read_cards(kb, store, docs, zotero)
+    zotero.change(REPORT, deleted=True)
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    row, card = in_documents(kb, store, atom_id)
+    assert row["state"] == "in_zotero" and row["zotero"]["trash"] and card["unread"] is True
+    assert files.read_card(kb, store, atom_id, agent=PERSON) is not None
+
+
+def test_a_linked_address_of_zotero_is_no_file(kb, store, docs, zotero):
+    zotero.change(FILE, linkMode="linked_url")
+    atom_id = read_cards(kb, store, docs, zotero)
+    row, card = in_documents(kb, store, atom_id)
+    assert row["state"] == "no_file" and card["unread"] is False
+
+
+def test_the_first_opening_names_why_the_file_is_not_read(kb, store, docs, zotero):
+    atom_id = read_cards(kb, store, docs, zotero)
+    path = zotero.file_path(FILE)
+    path.rename(path.with_name("elsewhere.pdf"))
+    with pytest.raises(FileRefused) as e:
+        files.read_card(kb, store, atom_id, agent=PERSON)
+    assert e.value.code == "path_not_found"
+    read.set_settings(kb, {"enabled": False})
+    with pytest.raises(read.ReadError) as e:
+        files.read_card(kb, store, atom_id, agent=PERSON)
+    assert e.value.code == "zotero_off"
+    read.set_settings(kb, {"enabled": True})
+    zotero.close()
+    with pytest.raises(ZoteroError) as e:
+        files.read_card(kb, store, atom_id, agent=PERSON)
+    assert e.value.kind == "closed"
+    assert in_documents(kb, store, atom_id)[0]["state"] == "in_zotero"
+
+
+def test_open_on_the_card_goes_through_the_service_for_the_person_only(start, kb, store, docs, zotero):
+    atom_id = read_cards(kb, store, docs, zotero)
+    person, body = start(person=True), {"card": str(atom_id)}
+    contract.check_request(body, "/zotero/read-file", "post")
+    assert contract.check(person.get(f"{V1}/documents/{atom_id}"), "/documents/{id}")["unread"] is True
+    refused = person.post(f"{V1}/zotero/read-file", json=body, headers={"X-Amemo-Agent": "model:bot"})
+    assert refused.status_code == 403 and version_of(kb, FILE) is None
+    got = person.post(f"{V1}/zotero/read-file", json=body)
+    assert got.status_code == 200, got.text
+    object_id, n, _ = version_of(kb, FILE)
+    assert contract.check(got, "/zotero/read-file", "post") == {"object": str(object_id), "version": n}
+    assert person.post(f"{V1}/zotero/read-file", json=body).status_code == 404          # already read
+    assert person.post(f"{V1}/zotero/read-file", json={"card": "x"}).status_code == 400
 
 
 def test_p11_2_the_tool_reads_a_file_of_zotero_only_with_the_box_keeps_nothing_and_names_no_path(

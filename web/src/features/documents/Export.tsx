@@ -20,7 +20,7 @@ import { keep, recall, recalled } from "../../ui/remember";
 import "./i18n/load";
 
 type Remembered = components["schemas"]["ExportFileRemembered"];
-export type ExportSource = { refs: string[] } | { folder: string } | { tag: string };
+export type ExportSource = { refs: string[] } | { folder: string } | { tag: string } | { all: true };
 
 /** The four programs of 8.1 and the format each one takes. */
 export const PROGRAMS = { latex: "bibtex", zotero: "csl", ris: "ris", pandoc: "csl" } as const;

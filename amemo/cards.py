@@ -16,22 +16,27 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 import yaml
 
+from . import visibility
+
 RETIRED = ("rejected", "deprecated", "superseded")
 
 
-def not_copy(alias: str = "a", source: str = "s") -> str:
+def not_copy(alias: str = "a", source: str | None = "s") -> str:
     """SQL: the card {alias} is not the cloud copy of a live own card that holds the same file (read-5 pages-2).
     Publishing a record with its card (publish_copy) or «Ещё файл» leaves two cards on one file; the own card is the
-    holder for every crystal — sync_ids.held translates it on sending. A copy with its own changes (different) counts."""
+    holder for every crystal — sync_ids.held translates it on sending. A copy with its own changes (different) counts.
+    source None — whatever the own card holds, when this call may read it: the list of documents, where a card may
+    have no file."""
     retired = ", ".join(f"'{r}'" for r in RETIRED)
     # the own card joined into another one is that card now (documents-pages-5): it took the file with its sources
     mine = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_atom AND j.status = 'superseded' "
             "WHERE l.src_atom = vp.mine AND l.rel = 'merged_into' AND l.retired_at IS NULL "
             "ORDER BY l.created_at DESC LIMIT 1), vp.mine)")
+    same = (f" AND EXISTS (SELECT 1 FROM atom_current mr JOIN source ms ON ms.atom_revision_id = mr.id "
+            f"WHERE mr.atom_id = m.id AND ms.object_id = {source}.object_id AND ms.quote IS NULL)" if source
+            else f" AND {visibility.sql('m')}")
     return (f"NOT EXISTS (SELECT 1 FROM version_pair vp JOIN atom m ON m.id = {mine} "
-            f"JOIN atom_current mr ON mr.atom_id = m.id JOIN source ms ON ms.atom_revision_id = mr.id "
-            f"WHERE vp.cloud = {alias}.id AND vp.different IS NULL AND m.status <> ALL(ARRAY[{retired}]) "
-            f"AND ms.object_id = {source}.object_id AND ms.quote IS NULL)")
+            f"WHERE vp.cloud = {alias}.id AND vp.different IS NULL AND m.status <> ALL(ARRAY[{retired}]){same})")
 
 BIB_FIELDS = ("bib", "bib_en", "bib_by")
 SERVICE = ("zotero", "import", "service")       # доверенные машины: Zotero, файл ссылок, ответ сети после «Верно»

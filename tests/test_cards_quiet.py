@@ -98,6 +98,27 @@ def test_a_card_is_no_row_of_the_library_list_unless_the_kind_document_is_asked(
     assert f"atm:{got}" in {i["ref"] for i in lookup.list_records(kb, kinds=["document"])["items"]}
 
 
+def test_a_card_is_no_dot_of_the_map_and_no_record_of_its_statistics(kb, store, docs):
+    """Литература 5.7: библиотека из сотен карточек не рисует сотни точек; «Статистика» считает то же, что карта."""
+    got = f"atm:{committed(kb, card('Метеостанции', cards_support.SAMPLES['book']))}"
+    plain = f"atm:{committed(kb, {'kind': 'document', 'label': {'ru': 'Папка проекта'}})}"      # без bib — не карточка
+    note = "atm:" + committed(kb, {"kind": "fact", "label": {"ru": "Заметка"}, "summary_plain": {"ru": "Заметка."},
+                                   "about": [got, plain]})
+    for limit in (None, 300):
+        whole = recipes.overview(kb, limit=limit)
+        assert {n["ref"] for n in whole["nodes"]} == {plain, note}
+        assert (whole["total"], whole["truncated"], len(whole["edges"])) == (2, False, 1)
+    assert recipes.graph_roles(kb, owner=PERSON)["totals"]["atoms"] == 2
+    assert {n["ref"] for n in recipes.overview(kb, kinds=["document"])["nodes"]} == {got, plain}
+    mine = recipes.overview(kb, author="mine", owner=PERSON)
+    assert {n["ref"] for n in mine["nodes"]} == {plain, note}
+    # окрестность: карточка — не сосед и не входит в счёт за пределом; своя карта у неё есть
+    around = recipes.around_entity(kb, note, depth=2)
+    assert {n["ref"] for n in around["nodes"]} == {plain, note} and around["total"] == 2
+    assert recipes.around_entity(kb, note, limit=1)["total"] == 2
+    assert {n["ref"] for n in recipes.around_entity(kb, got, depth=2)["nodes"]} == {got, note, plain}
+
+
 # --- векторы ---
 
 def test_a_card_gets_a_vector_only_when_a_record_cites_it(kb, store, docs, monkeypatch):

@@ -170,7 +170,8 @@ and search counts and removes copies. A backup with files: **About this crystal*
 - **Reference list.** Choose documents, press **List**, then **Copy** or **For LaTeX**. Elsevier comes first; beside
   it are Elsevier author–date, APA 7, IEEE, Vancouver, Chicago 18 and three GOST styles. Your own CSL styles are in
   Settings → **Styles**: **From file**, **More styles**, **Restore defaults**.
-- **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote and Zotero.
+- **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote and Zotero;
+  from **More** it saves every card.
 - **Zotero if you want it.** Turn it on in Settings → Zotero and press **Read**: amemo reads the library through
   Zotero's local API and changes nothing in it. The Zotero icon of the chosen documents adds them to Zotero.
 

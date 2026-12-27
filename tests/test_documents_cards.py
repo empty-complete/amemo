@@ -64,6 +64,32 @@ def test_p4_9_the_service_makes_no_card_for_old_files_and_create_makes_them_all(
     assert sorted(r["label"] for r in page["items"]) == ["old0", "old1", "old2"]
 
 
+def test_the_filter_not_found_gives_the_files_the_list_marks_so(kb, store, docs, tmp_path, monkeypatch):
+    """A folder moved since the last check: the rows read «Не найден» and «Не найдены» was empty."""
+    for i in range(5):
+        file = pdf(tmp_path / ("moved" if i % 2 else "here") / f"f{i}.pdf", text=f"Файл номер {i}.")
+        v = objects.add_file(kb, store, file, agent=PERSON).version
+        cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=file)
+    assert rows(kb, store, filter_="not_found")["items"] == []
+    (tmp_path / "moved").rename(tmp_path / "away")
+    lost = {r["id"] for r in rows(kb, store)["items"] if r["state"] == "not_found"}
+    page = rows(kb, store, filter_="not_found")
+    assert len(lost) == 2 and {r["id"] for r in page["items"]} == lost and page["cursor"] is None
+    # a page at a time, with small steps over the base
+    monkeypatch.setattr(document_list, "SCAN", 1)
+    one = rows(kb, store, filter_="not_found", limit=1)
+    two = rows(kb, store, filter_="not_found", limit=1, cursor=one["cursor"])
+    assert [len(one["items"]), len(two["items"])] == [1, 1] and two["cursor"] is None
+    assert {one["items"][0]["id"], two["items"][0]["id"]} == lost
+    # a slow disk: a step ends in time, with what it found and the place to go on from
+    monkeypatch.setattr(document_list, "SCAN_SECONDS", -1)
+    seen, cursor, steps = [], None, 0
+    while steps == 0 or cursor:
+        step = rows(kb, store, filter_="not_found", cursor=cursor)
+        seen, cursor, steps = seen + [r["id"] for r in step["items"]], step["cursor"], steps + 1
+    assert set(seen) == lost and len(seen) == 2 and steps == 6
+
+
 def test_p5_19_a_file_held_by_an_old_edition_gets_no_second_record(kb, store, docs, tmp_path):
     file = pdf(tmp_path / "sp20.pdf", text="СП 20.13330.2016 Нагрузки и воздействия.")
     v = objects.add_file(kb, store, file, agent=PERSON).version

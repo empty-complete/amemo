@@ -3,7 +3,8 @@
 GET /zotero — what the settings section remembers; with check=1 and the switch on also one line about Zotero (9.1);
 PUT /zotero — the switch and the choice; GET /zotero/collections — the collections to pick from; POST /zotero/pick —
 the picked collections or the whole library; POST /zotero/read — «Прочитать»: checks at once, then reads in the
-background as the work «zotero» (doc_job), answered 202 with the work.
+background as the work «zotero» (doc_job), answered 202 with the work; POST /zotero/read-file — «Открыть» on a card
+whose file amemo has not read yet: its attachments only, at once.
 
 Zotero is off by default and every request to it comes from a press or from the open section with the switch on:
 nothing at start, nothing on a schedule. The calls go from the service only, never from the page (Zotero drops a
@@ -44,9 +45,14 @@ def _guard(operation):
     """Refusals of the Zotero modules as problems of the service."""
     def run(conn):
         from ..zotero.client import ZoteroError
+        from ..zotero.files import FileRefused
         from ..zotero.read import ReadError
         try:
             return operation(conn)
+        except FileRefused as e:
+            # a network path, another machine or a strange address: the person has no path to correct here
+            code = "file_not_here" if e.code in ("path_remote", "path_invalid") else e.code
+            raise problems.Problem(409, code, str(e)) from None
         except ReadError as e:
             if e.code == "bad_request":
                 raise problems.Problem(400, "bad_request", str(e)) from None
@@ -131,6 +137,28 @@ async def read_files(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, _guard(call)), status_code=202)
 
 
+async def read_file(request: Request) -> JSONResponse:
+    """«Открыть» on a card from Zotero whose file amemo has not read yet (9.3): {card} — its attachments now, by the
+    step of «Прочитать файлы»; the answer is the first file read: {object, version}."""
+    session.person_only(request, PERSON)
+    import uuid
+
+    from ..zotero import files
+    from .http_add import _forbidden
+    body, state, agent = await _body(request), request.app.state, request.state.agent
+    try:
+        card = uuid.UUID(str(body.get("card")))
+    except ValueError:
+        raise problems.Problem(400, "bad_request", "card: the id of a document card") from None
+
+    def call(conn):
+        version = files.read_card(conn, state.store, card, agent=agent, base=BASE, forbidden=_forbidden(state.settings))
+        if version is None:
+            raise problems.Problem(404, "not_found", "this card has no unread file in Zotero")
+        return {"object": str(version.object_id), "version": version.n}
+    return JSONResponse(await _call(request, _guard(call)))
+
+
 def _send_body(body) -> dict:
     from ..zotero.read import ReadError
     if not isinstance(body, dict):
@@ -189,6 +217,7 @@ ROUTES = [
     Route(f"{API}/zotero/pick", pick, methods=["POST"]),
     Route(f"{API}/zotero/read", read_now, methods=["POST"]),
     Route(f"{API}/zotero/read-files", read_files, methods=["POST"]),
+    Route(f"{API}/zotero/read-file", read_file, methods=["POST"]),
     Route(f"{API}/zotero/send/preview", send_preview, methods=["POST"]),
     Route(f"{API}/zotero/send", send_now, methods=["POST"]),
     Route(f"{API}/zotero/send/files", send_files, methods=["POST"]),

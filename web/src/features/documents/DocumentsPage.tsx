@@ -18,7 +18,7 @@ import { Filters } from "./Filters";
 import { isListFile } from "./importTypes";
 import { JobBar } from "./JobBar";
 import { SelectionBar } from "./SelectionBar";
-import { type DocumentFilter, type DocumentRowData, useDocuments } from "./useDocuments";
+import { allRows, CHOICE, type DocumentFilter, type DocumentRowData, useDocuments } from "./useDocuments";
 import "./i18n/load";
 import "./documents.css";
 
@@ -69,14 +69,36 @@ export function DocumentsPage() {
   const narrowed = filter !== "all" || search !== "";
   // the choice of the selection bar, by row id; rows a new filter hides stay chosen until «Снять» or an action
   const [chosen, setChosen] = useState<Map<string, DocumentRowData>>(() => new Map());
-  const choose = (doc: DocumentRowData, on: boolean) =>
+  // «Все»: the filter and the search it was pressed for, with the rows it brought
+  const [whole, setWhole] = useState<(Awaited<ReturnType<typeof allRows>> & { view: string }) | null>(null);
+  const view = `${filter} ${search}`;
+  const choose = (doc: DocumentRowData, on: boolean) => {
+    if (!on) setWhole(null);
     setChosen((was) => {
       const next = new Map(was);
       if (on) next.set(doc.id, doc);
       else next.delete(doc.id);
       return next;
     });
-  const clear = () => setChosen(new Map());
+  };
+  const clear = () => {
+    setWhole(null);
+    setChosen(new Map());
+  };
+  const every = useMutation({
+    mutationFn: (asked: { filter: DocumentFilter; search: string }) => allRows(asked.filter, asked.search),
+    onSuccess: (got, asked) => {
+      // rows chosen before under another filter stay; the choice as a whole keeps to its limit
+      setChosen((was) => {
+        const next = new Map(was);
+        for (const doc of got.rows) if (next.size < CHOICE) next.set(doc.id, doc);
+        return next;
+      });
+      setWhole({ ...got, view: `${asked.filter} ${asked.search}` });
+    },
+  });
+  const pressed = whole?.view === view ? whole : null;
+  const loaded = !docs.hasNextPage && rows.length > 0 && rows.every((doc) => chosen.has(doc.id));
   const client = useQueryClient();
   const [over, setOver] = useState(false);
   // a .bib, .ris or .json dropped on the page opens «Импорт» (lit-27); other files are added as documents
@@ -141,6 +163,13 @@ export function DocumentsPage() {
       <SelectionBar
         rows={[...chosen.values()]}
         clear={clear}
+        every={{
+          on: !!pressed || loaded,
+          cut: !!pressed && (pressed.cut || pressed.rows.some((doc) => !chosen.has(doc.id))),
+          busy: every.isPending,
+          error: every.error,
+          pick: (on) => (on ? every.mutate({ filter, search }) : clear()),
+        }}
         done={() => {
           clear();
           void client.invalidateQueries({ queryKey: ["documents"] });

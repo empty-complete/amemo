@@ -13,6 +13,8 @@
   held(conn, object_id, n) — место Zotero версии (library, key) или None.
   «Прочитать файлы» — работа zotero_files (doc_jobs): по вложению за шаг; файл читается для отпечатков (SHA-256 и md5),
     его текст amemo не хранит (6.8); карточка элемента получает источник — этот файл.
+  unread(conn, card) — вложения карточки, файл которых amemo ещё не читал: состояние «В Zotero» (раздел 3, № 7).
+  read_card(conn, store, card, …) — те же шаги сразу, для одной карточки: её файл впервые открывают или цитируют (9.3).
 
 Zotero зовут только с включённым переключателем раздела Zotero и только внутри действия человека или его программы."""
 from __future__ import annotations
@@ -38,7 +40,8 @@ _WINDOWS_DRIVE = re.compile(r"/[A-Za-z]:[/\\]")
 
 class FileRefused(ValueError):
     """Адрес файла от Zotero не принят. code: path_remote — сетевой путь или чужая машина (открывается только после
-    «Указать»); path_invalid — не file:/// или не раскодировать; коды places.PathRefused — проверка добавленного."""
+    «Указать»); path_invalid — не file:/// или не раскодировать; коды places.PathRefused — проверка добавленного.
+    read_card называет им и вложение без файла (path_not_found), и отказ проверки (check_rejected)."""
 
     def __init__(self, message: str, code: str):
         super().__init__(message)
@@ -284,6 +287,17 @@ def _base() -> str:
     return BASE or ZOTERO_URL
 
 
+def unread(conn: psycopg.Connection, card: uuid.UUID) -> list[list[str]]:
+    """Вложения карточки с файлом, которого amemo ещё не читал: [библиотека, ключ элемента, ключ вложения]. Вложение в
+    корзине Zotero — тоже: файл ещё цел (9.4). Ушедшее из Zotero и linked_url (адрес, не файл) — нет."""
+    if conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
+        return []
+    return [list(r) for r in conn.execute(
+        "SELECT library, item_key, attachment_key FROM zotero_item WHERE atom_id = %s AND attachment_key <> '' "
+        "AND object_id IS NULL AND gone_at IS NULL AND link_mode = ANY(%s) "
+        "ORDER BY library, item_key, attachment_key", (card, list(LINK_FILES)))]
+
+
 # --- «Прочитать файлы» (работа zotero_files) ---
 
 def pending(conn: psycopg.Connection) -> list[list[str]]:
@@ -314,21 +328,60 @@ def _step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
     if i >= len(items):
         return i, None
     library, item_key, key = items[i]
-    base = params.get("base") or _base()
     try:
-        url = client.file_url(key, library=api_library(library), base=base)
-        if url is None:
-            return i + 1, False
-        file = resolve(url, forbidden=getattr(ctx, "forbidden", ()))
-        version = objects.add_zotero_file(conn, ctx.store, file, agent=params["agent"], library=library, key=key)
+        file, version = _fetch(conn, ctx.store, library, key, agent=params["agent"],
+                               base=params.get("base") or _base(), forbidden=getattr(ctx, "forbidden", ()))
     except (ZoteroError, FileRefused, objects.ObjectError, OSError, ValueError):
         return i + 1, False
+    return i + 1, _hold(conn, ctx.store, library, item_key, key, file, version, agent=params["agent"])
+
+
+def _fetch(conn, store, library: str, key: str, *, agent: str, base: str, forbidden: tuple) -> tuple[Path, object]:
+    """(файл, версия) вложения: адрес у Zotero, проверка адреса, отпечатки и версия без текста, место Zotero."""
+    from .. import objects
+    url = client.file_url(key, library=api_library(library), base=base)
+    if url is None:
+        raise FileRefused("Zotero has no file of this attachment", "path_not_found")
+    file = resolve(url, forbidden=forbidden)
+    return file, objects.add_zotero_file(conn, store, file, agent=agent, library=library, key=key)
+
+
+def _hold(conn, store, library: str, item_key: str, key: str, file: Path, version, *, agent: str) -> bool:
+    """Источник карточки — этот файл, и вложение прочитано."""
     # the attachment counts as read only when its card holds the file: a refused source is tried again (same-work-1)
-    if not _cite(conn, ctx.store, library, item_key, version, agent=params["agent"]):
-        return i + 1, False
+    if not _cite(conn, store, library, item_key, version, agent=agent):
+        return False
     conn.execute("UPDATE zotero_item SET object_id = %s, n = %s, path_seen = %s WHERE library = %s AND item_key = %s "
                  "AND attachment_key = %s", (version.object_id, version.n, str(file), library, item_key, key))
-    return i + 1, True
+    return True
+
+
+def read_card(conn: psycopg.Connection, store, card: uuid.UUID, *, agent: str, base: str | None = None,
+              forbidden: tuple = (), only: str | None = None):
+    """Файл карточки впервые открывают или цитируют (9.3): вложения unread(card) (only — одно из них, по ключу)
+    читаются сразу, тем же шагом, что у «Прочитать файлы». Ответ — первая прочитанная версия или None, когда читать
+    нечего. Не прочиталось ни одно — первый отказ: ReadError zotero_off, ZoteroError или FileRefused."""
+    from .. import objects
+    from .read import ReadError
+    first, refused = None, None
+    for library, item_key, key in unread(conn, card):
+        if only is not None and key != only:
+            continue
+        try:
+            if not _enabled(conn, library):
+                raise ReadError("zotero_off", "Zotero is off")
+            file, version = _fetch(conn, store, library, key, agent=agent, base=base or _base(), forbidden=forbidden)
+            if not _hold(conn, store, library, item_key, key, file, version, agent=agent):
+                raise FileRefused("the check refused this file as a source of the card", "check_rejected")
+        except (objects.ObjectError, OSError) as e:
+            refused = refused or FileRefused(str(e), getattr(e, "code", None) or "not_readable")
+        except (ReadError, ZoteroError, FileRefused) as e:
+            refused = refused or e
+        else:
+            first = first or version
+    if first is None and refused is not None:
+        raise refused
+    return first
 
 
 def _cite(conn, store, library: str, item_key: str, version, *, agent: str) -> bool:

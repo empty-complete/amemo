@@ -1,15 +1,17 @@
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { apiFetch } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Bib, names, openLink, plainText, yearOf } from "../documents/card/bib";
+import { fileVersion } from "../documents/fileVersion";
 import { DocumentActions } from "./DocumentActions";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
@@ -22,6 +24,7 @@ import "./source.css";
 const DocxView = lazy(() => import("./DocxView"));
 const PdfPage = lazy(() => import("./PdfPage"));
 const KeepCopy = lazy(() => import("./KeepCopy"));
+const FindFiles = lazy(async () => ({ default: (await import("../documents/FindFiles")).FindFiles }));
 
 type Source = components["schemas"]["SourceView"];
 type Selector = { type: string; value?: unknown; label?: string };
@@ -90,7 +93,7 @@ export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | u
   );
 }
 
-function Viewer({ s }: { s: Source }) {
+function Viewer({ s, gone }: { s: Source; gone: boolean }) {
   const { t } = useTranslation();
   // слайд презентации — её страница (так же считает проверка службы)
   const page = Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
@@ -121,7 +124,7 @@ function Viewer({ s }: { s: Source }) {
         </Button>
         {asText ? (
           <TextFragment id={s.object} version={s.object_version} page={page ?? 1} quotes={quotes} />
-        ) : (
+        ) : gone ? null : (
           <Suspense fallback={<RegionState state="loading" />}>
             <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
           </Suspense>
@@ -218,6 +221,52 @@ function Quote({ s }: { s: Source }) {
   );
 }
 
+/** The file of a source as it is now (6.5); the verdict of the source is what its last check saw. A file changed in its
+ * place is not lost: only when neither the cited version nor the last one is found. Asking for its bytes makes the
+ * service look for it nearby first, so «Файл не найден» is said after that. `last` is the version the search is for. */
+function useFile(s: Source | undefined, own: boolean) {
+  const client = useQueryClient();
+  const file = !!s && s.object_kind !== "web" && s.object_kind !== "message" && s.verdict !== "no_file";
+  const id = s?.object ?? "";
+  const n = s?.object_version ?? 1;
+  const object = useQuery({ ...q.object(id), enabled: own && file });
+  const last = own && file && object.data ? fileVersion(object.data) : undefined;
+  const cited = object.data?.versions.find((v) => v.n === n);
+  const lost = last?.state === "not_found" && cited?.state === "not_found";
+  const look = useQuery({
+    queryKey: ["object", id, "look", n],
+    enabled: lost,
+    queryFn: async () => {
+      const here = (await apiFetch(contentUrl(id, n), { method: "HEAD" })).ok;
+      if (here) void client.invalidateQueries({ queryKey: ["object", id], exact: true });
+      return here;
+    },
+  });
+  return { last, gone: lost && look.data === false };
+}
+
+/** «Файл не найден» with «Указать» and «Найти» (6.5). The buttons stay once shown: the file they bind is in its place
+ * at once, and their answer («Найдено 1 из 3») must still be read. */
+function LostFile({ id, version, gone }: { id: string; version: number; gone: boolean }) {
+  const { t } = useTranslation();
+  const [finding, setFinding] = useState(false);
+  if (gone && !finding) setFinding(true);
+  if (!finding) return null;
+  return (
+    <>
+      {gone && (
+        <span className="status" data-tone="wait">
+          <Icon name="clock" />
+          {t("source.check.file_not_found")}
+        </span>
+      )}
+      <Suspense fallback={null}>
+        <FindFiles id={id} version={version} />
+      </Suspense>
+    </>
+  );
+}
+
 export function SourcePanel({
   revision,
   sources,
@@ -234,6 +283,7 @@ export function SourcePanel({
   const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
+  const { last, gone } = useFile(sources[Math.min(active, sources.length - 1)], own);
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -296,6 +346,7 @@ export function SourcePanel({
             </span>
           </span>
         </div>
+        {last && <LostFile key={s.object} id={s.object} version={last.n} gone={gone} />}
         <VerdictText verdict={s.verdict} />
         {own && s.verdict === "no_text" && (
           <Suspense fallback={null}>
@@ -310,9 +361,11 @@ export function SourcePanel({
         <CardLine s={s} />
       </header>
       <div className="srcpanel__view">
-        {(!here && quote) || <Viewer key={`${s.object}-${active}`} s={s} />}
+        {/* the page of a lost file cannot be shown: the quote stands in its place, the stored text after it */}
+        {gone && quote}
+        {(!here && quote) || <Viewer key={`${s.object}-${active}`} s={s} gone={gone} />}
       </div>
-      {here && quote}
+      {here && !gone && quote}
       {link ? (
         <a href={link.href} target="_blank" rel="noreferrer">
           {s.identifier ?? link.href}

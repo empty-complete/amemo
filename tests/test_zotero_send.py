@@ -164,6 +164,7 @@ def test_p9_21_a_one_time_permission_creates_only_items_and_send_files_writes_no
     with zotero.sending():
         again = send.files(kb, store, mode="stored", base=zotero.base)
     assert (again["not_sent"], again["remember"]) == (1, False)
+    assert send.preview(kb, store, base=zotero.base)["remember"] is False   # окно снова: «Передать файлы» нет
     assert posts(zotero, "/items") == 0 and posts(zotero, "/file") == 0      # с ключом на один раз — ничего
     zotero.window = "always"
     with zotero.sending():
@@ -350,11 +351,15 @@ def test_files_cut_off_after_their_attachments_were_made_still_go(kb, store, doc
     with zotero.sending():
         assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 1
     kb.execute("UPDATE zotero_sent SET file = 'asked' WHERE atom_id = %s", (atom,))      # the service stopped here
-    assert send.preview(kb, store, base=zotero.base)["waiting"] == 1
+    seen = send.preview(kb, store, base=zotero.base)
+    assert (seen["waiting"], seen["remember"]) == (1, True)     # the window opened again has «Передать файлы»
     zotero.wrong_md5 = False
     with zotero.sending():
         assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
     assert kb.execute("SELECT file FROM zotero_sent WHERE atom_id = %s", (atom,)).fetchone()[0] == "stored"
+    # the permission of another Zotero says nothing about this one
+    kb.execute("UPDATE meta SET value = '\"another\"' WHERE key = %s", (send.GRANT,))
+    assert send.preview(kb, store, base=zotero.base)["remember"] is False
 
 
 def test_cards_zotero_1_a_refresh_after_send_knows_the_items_amemo_made(kb, store, docs, zotero):

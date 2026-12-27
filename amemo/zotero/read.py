@@ -730,10 +730,9 @@ def _item_row(conn, library, item_key, attachment_key, atom, obj, version, md5, 
 def state_of(conn: psycopg.Connection, atom_id: uuid.UUID) -> str | None:
     """Состояние строки «Документов» у карточки из Zotero: in_zotero — у неё есть вложение Zotero, файл которого
     amemo ещё не открывал (объект пуст); None — Zotero здесь ни при чём или файл уже известен (lit-17a берёт
-    состояние файла как обычно)."""
-    row = conn.execute("SELECT 1 FROM zotero_item WHERE atom_id = %s AND attachment_key <> '' AND object_id IS NULL "
-                       "AND gone_at IS NULL LIMIT 1", (atom_id,)).fetchone()
-    return "in_zotero" if row else None
+    состояние файла как обычно; document_list.STATE говорит то же одним запросом на всю страницу)."""
+    from . import files
+    return "in_zotero" if files.unread(conn, atom_id) else None
 
 
 def trashed(conn: psycopg.Connection, atom_id: uuid.UUID) -> bool:

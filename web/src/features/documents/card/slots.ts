@@ -25,6 +25,8 @@ export type CardInfo = {
   cloud: boolean;
   /** The files the card holds as its own sources. */
   files: { object: string; version: number; name: string; state: string | null }[];
+  /** An attachment of Zotero whose file amemo has not read yet: the state «В Zotero» (spec 9.3). */
+  unread: boolean;
 };
 
 export type Slot = ComponentType<{ card: CardInfo }>;

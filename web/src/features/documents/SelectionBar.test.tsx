@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { DocumentRow } from "./DocumentRow";
 import { SelectionBar } from "./SelectionBar";
 import type { DocumentRowData } from "./useDocuments";
 
@@ -58,6 +59,31 @@ test("П6.8: «Удалить» нет без строк «Без места»; 
   await user.click(buttons[buttons.length - 1] as HTMLElement);
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect(asked).toEqual(["a".repeat(64), "b".repeat(64)]);
+});
+
+test("«Верно» не берёт облачную карточку: её статус ставит сервер; у строки значок облака", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/documents/status", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ checked: 1 });
+    }),
+  );
+  const own = row(1, { status: "draft" });
+  const cloud = row(2, { status: "draft", cloud: true });
+  const done = vi.fn();
+  const view = await renderWithApp(<SelectionBar rows={[own, cloud]} done={done} clear={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Верно" }));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(sent).toEqual([{ cards: [own.id] }]);
+  view.unmount();
+  const alone = await renderWithApp(<SelectionBar rows={[cloud]} done={done} clear={() => {}} />);
+  expect(await screen.findByText("Выбран 1")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Верно" })).toBeNull();
+  alone.unmount();
+  await renderWithApp(<DocumentRow doc={cloud} />);
+  expect(await screen.findByRole("img", { name: "В облачном кристалле" })).toBeInTheDocument();
 });
 
 test("«Убрать» спрашивает; отказ называет записи, и ничего не убрано", async () => {

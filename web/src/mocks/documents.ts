@@ -116,7 +116,7 @@ export function resetDocuments() {
 
 const FILTERS: Record<string, (r: Row) => boolean> = {
   all: () => true,
-  drafts: (r) => r.card !== null && r.status !== "checked",
+  drafts: (r) => r.card !== null && r.status !== "checked" && !r.cloud,
   not_found: (r) => r.state === "not_found",
   copy: (r) => r.state === "copy",
   proposals: (r) => r.proposals > 0,

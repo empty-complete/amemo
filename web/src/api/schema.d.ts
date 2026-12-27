@@ -134,7 +134,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
         post: operations["makeReferenceList"];
         delete?: never;
         options?: never;
@@ -992,7 +992,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «В запись»: a record with the file, the page of the file, the printed page and the quote; the comment becomes its text. A highlight used before answers its record (created false). The record does not follow later changes of the highlight. 404 not_found; 409 highlight_no_file (the file of a Zotero highlight is not read yet); 422 highlight_refused. Only the person of the app */
+        /** «В запись»: a record with the file, the page of the file, the printed page and the quote; the comment becomes its text. A highlight used before answers its record (created false). The record does not follow later changes of the highlight. A file of Zotero amemo has not read yet is read now, with the refusals of /zotero/read-file. 404 not_found; 409 highlight_no_file (there is no file of this highlight); 422 highlight_refused. Only the person of the app */
         post: operations["highlightToRecord"];
         delete?: never;
         options?: never;
@@ -1587,6 +1587,23 @@ export interface paths {
         put?: never;
         /** «Прочитать файлы»: the work zotero_files reads the file of each attachment that has no version yet, one a step, for its fingerprints (SHA-256 and md5) and makes it the source of the item's card; the text stays in Zotero. «Стоп» and «Продолжить» go through /documents/jobs. The address Zotero gives is checked like a path a person adds (file:/// of this machine, a document, not a folder of amemo). 409 zotero_off, job_running. Only the person of the app; off on a team server */
         post: operations["readZoteroFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zotero/read-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Открыть» on a card from Zotero whose file amemo has not read yet (DocumentCard.unread): its attachments are read now, by the step of «Прочитать файлы», also from Zotero's trash; answers the first file read. 404 not_found (nothing to read); 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, path_not_found, path_not_document, file_not_here, check_rejected. Only the person of the app; off on a team server */
+        post: operations["readZoteroFile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7525,6 +7542,8 @@ export interface components {
             proposals: number;
             /** @description The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8) */
             digest?: string | null;
+            /** @description The card is a record of a cloud crystal: the server sets its status, so it has no «Верно» and is not among drafts. The cloud copy of an own card is no row */
+            cloud?: boolean;
             /** @description The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero */
             zotero?: {
                 library: string;
@@ -7580,6 +7599,8 @@ export interface components {
                 item: string;
                 trash: boolean;
             } | null;
+            /** @description The card has an attachment of Zotero whose file amemo has not read yet («В Zotero»): «Открыть» reads it (POST /zotero/read-file) */
+            unread?: boolean;
         };
         FileRequests: {
             items: {
@@ -12380,13 +12401,18 @@ export interface components {
             here: boolean;
         };
         ExportRequest: {
-            /** @description Exactly one of refs, folder, tag, keys or text */
+            /** @description Exactly one of refs, folder, tag, keys, text or all */
             source: {
                 refs?: string[];
                 folder?: string;
                 tag?: string;
                 keys?: string[];
                 text?: string;
+                /**
+                 * @description Every card of «Документы» (a cloud copy of an own card is not counted twice): «Экспорт» under «Ещё»; the file of «Обновить» takes the cards added since
+                 * @constant
+                 */
+                all?: true;
             };
             /**
              * @default bibtex
@@ -13030,6 +13056,11 @@ export interface operations {
                     keys?: string[];
                     /** @description «Из текста»: the text of an article; its labels [@key] and \cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing */
                     text?: string;
+                    /**
+                     * @description true — every card of «Документы» («Список» under «Ещё»)
+                     * @constant
+                     */
+                    all?: true;
                     /**
                      * @description «Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)
                      * @default false
@@ -15592,6 +15623,38 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    readZoteroFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    card: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        object: string;
+                        version: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     previewZoteroSend: {
         parameters: {
             query?: never;
@@ -15620,6 +15683,8 @@ export interface operations {
                         group: boolean;
                         /** @description files of items sent before that did not go (an upload failed or was cut off): «Файлы не переданы» with «Ссылками» and «Без файлов» before a new sending */
                         waiting?: number;
+                        /** @description Zotero remembered the last permission: «Передать файлы» stands with the waiting files */
+                        remember?: boolean;
                     };
                 };
             };

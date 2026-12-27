@@ -31,6 +31,21 @@ def test_p9_18_the_page_of_a_zotero_highlight_is_page_index_plus_one_and_its_lab
     assert sum(1 for r in rows if r["page"] == 2) == 1
 
 
+def test_a_highlight_of_an_unread_file_stands_on_the_card_and_in_record_reads_the_file(kb, store, docs, zotero):
+    """9.3: a file is read when it is first quoted; before, the row had no «В запись» until «Прочитать файлы»."""
+    read.set_settings(kb, {"enabled": True, "whole": True, "notes": True})
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    atom_id = card(kb)
+    mark = next(r for r in highlights.for_document(kb, store, atom_id)["highlights"] if r["id"] == f"z.user.{MARK}")
+    assert mark["can"] and mark["record"] is None
+    made = highlights.to_record(kb, store, docs, mark["id"], agent=PERSON)
+    assert made["created"]
+    object_id = kb.execute("SELECT object_id FROM zotero_item WHERE attachment_key = 'P2Q3R4S5'").fetchone()[0]
+    assert object_id is not None
+    assert kb.execute("SELECT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
+                      "WHERE c.atom_id = %s", (uuid.UUID(made["record"][4:]),)).fetchone()[0] == object_id
+
+
 def test_without_the_box_no_highlight_is_asked(kb, store, docs, zotero):
     read_all(kb, store, docs, zotero)
     assert not [r for r in zotero.requests if r.query.get("itemType") == ["annotation"]]

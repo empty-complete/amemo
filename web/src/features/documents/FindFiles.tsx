@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
 import { AnotherFile } from "./card/AnotherFile";
 import "./i18n/load";
+import "./documents.css";
 
 type Body = { ticket: string } | { paths: string[] };
 

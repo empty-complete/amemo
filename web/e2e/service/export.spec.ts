@@ -68,4 +68,11 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
   await dialog.getByRole("button", { name: "Обновить" }).click();
   await dialog.getByRole("button", { name: "Заменить" }).click();
   await expect.poll(() => readFileSync(join(folder, "references-2.ris"), "utf8")).toContain("TY  - ");
+
+  // «Экспорт» under «Ещё»: the same window for every card, with the remembered file, no row chosen
+  await dialog.getByRole("button", { name: "Закрыть" }).click();
+  const head = page.locator(".docs-page__head");
+  await head.getByRole("button", { name: "Ещё" }).click();
+  await head.getByRole("button", { name: "Экспорт" }).click();
+  await expect(dialog.getByText("references-2.ris")).toBeVisible();
 });

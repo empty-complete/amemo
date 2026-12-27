@@ -1,8 +1,9 @@
 """HTTP списка литературы (литература 8.4, lit-23b).
 
 POST /references/list — список из выбранных записей (refs), папки (folder), тега (tag), меток (keys) или текста
-статьи (text, «Из текста»): style, order (cited, alpha), language (en, ru), latin («Латиницей»). Ответ — строки с
-текстом, HTML, LaTeX и пометками, весь список текстом и HTML и блок thebibliography (latex). Карточек больше
+статьи (text, «Из текста») или всех карточек (all: true, «Список» в «Ещё»): style, order (cited, alpha), language
+(en, ru), latin («Латиницей»). Ответ — строки с текстом, HTML, LaTeX и пометками, весь список текстом и HTML и блок
+thebibliography (latex). Карточек больше
 reference_list.SYNC_MAX — 202 с работой {job}: её счёт и готовый список отдаёт GET /references/list/{id}, «Стоп» —
 POST /documents/jobs/{id}/stop (lit-7). GET /references/styles — стили для меню окна и стиль, с которым оно открывается. На сервере команды
 литература выключена (access.LOC): список — вещь своего amemo.
@@ -31,13 +32,16 @@ def _refuse(e: Exception):
 
 
 def run(conn, body: dict, *, use: bool = True, state=None) -> dict:
-    source = {k: body.get(k) for k in ("refs", "folder", "tag", "keys", "text") if body.get(k) not in (None, [], "")}
+    source = {k: body.get(k) for k in ("refs", "folder", "tag", "keys", "text", "all")
+              if body.get(k) not in (None, [], "")}
     for name in ("refs", "keys"):
         if name in source and (not isinstance(source[name], list) or len(source[name]) > reference_list.MAX_RECORDS):
             raise reference_list.ListError("bad_request", f"{name}: a list of at most "
                                            f"{reference_list.MAX_RECORDS} strings is required")
     if "text" in source and (not isinstance(source["text"], str) or len(source["text"]) > TEXT_MAX):
         raise reference_list.ListError("bad_request", f"text: at most {TEXT_MAX} characters")
+    if source.get("all", True) is not True:
+        raise reference_list.ListError("bad_request", "all: true")
     style = body.get("style")
     if style is not None and (not isinstance(style, str) or not 0 < len(style) <= 200):
         raise reference_list.ListError("bad_request", "style: the name of a style is required")

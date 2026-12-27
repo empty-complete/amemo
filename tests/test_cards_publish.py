@@ -1,7 +1,7 @@
 """Карточка публикуется копией (литература 10.8; lit-14b; П10.30, П10.37). Тесты с базой идут только в CI."""
 import inspect
 
-from amemo import bundle, cards, crystals, outgoing, records, sync
+from amemo import bundle, cards, crystals, outgoing, records, reference_list, sync
 from sync_support import publish
 from test_service_write import MD, QUOTE, fact
 
@@ -68,6 +68,31 @@ def test_p10_30_the_record_leaves_with_a_copy_of_its_card_and_the_own_card_stays
     assert other not in (uuid_of(card), uuid_of(copy))
     assert cards.publish_copy(a.conn, second, card, agent="person:alex") == other
     assert a.conn.execute("SELECT count(*) FROM version_pair WHERE mine = %s", (card,)).fetchone()[0] == 2
+
+
+def in_documents(member, filter_="all"):
+    """The cards of «Документы» as GET /documents reads them: {card: lies in a cloud crystal}."""
+    from amemo import document_list, visibility
+    every = [r[0] for r in member.conn.execute("SELECT id FROM crystal")]
+    with visibility.using(every):
+        items = document_list.rows(member.conn, member.store, filter_=filter_, limit=200)["items"]
+    return {r["card"]: r["cloud"] for r in items if r["card"]}
+
+
+def test_a_published_card_is_one_row_of_documents_and_a_cloud_card_is_no_draft(two):
+    """The own card and its cloud copy stood as two rows, and an unchecked card of a colleague stayed in «Черновики»
+    for good: «Верно» is not for it (5.7)."""
+    a, b = two["a"], two["b"]
+    card, note = own_card_and_fact(a)
+    publish(a, [note])
+    a.exchange()
+    assert in_documents(a) == {card: False}
+    assert [c["id"] for c in reference_list.collect(a.conn, all=True)] == [f"atm:{card}"]     # nor twice in a file
+    b.exchange()
+    copy, status = b.conn.execute("SELECT a.id, a.status FROM atom a JOIN remote rm ON rm.crystal = a.crystal "
+                                  "WHERE a.kind = 'document'").fetchone()
+    assert status != "verified"
+    assert in_documents(b) == {str(copy): True} and in_documents(b, "drafts") == {}
 
 
 def test_the_copy_of_the_card_leaves_before_the_record_that_cites_it(two):
@@ -214,3 +239,4 @@ def test_documents_pages_5_a_published_card_joined_into_another_keeps_its_file_a
                                   "ON r.id = s.atom_revision_id WHERE r.atom_id = %s AND s.quote IS NULL",
                                   (card_a,)).fetchone()
     assert cards.holder(a.conn, obj, version) == f"atm:{card_a}"
+    assert in_documents(a) == {str(card_a): False}              # one row in «Документы» as well

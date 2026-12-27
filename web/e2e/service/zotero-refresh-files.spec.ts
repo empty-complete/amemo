@@ -1,6 +1,7 @@
 // Zotero's files against the real service and the fake local Zotero on Zotero's own port (literature, lit-35): after
-// a reading, «Прочитать файлы» starts the work zotero_files, its count goes to the page «Документы», and the block
-// «Файл» of a document from Zotero has «В Zotero» (zotero://select of its item). The text stays in Zotero.
+// a reading, the card of a document reads its own file by «Открыть»; «Прочитать файлы» starts the work zotero_files
+// for the rest, its count goes to the page «Документы», and the block «Файл» of a document from Zotero has «В Zotero»
+// (zotero://select of its item). The text stays in Zotero.
 // The file sorts after zotero-read.spec.ts (one worker, files in name order): that one needs a library never read.
 import { expect, type Page, test } from "@playwright/test";
 import { fakeZotero } from "./fake-zotero";
@@ -32,7 +33,22 @@ test("the files of Zotero are read by one press and the file block opens the ite
   await zotero.getByRole("button", { name: /^(Прочитать|Обновить)$/ }).click();
   await expect(zotero.getByRole("status")).toBeVisible({ timeout: 30_000 });
 
-  await zotero.getByRole("button", { name: "Прочитать файлы", exact: true }).click();
+  const list = (await (await page.request.get("/api/v1/records?kind=document&limit=100")).json()) as {
+    items: { ref: string; label: string }[];
+  };
+  const report = list.items.find((r) => r.label.startsWith("Отчёт об испытаниях"));
+  expect(report).toBeTruthy();
+
+  // the file of one card, before the files of the library: the press reads it, then the usual block has its link
+  await page.goto(`./atom/${report?.ref ?? ""}`);
+  const unread = page.locator(".file-block");
+  await expect(unread.getByRole("link", { name: "В Zotero" })).toBeVisible();
+  const popup = page.waitForEvent("popup");
+  await unread.getByRole("button", { name: "Открыть", exact: true }).click();
+  await expect(unread.getByRole("link", { name: "Открыть", exact: true })).toBeVisible({ timeout: 30_000 });
+  await (await popup).close();
+
+  await (await section(page)).getByRole("button", { name: "Прочитать файлы", exact: true }).click();
   await expect
     .poll(
       async () => {
@@ -46,11 +62,6 @@ test("the files of Zotero are read by one press and the file block opens the ite
   const job = jobs.items.find((j) => j.kind === "zotero_files");
   expect(job && job.done + job.failed).toBe(job?.total);
 
-  const list = (await (await page.request.get("/api/v1/records?kind=document&limit=100")).json()) as {
-    items: { ref: string; label: string }[];
-  };
-  const report = list.items.find((r) => r.label.startsWith("Отчёт об испытаниях"));
-  expect(report).toBeTruthy();
   const card = (await (
     await page.request.get(`/api/v1/records/${encodeURIComponent(report?.ref ?? "")}`)
   ).json()) as { sources?: { object?: string; object_kind?: string }[] };

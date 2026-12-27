@@ -1,12 +1,13 @@
 """«Обновить» из Zotero против поддельного Zotero (литература, lit-34b; спецификация 9.2): П5.3 (Zotero), П9.1
 (изменённый и удалённый элемент, другой Zotero-Server-ID, 412), П9.14–П9.16. Тесты идут только в CI."""
 import copy
+from types import SimpleNamespace
 
 import pytest
 
 import fake_zotero
-from amemo import check
-from amemo.zotero import client, read
+from amemo import check, doc_jobs, document_list, visibility
+from amemo.zotero import client, files, read
 from amemo.zotero.client import ZoteroError
 from test_service_write import PERSON
 
@@ -88,6 +89,25 @@ def test_p9_14_a_removed_item_is_found_by_the_full_list_and_its_card_stays(kb, s
     assert card_of(kb, BOOK)[0] == atom                             # карточка цела
     report = card_of(kb, REPORT)[0]
     assert read.trashed(kb, report) and all(not gone for _, _, gone in item_rows(kb, REPORT))
+
+
+def test_p9_14_the_file_of_a_removed_item_reads_not_found_in_the_list_and_on_the_card(kb, store, docs, zotero):
+    """After «Ушло: 1» the row said «Копия» and stood under «С копией», though amemo never had a copy of the file."""
+    first_read(kb, store, docs, zotero)
+    files.start(kb, agent=PERSON, base=zotero.base)
+    doc_jobs.tick(kb, SimpleNamespace(store=store, forbidden=()), budget=60)
+    atom = card_of(kb, REPORT)[0]
+
+    def states(filter_="all") -> dict:
+        with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+            return {r["card"]: r["state"] for r in document_list.rows(kb, store, filter_=filter_, limit=200)["items"]}
+    assert states()[str(atom)] == "in_zotero"
+    remove(zotero, REPORT)
+    assert refresh(kb, store, docs, zotero)["gone"] == 1
+    assert states()[str(atom)] == "not_found" and str(atom) in states("not_found")
+    assert str(atom) not in states("copy")
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        assert [f["state"] for f in document_list.card(kb, store, atom)["files"]] == ["not_found"]
 
 
 def test_p9_14_an_item_that_left_the_picked_collection_is_not_gone(kb, store, docs, zotero):

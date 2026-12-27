@@ -202,7 +202,7 @@
 
 У источника есть ещё два слова: «Только в файле» / "Only in file" — на странице нет текста или тип файла amemo не
 читает; «Другой файл той же работы» / "Another file of the same work" — цитата найдена по тексту в другом файле
-карточки.
+карточки. В a19: у источника второго слова пока нет.
 
 ## 4. Данные
 
@@ -464,9 +464,9 @@ data-12).
 | Копии и места, только человек | POST и DELETE `/objects/{id}/versions/{n}/copy`; POST `/documents/copies/remove`; POST `/objects/{id}/versions/{n}/place` («Указать»); POST `/documents/find` и `/documents/find/apply` («Найти» и «Указать папку» для придержанных файлов); POST `/documents/held/save`; DELETE `/documents/held/{digest}`; POST `/objects/{id}/forget-text`; POST `/documents/text/forget-unused`; PUT `/objects/{id}/agents`; GET `/documents/requests`; POST `/documents/requests/{id}/accept` и `/decline` |
 | Работы | GET `/documents/jobs`; POST `/documents/jobs/{id}/stop` и `/continue` |
 | Карточки | GET `/documents/types`; GET `/documents/{card}/proposals`; POST `/documents/proposals/accept` и `/decline`; POST `/documents/fill` («Каталист»); POST `/documents/lookup` и `/documents/lookup/apply` («В сети»); POST `/documents/status` («Верно»); POST `/documents/retractions/check` |
-| Файлы ссылок | POST `/references/import/inspect`; POST `/references/import`; POST `/references/export`; GET, POST, DELETE `/references/files`; POST `/references/files/{id}/refresh`; POST `/references/list` (`style` — `id` из списка стилей, `order`, `latin`, `language`; вид `text`, `html`, `latex`) |
+| Файлы ссылок | POST `/references/import/inspect`; POST `/references/import`; POST `/references/export`; GET, POST, DELETE `/references/files`; POST `/references/files/{id}/refresh`; POST `/references/list` (`style` — `id` из списка стилей, `order`, `latin`, `language`; вид `text`, `html`, `latex`); откуда карточки — `refs`, `folder`, `tag`, `keys`, `text` или `all` |
 | Стили | GET `/references/styles` (таблица: имя, дата, откуда); GET `/references/styles/find` (имена для «Ещё стили», без сети). Только человек: POST `/references/styles` (файл `.csl`); POST `/references/styles/fetch` (один стиль из сети); DELETE `/references/styles/{id}`; POST `/references/styles/{id}/undo`; POST `/references/styles/restore` |
-| Zotero | GET и PUT `/zotero`; GET `/zotero/collections`; POST `/zotero/pick`; POST `/zotero/read`; POST `/zotero/read-files`; POST `/zotero/send/preview`; POST `/zotero/send` (`files`: `stored`, `linked`, `none`); POST `/zotero/send/files` («Передать файлы»); GET `/documents/{card}/highlights`; POST `/highlights/{id}/record` |
+| Zotero | GET и PUT `/zotero`; GET `/zotero/collections`; POST `/zotero/pick`; POST `/zotero/read`; POST `/zotero/read-files`; POST `/zotero/read-file` («Открыть» на карточке, файл которой ещё не прочитан); POST `/zotero/send/preview`; POST `/zotero/send` (`files`: `stored`, `linked`, `none`); POST `/zotero/send/files` («Передать файлы»); GET `/documents/{card}/highlights`; POST `/highlights/{id}/record` |
 | Облако и бэкап | GET `/sync/state`, `/sync/changes` с параметром `features`; в `features` ответа `/sync/state` — `cards` и `files_optional`; POST `/sync/push` с полем `features`, версией файла `{n, digest, size, pages, stored}`, полем `witnesses` у единицы отправки (`units[]`) и полем `checked` у карточки в ней (`units[].records[]`, раздел 5.7); ответ может нести `card_exists`; отказ 409 `client_too_old`; GET `/sync/objects/{digest}` (404 `not_sent`); DELETE `/sync/objects/{digest}` («Забрать файл», строка `Rule.person` в `amemo/service/access.py:55`); предпросмотр публикации с полями `documents`, `files` (у каждого файла `send`) и `already_there`; POST `/backups/snapshot` с выбором `with_files` и полем отчёта `files_outside`, только человек |
 
 Путь или билет, по которому amemo читает файл, принимают ровно три адреса: `/documents/add`, `/documents/find` и
@@ -682,7 +682,8 @@ data-12).
   такой карточке `verified`; без поля она `auto_verified`, то есть черновик. Поле принимается только у карточки и
   только с токеном человека; у другой записи и с токеном агента — отказ `bad_request`. Статус приезжает участникам
   с записью. Свою карточку ответ сервера не меняет: она остаётся такой, какой её отметил человек. У карточки, которая
-  уже на сервере, кнопки «Верно» нет; отметка, поставленная после публикации, уходит со следующей версией.
+  уже на сервере, кнопки «Верно» нет; отметка, поставленная после публикации, уходит со следующей версией. В a19:
+  такой карточки нет и в «Черновиках», а в «Документах» у неё значок облака.
 - **Кто пишет.** Добавление файла, импорт и чтение Zotero пишут карточку от имени человека, который нажал.
 - **Одинаковые названия.** Канал названий и канал векторов для карточек выключены (`amemo/check/level4.py`);
   `record_name` не получает ключей карточки. СНиП 2.01.07-85* и СП 20.13330.2016 с названием «Нагрузки и
@@ -1241,6 +1242,7 @@ Zotero извлекает текст по-своему: переносы, кол
   правила пути (раздел 6.2). Имя и вид файла ставит amemo. Сам файл не переписывается никогда. Запись идёт во
   временный файл с переименованием. Перед записью amemo сравнивает хэш того, что писал, с файлом на диске, приведя
   концы строк. Отличается — «Файл изменён не amemo.» и кнопки «Заменить» и «Сохранить рядом».
+- «Экспорт» и «Список» в меню «Ещё» «Документов» берут все карточки; «Обновить» такого файла берёт и новые.
 - RIS пишет и читает TT и TA (переведённое название и автор). Стандарт в RIS — тип `STAND`.
 - Дороги без потерь между своими компьютерами — бэкап и полный экспорт кристалла владельцем. Тест перечисляет
   потери каждого формата.
@@ -1606,6 +1608,7 @@ Zotero из WSL достижим в зеркальном режиме сети �
   ничего не читает. md5 сменился — файл изменился. Личность файла остаётся за SHA-256: он берётся, когда файл
   впервые открывают или цитируют.
 - Файл читается (отпечаток и нужные страницы), когда его впервые открывают, цитируют или просит агент человека.
+  В a19: его читают «Открыть» на карточке и «В запись» у выделения; агенту человека файл виден после этого.
 - **«Прочитать файлы»** — работа со счётом, которую можно остановить и продолжить. Она берёт у каждого файла
   отпечаток, число страниц и подписи страниц. Карточку файлом не заполняет: её данные дал Zotero (раздел 5.6). Текст
   страниц не сохраняется (раздел 6.8).
@@ -1727,8 +1730,9 @@ Zotero не уходит. Поэтому «С файлами» стоит пер
      уходит. Группе предлагается только «Без файлов».
    - Человек сам выбрал в Zotero «Always Allow»: файлы уходят в той же отправке.
    - **«Передать файлы»** досылает файлы, которые не ушли. Кнопка видна, только когда Zotero ответил, что разрешение
-     запомнено. Нажали, а разрешение снято — Zotero покажет окно снова. Ключ на один раз в ответ: amemo не пишет
-     ничего, ключ забыт, счёт прежний, кнопки больше нет, остаются «Ссылками» и «Без файлов».
+     запомнено, — и в окне, открытом снова: amemo помнит этот ответ, не ключ. Нажали, а разрешение снято — Zotero
+     покажет окно снова. Ключ на один раз в ответ: amemo не пишет ничего, ключ забыт, счёт прежний, кнопки больше
+     нет, остаются «Ссылками» и «Без файлов».
    - После «да» владельца в окне amemo при «С файлами» встают две строки: «Выберите в Zotero «Always Allow».» и
      «Zotero запомнит разрешение.» Итог называет, где его снять: «Снять разрешение: Clear Write Authorizations в
      Zotero.» До «да» этих строк нет.
@@ -2200,11 +2204,12 @@ https, с открытым именем узла, без имени пользо
 | «Документы» | фильтры | «Все» / "All"; «Черновики» / "Drafts"; «Не найдены» / "Not found"; «С копией» / "With copy"; «С предложениями» / "With proposals"; «Без места» / "No place" |
 | «Документы» | меню «Ещё» / "More" | «Импорт» / "Import"; «Экспорт» / "Export"; «Список» / "List"; «Проверить файлы» / "Check files"; «Отозванные» / "Retracted"; «Zotero» — только когда переключатель включён |
 | «Документы» | строка поиска | «Поиск» / "Search" |
+| «Документы» | выбранные строки | «Выбрано 3» / "3 selected"; отметка «Все» / "All" — все строки фильтра; «Не больше 500.» / "At most 500." |
 | «Документы» | пусто | «Документов нет.» / "No documents." |
 | «Документы» | подсказка | «Перетащите файлы» / "Drop files here" |
 | «Документы» | после добавления | «Добавлено: 3» / "Added: 3" |
 | «Документы» | после проверки | «Не найдено: 3 · Изменилось: 1» / "Not found: 3 · Changed: 1" |
-| «Документы» | строка документа | значок типа, короткая ссылка, значок и слово состояния, число записей |
+| «Документы» | строка документа | значок типа, короткая ссылка, у облачной карточки значок облака, значок и слово состояния, число записей |
 | «Документы» | добавление в браузере | поле «Путь» / "Path"; «Выбрать» / "Choose" |
 | «Документы» | приложение старше службы | «Обновите приложение.» / "Update the app." |
 | «Документы», верхние строки | файлы ждут места | «Где лежат файлы?» / "Where are the files?"; «Указать папку» / "Pick folder"; «Сохранить» / "Save" |

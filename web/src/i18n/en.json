@@ -619,7 +619,8 @@
       "other_file": "Another file of the same work"
     },
     "check": {
-      "unchecked": "Not checked"
+      "unchecked": "Not checked",
+      "file_not_found": "File not found"
     },
     "page_printed": "p. {{n}}",
     "page_file": "file page {{n}}",

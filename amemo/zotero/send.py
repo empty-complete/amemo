@@ -9,7 +9,8 @@
 
 Ключ записи из окна Zotero живёт только в памяти этой отправки: он не пишется в базу, настройки, журналы, бэкапы и
 подборки. С ключом на один раз (без «Always Allow») amemo создаёт одни элементы, без пустых вложений: ключ гаснет после
-первой записи; перед каждой следующей пачкой Zotero спрашивает снова."""
+первой записи; перед каждой следующей пачкой Zotero спрашивает снова. В meta остаётся одно: какой Zotero запомнил
+последнее разрешение (GRANT) — по нему окно, открытое снова, предлагает «Передать файлы»."""
 from __future__ import annotations
 
 import hashlib
@@ -21,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from .. import cards, held, objects, places
 from . import client, files as zfiles, map as zmap
@@ -31,6 +33,7 @@ ALPHABET = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ"           # ключи Zotero (д
 MIN_VERSION = (10, 0, 6)                                   # 10.0.5 — ключи от программы, 10.0.6 — имена файлов
 MODES = ("stored", "linked", "none")
 SEND_LOCK = 0x7A6F7465726F   # pg advisory lock of «Отправить»: one sending or files at a time
+GRANT = "zotero_grant"        # meta: Zotero-Server-ID, который запомнил последнее разрешение; ключа здесь нет
 
 
 def _now() -> datetime:
@@ -169,6 +172,20 @@ def _own_file(conn, atom) -> tuple | None:
     return None
 
 
+def _note_grant(conn, server_id: str, remember: bool) -> None:
+    """Последнее разрешение: запомнил ли его Zotero (9.6, шаг 4). Не запомнил — прежняя отметка уходит."""
+    if remember:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (GRANT, Jsonb(server_id)))
+    else:
+        conn.execute("DELETE FROM meta WHERE key = %s", (GRANT,))
+
+
+def _granted(conn, server_id: str) -> bool:
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (GRANT,)).fetchone()
+    return row is not None and row[0] == server_id
+
+
 def _plan(conn, cards: list, index: list, library: str) -> tuple[list, int]:
     """(карточки к созданию, сколько «Уже есть»)."""
     create, have = [], 0
@@ -196,7 +213,8 @@ def preview(conn: psycopg.Connection, store, *, records: list | None = None, lib
     waiting = conn.execute("SELECT count(*) FROM zotero_sent WHERE " + _waiting_sql(chosen),
                            (library, *([chosen] if chosen is not None else []))).fetchone()[0]
     return {"create": len(create), "there": have, "files": len(owned), "bytes": sum(f[3] or 0 for f in owned),
-            "linkable": linkable if library == "user" else 0, "group": library != "user", "waiting": waiting}
+            "linkable": linkable if library == "user" else 0, "group": library != "user", "waiting": waiting,
+            "remember": _granted(conn, state.server_id)}
 
 
 def _windows_path(conn, digest: str) -> str | None:
@@ -210,7 +228,8 @@ def _windows_path(conn, digest: str) -> str | None:
 class _Writer:
     """Пачки записи с одним разрешением: ключ на один раз — новое окно перед каждой пачкой."""
 
-    def __init__(self, library: str, base: str, server_id: str, version: int | None):
+    def __init__(self, library: str, base: str, server_id: str, version: int | None, conn=None):
+        self.conn = conn
         self.library, self.base, self.server_id, self.version = library, base, server_id, version
         self.grant: Grant | None = None
         self.used = False
@@ -220,6 +239,8 @@ class _Writer:
         self.grant = client.authorize(server_id=self.server_id, base=self.base)
         self.used = False
         self.remember = self.grant.remember
+        if self.conn is not None:                   # at once: a connection cut off later leaves files to send
+            _note_grant(self.conn, self.server_id, self.remember)
         return self.grant
 
     def create(self, objects_: list[dict]) -> dict:
@@ -276,7 +297,7 @@ def _alone(conn):
 
 
 def _send(conn, store, records, files: str, library: str, base: str, state) -> dict:
-    writer = _Writer(library, base, state.server_id, None)
+    writer = _Writer(library, base, state.server_id, None, conn)
     result = {"created": 0, "there": 0, "not_sent": 0, "not_linked": 0, "remember": False}
     try:
         writer.ask()
@@ -447,7 +468,7 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
 
 
 def _files(conn, store, mode: str, library: str, base: str, state, chosen: list | None = None) -> dict:
-    writer = _Writer(library, base, state.server_id, None)
+    writer = _Writer(library, base, state.server_id, None, conn)
     result = {"not_sent": 0, "not_linked": 0, "remember": False}
     try:
         writer.ask()

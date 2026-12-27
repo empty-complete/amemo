@@ -519,7 +519,8 @@ def _graph_node_rows(conn: psycopg.Connection, refs) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             "SELECT rec.id, rec.key, rec.kind, rec.status, rec.crystal, r.id AS revision_id, r.n AS revision, "
-            "coalesce(k.body->>'family', 'work') AS family FROM atom rec "
+            "coalesce(k.body->>'family', 'work') AS family, "
+            "rec.kind = 'document' AND r.payload ? 'bib' AS card FROM atom rec "
             "JOIN atom_current r ON r.atom_id = rec.id "
             "LEFT JOIN crystal_ontology o ON o.crystal=rec.crystal LEFT JOIN ontology_code k ON k.snapshot=o.snapshot AND k.scheme='kind' AND k.code=rec.kind "
             f"WHERE {visibility.sql('rec')} AND rec.id = ANY(%(ids)s::uuid[]) AND r.atom_id = ANY(%(ids)s::uuid[])",
@@ -530,7 +531,7 @@ def _graph_node_rows(conn: psycopg.Connection, refs) -> dict:
         nodes[ref] = {
             "ref": ref, "target": "atom", "key": row["key"], "kind": row["kind"],
             "status": row["status"], "revision": row["revision"], "_revision_id": row["revision_id"],
-            "_family": row["family"], "_crystal": row["crystal"],
+            "_family": row["family"], "_crystal": row["crystal"], "_card": row["card"],
         }
     return nodes
 
@@ -766,6 +767,8 @@ def _graph_neighbours(conn: psycopg.Connection, frontier, rels: frozenset[str] |
         f"WITH n AS (SELECT DISTINCT far AS id FROM ({_graph_adjacent_sql(rels)}) e) "
         "SELECT 'atm', a.id FROM atom a JOIN n ON n.id = a.id WHERE a.status = ANY(%(statuses)s) "
         + ("AND a.crystal = %(crystal)s " if crystal is not None else "") +
+        "AND NOT (a.kind = 'document' AND EXISTS (SELECT 1 FROM atom_current k WHERE k.atom_id = a.id "
+        "AND k.payload ? 'bib')) "
         "AND EXISTS (SELECT 1 FROM atom_revision r WHERE r.atom_id = a.id AND r.review_state <> 'declined')",
         {"ids": ids, "rels": None if rels is None else sorted(rels - _GRAPH_STRUCTURAL),
          "statuses": list(statuses), "crystal": crystal}).fetchall()
@@ -830,7 +833,8 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
     раньше дальних, в том же порядке, что без предела; truncated — были узлы сверх предела. None — без предела.
     total — сколько узлов было бы без предела: за пределом обход досчитывает только ссылки соседей, без путей.
     У узла degree — число его текущих связей во всей базе, pending — открытый пункт очереди проверки.
-    crystal — обход не заходит в соседей другого кристалла (amemo.crystals); сама запись ref показывается всегда."""
+    crystal — обход не заходит в соседей другого кристалла (amemo.crystals); сама запись ref показывается всегда.
+    Карточка документа (вид document с bib) — не узел карты (литература 5.7): соседом не бывает, только ref."""
     if isinstance(depth, bool) or not isinstance(depth, int) or not 1 <= depth <= 3:
         raise records.RecordError("depth must be an integer from 1 to 3")
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
@@ -891,7 +895,7 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
                 if current not in frontier_set or neighbor in visited:
                     continue
                 info = candidates_info.get(neighbor)
-                if info is None or info["status"] not in allowed_statuses:
+                if info is None or info["_card"] or info["status"] not in allowed_statuses:
                     continue
                 if crystal is not None and info["_crystal"] != crystal:
                     continue
@@ -972,23 +976,29 @@ _PROJECT_MEMBERS = (
     "AND a.status = ANY(%(statuses)s)), "
     "project_near AS (SELECT far AS id FROM ("
     + _graph_adjacent_sql(None, ids="ARRAY(SELECT id FROM project_atoms)") + ") e), ")
+# Карточка документа — не узел карты (литература 5.7; то же правило, что NOT_CARD в maintenance/scan.py): она живёт в
+# «Документах». Тело ревизии (c — cur или atom_current) читается только у вида document.
+_NOT_CARD = "NOT (a.kind = 'document' AND (SELECT k.payload ? 'bib' FROM atom_revision k WHERE k.id = c.id))"
 _OVERVIEW_NODES = {
     False: (
         # cur — одна строка на атом: соединение, а не IN, — PostgreSQL 16 иначе идёт по индексу atom 50 тыс. раз
         "nodes AS (SELECT 'atm' AS prefix, a.id, a.created_at FROM atom a JOIN cur c ON c.atom_id = a.id "
-        "WHERE a.status = ANY(%(statuses)s))"),
+        f"WHERE a.status = ANY(%(statuses)s) AND {_NOT_CARD})"),
     True: _PROJECT_MEMBERS + (
         "nodes AS (SELECT 'atm' AS prefix, a.id, a.created_at FROM atom a JOIN cur c ON c.atom_id = a.id "
-        "WHERE a.status = ANY(%(statuses)s) AND (a.id IN (SELECT id FROM project_atoms) "
+        f"WHERE a.status = ANY(%(statuses)s) AND {_NOT_CARD} AND (a.id IN (SELECT id FROM project_atoms) "
         "OR a.id IN (SELECT id FROM project_near)))"),
 }
 
 
 # Узлы обзора с фильтрами (карта на главной: «только тег наука и вид факт»): записи с текущей ревизией и статусом из
 # набора, у которых все теги %(tags)s, вид из %(kinds)s и папка %(folder)s (с вложенными). Пустой фильтр — без условия.
+# cards — и карточки документов: только когда спрошен вид document, как в библиотеке.
 def _overview_filtered(tags: bool, kinds: bool, folder: str | None, *, project: bool, crystal: bool = False,
-                       authors=()) -> str:
+                       authors=(), cards: bool = False) -> str:
     where = ["x.status = ANY(%(statuses)s)", *authors]
+    if not cards:
+        where.append("NOT (x.kind = 'document' AND r.payload ? 'bib')")
     if crystal:
         where.append("x.crystal = %(crystal)s")
     if kinds:
@@ -1063,7 +1073,8 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     у around_entity), на отбор узлов и степень не влияют. tags (все сразу), kinds (виды атомов) и folder (с
     вложенными) сужают узлы, как фильтры списка записей. В полном обзоре эти фильтры сужают и проект. При числовом
     limit проект сохраняет свой отбор. crystal — только узлы этого кристалла (amemo.crystals), при любом пределе;
-    рёбра к атомам других кристаллов тогда не видны (рёбра — только между вернувшимися узлами).
+    рёбра к атомам других кристаллов тогда не видны (рёбра — только между вернувшимися узлами). Карточки документов
+    (вид document с bib) — не узлы и не входят в total (литература 5.7), пока в kinds нет вида document.
 
     Отбор — один запрос: степень агрегатом по всем рёбрам, номер по degree и total — оконными функциями, соседи
     хабов — по индексам рёбер, предел — в базе; в Python приходят только вернувшиеся узлы."""
@@ -1084,7 +1095,8 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     authorship.scope_condition(conn, "atom", "x.id", author, owner, authors, author_params)
     filtered = authors or crystal is not None or (narrow and bool(tags or kinds or folder))
     nodes_sql = (_overview_filtered(narrow and bool(tags), narrow and bool(kinds), folder if narrow else None,
-                                    project=project_ref is not None, crystal=crystal is not None, authors=authors) if filtered
+                                    project=project_ref is not None, crystal=crystal is not None, authors=authors,
+                                    cards=narrow and "document" in kinds) if filtered
                  else _OVERVIEW_NODES[project_ref is not None])
     if crystal is None:
         # all crystals: a record and its version in a cloud crystal are one node, chosen before the limit and the
@@ -1149,11 +1161,12 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
     """Nodes, counted pairs and unreviewed pairs of the scope, read in the caller's snapshot.
 
     Nodes — every atom with a current revision and an allowed status (isolates too), filtered by current revision writer
-    (amemo.authorship) before anything is counted. Pairs — active links of the five semantic rels with both ends
-    among the nodes. The link-review store decides each link's class: manual and accepted count, any other class
-    (an old machine link without a review record) is kept apart and never treated as verified."""
+    (amemo.authorship) before anything is counted; a document card is not a node, as on the map. Pairs — active links of
+    the five semantic rels with both ends among the nodes. The link-review store decides each link's class: manual and
+    accepted count, any other class (an old machine link without a review record) is kept apart and never treated as
+    verified."""
     scope = authorship.check_scope(scope)
-    conditions = ["a.status = ANY(%(statuses)s)"]
+    conditions = ["a.status = ANY(%(statuses)s)", _NOT_CARD]      # the same nodes as on the map
     params: dict = {"statuses": list(search._channel_statuses(statuses))}
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, conditions, params)
     from . import visibility

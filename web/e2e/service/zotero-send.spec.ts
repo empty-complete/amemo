@@ -84,8 +84,13 @@ test.describe("a remembered permission", () => {
     await dialog.getByRole("button", { name: "Создать " }).click();
     const result = dialog.getByRole("status");
     await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible({ timeout: 30_000 });
-    await dialog.getByRole("status").getByRole("button", { name: "Передать файлы" }).click();
-    await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible();
+    // the window is closed and opened again: the file still waits there with its «Передать файлы»
+    await dialog.getByRole("button", { name: "Закрыть" }).click();
+    await sendWindow(page);
+    await expect(dialog.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Передать файлы" }).click();
+    await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible({ timeout: 30_000 });
+    await expect(result.getByRole("button", { name: "Передать файлы" })).toBeVisible();
     await dialog.getByRole("status").getByRole("button", { name: "Без файлов" }).click();
     await expect(result.getByText(/^Файлы не переданы/)).toHaveCount(0);
   });

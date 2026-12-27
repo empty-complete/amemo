@@ -619,7 +619,8 @@
       "other_file": "Другой файл той же работы"
     },
     "check": {
-      "unchecked": "Не сверено"
+      "unchecked": "Не сверено",
+      "file_not_found": "Файл не найден"
     },
     "page_printed": "с. {{n}}",
     "page_file": "стр. файла {{n}}",

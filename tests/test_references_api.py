@@ -36,6 +36,9 @@ def test_p8_30_a_list_from_records_a_folder_and_a_tag_has_the_cards_of_their_sou
         assert got.status_code == 200, got.text
         lines = got.json()["lines"]
         assert lines[0]["id"] == card and lines[0]["text"].startswith("[1] J.D. Watson, Molecular structure")
+    every = client.post(f"{V1}/references/list", json={"all": True}).json()          # «Список» under «Ещё»
+    assert [line["id"] for line in every["lines"]] == [card, standard]
+    assert client.post(f"{V1}/references/list", json={"all": False}).status_code == 400
     both = client.post(f"{V1}/references/list", json={"refs": [note, standard], "style": "gost-2018"}).json()
     assert [line["id"] for line in both["lines"]] == [card, standard]
     styles = client.get(f"{V1}/references/styles").json()

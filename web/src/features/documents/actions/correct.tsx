@@ -1,4 +1,5 @@
-// «Верно» for the chosen drafts (lit-17b): their cards become checked. A row that is not a draft card is left alone.
+// «Верно» for the chosen drafts (lit-17b): their cards become checked. A row that is not a draft card is left alone,
+// and so is a card of a cloud crystal: its status is set by the server (spec 5.7).
 import { Button } from "@heroui/react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -12,7 +13,7 @@ export const order = 1;
 
 export function Action({ rows, done }: ActionProps) {
   const { t } = useTranslation();
-  const cards = rows.filter((r) => r.card && r.status === "draft").map((r) => r.card as string);
+  const cards = rows.flatMap((r) => (r.card && r.status === "draft" && !r.cloud ? [r.card] : []));
   const check = useMutation({
     mutationFn: async () => data(await api.POST("/documents/status", { body: { cards } })),
     onSuccess: done,

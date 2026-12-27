@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import Export from "./Export";
+import ExportAll from "./more/export";
 
 const FILE = {
   id: "0190f5d3-2222-7000-8000-000000000001",
@@ -46,6 +47,27 @@ test("П8.20: the window opens on «LaTeX · .bib», then on the last program; p
   first.unmount();
   await renderWithApp(<Export source={{ refs: ["atm:1"] }} onClose={() => {}} />);
   expect(await screen.findByRole("radio", { name: "Zotero · .json" })).toBeChecked();
+});
+
+test("«Экспорт» в «Ещё» берёт все карточки; запомненные файлы видны без выбора строк", async () => {
+  localStorage.clear();
+  const asked: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/references/files", () => HttpResponse.json({ items: [FILE] })),
+    http.post("*/api/v1/references/export", async ({ request }) => {
+      asked.push(await request.json());
+      return HttpResponse.json({ text: "", name: "references.bib", mime: "application/x-bibtex", count: 0 });
+    }),
+  );
+  URL.createObjectURL = () => "blob:x";
+  URL.revokeObjectURL = () => {};
+  const user = userEvent.setup();
+  await renderWithApp(<ExportAll />);
+  await user.click(await screen.findByRole("button", { name: "Экспорт" }));
+  expect(await screen.findByText("references.bib")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Обновить" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(asked).toEqual([{ source: { all: true }, format: "bibtex", paths: false }]));
 });
 
 test("a remembered file changed elsewhere asks «Заменить» or «Сохранить рядом»", async () => {

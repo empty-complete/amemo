@@ -18,6 +18,7 @@ import { MergedBar } from "../../record/MergedBar";
 import { fileType } from "../../source/SourcePanel";
 import { useRemoteOf } from "../../team/state";
 import { FileBlock } from "../FileBlock";
+import { ZoteroFile } from "../ZoteroFile";
 import { AnotherFile } from "./AnotherFile";
 import { type Bib, type CardType, openLink, typeOf } from "./bib";
 import { CardForm } from "./CardForm";
@@ -132,6 +133,7 @@ export default function CardPage({
       ["documents"],
       ["card-records", id],
       proposalsKey(id),
+      ["highlights", id],
     ])
       void client.invalidateQueries({ queryKey: key });
   };
@@ -231,6 +233,7 @@ export default function CardPage({
     status: card.data?.status ?? (view.status === "verified" ? "checked" : "draft"),
     cloud: !!remote,
     files: files.map((f) => ({ object: f.object, version: f.version, name: f.name, state: f.state })),
+    unread: card.data?.unread ?? false,
   };
   const label =
     card.data?.label ||
@@ -276,6 +279,14 @@ export default function CardPage({
       {isCard && <Proposals card={id} code={info.type} onChanged={refresh} />}
       {files.length ? (
         files.map((f) => <CardFile key={`${f.object}-${f.version}`} file={f} owner={owner} link={link} />)
+      ) : info.unread ? (
+        <ZoteroFile
+          card={id}
+          place={card.data?.zotero ?? null}
+          owner={owner && !info.cloud}
+          link={link}
+          onRead={refresh}
+        />
       ) : (
         <NoFile link={link} card={owner && isCard && !info.cloud ? id : null} />
       )}

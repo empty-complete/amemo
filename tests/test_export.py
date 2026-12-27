@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from amemo import exchange, places
 from amemo.service import tickets
 from test_references_api import setup
-from test_service_write import MD
+from test_service_write import MD, PERSON, written
 
 pytest_plugins = ["test_service_write", "test_cli"]
 
@@ -69,6 +69,28 @@ def test_p8_7_a_remembered_file_is_written_only_by_refresh_and_never_over_a_hand
     assert [f["id"] for f in exchange.files(kb)] == [made["id"]]
     exchange.forget(kb, uuid.UUID(made["id"]))
     assert exchange.files(kb) == [] and file.exists()
+
+
+def test_the_file_of_every_card_takes_the_cards_added_since(kb, store, docs, tmp_path):
+    """«Экспорт» under «Ещё»: no row is chosen, the whole library goes; «Обновить» of its file takes new cards."""
+    card_with_file(kb, store, docs)
+    got = exchange.export(kb, {"all": True}, "csl")
+    assert got["count"] == 2 and got["name"] == "references.json"
+    folder = tmp_path / "library"
+    folder.mkdir()
+    made = exchange.remember(kb, folder, {"all": True}, "bibtex")
+    assert made["source"] == {"all": True}
+    written(kb, store, docs, {"ref": "@n", "kind": "document", "label": {"ru": "x"},
+                              "bib": {"type": "book", "title": "Snow on roofs"}}, agent=PERSON)
+    assert "Snow on roofs" not in (folder / made["name"]).read_text(encoding="utf-8")
+    exchange.refresh(kb, made["id"])
+    assert "Snow on roofs" in (folder / made["name"]).read_text(encoding="utf-8")
+    for bad in ({"all": False}, {"all": True, "tag": "x"}):
+        try:
+            exchange.export(kb, bad, "csl")
+            raise AssertionError(bad)
+        except exchange.ExchangeError as e:
+            assert e.code == "bad_request"
 
 
 def test_p6_3_p6_4_remembered_files_are_the_person_s_and_a_folder_ticket_works_once(start, kb, store, docs, tmp_path,

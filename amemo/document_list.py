@@ -11,6 +11,7 @@ id — uuid7). Состояние файла выводится в том же �
 from __future__ import annotations
 
 import re
+import time
 import uuid
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from . import cards, page_text, places, visibility
 from .catalyst.dispatch import Refused
 
 PAGE, MAX_PAGE = 50, 200
+SCAN, SCAN_SECONDS = 200, 2.0       # «Не найдены»: строк за запрос и секунд на взгляды на диск за один ответ
 FILTERS = ("all", "drafts", "not_found", "copy", "proposals", "no_place")
 RETIRED = list(cards.RETIRED)
 
@@ -54,8 +56,11 @@ LISTED = ("(o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source
 
 # Состояние файла версии из записанного, по порядку раздела 3 (придержанные байты — раньше места: место во временной
 # папке или корзине держит байты, и строка — «Без места», held.settle) (без «Меняется», «Не скачан», «Нет доступа»:
-# их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл.
+# их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл. Карточка
+# без файла, у которой есть непрочитанное вложение Zotero, — «В Zotero» (№ 7, то же условие — zotero.files.unread).
 STATE = """CASE
+  WHEN o.id IS NULL AND EXISTS (SELECT 1 FROM zotero_item zi WHERE zi.atom_id = d.card AND zi.attachment_key <> ''
+      AND zi.object_id IS NULL AND zi.gone_at IS NULL AND zi.link_mode = ANY(%(link_files)s)) THEN 'in_zotero'
   WHEN o.id IS NULL THEN 'no_file'
   WHEN o.kind <> 'file' THEN NULL
   WHEN EXISTS (SELECT 1 FROM object_copy c WHERE c.digest = v.digest) THEN 'copy'
@@ -64,7 +69,8 @@ STATE = """CASE
     THEN 'in_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'zotero' AND p.gone_at IS NULL)
     THEN 'in_zotero'
-  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path') THEN 'not_found'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind IN ('path', 'zotero'))
+    THEN 'not_found'
   WHEN EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) THEN 'not_here'
   WHEN EXISTS (SELECT 1 FROM object_path op WHERE op.object_id = o.id) THEN 'in_place'
   ELSE 'copy' END"""
@@ -79,22 +85,25 @@ RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current
       AND ml.retired_at IS NULL)))))"""
 
 # Строки двух родов. Карточка, старая запись document и редакция без текущей edition_of (5.9): объект — первый
-# собственный источник-файл.
+# собственный источник-файл. Облачная копия своей карточки (cards.publish_copy) и вторая облачная версия одной
+# карточки строкой не идут ({shown} — shown): одна работа — одна строка (глава 3). cloud — карточка облачного
+# кристалла: её статус ставит сервер, «Верно» у неё нет (5.7).
 ROWS = """
 WITH held AS (""" + HELD + """), attached AS (""" + ATTACHED + """),
 d AS (
   SELECT a.id AS id, a.id AS card, own.object_id AS object, own.object_version AS version,
     coalesce(r.payload->'label'->>'ru', r.payload->'label'->>'en', a.key, '') AS label,
-    r.payload->'bib' AS bib, a.status AS status, r.payload ? 'bib' AS is_card
+    r.payload->'bib' AS bib, a.status AS status, r.payload ? 'bib' AS is_card,
+    EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) AS cloud
   FROM atom a JOIN atom_current r ON r.atom_id = a.id
   LEFT JOIN LATERAL (SELECT s.object_id, s.object_version FROM source s WHERE s.atom_revision_id = r.id
     AND s.quote IS NULL AND s.object_id IS NOT NULL ORDER BY s.position LIMIT 1) own ON true
   WHERE (a.kind = 'document' OR (a.kind = 'edition' AND NOT EXISTS (SELECT 1 FROM edition e
       JOIN atom ea ON ea.id = e.edition_of WHERE e.atom_id = a.id AND ea.status <> ALL(%(retired)s))))
-    AND a.status <> ALL(%(retired)s) AND {atoms}
+    AND a.status <> ALL(%(retired)s) AND {atoms} AND {shown}
   UNION ALL
   SELECT o.id, NULL, o.id, (SELECT max(n) FROM object_version mv WHERE mv.object_id = o.id),
-    coalesce(o.original_name, o.url, ''), NULL, NULL, false
+    coalesce(o.original_name, o.url, ''), NULL, NULL, false, false
   FROM object o
   WHERE o.id NOT IN (SELECT object_id FROM held)
     AND """ + LISTED + """
@@ -110,12 +119,20 @@ x AS (
   LEFT JOIN object_version v ON v.object_id = d.object AND v.n = d.version
   LEFT JOIN object_facts f ON f.digest = v.digest
 )
-SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is_card, x.kind, x.size, x.pages,
+SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is_card, x.cloud, x.kind, x.size, x.pages,
   x.digest, x.state, x.proposals, """ + RECORDS.replace("d.", "x.") + """ AS records,
   (SELECT coalesce(jsonb_agg(jsonb_build_array(p.host, p.value)), '[]'::jsonb) FROM object_place p
      WHERE p.object_id = x.object AND p.n = x.version AND p.kind = 'path' AND p.gone_at IS NULL) AS live
 FROM x WHERE {where}
 ORDER BY x.id DESC LIMIT %(limit)s"""
+
+
+def shown() -> str:
+    """SQL: карточка a — своя строка списка: не облачная версия, за которую стоит своя карточка (также объединённая с
+    другой) или первая из её облачных версий. То же правило у «Экспорта» и «Списка» всей библиотеки."""
+    from .versions import view
+
+    return f"{view.folded_sql('a')} AND {cards.not_copy('a', None)}"
 
 
 def _first_family(bib: dict) -> str | None:
@@ -148,11 +165,15 @@ def _reachable(live: list) -> bool:
     return False
 
 
+def _state(rec: dict) -> str | None:
+    """Состояние строки: записанное, а у файла «На месте» — ещё живой взгляд на его место."""
+    if rec["state"] == "in_place" and rec["live"] and not _reachable(rec["live"]):
+        return "not_found"
+    return rec["state"]
+
+
 def _row(rec: dict) -> dict:
     bib = rec["bib"] if isinstance(rec["bib"], dict) else None
-    state = rec["state"]
-    if state == "in_place" and rec["live"] and not _reachable(rec["live"]):
-        state = "not_found"
     status = None
     if rec["is_card"]:
         status = "checked" if rec["status"] == "verified" else "draft"
@@ -162,8 +183,9 @@ def _row(rec: dict) -> dict:
             "label": rec["label"] or rec["name"] or "", "name": rec["name"],
             "type": (bib.get("type") or "document") if bib is not None else None,
             "author": _first_family(bib) if bib else None, "year": year or None, "status": status,
-            "state": state, "kind": rec["kind"], "size": rec["size"], "pages": rec["pages"],
-            "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest")}
+            "state": _state(rec), "kind": rec["kind"], "size": rec["size"], "pages": rec["pages"],
+            "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest"),
+            "cloud": bool(rec["cloud"])}
 
 
 def _zotero(conn, found: list[dict], items: list[dict]) -> None:
@@ -188,8 +210,39 @@ def _limit(value) -> int:
     return n
 
 
+def _records(conn, sql: str, args: dict) -> list[dict]:
+    cur = conn.execute(sql, args)
+    names = [c.name for c in cur.description]
+    return [dict(zip(names, row)) for row in cur.fetchall()]
+
+
+def _lost(conn, sql: str, args: dict, n: int) -> tuple[list[dict], str | None]:
+    """Страница фильтра «Не найдены»: те же строки, что список метит «Не найден» (_state). Файл, который перенесли,
+    в базе ещё «На месте», поэтому берутся и такие строки, а остаются те, чьего места на диске нет. Взгляд на диск
+    бывает долгим (сетевая папка): через SCAN_SECONDS ответ отдаёт найденное, хотя бы и ничего, и cursor — откуда
+    идти дальше."""
+    found: list[dict] = []
+    until = None
+    while True:
+        batch = _records(conn, sql, args)
+        until = until or time.monotonic() + SCAN_SECONDS
+        for rec in batch:
+            rec["state"] = _state(rec)
+            if rec["state"] == "not_found":
+                if len(found) == n:
+                    return found, str(found[-1]["id"])
+                found.append(rec)
+            args["cursor"] = rec["id"]
+            if time.monotonic() > until:
+                return found, str(rec["id"])
+        if len(batch) < args["limit"]:
+            return found, None
+
+
 def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None = None, limit=None) -> dict:
-    """Одна страница строк «Документов» одним запросом; no_card — только на первой странице."""
+    """Одна страница строк «Документов» одним запросом («Не найдены» — _lost); no_card — только на первой странице."""
+    from .zotero.files import LINK_FILES
+
     if visibility.current() is None:
         raise Refused("scope_unavailable", 403)
     if filter_ not in FILTERS:
@@ -198,16 +251,18 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
     if len(q) > 200:
         raise Refused("invalid_query", 422)
     n = _limit(limit)
-    args: dict = {"retired": RETIRED, "limit": n + 1}
+    args: dict = {"retired": RETIRED, "limit": n + 1, "link_files": list(LINK_FILES)}
     where = ["true"]
-    if cursor:
+    lost = filter_ == "not_found"
+    if cursor or lost:
         try:
-            args["cursor"] = uuid.UUID(cursor)
+            args["cursor"] = uuid.UUID(cursor) if cursor else uuid.UUID(int=2 ** 128 - 1)
         except ValueError:
             raise Refused("invalid_cursor", 422) from None
         where.append("x.id < %(cursor)s")
-    where.append({"all": "true", "drafts": "x.is_card AND x.status <> 'verified'",
-                  "not_found": "x.state = 'not_found'", "copy": "x.state = 'copy'",
+    # «Черновики» — то, что ждёт «Верно» человека: статус облачной карточки ставит сервер (5.7)
+    where.append({"all": "true", "drafts": "x.is_card AND x.status <> 'verified' AND NOT x.cloud",
+                  "not_found": "x.state IN ('not_found', 'in_place')", "copy": "x.state = 'copy'",
                   "proposals": "x.proposals > 0", "no_place": "x.state = 'no_place'"}[filter_])
     if q:
         args["like"] = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -216,14 +271,16 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
                      "OR lower(coalesce(x.bib->>'number', '')) LIKE %(like)s "
                      "OR lower(coalesce(x.bib->'author'->0->>'family', '')) LIKE %(like)s "
                      "OR x.card IN (SELECT k.atom_id FROM card_key k WHERE k.value = ANY(%(keys)s)))")
-    sql = ROWS.format(atoms=visibility.sql("a"), cited=visibility.sql("ca"), objects=visibility.object_sql("o.id"), where=" AND ".join(where))
-    cur = conn.execute(sql, args)
-    names = [c.name for c in cur.description]
-    found = [dict(zip(names, row)) for row in cur.fetchall()]
+    sql = ROWS.format(atoms=visibility.sql("a"), shown=shown(), cited=visibility.sql("ca"),
+                      objects=visibility.object_sql("o.id"), where=" AND ".join(where))
+    if lost:
+        found, after = _lost(conn, sql, {**args, "limit": SCAN}, n)
+    else:
+        found = _records(conn, sql, args)
+        after = str(found[n - 1]["id"]) if len(found) > n else None
     items = [_row(r) for r in found[:n]]
     _zotero(conn, found[:n], items)
-    return {"items": items, "cursor": items[-1]["id"] if len(found) > n else None,
-            "no_card": None if cursor else no_card(conn)}
+    return {"items": items, "cursor": after, "no_card": None if cursor else no_card(conn)}
 
 
 def no_card(conn) -> int:
@@ -245,8 +302,10 @@ def _uuid(value) -> uuid.UUID | None:
 
 
 def card(conn, store, oid) -> dict | None:
-    """Карточка по id или None — тогда адрес ищет файл (раздел 3.4 плана). Состояние файлов — чтением мест."""
+    """Карточка по id или None — тогда адрес ищет файл (раздел 3.4 плана). Состояние файлов — чтением мест. unread —
+    у карточки есть вложение Zotero, файл которого amemo ещё не читал («В Zotero», «Открыть» на карточке)."""
     from . import objects
+    from .zotero import files as zotero_files
 
     atom_id = _uuid(oid)
     if atom_id is None:
@@ -288,7 +347,7 @@ def card(conn, store, oid) -> dict | None:
             "status": "checked" if status == "verified" else "draft", "bib": payload["bib"],
             "bib_en": payload.get("bib_en") if isinstance(payload.get("bib_en"), dict) else None,
             "bib_by": payload.get("bib_by") or {}, "records": records, "proposals": proposals, "files": files,
-            "zotero": _card_zotero(conn, atom_id, files)}
+            "zotero": _card_zotero(conn, atom_id, files), "unread": bool(zotero_files.unread(conn, atom_id))}
 
 
 def _card_zotero(conn, atom_id, files: list[dict]) -> dict | None:

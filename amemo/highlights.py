@@ -10,9 +10,10 @@ Zotero (zotero_annotation, при галочке «Заметки и выдел�
   to_record(conn, store, docs, hid, agent=…) — «В запись» (POST /highlights/{id}/record).
 
 Выделения — выбор человека: инструменты программ их не отдают никогда (глава 11), здесь только адреса человека.
-Запрос к Zotero отсюда не идёт: выделения Zotero уже в базе, файл ищется без вопроса Zotero; «В запись» берёт файл
-как любое нажатие (objects.locate). Запись, сделанная из выделения, потом не меняется, что бы ни случилось с
-выделением (П9.19). Использованное выделение показывает свою запись вместо кнопки (П9.9).
+Показ выделений Zotero не спрашивает: они уже в базе, файл ищется без вопроса; «В запись» берёт файл как любое
+нажатие (objects.locate), а файл, которого amemo ещё не читал, читает сейчас (zotero.files.read_card, 9.3). Запись,
+сделанная из выделения, потом не меняется, что бы ни случилось с выделением (П9.19). Использованное выделение
+показывает свою запись вместо кнопки (П9.9).
 """
 from __future__ import annotations
 
@@ -35,7 +36,7 @@ TITLE = 80
 
 class HighlightError(ValueError):
     """Отказ: code — not_found (нет такого документа или выделения), highlight_no_file (файла выделения у amemo
-    ещё нет: «Прочитать файлы» в разделе Zotero), highlight_refused (запись не прошла проверку)."""
+    нет, и читать у Zotero нечего), highlight_refused (запись не прошла проверку)."""
 
     def __init__(self, code: str, message: str, status: int = 404):
         super().__init__(message)
@@ -195,13 +196,24 @@ def _enabled(conn, library: str) -> bool:
     return files._enabled(conn, library)
 
 
+def _attached(conn, library: str, attachment: str) -> tuple | None:
+    """(файл, версия) вложения Zotero, которое amemo уже прочитал, или None."""
+    return conn.execute("SELECT object_id, n FROM zotero_item WHERE library = %s AND attachment_key = %s AND "
+                        "object_id IS NOT NULL ORDER BY seen_at DESC LIMIT 1", (library, attachment)).fetchone()
+
+
 def _zotero_rows(conn, attachments: list[tuple[str, str]]) -> list[dict]:
+    from .zotero import files as zotero_files
     out = []
     for library, key in attachments:
         if not _enabled(conn, library):
             continue
-        obj = conn.execute("SELECT object_id, n FROM zotero_item WHERE library = %s AND attachment_key = %s AND "
-                           "object_id IS NOT NULL ORDER BY seen_at DESC LIMIT 1", (library, key)).fetchone()
+        obj = _attached(conn, library, key)
+        # a file amemo has not read yet is read by the press «В запись» (9.3)
+        unread = obj is None and conn.execute(
+            "SELECT 1 FROM zotero_item WHERE library = %s AND attachment_key = %s AND atom_id IS NOT NULL AND "
+            "gone_at IS NULL AND link_mode = ANY(%s) LIMIT 1",
+            (library, key, list(zotero_files.LINK_FILES))).fetchone() is not None
         for r in conn.execute(
                 "SELECT a.annotation_key, a.page_index, a.page_label, a.sort_index, a.text, a.comment, a.color, "
                 "a.author, a.atom_id, a.kind FROM zotero_annotation a "
@@ -212,7 +224,7 @@ def _zotero_rows(conn, attachments: list[tuple[str, str]]) -> list[dict]:
                 "page_label": r[2], "sort": r[3] or "", "text": r[4], "comment": r[5], "color": r[6],
                 # чужое выделение групповой библиотеки — с именем автора (9.5)
                 "author": r[7] if library != "user" else None,
-                "record_atom": r[8], "object": obj[0] if obj else None, "kind": r[9]})
+                "record_atom": r[8], "object": obj[0] if obj else None, "unread": unread, "kind": r[9]})
     return out
 
 
@@ -312,12 +324,14 @@ def _rows(conn, store: ObjectStore, oid: uuid.UUID) -> tuple[list[dict], bool, b
 
 def for_document(conn: psycopg.Connection, store: ObjectStore, oid: uuid.UUID) -> dict:
     """GET /documents/{id}/highlights: id — карточка или файл. Ответ: {highlights: [{id, text, page, page_label,
-    comment, color, author, record, can}], failed}. can — «В запись» сработает (есть файл и страница); record —
-    запись, уже сделанная из выделения: кнопки у него нет. failed — строка «Zotero не отдал выделения.»"""
+    comment, color, author, record, can}], failed}. can — «В запись» сработает (есть страница и файл: уже у amemo или
+    ещё не прочитанный из Zotero); record — запись, уже сделанная из выделения: кнопки у него нет. failed — строка
+    «Zotero не отдал выделения.»"""
     rows, zotero, on = _rows(conn, store, oid)
     out = [{"id": r["id"], "text": r["text"], "page": r.get("page"), "page_label": r.get("page_label"),
             "comment": r.get("comment"), "color": r.get("color"), "author": r.get("author"), "record": r["record"],
-            "can": r["record"] is None and r.get("object") is not None and r.get("page") is not None}
+            "can": (r["record"] is None and (r.get("object") is not None or bool(r.get("unread")))
+                    and r.get("page") is not None)}
            for r in rows]
     return {"highlights": out, "failed": bool(zotero and on and _last_failed(conn))}
 
@@ -358,9 +372,11 @@ def _title(text: str) -> str:
     return cut.rstrip(" ,;:—-") + "…"
 
 
-def to_record(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, hid: str, *, agent: str) -> dict:
+def to_record(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, hid: str, *, agent: str,
+              forbidden: tuple = ()) -> dict:
     """«В запись»: запись с файлом, страницей файла, печатной страницей и цитатой; комментарий становится текстом
-    записи (7.1). Выделение уже дало запись — ответ та же запись, второй нет. Ответ: {record, created}."""
+    записи (7.1). Выделение уже дало запись — ответ та же запись, второй нет. Файл, которого amemo ещё не читал,
+    читается сейчас (forbidden — папки amemo, как у «Прочитать файлы»). Ответ: {record, created}."""
     parsed = _parse(hid)
     if parsed[0] == "z":
         _, library, key = parsed
@@ -372,8 +388,13 @@ def to_record(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, h
         attachment, index, label, text, comment, made = row
         if _live(conn, made):
             return {"record": f"atm:{made}", "created": False}
-        obj = conn.execute("SELECT object_id, n FROM zotero_item WHERE library = %s AND attachment_key = %s AND "
-                           "object_id IS NOT NULL ORDER BY seen_at DESC LIMIT 1", (library, attachment)).fetchone()
+        obj = _attached(conn, library, attachment)
+        if obj is None and index is not None:
+            from .zotero import files as zotero_files
+            for (card,) in conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND attachment_key = %s "
+                                        "AND atom_id IS NOT NULL", (library, attachment)).fetchall():
+                zotero_files.read_card(conn, store, card, agent=agent, forbidden=forbidden, only=attachment)
+            obj = _attached(conn, library, attachment)
         if obj is None or index is None:
             raise HighlightError("highlight_no_file", "amemo has no file of this highlight yet", 409)
         object_id = obj[0]

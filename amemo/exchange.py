@@ -24,7 +24,7 @@ from .ids import uuid7
 FORMATS = {"bibtex": (".bib", bibtex.write, "application/x-bibtex"),
            "ris": (".ris", ris.write, "application/x-research-info-systems"),
            "csl": (".json", csljson.write, "application/json")}
-SOURCES = ("refs", "folder", "tag", "keys", "text")
+SOURCES = ("refs", "folder", "tag", "keys", "text", "all")
 MAX_FILES = 100                 # запомненных файлов: больше — старые надо забыть
 
 
@@ -35,13 +35,17 @@ class ExchangeError(Exception):
 
 
 def _source(source) -> dict:
-    """Что идёт в экспорт: ровно одно из refs, folder, tag, keys или text."""
+    """Что идёт в экспорт: ровно одно из refs, folder, tag, keys, text или all (все карточки, «Экспорт» в «Ещё»)."""
     if not isinstance(source, dict):
-        raise ExchangeError("bad_request", "source: one of refs, folder, tag, keys or text")
+        raise ExchangeError("bad_request", "source: one of refs, folder, tag, keys, text or all")
     given = {k: v for k, v in source.items() if k in SOURCES and v not in (None, [], "")}
     if len(given) != 1 or set(source) - set(SOURCES):
-        raise ExchangeError("bad_request", "source: one of refs, folder, tag, keys or text")
+        raise ExchangeError("bad_request", "source: one of refs, folder, tag, keys, text or all")
     (name, value), = given.items()
+    if name == "all":
+        if value is not True:
+            raise ExchangeError("bad_request", "all: true")
+        return {name: value}
     if name in ("refs", "keys"):
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise ExchangeError("bad_request", f"{name}: a list of strings")

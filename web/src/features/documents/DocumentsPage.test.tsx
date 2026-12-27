@@ -188,6 +188,68 @@ test("выбор строк: «Верно» у черновика, «Снять�
   expect(screen.queryByText(/^Выбран/)).toBeNull();
 });
 
+test("«Все» берёт и те строки фильтра, что ещё не показаны; предел виден", async () => {
+  mock([]);
+  let total = 620;
+  const checked: string[][] = [];
+  server.use(
+    http.get("/api/v1/documents", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const start = Number(query.get("cursor") ?? 0);
+      const end = Math.min(total, start + Number(query.get("limit") ?? 50));
+      const items = Array.from({ length: end - start }, (_, i) => {
+        const id = `0193b7c2-5e1a-7d40-9f2e-${String(start + i).padStart(12, "0")}`;
+        return { ...ROW, id, card: id, label: `Документ ${start + i}` };
+      });
+      return HttpResponse.json({ items, cursor: end < total ? String(end) : null, no_card: 0 });
+    }),
+    http.post("/api/v1/documents/status", async ({ request }) => {
+      checked.push(((await request.json()) as { cards: string[] }).cards);
+      return HttpResponse.json({ checked: 1 });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await user.click(await screen.findByRole("checkbox", { name: "Документ 0" }));
+  await user.click(screen.getByRole("checkbox", { name: "Все" }));
+  expect(await screen.findByText("Выбрано 500")).toBeInTheDocument();
+  expect(screen.getByText("Не больше 500.")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Все" })).toBeChecked();
+  await user.click(screen.getByRole("checkbox", { name: "Все" }));
+  expect(screen.queryByText(/^Выбран/)).toBeNull();
+  total = 120;
+  await user.click(screen.getByRole("button", { name: "Черновики" }));
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Документ 0" })).not.toBeChecked());
+  await user.click(screen.getByRole("checkbox", { name: "Документ 0" }));
+  await user.click(screen.getByRole("checkbox", { name: "Все" }));
+  expect(await screen.findByText("Выбрано 120")).toBeInTheDocument();
+  expect(screen.queryByText("Не больше 500.")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Верно" }));
+  await waitFor(() => expect(checked.map((cards) => cards.length)).toEqual([120]));
+});
+
+test("«Не найдены»: шаг, что ничего не нашёл, идёт дальше сам", async () => {
+  mock([]);
+  const steps: (string | null)[] = [];
+  server.use(
+    http.get("/api/v1/documents", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      if (query.get("filter") !== "not_found")
+        return HttpResponse.json({ items: [], cursor: null, no_card: 2 });
+      steps.push(query.get("cursor"));
+      return steps.length < 3
+        ? HttpResponse.json({ items: [], cursor: `c${steps.length}`, no_card: steps.length === 1 ? 2 : null })
+        : HttpResponse.json({ items: [{ ...ROW, state: "not_found" }], cursor: null, no_card: null });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await user.click(await screen.findByRole("button", { name: "Не найдены" }));
+  expect(await screen.findByRole("link", { name: "Ветер в городе" })).toBeInTheDocument();
+  expect(steps).toEqual([null, "c1", "c2"]);
+  expect(screen.getByText("Без карточки: 2")).toBeInTheDocument();
+});
+
 test("на облачном сервере страницы документов нет: адрес ведёт к записям", async () => {
   mock([]);
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));

@@ -1,4 +1,5 @@
-"""Карточки для списка литературы (литература 8.4, lit-23b): из выбранных записей, папки, тега, карточек или меток.
+"""Карточки для списка литературы (литература 8.4, lit-23b): из выбранных записей, папки, тега, карточек или меток —
+или все карточки «Документов» («Экспорт» и «Список» в «Ещё»).
 
 Карточки идут в порядке цитирования: записи по порядку (папка и тег — по времени записи), источники записи — по
 номеру. Что считается карточкой записи:
@@ -55,6 +56,15 @@ def _with_tag(conn, tag: str) -> list[uuid.UUID]:
         "AND a.status <> ALL(%s) ORDER BY a.id LIMIT %s", (Jsonb([tag]), list(RETIRED), MAX_RECORDS))]
 
 
+def _every_card(conn) -> list[uuid.UUID]:
+    """Все карточки «Документов», по времени записи; без предела, чтобы файл всей библиотеки не был её частью."""
+    from . import document_list
+    return [r[0] for r in conn.execute(
+        "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.kind = 'document' "
+        f"AND c.payload ? 'bib' AND a.status <> ALL(%s) AND {visibility.sql('a')} AND {document_list.shown()} "
+        "ORDER BY a.id", (list(RETIRED),))]
+
+
 def _card_row(conn, atom_id) -> tuple | None:
     """(id, bib, статус) действующей карточки или None."""
     # a card hidden from the call (a private card, another crystal) is not a card here: its text never reaches a list
@@ -102,12 +112,14 @@ def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
 
 
 def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, tag: str | None = None,
-            keys: list[str] | None = None, text: str | None = None, missing: list[str] | None = None) -> list[dict]:
+            keys: list[str] | None = None, text: str | None = None, all: bool = False,
+            missing: list[str] | None = None) -> list[dict]:
     """Карточки списка: [{id: atm:…, bib, bib_en, key, status}] по порядку. Ровно один из refs, folder, tag, keys,
-    text. text — статья: метки из неё (citekeys.scan, «Из текста»); метка без карточки идёт в missing, не в отказ."""
-    given = [x for x in (refs, folder, tag, keys, text) if x not in (None, [], "")]
+    text, all. text — статья: метки из неё (citekeys.scan, «Из текста»); метка без карточки идёт в missing, не в
+    отказ. all — все карточки «Документов»."""
+    given = [x for x in (refs, folder, tag, keys, text, all or None) if x not in (None, [], "")]
     if len(given) != 1:
-        raise ListError("bad_request", "one of refs, folder, tag, keys or text is required")
+        raise ListError("bad_request", "one of refs, folder, tag, keys, text or all is required")
     asked: dict = {}                    # card → the names the text or keys used for it, in order
     if refs:
         ids = cards_of_records(conn, _ids(conn, list(refs)[:MAX_RECORDS]))
@@ -115,6 +127,8 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
         ids = cards_of_records(conn, _in_folder(conn, str(folder)))
     elif tag:
         ids = cards_of_records(conn, _with_tag(conn, str(tag)))
+    elif all:
+        ids = _every_card(conn)
     else:
         ids = []
         for key in (citekeys.scan(str(text)) if text else list(keys))[:MAX_RECORDS]:

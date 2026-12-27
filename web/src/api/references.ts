@@ -5,8 +5,13 @@ import type { components } from "./schema";
 export type ReferenceList = components["schemas"]["ReferenceList"];
 export type ReferenceStyle = components["schemas"]["ReferenceStyle"];
 export type ReferenceJob = components["schemas"]["ReferenceListJob"];
-/** Откуда карточки: выбранные записи, папка, тег или текст статьи («Из текста»). */
-export type ReferenceSource = { refs: string[] } | { folder: string } | { tag: string } | { text: string };
+/** Откуда карточки: выбранные записи, папка, тег, текст статьи («Из текста») или все карточки («Список» в «Ещё»). */
+export type ReferenceSource =
+  | { refs: string[] }
+  | { folder: string }
+  | { tag: string }
+  | { text: string }
+  | { all: true };
 export type ListOptions = { style: string; order: "cited" | "alpha"; language: "en" | "ru"; latin: boolean };
 /** Ответ: готовый список или работа со счётом (карточек больше 300). */
 export type ListAnswer = ReferenceList | components["schemas"]["ReferenceListStarted"];

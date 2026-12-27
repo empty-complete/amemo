@@ -354,7 +354,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
     ("GET", f"{V}/zotero"): OWN, ("PUT", f"{V}/zotero"): OWN, ("GET", f"{V}/zotero/collections"): OWN,
     ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
-    ("POST", f"{V}/zotero/read-files"): OWN, ("POST", f"{V}/zotero/send/preview"): OWN,
+    ("POST", f"{V}/zotero/read-files"): OWN, ("POST", f"{V}/zotero/read-file"): OWN,
+    ("POST", f"{V}/zotero/send/preview"): OWN,
     ("POST", f"{V}/zotero/send"): OWN, ("POST", f"{V}/zotero/send/files"): OWN,
     # выделения (литература 9.5, lit-36): выбор человека его amemo, инструментам программ не отдаются
     ("GET", f"{V}/documents/{{id:uuid}}/highlights"): OWN, ("POST", f"{V}/highlights/{{id}}/record"): OWN,

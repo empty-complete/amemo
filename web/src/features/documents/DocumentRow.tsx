@@ -2,7 +2,8 @@
 // the icon and word of the state of the file, and the number of records that cite it. A file without a card is a row
 // by its file name. A document with a card opens its card, a file without one opens its own page. A box
 // before it puts the row into the choice of the selection bar (lit-17b). A document that lies in Zotero has «В Zotero»
-// (zotero://select of its item) and, while the item is in Zotero's trash, «В корзине Zotero.» (spec 9.4).
+// (zotero://select of its item) and, while the item is in Zotero's trash, «В корзине Zotero.» (spec 9.4). A card of a
+// cloud crystal has the cloud: its status is set there, so «Верно» of the bar leaves it out.
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Check } from "../../ui/Check";
@@ -65,6 +66,16 @@ export function DocumentRow({
         <span className="docs-row__name">{name}</span>
       )}
       {by && <span className="muted docs-row__by">{by}</span>}
+      {doc.cloud && (
+        <span
+          role="img"
+          className="muted docs-row__cloud"
+          aria-label={t("source.state.in_cloud")}
+          title={t("source.state.in_cloud")}
+        >
+          <Icon name="cloud" size={14} />
+        </span>
+      )}
       {doc.zotero && doc.state === "in_zotero" ? (
         // the state and the link say the same word: one link, in the place of the state
         <ZoteroLink place={doc.zotero} className="file-state file-state-in_zotero" />

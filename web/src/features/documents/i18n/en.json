@@ -262,6 +262,7 @@
     },
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
+    "at_most": "At most {{most}}.",
     "remove": {
       "title_one": "Remove {{count}} document?",
       "title_other": "Remove {{count}} documents?",

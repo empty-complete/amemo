@@ -2,7 +2,7 @@
 // the choice «Файлы» is remembered for the own library and for each group on its own (a group's choice leaves the own
 // library's as it was). Nothing is written before «Создать». With a one-time permission only the items are created:
 // the files wait in «Файлы не переданы: 28.» with «Ссылками» and «Без файлов»; «Передать файлы» shows only when Zotero
-// said it remembers the permission.
+// said it remembers the permission, also in a window opened again (remember of the preview).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -96,6 +96,11 @@ export function SendDialog({
                 <div className="zsend__result">
                   <p>{t("zotero.send.not_sent", { count: p.waiting })}</p>
                   <div className="zsend__actions">
+                    {p.remember && (
+                      <Button size="sm" isPending={files.isPending} onPress={() => files.mutate("stored")}>
+                        {t("zotero.send.do.files")}
+                      </Button>
+                    )}
                     {!group && (
                       <Button
                         size="sm"

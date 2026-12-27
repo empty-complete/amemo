@@ -1,7 +1,8 @@
 // «Выделения» on the page of a document (literature, lit-36; spec 9.5): highlights saved in the PDF itself and, with
 // the box «Заметки и выделения», those of Zotero; one row for the same highlight. Each has its text, page and comment
-// and «В запись»; a used one shows its record instead. Nothing here asks Zotero. Shown only when there is a highlight
-// or Zotero gave none.
+// and «В запись»; a used one shows its record instead. The list asks Zotero nothing; «В запись» reads a file of Zotero
+// amemo has not read yet (9.3), so the card is asked again after it. Shown only when there is a highlight or Zotero
+// gave none.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -23,7 +24,10 @@ export function Highlights({ id }: { id: string }) {
   const make = useMutation({
     mutationFn: async (hid: string) =>
       data(await api.POST("/highlights/{id}/record", { params: { path: { id: hid } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+    onSettled: () => {
+      for (const changed of [key, ["document-card", id], ["record", `atm:${id}`], ["documents"]])
+        void qc.invalidateQueries({ queryKey: changed });
+    },
   });
   const got = list.data;
   if (!got || (got.highlights.length === 0 && !got.failed)) return null;

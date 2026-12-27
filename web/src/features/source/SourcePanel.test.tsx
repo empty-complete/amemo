@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { server } from "../../mocks/node";
@@ -108,4 +108,65 @@ test("П6.32: without the file the panel reads the card and shows its DOI as a l
   expect(link).toHaveAttribute("target", "_blank");
   expect(asked).toEqual([`atm:${CARD}`]);
   expect(open).not.toHaveBeenCalled();
+});
+
+/** The cited file as the service answers it, by the state of its one version. */
+const fileView = (state: string) => ({
+  id: MANUAL,
+  kind: "file",
+  original_name: "Руководство_МС-1.pdf",
+  versions: [
+    {
+      n: 1,
+      digest: `sha256:${"a".repeat(64)}`,
+      size: 400,
+      recorded_at: "2026-12-21T10:00:00Z",
+      cited_by: 1,
+      state,
+    },
+  ],
+  cited_by: [],
+  logical_paths: [],
+});
+
+test("6.5: a lost file reads «Файл не найден» with «Указать» and «Найти»; quote and answer stay", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  let state = "not_found";
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView(state))),
+    http.head("/api/v1/objects/:id/versions/:n/content", () => new HttpResponse(null, { status: 404 })),
+    http.post("/api/v1/documents/find", () => {
+      state = "in_place";
+      return HttpResponse.json({ bound: 1, found: 1, total: 3 });
+    }),
+  );
+  await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
+  const lost = await screen.findByText("Файл не найден");
+  expect(lost.closest(".status")).toHaveAttribute("data-tone", "wait");
+  expect(await screen.findByRole("button", { name: "Указать" })).toBeInTheDocument();
+  expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
+  expect(screen.queryByText("Превью нет")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Найти" }));
+  await userEvent.type(screen.getByLabelText("Путь"), "/home/me/far");
+  await userEvent.click(screen.getAllByRole("button", { name: "Найти" }).at(-1) as HTMLElement);
+  expect(await screen.findByText("Найдено 1 из 3")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("Файл не найден")).toBeNull());
+  expect(screen.getByText("Найдено 1 из 3")).toBeInTheDocument();
+});
+
+test("6.5: a moved file the service finds by itself is not called lost", async () => {
+  let state = "not_found";
+  let looked = 0;
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView(state))),
+    http.head("/api/v1/objects/:id/versions/:n/content", () => {
+      looked += 1;
+      state = "in_place";
+      return new HttpResponse(null, { status: 200 });
+    }),
+  );
+  await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
+  await waitFor(() => expect(looked).toBe(1));
+  expect(screen.queryByText("Файл не найден")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Указать" })).toBeNull();
 });

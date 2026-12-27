@@ -264,6 +264,7 @@
     "selected_few": "Выбрано {{count}}",
     "selected_many": "Выбрано {{count}}",
     "selected_other": "Выбрано {{count}}",
+    "at_most": "Не больше {{most}}.",
     "remove": {
       "title_one": "Убрать {{count}} документ?",
       "title_few": "Убрать {{count}} документа?",
