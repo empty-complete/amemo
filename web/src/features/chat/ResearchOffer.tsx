@@ -11,7 +11,9 @@ import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { usd } from "../../ui/format";
+import { langOf } from "../../ui/lang";
 import { Acts, Card } from "./Card";
+import { contextPayload, type Entry, renewed } from "./context";
 import { useCatalystSession } from "./session";
 
 type S = components["schemas"];
@@ -27,7 +29,7 @@ export function ResearchOffer({
   topic,
   onTopic,
   thread,
-  context,
+  read = [],
   finding,
   onStart,
   onCancel,
@@ -37,7 +39,8 @@ export function ResearchOffer({
   topic: string;
   onTopic: (text: string) => void;
   thread: string | null;
-  context?: S["DialogueContext"];
+  /** What goes along with the question; a finding brings its own. */
+  read?: readonly Entry[];
   finding?: S["ResearchRequest"]["finding"];
   /** What was asked comes back with it: the field may hold something else by then. */
   onStart: (thread: string, topic: string) => void;
@@ -46,6 +49,7 @@ export function ResearchOffer({
   ref?: Ref<ResearchHandle>;
 }) {
   const { t, i18n } = useTranslation();
+  const language = langOf(i18n.language);
   const session = useCatalystSession();
   const question = topic.trim();
   // the words follow the question until the person writes their own
@@ -77,8 +81,7 @@ export function ResearchOffer({
           body: {
             topic: asked.trim(),
             thread,
-            context,
-            finding,
+            ...(finding ? { finding } : { context: contextPayload(asked, await renewed(read, language)) }),
             words: words.trim(),
             cost,
             action,
@@ -106,7 +109,7 @@ export function ResearchOffer({
       : question.length > QUESTION.max
         ? t("dialogue.codes.too_long")
         : null;
-  const inside = !!finding || !!context?.sources.length || !!context?.documents?.length;
+  const inside = !!finding || read.length > 0;
   const nowhere = !words.trim() && !url.trim() && !inside ? t("research.what") : null;
   const go = () => {
     setPressed(true);

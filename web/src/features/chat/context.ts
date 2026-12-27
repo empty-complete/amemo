@@ -1,38 +1,15 @@
 import { auth } from "../../api/auth";
+import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
-  // title, name and titles are for the chips only (titles instead of ids); they are not sent
-  | {
-      kind: "source";
-      source: Source;
-      title?: string;
-      wholeAtom?: boolean;
-      passive?: boolean;
-      pinned?: boolean;
-    }
-  | {
-      kind: "graph";
-      edges: readonly { src: string; dst: string; rel: string }[];
-      titles?: Readonly<Record<string, string>>;
-      pinned?: boolean;
-    }
-  | { kind: "draft"; quote: string; pinned?: boolean }
-  | {
-      kind: "document";
-      object: string;
-      version: number;
-      name?: string;
-      pinned?: boolean;
-    }
-  | {
-      kind: "mention";
-      type: string;
-      id: string;
-      label: string;
-      pinned?: boolean;
-    };
+  // title and name are for the chips only; they are not sent
+  | { kind: "source"; source: Source; title?: string; wholeAtom?: boolean; passive?: boolean }
+  | { kind: "graph"; edges: readonly { src: string; dst: string; rel: string }[] }
+  | { kind: "draft"; quote: string }
+  | { kind: "document"; object: string; version: number; name?: string }
+  | { kind: "mention"; type: string; id: string; label: string };
 
 export function freezeContext<T extends object>(items: readonly T[]): T[] {
   return items.map((item) => Object.freeze(structuredClone(item)));
@@ -119,17 +96,11 @@ export function launchContext(owner: string, entries: Entry[]) {
   emit();
   window.dispatchEvent(new Event("amemo:dialogue-context"));
 }
-export function mergePinned(previous: readonly Entry[], current: readonly Entry[]) {
-  const identity = ({ pinned: _pinned, ...entry }: Entry) => JSON.stringify(entry);
-  const pinned = previous.filter((item) => item.pinned);
-  const keys = new Set(pinned.map(identity));
-  return [...pinned, ...freezeContext(current.filter((item) => !keys.has(identity(item))))];
-}
 export function attachLaunch(owner: string, key: string) {
   const entries = launches.get(owner);
   if (!entries) return;
   launches.delete(owner);
-  updateDraft(key, { scoped: true, entries: mergePinned(draft(key).entries ?? [], entries) });
+  updateDraft(key, { scoped: true, entries });
 }
 export function writeDraft(owner: string, key: string, text: string) {
   const entries = draft(key).entries ?? (text ? freezeContext(visible(owner)) : null);
@@ -153,9 +124,27 @@ export function previewEntries(preview: {
   }));
 }
 
-/** Record titles by reference (atm:…) for the chip of selected links. */
-export function titlesOf(nodes: readonly { atom: string; title?: string }[]) {
-  return Object.fromEntries(nodes.flatMap((n) => (n.title ? [["atm:" + n.atom, n.title]] : [])));
+/** The records that go along whole, read again right before they are sent, with the links between them: an edit made
+ *  meanwhile goes too. A part chosen by hand stays as it was chosen. When the records cannot be read everything stays,
+ *  and the service says why it does not take them. */
+export async function renewed(entries: readonly Entry[], language: "en" | "ru"): Promise<readonly Entry[]> {
+  const whole = (e: Entry) => e.kind === "source" && e.wholeAtom;
+  if (!entries.some(whole)) return entries;
+  const atoms = [...new Set(entries.flatMap((e) => (e.kind === "source" ? [e.source.atom] : [])))];
+  const now = await api
+    .POST("/catalyst/dialogue/context", { body: { atoms, language } })
+    .then(data)
+    .catch(() => null);
+  if (!now) return entries;
+  const seen = new Set<string>();
+  return entries.flatMap((e): readonly Entry[] => {
+    if (e.kind === "graph") return [{ ...e, edges: now.edges }];
+    if (e.kind !== "source" || !e.wholeAtom) return [e];
+    const { atom } = e.source;
+    if (seen.has(atom)) return [];
+    seen.add(atom);
+    return now.sources.filter((source) => source.atom === atom).map((source) => ({ ...e, source }));
+  });
 }
 
 /** What a research can read: records, files and their links; unsaved text only beside a record. Whole crystals and

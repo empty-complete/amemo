@@ -34,12 +34,7 @@ test("одна выбранная запись — один чип; без по�
   const user = userEvent.setup();
   const changes: Entry[][] = [];
   await renderWithApp(
-    <ContextChips
-      visible
-      entries={[mention, source, file]}
-      change={(next) => changes.push(next)}
-      refresh={() => {}}
-    />,
+    <ContextChips visible entries={[mention, source, file]} change={(next) => changes.push(next)} />,
   );
   const region = await screen.findByRole("region", { name: "Контекст сообщения" });
   const chips = within(region).getAllByRole("listitem");
@@ -54,33 +49,24 @@ test("одна выбранная запись — один чип; без по�
   expect(changes.at(-1)).toEqual([]);
 });
 
-test("запись с двумя текстами — один чип: оба видны, закрепляются и убираются вместе", async () => {
+test("запись целиком — её название, выбранная часть — ещё и слова; два текста — один чип", async () => {
   const user = userEvent.setup();
   const decided: Entry = {
     ...source,
     source: { ...source.source, field: "description", quote: "Поставили М12" },
   };
+  const part: Entry = { ...source, title: "Магнус", wholeAtom: undefined };
   const changes: Entry[][] = [];
   await renderWithApp(
-    <ContextChips
-      visible
-      entries={[source, decided]}
-      change={(next) => changes.push(next)}
-      refresh={() => {}}
-    />,
+    <ContextChips visible entries={[source, decided, part]} change={(next) => changes.push(next)} />,
   );
   const region = await screen.findByRole("region", { name: "Контекст сообщения" });
-  const [chip, ...rest] = within(region).getAllByRole("listitem");
-  expect(rest).toEqual([]);
-  expect(chip).toHaveTextContent("Температура");
-  expect(chip).toHaveTextContent("Поставили М12");
-  await user.click(within(chip as HTMLElement).getByRole("button", { name: "Закрепить" }));
-  expect(changes.at(-1)).toEqual([
-    { ...source, pinned: true },
-    { ...decided, pinned: true },
-  ]);
-  await user.click(within(chip as HTMLElement).getByRole("button", { name: "Убрать" }));
-  expect(changes.at(-1)).toEqual([]);
+  const chips = within(region).getAllByRole("listitem");
+  expect(chips.map((li) => li.textContent)).toEqual(["Точка росы", "МагнусТемпература"]);
+  // a cross and nothing else
+  expect(within(region).getAllByRole("button")).toHaveLength(2);
+  await user.click(within(chips[0] as HTMLElement).getByRole("button", { name: "Убрать" }));
+  expect(changes.at(-1)).toEqual([part]);
 });
 
 test("без записи файл остаётся, пока есть другая запись", async () => {
@@ -92,12 +78,7 @@ test("без записи файл остаётся, пока есть друг�
   };
   const changes: Entry[][] = [];
   await renderWithApp(
-    <ContextChips
-      visible
-      entries={[source, other, file]}
-      change={(next) => changes.push(next)}
-      refresh={() => {}}
-    />,
+    <ContextChips visible entries={[source, other, file]} change={(next) => changes.push(next)} />,
   );
   const region = await screen.findByRole("region", { name: "Контекст сообщения" });
   await user.click(

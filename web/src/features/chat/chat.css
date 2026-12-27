@@ -323,8 +323,8 @@ a.chat-ref:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-/* a chip of the message context, one line: its title, the start of its quote, then pin and remove; the quote
-   shrinks first, then a long title; the buttons always stay */
+/* a chip of the message context, one line: its title, the start of the chosen part, then remove; the quote shrinks
+   first, then a long title; the button always stays */
 .chat-chips > li.chat-chip {
   display: inline-flex;
   flex-wrap: nowrap;
@@ -344,14 +344,11 @@ a.chat-ref:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-chips > li.chat-chip > :is(q, ul) {
+.chat-chips > li.chat-chip > q {
   flex-shrink: 1000;
 }
 .chat-chips > li.chat-chip q {
   color: var(--muted);
-}
-.chat-chip__tool.iconbtn[aria-pressed="true"] {
-  color: var(--accent);
 }
 /* the commands after «/»: rows, the name on the left and the word to type on the right */
 .chat-menu {

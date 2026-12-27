@@ -5,13 +5,11 @@ import type { Entry } from "./context";
 export function ContextChips({
   entries,
   change,
-  refresh,
   visible,
 }: {
   visible: boolean;
   entries: readonly Entry[];
   change: (entries: Entry[]) => void;
-  refresh: () => void;
 }) {
   const { t } = useTranslation();
   if (!visible) return null;
@@ -68,35 +66,14 @@ export function ContextChips({
           return (
             <li key={JSON.stringify([label, i])} className="chat-chip">
               <span>{label}</span>
-              {item.kind === "graph" && (
-                <ul>
-                  {item.edges.map((edge) => (
-                    <li key={JSON.stringify(edge)}>
-                      {[
-                        item.titles?.[edge.src] ?? t("dialogue.record"),
-                        t(`record.rel.${edge.rel}`, {
-                          defaultValue: t("dialogue.link"),
-                        }),
-                        item.titles?.[edge.dst] ?? t("dialogue.record"),
-                      ].join(" · ")}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* the words themselves only when a part was chosen: a whole record is known by its title */}
               {entries.map(
-                (e, j) => e.kind === "source" && inChip(i, j) && <q key={e.source.field}>{e.source.quote}</q>,
+                (e, j) =>
+                  e.kind === "source" &&
+                  !e.wholeAtom &&
+                  inChip(i, j) && <q key={e.source.field}>{e.source.quote}</q>,
               )}
               {item.kind === "draft" && <q>{item.quote}</q>}
-              {/* icons with their names for the reader, not words run into the title */}
-              <IconButton
-                icon="lock"
-                label={t("dialogue.pin")}
-                aria-pressed={!!item.pinned}
-                className="chat-chip__tool"
-                onPress={() =>
-                  change(entries.map((x, j) => (inChip(i, j) ? { ...x, pinned: !item.pinned } : x)))
-                }
-              />
               <IconButton
                 icon="cross"
                 label={t("dialogue.remove")}
@@ -107,9 +84,6 @@ export function ContextChips({
           );
         })}
       </ul>
-      <button className="chat-textbtn" type="button" onClick={refresh}>
-        {t("dialogue.refresh")}
-      </button>
     </section>
   );
 }

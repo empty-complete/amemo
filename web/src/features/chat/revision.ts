@@ -14,7 +14,7 @@ export function revisionRequest(
 ): components["schemas"]["RevisionPreviewRequest"] | null {
   let args = text.trim().replace(/^\/deep_revision\s*/i, "");
   const crystals: string[] = [];
-  entries = entries.filter((e) => !(e.kind === "source" && e.passive && !e.pinned));
+  entries = entries.filter((e) => !(e.kind === "source" && e.passive));
   for (const e of entries) {
     if (e.kind === "draft" || e.kind === "document") return null;
     if (e.kind !== "mention") continue;

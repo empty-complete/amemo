@@ -5,14 +5,12 @@ const labels = {
     select: "Select node",
     ask: "Ask Catalyst",
     context: "Message context",
-    pin: "Pin",
     remove: "Remove",
   },
   ru: {
     select: "Выбрать узел",
     ask: "Спросить Каталиста",
     context: "Контекст сообщения",
-    pin: "Закрепить",
     remove: "Убрать",
   },
 };
@@ -29,8 +27,7 @@ for (const language of ["en", "ru"] as const) {
     const chat = page.locator("#agent-chat-panel");
     const chips = chat.getByRole("region", { name: names.context });
     const first = await chips.locator("li").first().innerText();
-    await chips.getByRole("button", { name: names.pin }).first().press("Enter");
-    // Remove only the graph edge attachment, preserving the pinned source.
+    // Remove only the links; the record stays.
     await chips.getByRole("button", { name: names.remove }).last().press("Enter");
     const field = chat.getByRole("textbox").last();
     await field.fill("/open [[");
@@ -42,7 +39,9 @@ for (const language of ["en", "ru"] as const) {
     const different = options.find((t) => !first.includes(t));
     if (!different) throw Error("A second source is required");
     await chat.getByRole("button", { name: different }).press("Enter");
-    await expect(chips.locator("q")).toHaveCount(2);
+    // two whole records are two titles, without their texts
+    await expect(chips.locator("li")).toHaveCount(2);
+    await expect(chips.locator("q")).toHaveCount(0);
     await field.press("Enter");
     const sources = chat.locator('a[href*="revision="]');
     await expect(sources).toHaveCount(2);
@@ -51,6 +50,7 @@ for (const language of ["en", "ru"] as const) {
     await expect(page).toHaveURL((url) => url.href.includes(href ?? "revision="));
     await page.goBack();
     await expect(sources).toHaveCount(2);
-    await expect(chips.locator("q")).toHaveCount(1);
+    // what went along with the question does not wait for the next one
+    await expect(chips).toHaveCount(0);
   });
 }

@@ -20,9 +20,9 @@ import {
   draftKey,
   type Entry,
   freezeContext,
-  mergePinned,
   pendingLaunch,
   previewEntries,
+  renewed,
   researched,
   subscribe,
   updateDraft,
@@ -142,14 +142,8 @@ export function DialogueComposer({
   const session = useCatalystSession();
   /** A request is queued: the draft it was made of is used up, a new thread is bound, and the lists are read again. */
   const started = async (id: string, used: string) => {
-    const remaining = entries.filter((e) => e.pinned);
     if (draft(key).text === used)
-      updateDraft(key, {
-        text: "",
-        explicitEmpty: false,
-        scoped: !!remaining.length,
-        entries: remaining.length ? remaining : null,
-      });
+      updateDraft(key, { text: "", explicitEmpty: false, scoped: false, entries: null });
     if (!thread) {
       bindNewThread(owner, id);
       onThread(id);
@@ -222,7 +216,10 @@ export function DialogueComposer({
             sources: [],
             ui_language: langOf(i18n.language),
           }
-        : { ...contextPayload(text, entries), ui_language: langOf(i18n.language) };
+        : {
+            ...contextPayload(text, await renewed(entries, langOf(i18n.language))),
+            ui_language: langOf(i18n.language),
+          };
       const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
       const role = entries.find(
         (e) =>
@@ -299,7 +296,6 @@ export function DialogueComposer({
             const kept = [...entries.filter((e) => !read.includes(e)), ...next];
             updateDraft(key, { scoped: true, explicitEmpty: !kept.length, entries: kept });
           }}
-          refresh={() => updateDraft(key, { scoped: true, entries: mergePinned(entries, live) })}
         />
         {token && (
           <div className="chat-chips">
@@ -356,7 +352,7 @@ export function DialogueComposer({
             thread={thread}
             topic={asked(state.text)}
             onTopic={(text) => writeDraft(owner, key, `/${research} ${text}`)}
-            context={contextPayload(state.text, read)}
+            read={read}
             onStart={(id, topic) => void started(id, asked(state.text) === topic ? state.text : "")}
           />
         )}

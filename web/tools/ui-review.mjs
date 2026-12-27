@@ -5598,7 +5598,7 @@ const scenes = {
     await chips.locator("li").first().waitFor();
     const chip = await chips.locator("li").first().textContent();
     if (/[0-9a-f]{8}-[0-9a-f]{4}-/.test(chip ?? "")) throw new Error(`id in a chip: ${chip}`);
-    // one pick is one chip, and a chip is one line however long its quote (the quote ends in an ellipsis)
+    // one pick is one chip, and a chip is one line however long its title (it ends in an ellipsis)
     const items = chips.locator("li.chat-chip");
     if ((await items.count()) !== 1) throw new Error(`one pick, ${await items.count()} chips`);
     const height = (await items.first().boundingBox())?.height ?? 0;
