@@ -315,7 +315,7 @@ def bind(conn: psycopg.Connection, folder, crystal, *, agent: str, force: bool =
         try:
             written = write(root, crystal_id, name, force=True)
         except (BindingError, OSError) as e:
-            raise api.BadRequest(f"{FILE} cannot be written in {root}: {e}") from None
+            raise api.BadRequest(f"{FILE} cannot be written in {root}: {e}", code="binding_unwritable") from None
     with conn.transaction():
         if current is not None and current.crystal != crystal_id:
             conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), current.crystal))
@@ -346,7 +346,7 @@ def unbind(conn: psycopg.Connection, root, crystal, *, agent: str) -> dict:
         try:
             (Path(root) / FILE).unlink()
         except OSError as e:
-            raise api.BadRequest(f"{FILE} cannot be removed from {root}: {e}") from None
+            raise api.BadRequest(f"{FILE} cannot be removed from {root}: {e}", code="binding_unwritable") from None
     if _has(conn, "project_trust"):
         conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), crystal_id))
     return {"root": _key(root), "crystal": str(crystal_id), "removed": state == "removed", "file": state}

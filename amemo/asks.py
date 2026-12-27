@@ -44,8 +44,10 @@ def _gone() -> AskError:
 def _text(value, field: str, most: int, *, required: bool) -> str | None:
     if value in (None, "") and not required:
         return None
-    if not isinstance(value, str) or not value.strip() or len(value) > most:
+    if not isinstance(value, str) or not value.strip():
         raise AskError(f"{field}: 1 to {most} characters", code="bad_request")
+    if len(value) > most:
+        raise AskError(f"{field}: at most {most} characters", code="too_long")
     try:
         return names.plain(value.strip())
     except names.NotPlain:

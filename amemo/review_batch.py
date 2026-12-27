@@ -94,10 +94,12 @@ def apply(conn, items, *, agent: str, reason: str | None = None) -> dict:
     recommendation_changed — человек решает по тому, что видел, и «принять» не становится «отклонить». Каждый пункт
     проверяется заново; не подходящий — в skipped с кодом. Ответ: {batch, applied: [{item, ref, status}], skipped}."""
     _person(agent)
-    if (not isinstance(items, list) or not items or len(items) > 500
+    if (not isinstance(items, list) or not items
             or not all(isinstance(i, dict) and isinstance(i.get("item"), str)
                        and isinstance(i.get("recommendation"), str) for i in items)):
         raise api.BadRequest("items: a list of 1-500 {item, recommendation} pairs from the preview")
+    if len(items) > 500:
+        raise api.BadRequest("items: at most 500 pairs at once", code="too_many_chosen")
     try:
         shown = {str(uuid.UUID(i["item"])): str(uuid.UUID(i["recommendation"])) for i in items}
     except ValueError:

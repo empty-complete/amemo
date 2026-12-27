@@ -36,10 +36,11 @@ def run(conn, body: dict, *, use: bool = True, state=None) -> dict:
               if body.get(k) not in (None, [], "")}
     for name in ("refs", "keys"):
         if name in source and (not isinstance(source[name], list) or len(source[name]) > reference_list.MAX_RECORDS):
-            raise reference_list.ListError("bad_request", f"{name}: a list of at most "
-                                           f"{reference_list.MAX_RECORDS} strings is required")
+            raise reference_list.ListError("too_many_chosen" if isinstance(source[name], list) else "bad_request",
+                                           f"{name}: at most {reference_list.MAX_RECORDS} strings are required")
     if "text" in source and (not isinstance(source["text"], str) or len(source["text"]) > TEXT_MAX):
-        raise reference_list.ListError("bad_request", f"text: at most {TEXT_MAX} characters")
+        raise reference_list.ListError("too_long" if isinstance(source["text"], str) else "bad_request",
+                                       f"text: at most {TEXT_MAX} characters")
     if source.get("all", True) is not True:
         raise reference_list.ListError("bad_request", "all: true")
     style = body.get("style")

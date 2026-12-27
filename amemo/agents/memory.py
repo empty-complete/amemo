@@ -75,10 +75,13 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
     if not owner_statement and not allowed(conn):
         raise api.Conflict("the owner turned off Catalyst's own notes (Settings → Catalyst)", code=OFF)
     if not isinstance(text, str) or private.marked(text):
-        raise api.BadRequest("text: the note without private spans")
+        raise api.BadRequest("text: the note without private spans",
+                             code="private_mark" if isinstance(text, str) else "bad_request")
     text = text.strip()
-    if not 0 < len(text) <= NOTE_MAX or "\x00" in text or any(0xD800 <= ord(c) <= 0xDFFF for c in text):
+    if not text or "\x00" in text or any(0xD800 <= ord(c) <= 0xDFFF for c in text):
         raise api.BadRequest(f"text: 1-{NOTE_MAX} characters")
+    if len(text) > NOTE_MAX:
+        raise api.BadRequest(f"text: at most {NOTE_MAX} characters", code="too_long")
     if title is not None and (not isinstance(title, str) or private.marked(title)
                               or not 0 < len(title.strip()) <= LABEL_MAX):
         raise api.BadRequest(f"title: 1-{LABEL_MAX} characters")

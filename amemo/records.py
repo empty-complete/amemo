@@ -72,7 +72,12 @@ _KEY = re.compile(r"[a-z0-9][a-z0-9_.]*")
 
 
 class RecordError(ValueError):
-    pass
+    """Запись не принята. code — у отказа, до которого человек доходит на экране: у кода есть свои слова
+    (error.code.*); без кода у службы — 400 bad_request."""
+
+    def __init__(self, message: str = "", *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class PersonalFile(RecordError):
@@ -787,10 +792,11 @@ def _refresh_many(conn, target: Target, record_ids) -> None:
                 conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
                              (record_id, edition_of, valid))
         except psycopg.errors.UniqueViolation as e:
-            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") \
-                from e
+            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal",
+                              code="key_taken") from e
         except psycopg.errors.ExclusionViolation as e:
-            raise RecordError("the validity period overlaps another edition of the same document") from e
+            raise RecordError("the validity period overlaps another edition of the same document",
+                              code="edition_overlap") from e
 
 
 def _log_status(conn, target, record_id, status, agent, reason, at) -> None:
@@ -1125,7 +1131,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             raise RecordError(f"the changeset {cs} was rejected by the check: it wrote nothing to revert")
         if row[2] == authorship.TAG_REPORT:
             # a general revert would reset the status of each record and close its review items
-            raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead")
+            raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead",
+                              code="tag_rename")
         made_at = row[1]
         revisions = [("atom", *r) for r in conn.execute(
             "SELECT atom_id, id, n, review_state FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchall()]

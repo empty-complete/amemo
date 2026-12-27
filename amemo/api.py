@@ -70,15 +70,20 @@ _INT = re.compile(r"[+-]?[0-9]+")
 
 
 class BadRequest(ValueError):
-    """Параметр операции вне контракта: предел, перечисление, формат. У службы — 400 bad_request."""
+    """Параметр операции вне контракта: предел, перечисление, формат. У службы — 400 bad_request; предел, до которого
+    доходит человек на экране, — 400 с кодом (too_long, too_many_chosen, …): у кода есть свои слова (error.code.*)."""
+
+    def __init__(self, message: str, *, code: str = "bad_request"):
+        super().__init__(message)
+        self.code = code
 
 
 class Rejected(BadRequest):
     """422 with a code: the input is well formed but breaks a content rule (note_rules, reason_placeholder, …)."""
 
     def __init__(self, message: str, *, code: str, rules: list[str] | None = None):
-        super().__init__(message)
-        self.code, self.rules = code, rules
+        super().__init__(message, code=code)
+        self.rules = rules
 
 
 class Conflict(Exception):
@@ -188,6 +193,15 @@ def _bool(value, name: str, *, default: bool) -> bool:
     if isinstance(value, str) and _str(value, name).strip().lower() in ("true", "false", "1", "0"):
         return value.strip().lower() in ("true", "1")
     raise BadRequest(f"{name} {value!r}: true or false is required")
+
+
+def _chosen(refs) -> list:
+    """Записи, выбранные для одного действия: непустой список, не больше MOVE_LIMIT."""
+    if not isinstance(refs, list) or not refs:
+        raise BadRequest("refs: a non-empty list of references is required")
+    if len(refs) > MOVE_LIMIT:
+        raise BadRequest(f"refs: at most {MOVE_LIMIT} references at once", code="too_many_chosen")
+    return refs
 
 
 def _enum(value, name: str, allowed, *, default: str | None = None) -> str | None:
@@ -1916,9 +1930,7 @@ def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str, may_cr
     здесь. Ответ: moved — по записи {ref, from, to, moved, done: server | here}, count — сколько переехало; from
     нужен отмене: вернуть каждую запись в её прежнюю папку. create=False — в облачном кристалле только в папку, которая
     там есть (_cloud_folder_allowed)."""
-    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
-        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
-    refs, folder = [_ref(r) for r in refs], _str(folder, "folder")
+    refs, folder = [_ref(r) for r in _chosen(refs)], _str(folder, "folder")
     moved = _move_folder(conn, refs, folder, agent=agent, may_create=may_create, store=store, create=create)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
 
@@ -2075,8 +2087,7 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
         return sync.adopt_ontology(conn, _remote_of(conn, crystal_id).name, store=store)
     if action == "resend":
         _person_crystals(agent, "sends records again")
-        if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
-            raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+        _chosen(refs)
         remote = _remote_of(conn, crystal_id)
         for ref in refs:
             sync.resend(conn, remote.name, records.resolve(conn, _ref(ref, "refs"), remote.crystal)[1])
@@ -2086,9 +2097,7 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
         return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent, store=store)
     if action != "now":
         _person_crystals(agent, "turns synchronisation on and off")
-    remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
-    if remote is None:
-        raise BadRequest("this crystal is not connected to a team server")
+    remote = _remote_of(conn, crystal_id)
     if action == "enable":
         from . import far
         done = sync.enable(conn, remote.name, store=store)
@@ -2105,8 +2114,8 @@ def _remote_of(conn: psycopg.Connection, crystal_id):
     from . import sync
 
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
-    if remote is None:
-        raise BadRequest("this crystal is not connected to a team server")
+    if remote is None:                                # another window disconnected it
+        raise BadRequest("this crystal is not connected to a team server", code="nothing_connected")
     return remote
 
 
@@ -2158,7 +2167,8 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     if name is not None:
         name = _str(name, "name").strip()
         if not name or len(name) > identity.NAME_MAX:
-            raise BadRequest(f"name: 1 to {identity.NAME_MAX} printable characters are required")
+            raise BadRequest(f"name: 1 to {identity.NAME_MAX} printable characters are required",
+                             code="too_long" if name else "bad_request")
         team._plain(name)
     seen = remote.preview(conn, url, code, agent=agent, moved=moved)
     if seen["connected"]:
@@ -2351,8 +2361,7 @@ def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs, files
     (lit-31): {отпечаток: да или нет}."""
     from . import sync
 
-    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
-        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+    _chosen(refs)
     _files_choice(files)
     return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs],
                                 files=files)
@@ -2518,11 +2527,11 @@ def _about_link(link) -> tuple[str, str]:
     """https://<address>/about#<code> → (the address, the code)."""
     from urllib.parse import urlsplit
     if not isinstance(link, str) or len(link) > 400 or "#" not in link:
-        raise BadRequest("link: https://<address>/about#<code> is required")
+        raise BadRequest("link: https://<address>/about#<code> is required", code="bad_link")
     url, code = link.split("#", 1)
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.netloc or parts.path.rstrip("/") not in ("/about", ""):
-        raise BadRequest("link: https://<address>/about#<code> is required")
+        raise BadRequest("link: https://<address>/about#<code> is required", code="bad_link")
     return f"https://{parts.netloc}", code
 
 
@@ -2532,7 +2541,7 @@ def about_look(link) -> dict:
     base, code = _about_link(link)
     page = remote_.outside("POST", f"{base}/api/v1/about/look", {"link": code})
     if not isinstance(page, dict):
-        raise BadRequest("the server did not answer with a page")
+        raise BadRequest("the server did not answer with a page", code="bad_answer")
     return {**page, "url": base, "link": link}
 
 
@@ -2544,7 +2553,7 @@ def about_neighbour_look(conn: psycopg.Connection, crystal_id, neighbour_id, *, 
     for n in ((stored or [None])[0] or {}).get("neighbours") or []:
         if n.get("id") == str(neighbour_id):
             return about_look(n["link"] if "#" in n["link"] else f"{n['url']}/about#{n['link']}")
-    raise BadRequest("no such neighbour on the kept page: refresh the page first")
+    raise Missing("no such neighbour on the kept page: refresh the page first")
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
@@ -2554,8 +2563,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     from . import sync
 
     _person_crystals(agent, "publishes records into a team crystal")
-    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
-        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+    _chosen(refs)
     if not isinstance(with_links, bool):
         raise BadRequest("with_links: true or false")
     if digest is not None and not isinstance(digest, str):
@@ -2564,9 +2572,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest("mark: true or false")
     _files_choice(files)
     # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
-    remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
-    if remote is None:
-        raise BadRequest("this crystal is not connected to a team server")
+    remote = _remote_of(conn, crystal_id)
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
                         digest=digest, store=store, mark=mark, files=files)
 
@@ -2774,9 +2780,7 @@ def crystal_move(conn: psycopg.Connection, crystal_id, refs, *, agent: str) -> d
     """CrystalMoved: записи refs — в кристалл одной транзакцией; moved — по записи {ref, from, to, moved}, count —
     сколько переехало."""
     _person_crystals(agent, "moves records between crystals")
-    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
-        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
-    refs = [_ref(r, "refs") for r in refs]
+    refs = [_ref(r, "refs") for r in _chosen(refs)]
     target = _crystal(conn, crystal_id)
     cloud = _cloud_records(conn, [records.resolve(conn, r)[1] for r in refs])
     if cloud or (target is not None and conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None
@@ -3441,7 +3445,7 @@ def task_create(conn: psycopg.Connection, *, agent: str, kind, object, version, 
         raise BadRequest("version: the version number of the object is required")
     note = _note(note)
     if note is not None and len(note) > TASK_NOTE_MAX:
-        raise BadRequest(f"note: over {TASK_NOTE_MAX} characters")
+        raise BadRequest(f"note: over {TASK_NOTE_MAX} characters", code="too_long")
     task, created = tasks.create(conn, kind, _object_id(object), _int(version, "version", low=1, high=VERSION_MAX),
                                  agent=agent, note=note)
     return {"task_id": str(task["id"])}, created
@@ -3887,7 +3891,8 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (target,)).fetchone()[0]
             if home != remote.crystal:
                 raise BadRequest(f"links[{i}].{end}: a record of a team crystal cannot link to a record of another "
-                                 "crystal — publish that record into the team crystal first")
+                                 "crystal — publish that record into the team crystal first",
+                                 code="different_crystals")
             if known and not conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
                 known = False
     # links alone between records the server knows: the server writes them, like an edit of such a record
@@ -3955,7 +3960,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                     if isinstance(source, dict) and source.get("path") and not source.get("object"):
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
                                          "server cites files of the team crystal (obj:), not a path on this device — "
-                                         "a new file goes with a new record")
+                                         "a new file goes with a new record", code="source_new_file")
                 # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
                 # never dropped in silence (cards-page-2)
                 from . import cards
@@ -4443,7 +4448,7 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
     is_anthology = _bool(anthology, "anthology", default=False)
     title = _str(title, "title")
     if title is not None and len(title) > TITLE_MAX:
-        raise BadRequest(f"title: longer than {TITLE_MAX} characters")
+        raise BadRequest(f"title: longer than {TITLE_MAX} characters", code="too_long")
     if is_anthology and packs_:
         raise BadRequest("with_packs: an anthology does not copy packs — the receiver needs the same packs")
     if fmt == "markdown" and (is_anthology or packs_):
@@ -4702,7 +4707,8 @@ def _migration_source(state: Path, *, source, path, upload_id, owner: str, local
         return _read_kind(kind, [root], _migration_work(state, owner, f"{kind}:{root}"))
     ids = upload_id if isinstance(upload_id, list) else [upload_id]
     if not ids or len(ids) > MIGRATION_UPLOADS or (len(ids) > 1 and kind != "evernote"):
-        raise BadRequest(f"upload_id: one upload, or for evernote a list of 1–{MIGRATION_UPLOADS} uploads")
+        raise BadRequest(f"upload_id: one upload, or for evernote a list of 1–{MIGRATION_UPLOADS} uploads",
+                         code="too_many_chosen" if len(ids) > MIGRATION_UPLOADS else "bad_request")
     folders = [_stored(state, UPLOADS, i, owner)[0] for i in ids]
     if kind == "evernote":
         return _read_kind(kind, [f / UPLOAD_DIR for f in folders], folders[0] / WORK_DIR)

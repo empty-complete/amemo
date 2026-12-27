@@ -1217,7 +1217,7 @@ def agent_token(conn: psycopg.Connection, person: uuid.UUID, name, *, token: uui
     с тем токеном (сервер сам по via ничего не закрывает)."""
     label = _name(name)
     if len(label) > 60:
-        raise TeamError("name: at most 60 characters", code="bad_request")
+        raise TeamError("name: at most 60 characters", code="too_long")
     db.require_autocommit(conn)
     with conn.transaction():
         _require(conn)

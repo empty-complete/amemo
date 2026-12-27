@@ -201,7 +201,8 @@ def put(conn: psycopg.Connection, about, topics, *, actor, address=None) -> dict
     """«Изменить»: what it is about (up to 500 characters) and the chosen topics (up to 20)."""
     from . import names
     if about is not None and (not isinstance(about, str) or len(about) > ABOUT_MAX):
-        raise AboutError(f"about: a text up to {ABOUT_MAX} characters", code="bad_request")
+        raise AboutError(f"about: a text up to {ABOUT_MAX} characters",
+                         code="too_long" if isinstance(about, str) else "bad_request")
     if not isinstance(topics, list) or len(topics) > TOPICS_MAX or not all(
             isinstance(t, str) and 0 < len(t) <= 200 for t in topics):
         raise AboutError(f"topics: up to {TOPICS_MAX} names", code="bad_request")
@@ -228,7 +229,8 @@ def link_create(conn: psycopg.Connection, label=None, *, actor, address=None) ->
     """«Создать ссылку»: the code is shown once, only its hash stays."""
     from . import names
     if label is not None and (not isinstance(label, str) or len(label) > LABEL_MAX):
-        raise AboutError(f"label: up to {LABEL_MAX} characters", code="bad_request")
+        raise AboutError(f"label: up to {LABEL_MAX} characters",
+                         code="too_long" if isinstance(label, str) else "bad_request")
     if conn.execute("SELECT count(*) FROM about_link WHERE closed_at IS NULL").fetchone()[0] >= limits.ABOUT_LINKS:
         raise AboutError(f"at most {limits.ABOUT_LINKS} open links", code="too_many", status=429)
     code = secrets.token_urlsafe(24)
@@ -276,13 +278,13 @@ def neighbour_add(conn: psycopg.Connection, body: dict, *, actor, address=None) 
         raise AboutError("body: an object is required", code="bad_request")
     url, link_ = body.get("url"), body.get("link")
     if not isinstance(url, str) or not url.startswith("https://") or len(url) > 400:
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     if not isinstance(link_, str) or not 0 < len(link_) <= 400:
         raise AboutError("link: the crystal link is required", code="bad_request")
     crystal = _uuid(body.get("crystal"), "crystal")
     own, _ = _crystal(conn)
     if crystal == own:
-        raise AboutError("this is the crystal itself", code="bad_request")
+        raise AboutError("this is the crystal itself", code="crystal_itself")
     if conn.execute("SELECT count(*) FROM neighbour WHERE removed_at IS NULL").fetchone()[0] >= limits.NEIGHBOURS:
         raise AboutError(f"at most {limits.NEIGHBOURS} neighbours", code="too_many", status=429)
     topics = [names.plain(t) for t in body.get("topics") or [] if isinstance(t, str)][:TOPICS_MAX]
@@ -370,7 +372,7 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
     except Exception:                              # noqa: BLE001 — any address amemo would not connect to
         address = None
     if not address or not address.startswith("https://") or address != claim["url"].rstrip("/"):
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     if url is not None and base_url(url) != address:
         raise AboutError("the statement names another address", code="other_address", status=409)
     at = _at(claim)
@@ -539,7 +541,7 @@ def _pasted(text) -> dict:
             env = None
         if isinstance(env, dict):
             return env
-    raise AboutError("statement: the text of the owner's statement is required", code="bad_request")
+    raise AboutError("statement: the text of the owner's statement is required", code="bad_statement")
 
 
 def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -> dict | None:
@@ -558,13 +560,13 @@ def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -
         judge_moved(env, owner_id=row[1], crystal=cid, moved_n=row[4])
         return _keep_pasted(conn, cid, env)
     if not isinstance(url, str) or len(url) > 400:
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     try:
         base = remote.base_url(url)
     except Exception:                              # noqa: BLE001
-        raise AboutError("url: an https address is required", code="bad_request") from None
+        raise AboutError("url: an https address is required", code="bad_address") from None
     if not base.startswith("https://"):
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     row = _remembered(conn, cid)
     if row is None:
         raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)
@@ -592,13 +594,13 @@ def moved_sign(conn: psycopg.Connection, crystal_id, url, secret: bytes) -> dict
     from . import keyfile, keys, remote
     cid = _uuid(crystal_id, "crystal")
     if not isinstance(url, str) or len(url) > 400:
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     try:
         base = remote.base_url(url)
     except Exception:                              # noqa: BLE001
-        raise AboutError("url: an https address is required", code="bad_request") from None
+        raise AboutError("url: an https address is required", code="bad_address") from None
     if not base.startswith("https://"):
-        raise AboutError("url: an https address is required", code="bad_request")
+        raise AboutError("url: an https address is required", code="bad_address")
     row = _remembered(conn, cid)
     if row is None:
         raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)

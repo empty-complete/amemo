@@ -621,7 +621,7 @@ def set_label(conn: psycopg.Connection, who, label) -> None:
         except names.NotPlain:
             raise PeopleError("the name has a hidden character", code="hidden_character") from None
         if len(text) > LABEL_MAX:
-            raise PeopleError(f"label: up to {LABEL_MAX} characters")
+            raise PeopleError(f"label: up to {LABEL_MAX} characters", code="too_long")
     with conn.transaction():
         _note(conn, uid)
         conn.execute("UPDATE people_note SET label = %s WHERE who = %s", (text, uid))

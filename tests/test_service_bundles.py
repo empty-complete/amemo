@@ -154,7 +154,7 @@ def test_export_errors(start, kb, pg):
     problem(client.post(f"{V1}{path}", json={"selection": {}, "anthology": True, "with_packs": True}), 400,
             "bad_request", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "anthology": True, "title": "я" * 201}), 400,
-            "bad_request", path, "post")
+            "too_long", path, "post")
     # антология без проверенного — BundleError → 422; папки подборки после отказа нет
     body = problem(client.post(f"{V1}{path}", json={"selection": {"tags": ["нет такого"]}, "anthology": True}),
                    422, "bundle_invalid", path, "post")

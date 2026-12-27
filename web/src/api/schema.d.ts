@@ -220,7 +220,7 @@ export interface paths {
         /** The remembered export files, newest first. Only the person of this amemo; off on a team server */
         get: operations["listExportFiles"];
         put?: never;
-        /** Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo */
+        /** Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. At most 100 files are remembered: then 409 export_full. Only the person of this amemo */
         post: operations["rememberExportFile"];
         delete?: never;
         options?: never;
@@ -8978,6 +8978,7 @@ export interface components {
             title: string;
             status: number;
             detail?: string;
+            /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows */
             code?: string;
             /** @description у check_rejected — все замечания отчёта */
             issues?: components["schemas"]["CheckIssue"][];

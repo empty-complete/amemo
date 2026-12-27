@@ -34,7 +34,7 @@ from .http_v1 import _body, _call
 
 STATUS = {"bad_request": 400, "not_found": 404, "export_changed": 409, "path_invalid": 422, "path_not_found": 404,
           "path_in_amemo": 422, "path_not_document": 422, "import_too_large": 413, "import_format": 422,
-          "import_slow": 422, "import_busy": 409}
+          "import_slow": 422, "import_busy": 409, "export_full": 409}
 
 
 def _refusing(fn):
