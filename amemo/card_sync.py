@@ -179,6 +179,13 @@ def _key(payload: dict | None) -> str:
     return json.dumps(_wire(payload), sort_keys=True, ensure_ascii=False, default=str)
 
 
+def _present(atom: str) -> str:
+    """SQL: the present revision (atom_current) of one record. For a few records: a join with the view reads and
+    sorts every revision of the base, also when the crystal holds no card."""
+    return (f"LATERAL (SELECT r.id, r.n, r.origin, r.payload FROM atom_revision r WHERE r.atom_id = {atom} "
+            "AND r.review_state <> 'declined' ORDER BY (r.review_state = 'pending'), r.n DESC LIMIT 1)")
+
+
 def rows(conn, crystal) -> list[dict]:
     """Пары карточек облачного кристалла (своя карточка дома, облачная — в копии), не помеченные «разные», живые с
     обеих сторон, своя не закрыта (scope.visibility private: её не шлёт ни «Отправить», ни подсчёт; export-lists-5): pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify; kept — «Оставить мою»). Основа — новейший текст
@@ -188,10 +195,9 @@ def rows(conn, crystal) -> list[dict]:
     crystal = uuid.UUID(str(crystal))
     found = conn.execute(
         "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status, c.status, oc.id, "
-        "coalesce(cr.origin, cr.id) FROM version_pair p "
-        "JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
-        "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
-        "JOIN atom_revision cr ON cr.id = cc.id "
+        "coalesce(cc.origin, cc.id) FROM version_pair p JOIN atom o ON o.id = p.mine "
+        "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal "
+        f"JOIN {_present('o.id')} oc ON true JOIN {_present('c.id')} cc ON true "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
         "AND oc.payload ? 'bib' AND cc.payload ? 'bib' AND NOT o.status = ANY(%s) AND NOT c.status = ANY(%s) "
         "AND coalesce(oc.payload->'scope'->>'visibility', '') <> 'private' "
@@ -286,7 +292,7 @@ def _cloud_head(conn, cloud) -> uuid.UUID | None:
 def pair_ids(conn, crystal) -> set[uuid.UUID]:
     """Пары кристалла, у которых своя запись — карточка: их считают строки «Документы», а не строки записей."""
     return {r[0] for r in conn.execute(
-        "SELECT p.id FROM version_pair p JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
+        f"SELECT p.id FROM version_pair p JOIN atom o ON o.id = p.mine JOIN {_present('o.id')} oc ON true "
         "WHERE p.crystal = %s AND o.kind = 'document' AND oc.payload ? 'bib'", (uuid.UUID(str(crystal)),)).fetchall()}
 
 

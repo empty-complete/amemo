@@ -1578,16 +1578,21 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
                         (crystal, list(LIVE))).fetchone()[0]:
         return []                       # every cloud row has its pair: nothing to compare (no pass over the base)
     # each side once, only the rows whose kind and label the other side has: no join of n own and m cloud rows of
-    # one label (view-r4-equal-square)
+    # one label (view-r4-equal-square). The present revisions are read once and only of the unpaired rows: a join
+    # with the view atom_current sorts every revision of the base, with its text, for each side
     rows = conn.execute(
-        "WITH cloud AS MATERIALIZED (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire, c.id AS rev, "
-        "  c.payload->'label' AS label FROM atom b "
-        "  JOIN atom_current c ON c.atom_id = b.id WHERE b.crystal = %(crystal)s AND b.status = ANY(%(live)s) "
+        "WITH c AS MATERIALIZED (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire FROM atom b "
+        "  WHERE b.crystal = %(crystal)s AND b.status = ANY(%(live)s) "
         "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = b.id)), "
-        "own AS MATERIALIZED (SELECT a.id, a.kind, c.id AS rev, c.payload->'label' AS label FROM atom a "
-        "  JOIN crystal cr ON cr.id = a.crystal JOIN atom_current c ON c.atom_id = a.id "
-        f"  WHERE {PERSONAL_CRYSTAL} AND a.status = ANY(%(live)s) "
-        "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.mine = a.id AND p.crystal = %(crystal)s)) "
+        "o AS MATERIALIZED (SELECT a.id, a.kind FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+        f"  WHERE {PERSONAL_CRYSTAL} AND a.status = ANY(%(live)s) AND a.kind IN (SELECT kind FROM c) "
+        "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.mine = a.id AND p.crystal = %(crystal)s)), "
+        "cur AS MATERIALIZED (SELECT DISTINCT ON (r.atom_id) r.atom_id, r.id AS rev, r.payload->'label' AS label "
+        "  FROM atom_revision r WHERE r.atom_id IN (SELECT id FROM c UNION ALL SELECT id FROM o) "
+        "  AND r.review_state <> 'declined' ORDER BY r.atom_id, (r.review_state = 'pending'), r.n DESC), "
+        "cloud AS MATERIALIZED (SELECT c.id, c.kind, c.wire, cur.rev, cur.label FROM c "
+        "  JOIN cur ON cur.atom_id = c.id), "
+        "own AS MATERIALIZED (SELECT o.id, o.kind, cur.rev, cur.label FROM o JOIN cur ON cur.atom_id = o.id) "
         "SELECT false, own.id, own.kind, own.label::text, own.rev, NULL::uuid FROM own WHERE EXISTS (SELECT 1 "
         "  FROM cloud WHERE cloud.kind = own.kind AND cloud.label = own.label) "
         "UNION ALL SELECT true, cloud.id, cloud.kind, cloud.label::text, cloud.rev, cloud.wire FROM cloud "
@@ -1624,10 +1629,11 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
             for i, name, rev in side:
                 key = fixed[rev] if rev in fixed else keys.key(bodies[rev])
                 found.setdefault((*name, key), ([], []))[n].append(i)
-        return sorted((a[0], b[0]) for a, b in found.values() if len(a) == 1 and len(b) == 1)
+        return sorted(((a[0], b[0]) for a, b in found.values() if len(a) == 1 and len(b) == 1),
+                      key=lambda p: p[0].int)
 
     chosen = equal({i: _ANY_REF for i in named})
-    while True:
+    while named:                        # no body names a record: the first round is the last
         same = {}
         for a, b in chosen:
             same[str(a)] = same[str(b)] = str(wire_of[b])
