@@ -602,15 +602,16 @@ def team_model(header: str | None, principal: team.Principal, *, default: bool) 
 def model_name(conn, principal: team.Principal, model: str) -> str | Refusal:
     """Имя, под которым программа участника пишет на этом сервере: в конце — он сам (identity.on_server), пришло оно
     так или без него (amemo 0.1.0a19), и одна программа работает у всех участников. Имя без участника, которым он
-    пользовался раньше, остаётся его именем: к нему привязаны захваты и запрет проверять своё. Имя, занятое другим
-    участником (team.claim_model), — 409. Модель по умолчанию (MEMBER_MODEL) уникальна сама."""
-    from .. import identity
+    пользовался раньше, остаётся его именем: к нему привязаны захваты и запрет проверять своё; только Каталист здесь
+    всегда со своим участником (authorship.KEEPER_THERE). Имя, занятое другим участником (team.claim_model), — 409.
+    Модель по умолчанию (MEMBER_MODEL) уникальна сама."""
+    from .. import authorship, identity
 
     if model.startswith(MEMBER_MODEL):
         return model
     name = identity.on_server(model, principal.agent)
     before = model.removesuffix("." + principal.agent.removeprefix(identity.PERSON_PREFIX))
-    if team.owns_model(conn, principal.person, before):
+    if before != authorship.KEEPER_AGENT and team.owns_model(conn, principal.person, before):
         return before
     if team.claim_model(conn, principal.person, name) != principal.person:
         return Refusal(409, "model_taken", f"X-Amemo-Agent {name}: another member's agents already use this name; "

@@ -721,7 +721,8 @@ def test_one_program_writes_for_every_member_under_a_name_of_its_own(server_, wo
     остаётся его именем и другому не выдаётся."""
     client = server_()
     uid = {role: uuid.UUID(world[role]["uid"]) for role in ("member", "admin")}
-    team.claim_model(kb, uid["member"], "model:codex")               # сервер 0.1.0a19: имя первого участника
+    for old in ("model:codex", "model:keeper"):                      # сервер 0.1.0a19: имена первого участника
+        team.claim_model(kb, uid["member"], old)
 
     def writes(role, sent, label):
         headers = auth(world, role, **{"X-Amemo-Agent": sent})
@@ -738,6 +739,8 @@ def test_one_program_writes_for_every_member_under_a_name_of_its_own(server_, wo
     assert writes("member", "model:codex", "Анкер М30 ставят в бетон")[0] == "model:codex"
     assert writes("member", at_server("model:codex", world, "member"), "Анкер М33 ставят в бетон")[0] == "model:codex"
     assert writes("admin", "model:codex", "Анкер М36 ставят в бетон")[0] == at_server("model:codex", world, "admin")
+    # Каталист — всегда со своим участником: по этому имени сервер и узнаёт, что ему можно
+    assert writes("member", "model:keeper", "Анкер М39 ставят в бетон")[0] == at_server("model:keeper", world, "member")
     headers = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
     sid = _mcp_session(client, headers)
     claim = _call_tool(client, headers, sid, "amemo_review_claim", {}).json()["result"]
