@@ -73,7 +73,6 @@ test("строка на программу: состояние одной фра
   // the English reason of the service stands behind «Подробнее»
   expect(within(codex).getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Не найдены (2)" })).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByText("Пока не подключается.")).toBeInTheDocument();
   expect(screen.getByText("Нужен доступ из облака.")).toBeInTheDocument();
 });
 
@@ -929,7 +928,7 @@ test("строки облачных чатов: что чат может; без
     programs: [
       chatRow(),
       chatRow({ id: "claude-web", name: "Claude (claude.ai)", state: "connected", write: true }),
-      chatRow({ id: "alice", name: "Алиса AI", state: "connected", write: false }),
+      chatRow({ id: "other", name: "Чат", state: "connected", write: false }),
     ],
   });
   server.use(
@@ -948,7 +947,7 @@ test("строки облачных чатов: что чат может; без
   const list = await screen.findByRole("list", { name: "Облачные чаты" });
   const row = (name: string) => within(list).getByText(name).closest("li") as HTMLElement;
   expect(within(row("Claude (claude.ai)")).getByText("Подключено: читает и пишет.")).toBeInTheDocument();
-  expect(within(row("Алиса AI")).getByText("Подключено: только читает.")).toBeInTheDocument();
+  expect(within(row("Чат")).getByText("Подключено: только читает.")).toBeInTheDocument();
   // only the chat without an access offers to connect it
   const go = within(list).getByRole("button", { name: "Подключить чат" });
   expect(row("ChatGPT")).toContainElement(go);

@@ -2761,8 +2761,7 @@
     },
     "reason": {
       "needs_cloud": "Нужен доступ из облака.",
-      "address_wait": "Адрес ещё не готов.",
-      "no_mcp": "Пока не подключается."
+      "address_wait": "Адрес ещё не готов."
     },
     "problem": {
       "several_plugins": "В Claude несколько плагинов amemo. Удалите старые: Customize → Plugins.",

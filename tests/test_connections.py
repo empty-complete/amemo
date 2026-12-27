@@ -96,7 +96,7 @@ def test_empty_machine_lists_every_program_folded_and_cloud_chats_with_reasons(e
     for program in connections.AUTO:
         assert rows[program].installed is False and rows[program].state == "not_installed"
     assert rows["chatgpt"].state == "unavailable" and rows["chatgpt"].reason == "needs_cloud"
-    assert rows["gigachat"].reason == "no_mcp" and rows["kimi-chat"].reason == "no_mcp"
+    assert {r.id for r in rows.values() if r.kind == "cloud"} == {"chatgpt", "claude-web"}    # only what can connect
     assert all(r.state in connections.STATES for r in rows.values())
 
 
@@ -256,7 +256,7 @@ def test_connect_all_connects_every_found_program_once_and_leaves_an_old_account
 
 
 def test_cloud_programs_cannot_be_connected(env):
-    assert not connections.connect("gigachat", env).ok
+    assert not connections.connect("chatgpt", env).ok
     assert connections.check("chatgpt", env).reason == "not_configured"
 
 

@@ -80,15 +80,6 @@ const rows = (): Row[] => [
     state: "unavailable",
     reason: "needs_cloud",
   },
-  {
-    ...base,
-    id: "gigachat",
-    name: "GigaChat",
-    kind: "cloud",
-    installed: true,
-    state: "unavailable",
-    reason: "no_mcp",
-  },
 ];
 
 let st: Connections;

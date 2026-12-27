@@ -2761,8 +2761,7 @@
     },
     "reason": {
       "needs_cloud": "Needs access from the cloud.",
-      "address_wait": "The address is not ready yet.",
-      "no_mcp": "Cannot connect yet."
+      "address_wait": "The address is not ready yet."
     },
     "problem": {
       "several_plugins": "Claude has several amemo plugins. Remove the old ones: Customize → Plugins.",

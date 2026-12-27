@@ -8824,7 +8824,7 @@ export interface components {
              * @description Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready
              * @enum {string|null}
              */
-            reason: "needs_cloud" | "address_wait" | "no_mcp" | null;
+            reason: "needs_cloud" | "address_wait" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
             paste: string | null;
             /** @description A connected cloud chat: true — reads and writes, false — only reads; null for every other row */

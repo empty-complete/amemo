@@ -31,7 +31,7 @@ type Seen = Pick<CloudAccess, "enabled" | "state" | "grants">;
  * makes them of the same state (http_connections): off — needs_cloud, open without a ready address — address_wait,
  * on — connected by the grants. A grant without a row of its own (a second account) costs one more reading. */
 function behind(rows: ConnectionRow[], state: Seen["state"], grants: number): boolean {
-  const chats = rows.filter((r) => r.kind === "cloud" && r.reason !== "no_mcp");
+  const chats = rows.filter((r) => r.kind === "cloud");
   if (!chats.length) return false;
   if (state !== "on") {
     const reason = state === "off" ? "needs_cloud" : "address_wait";
@@ -40,7 +40,7 @@ function behind(rows: ConnectionRow[], state: Seen["state"], grants: number): bo
   return chats.some((r) => r.reason) || chats.filter((r) => r.state === "connected").length !== grants;
 }
 
-/** The cloud-chat rows (ChatGPT, claude.ai, Алиса) come from GET /connections, their truth from the cloud access:
+/** The cloud-chat rows (ChatGPT, claude.ai) come from GET /connections, their truth from the cloud access:
  * when access opens, closes, becomes ready or a chat is let in or revoked, the rows are read again at once; also when
  * the first state seen here does not agree with rows kept from an earlier visit. */
 export function useRowsFollowCloud(s: Seen | null | undefined) {

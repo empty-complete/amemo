@@ -9244,7 +9244,7 @@ components:
         amemo_version: { type: string }
         last_seen: { type: [string, "null"] }
         actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check, disconnect] } }
-        reason: { type: [string, "null"], enum: [needs_cloud, address_wait, no_mcp, null], description: "Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready" }
+        reason: { type: [string, "null"], enum: [needs_cloud, address_wait, null], description: "Why a cloud chat cannot be connected: needs_cloud — cloud access is off; address_wait — it is on, the public address is not ready" }
         paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
         write: { type: [boolean, "null"], description: "A connected cloud chat: true — reads and writes, false — only reads; null for every other row" }
         conflict:

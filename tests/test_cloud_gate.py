@@ -880,12 +880,11 @@ def test_cloud_chat_rows_follow_the_real_access():
     def rows():
         return [{"id": "chatgpt", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},
                 {"id": "claude-web", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},
-                {"id": "alice", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},
-                {"id": "kimi-chat", "state": "unavailable", "reason": "no_mcp", "way": None, "last_seen": None}]
+                {"id": "codex", "state": "connected", "reason": None, "way": "command", "last_seen": None}]
 
     assert connections.with_cloud(rows(), False, []) == rows()
     waits = {r["id"]: r["reason"] for r in connections.with_cloud(rows(), False, [], enabled=True)}
-    assert waits["claude-web"] == "address_wait" and waits["kimi-chat"] == "no_mcp"
+    assert waits["claude-web"] == "address_wait" and waits["codex"] is None
     grants = [{"redirect_host": "claude.ai", "write": False, "last_used_at": "2026-12-20T10:00:00+00:00"},
               {"redirect_host": "claude.ai", "write": True, "last_used_at": None}]
     by = {r["id"]: r for r in connections.with_cloud(rows(), True, grants)}
@@ -893,8 +892,7 @@ def test_cloud_chat_rows_follow_the_real_access():
     assert by["claude-web"]["write"] is True                    # one of its two accesses writes
     assert connections.with_cloud(rows(), True, grants[:1])[1]["write"] is False
     assert by["chatgpt"]["state"] == "not_connected" and by["chatgpt"]["reason"] is None
-    assert by["alice"]["state"] == "not_connected"
-    assert by["kimi-chat"]["state"] == "unavailable" and by["kimi-chat"]["reason"] == "no_mcp"
+    assert by["codex"] == rows()[2]                             # a program of this computer stays as it was
 
 
 def test_connections_screen_shows_cloud_rows_on(svc, monkeypatch):

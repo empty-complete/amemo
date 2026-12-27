@@ -6,9 +6,9 @@
 
 Состояния (STATES): connected — подключена; not_connected — найдена, не подключена; old_version — подключена
 плагином старой обвязки; never_called — настроена, но ни разу не обращалась; broken — настройки программы не читаются;
-not_installed — программы на машине нет; unavailable — подключить нельзя (облачный чат без доступа из облака или
-программа без MCP), с причиной; manual_entry — файл настроек с комментариями: amemo его не правит, paste — запись,
-которую человек вставит сам.
+not_installed — программы на машине нет; unavailable — облачный чат без доступа из облака, с причиной (needs_cloud,
+address_wait); manual_entry — файл настроек с комментариями: amemo его не правит, paste — запись, которую человек
+вставит сам. Чатов, которые свой сервер MCP не принимают, в списке нет.
 
 Особые случаи (problems): several_plugins — в аккаунте Claude несколько плагинов amemo; old_account — там один, но
 старый: удаляет его человек, amemo в аккаунт не пишет; plugin_and_direct — плагин и прямая установка сразу;
@@ -58,7 +58,6 @@ class Program:
     commands: tuple[str, ...] = ()   # имена программ в PATH, по которым она находится
     dirs: tuple[str, ...] = ()       # папки от HOME, по которым она находится
     agents: tuple[str, ...] = ()     # model:… в журнале обращений
-    reason: str | None = None        # у unavailable: needs_cloud | no_mcp
 
 
 PROGRAMS = (
@@ -71,11 +70,8 @@ PROGRAMS = (
     # by its own folder only: the older MoonshotAI kimi-cli also installs a `kimi` command and reads another file
     Program("kimi", "Kimi Code", "agent", (), (".kimi-code",), ("model:kimi",)),
     Program("opencode", "OpenCode", "agent", ("opencode",), (".config/opencode",), ("model:opencode",)),
-    Program("chatgpt", "ChatGPT", "cloud", reason="needs_cloud"),
-    Program("claude-web", "Claude (claude.ai)", "cloud", reason="needs_cloud"),
-    Program("alice", "Алиса AI", "cloud", reason="needs_cloud"),
-    Program("kimi-chat", "Kimi", "cloud", reason="no_mcp"),
-    Program("gigachat", "GigaChat", "cloud", reason="no_mcp"),
+    Program("chatgpt", "ChatGPT", "cloud"),
+    Program("claude-web", "Claude (claude.ai)", "cloud"),
 )
 BY_ID = {p.id: p for p in PROGRAMS}
 AUTO = ("claude-code", "claude-desktop", "codex", "gemini", "cursor", "kimi", "opencode")   # «Подключить всё» сам
@@ -271,8 +267,7 @@ def rows(env: Mapping[str, str], state_dir: Path | None = None) -> list[Row]:
 
 
 # облачный чат → имена, на которые он возвращает вход OAuth (адрес возврата выдачи); только для состояния строки
-CLOUD_HOSTS = {"chatgpt": ("chatgpt.com", "openai.com"), "claude-web": ("claude.ai", "claude.com"),
-               "alice": ("yandex.ru", "yandex.com", "yandex.net", "ya.ru")}
+CLOUD_HOSTS = {"chatgpt": ("chatgpt.com", "openai.com"), "claude-web": ("claude.ai", "claude.com")}
 
 
 def with_cloud(programs: list[dict], on: bool, grants: list[dict], *, enabled: bool = False) -> list[dict]:
@@ -298,7 +293,7 @@ def with_cloud(programs: list[dict], on: bool, grants: list[dict], *, enabled: b
 def row(program: Program, env: Mapping[str, str], log: dict[str, dict] | None = None) -> Row:
     log = log or {}
     if program.kind == "cloud":
-        return Row(program.id, program.name, program.kind, True, "unavailable", reason=program.reason)
+        return Row(program.id, program.name, program.kind, True, "unavailable", reason="needs_cloud")
     installed = _found(program, env)
     last, api_seen = _last_seen(program, log)
     out = Row(program.id, program.name, program.kind, installed, "not_installed", last_seen=last)
