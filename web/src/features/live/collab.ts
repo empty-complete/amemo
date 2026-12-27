@@ -204,6 +204,8 @@ export class SharedText {
   /** Own sets whose event has not come back yet, by field; the step of the last one that did. */
   private echo = new Map<string, number>();
   private wroteAt = 0;
+  /** The step of the last letters of this person: one of a person in two editors counts as well. */
+  private typedAt = 0;
   /** The last own value of the form each field of the room took, numbered; how many there were at each counted(). */
   private placed = new Map<string, { value: unknown; n: number }>();
   private sets = 0;
@@ -613,6 +615,7 @@ export class SharedText {
       this.echo.clear();
       this.ahead.clear();
       this.wroteAt = this.version;
+      this.typedAt = this.version; // what came with the document
       // an own value sent before the break: it stands in the room, or it never went in and goes again
       const went = new Set<string>();
       for (const [key, set] of [...this.asked]) {
@@ -641,6 +644,8 @@ export class SharedText {
     } else if (event === "room.change" || event === "room.revision") {
       take();
       this.version = Number(data.version ?? this.version);
+      if (event === "room.change" && (data.from === undefined || data.from === this.you))
+        this.typedAt = this.version;
       if (event === "room.revision") {
         this.stamp += 1;
         this.variants = Number(data.variants ?? 0) || 0;
@@ -694,9 +699,12 @@ export class SharedText {
       // the field this person is in was another's, and is free now
       if (!was && this.free()) void this.step(() => this.hold());
     } else if (event === "room.saved") {
-      // everything set here stands in the text another wrote, unless it came after that one was frozen
-      const back = [...this.echo.values()].every((n) => !n);
-      if (back && typeof data.written === "number" && this.wroteAt <= data.written) this.wrote = false;
+      // everything set and typed here stands in the text another wrote, unless it came after that one was frozen, or
+      // is still on its way there or back
+      const written = typeof data.written === "number" ? data.written : -1;
+      const back = !this.asked.size && [...this.echo.values()].every((n) => !n);
+      if (back && this.wroteAt <= written) this.wrote = false;
+      if (this.level() && this.typedAt <= written) this.mine = false;
       this.saved = {
         revision: Number(data.revision),
         at: Date.now(),
@@ -763,6 +771,12 @@ export class SharedText {
   /** Unsent changes. */
   get dirty() {
     return this.pending.length > 0;
+  }
+
+  /** The text here is the one the server is known to have: nothing typed is on its way there, nor back. */
+  private level(): boolean {
+    if (this.pending.length || this.sending) return false;
+    return this.known.getText("body").toString() === this.text.toString();
   }
 
   /** Step 1 of saving: everything sent, then the version frozen on the server. */

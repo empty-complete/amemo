@@ -258,6 +258,8 @@ export function useTogether(i: TogetherInput): Together {
     flushSync(() => setOnScreen({ text: inst, body: own, slot: now.slot }));
   };
 
+  /** The copy of a written text goes (below). */
+  const letGo = useRef<(inst: SharedText) => void>(() => {});
   /** Every change of a shared text. */
   const follow = useRef<(inst: SharedText) => void>(() => {});
   follow.current = (inst) => {
@@ -355,7 +357,11 @@ export function useTogether(i: TogetherInput): Together {
         if (input.current.fresh === false) later.current = given;
         else void enterRoom(given.room, given.key);
       } else if (current.current && (same || data.room === current.current.o.room)) {
-        current.current.receive(event, data);
+        const inst = current.current;
+        const mine = inst.mine;
+        inst.receive(event, data);
+        // another wrote everything typed here too: the copy of this computer says nothing new
+        if (event === "room.saved" && mine && !inst.mine) letGo.current(inst);
       }
     });
   }, [crystal, record, enterRoom, t]);
@@ -611,6 +617,7 @@ export function useTogether(i: TogetherInput): Together {
     const other = keeper.other();
     if (!other || inst.holds(other)) dropped.current = keeper.drop(inst.origin);
   };
+  letGo.current = forget;
 
   const ownText = (payload: Record<string, unknown>): OwnText | null => {
     const inst = current.current;

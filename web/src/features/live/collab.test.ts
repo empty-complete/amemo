@@ -1055,6 +1055,38 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.wrote).toBe(false);
   });
 
+  it("another's save holds the letters typed before it was frozen, never those on their way", async () => {
+    const changes: Body[] = [];
+    const { e } = withBoris({}, (body) => {
+      if (body.type === "room.change") changes.push(body);
+      return undefined;
+    });
+    const saved = (written?: number) => {
+      e.receive("room.saved", { room: "R", revision: 6, base_id: "rev6", version: 9, written });
+      return !e.mine;
+    };
+    const back = (n: number, version: number) =>
+      e.receive("room.change", { room: "R", update: changes[n]?.update, version, from: 1 });
+    type(e, 0, "а");
+    expect(saved(4)).toBe(false); // not sent yet
+    await e.flush();
+    expect(saved(4)).toBe(false); // taken, its step is not known
+    back(0, 5);
+    expect([saved(4), saved()]).toEqual([false, false]);
+    expect(saved(5)).toBe(true);
+    // the other editor of the same person: its change says nothing of the letters typed here
+    type(e, 0, "б");
+    await e.flush();
+    const other = new Y.Doc();
+    Y.applyUpdate(other, unb64(changes[0]?.update));
+    other.getText("body").insert(0, "в");
+    const update = b64(Y.encodeStateAsUpdate(other));
+    e.receive("room.change", { room: "R", update, version: 6, from: 1 });
+    expect(saved(6)).toBe(false);
+    back(1, 7);
+    expect([saved(6), saved(7)]).toEqual([false, true]);
+  });
+
   it("«Сейчас» in place of the own value: nothing has to be sent", async () => {
     const { e, sets } = withBoris();
     boris(e);

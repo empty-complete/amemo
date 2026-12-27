@@ -369,6 +369,7 @@ export function RecordEditor(p: RecordEditorProps) {
   settled.current = () => {
     if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait()) return;
     settleDraft(sharedText, false);
+    dirty.current = sharedText.mine; // «Выйти» asks only about what is in no record
   };
   useEffect(() => {
     if (writtenAt) settled.current();
@@ -706,7 +707,8 @@ export function RecordEditor(p: RecordEditorProps) {
     // the text goes on with the others who stay in it: only the last one is asked
     const others =
       sharedText?.state === "open" && sharedText.people.some((person) => person.n !== sharedText.you);
-    if (!others && (dirty.current || sharedText?.wrote)) return setAsking(true);
+    const waits = !!sharedText && Object.keys(sharedText.aside).length > 0; // «Не вошло»: written nowhere
+    if (!others && (dirty.current || sharedText?.wrote || waits)) return setAsking(true);
     if (!others || !(fields.rest() || linksWait())) return leave();
     // a field typed just now goes to the others first; what cannot go there is asked about
     leaving.current = true;
