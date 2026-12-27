@@ -1480,7 +1480,8 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
             # меняется. Текст страниц — не кэш (0070, amemo_text_guard): строка скана уходит только в транзакции
             # нового чтения тех же байт, и настройка живёт до её конца
             if cached[0][0] == 0:       # весь файл был сканом без текста: строка page 0 уступает страницам
-                scans, rows = ([0], rows) if got.pages is not None else ([], [])
+                # распознано, а текста не нашлось (схема, фото) — none: распознавать его снова незачем
+                scans, rows = ([0], rows) if got.pages is not None or not got.ocr_unavailable else ([], [])
             else:
                 scans = [page for page, _, src in cached if src == "image"]
                 fresh = {r[1]: r for r in rows}
@@ -1496,6 +1497,12 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
                 got = _from_cache(sorted(kept.values()), total)
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
+        if read is not None and got.pages is not None and got.numbers is None:
+            # начатый по страницам скан (amemo/scans.py) прочитан здесь весь
+            cur.execute("UPDATE object_facts SET pages = %s, read_pages = %s::jsonb WHERE digest = %s "
+                        "AND jsonb_array_length(read_pages) < %s",
+                        (len(got.pages), "[" + ",".join(str(i + 1) for i in range(len(got.pages))) + "]", digest,
+                         len(got.pages)))
     return got
 
 
