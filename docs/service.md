@@ -69,7 +69,12 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
   `Origin` header is required).
 - **The person's cookie.** The web UI gets a person cookie, new on every start. When you type the address into the
   browser, the page itself gets no cookie: the UI's first `fetch` to `/api/v1/session` receives it. Requests without
-  the cookie (scripts, agents) write as a model, and their writes go through the checks.
+  the cookie (scripts, agents) write as a model, and their writes go through the checks. In every crystal such a program
+  may do what you allowed it: by default it reads and writes your own crystals and only reads cloud ones. It names
+  itself in the header `X-Amemo-Agent`; without the header it has the rights of every other program. While a crystal is
+  closed to it, requests that do not tell the crystals apart (maintenance, statistics of the whole base) answer
+  `403 forbidden`. This is a rule for honest programs, not a lock: a program under your account can still ask for the
+  cookie or read the database.
 - **Cloud chats.** While access for cloud chats is open, the service also listens on `127.0.0.1:8768`.
   `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
 - **Access key.** An app with an access key (`Authorization: Bearer amk_…`) reaches only `/mcp`, with the right and the

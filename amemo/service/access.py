@@ -520,6 +520,21 @@ CLOUD_NEVER_VISIBLE = frozenset({
     "amemo_review_release", "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done",
     "amemo_task_release", "amemo_tasks",
 })
+# the routes of the HTTP API whose queries know the crystals and the hidden records (visibility), as the tools above do:
+# a program with a closed crystal keeps them. Any other route answers a program only while every crystal is open to it
+# (programs.refusal): what is not listed is closed, not open
+PROGRAM_HTTP: frozenset[tuple[str, str]] = frozenset({
+    *(("GET", f"{V}/{path}") for path in (
+        "session", "updates", "base", "crystals", "crystals/{id}/news", "folders", "search", "similar", "suggest",
+        "records", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
+        "records/{ref}/properties", "records/{ref}/replacements", "entities/{ref}/card", "graph", "graph/roles",
+        "graph/roles/bridge", "changes", "tags", "vocab/{scheme}", "templates", "objects", "objects/{id}",
+        "objects/{id}/versions/{n}/content", "objects/{id}/versions/{n}/text", "objects/{id}/versions/{n}/sheet",
+        "review/items", "review/items/{id}", "review/stats", "duplicates/candidates", "tasks")),
+    *(("POST", f"{V}/{path}") for path in (
+        "submit", "thought-suggestions", "records/move", "objects", "review/items/{id}/resolve", "tasks")),
+    ("PATCH", f"{V}/records/{{ref}}/folder"),
+})
 CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
 # навыки (skill://ИМЯ/SKILL.md) и команды (подсказки MCP) — тексты из пакета amemo, без данных кристалла: облачному
 # чату они отдаются как есть. tests/test_cloud_access.py сверяет, что каждый объявленный — именно такой текст

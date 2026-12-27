@@ -591,7 +591,8 @@ async def _updates(updater: updates.Updater) -> None:
 def connection(request: Request):
     """Соединение из пула службы на время запроса: with connection(request) as conn. На то же время — язык вызова
     по Accept-Language (amemo.lang.using): подписи ответов операций api — на нём, с заменой на другой слот, — и
-    владелец вызова (amemo.identity.using, owner): для кого пишет модель этого запроса."""
+    владелец вызова (amemo.identity.using, owner): для кого пишет модель этого запроса. Запрос программы — в пределах
+    её прав в кристаллах (amemo/service/programs.py)."""
     language = lang.from_header(request.headers.get("accept-language"))
     with contextlib.ExitStack() as stack:
         with timing.phase("pool"):                # ожидание соединения пула — отдельная фаза журнала медленных запросов
@@ -602,6 +603,9 @@ def connection(request: Request):
         if principal is not None:
             from ..catalyst.scope import run_operation
             stack.enter_context(run_operation(conn, request.app.state.settings.agent, principal.run_id))
+        elif getattr(request.state, "program", None) is not None:
+            allowed = rights.of(conn, request.app.state.settings.agent, request.state.program)
+            stack.enter_context(rights.using(conn, allowed))
         yield conn
 
 

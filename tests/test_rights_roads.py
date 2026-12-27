@@ -6,11 +6,12 @@ import anyio
 import pytest
 
 import contract
-from amemo import binding, bundle, crystals, folders, rights
+from amemo import binding, bundle, crystals, db, folders, rights
 from amemo.agents import hooks
+from amemo.service import access, http_v1
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
-from test_service_write import V1, fact
+from test_service_write import ORIGIN, V1, fact
 from versions_support import cloud_crystal, write
 
 pytest_plugins = ["test_service_write", "test_cli"]          # the fixtures kb, env, run and start
@@ -200,6 +201,107 @@ def test_a_bundle_of_a_program_neither_takes_nor_names_a_closed_record(kb):
             bundle.gather(kb, chosen)
         assert hidden[4:] not in str(refused.value) and refused.value.details["blocked"] == []
         assert [r["ref"] for r in refused.value.details["records"]] == [f"atm:{mine}"]
+
+
+# --- the HTTP API ---
+
+def asked(client, path, params=None, *, who=CODEX, status=200, method="get", route=None, **body):
+    """The answer of the service to a program (who None — it gives no name), checked against the contract."""
+    response = client.request(method.upper(), f"{V1}{path}", params=params, json=body or None,
+                              headers={"X-Amemo-Agent": who} if who else {})
+    assert response.status_code == status, (path, response.text)
+    return contract.check(response, route or path, method)
+
+
+def test_a_request_without_the_cookie_is_held_to_the_rights_of_its_program(start, kb):
+    lab, shut, seen, hidden = frames(kb)
+    home, secret = crystals.main_id(kb), write(kb, note("Рама скрыта", scope={"visibility": "private"}))
+    folders.create(kb, "Архив", agent=OWNER)
+    client, new = start(), {"target": "atom", "payload": fact()}
+
+    def found(path="/search", *, who=CODEX, by=client):
+        return {i["ref"] for i in asked(by, path, {"q": "рама"} if path == "/search" else None, who=who)["items"]}
+
+    assert found() == found("/records") == {seen}
+    assert found(who=None) == {seen, hidden}                     # no name — the rights of every other program
+    listed = {c["id"]: c["access"] for c in asked(client, "/crystals")["crystals"]}
+    assert (listed[str(home)], listed[str(lab)]) == ("read_write", "read") and str(shut) not in listed
+    atoms = [asked(client, "/base", who=who)["counts"]["atoms"] for who in (CODEX, None)]
+    assert atoms[0] == atoms[1] - 1
+    assert "Рама закрыта" not in json.dumps(asked(client, "/changes"), ensure_ascii=False)
+    one = {"status": 404, "route": "/records/{ref}"}
+    never = asked(client, "/records/atm:018f0000-0000-7000-8000-000000000001", **one)
+    assert never["code"] == "not_found"
+    assert asked(client, f"/records/{hidden}", **one) == asked(client, f"/records/atm:{secret}", **one) == never
+    for chosen in ({"crystal": str(shut)}, {"crystal": str(shut), "versions": "newer"}):
+        shown = asked(client, "/records", chosen, status=404)
+        assert shown["code"] == "crystal_not_found" and str(shut) not in json.dumps(shown)
+
+    def refused(path, method="post", route=None, **body):
+        shown = asked(client, path, status=403, method=method, route=route, **body)
+        assert shown["code"] == "crystal_read_only" and WHERE in shown["detail"], shown
+
+    folder = "/records/{ref}/folder"
+    refused("/submit", proposals=[new], crystal=str(lab))
+    refused(f"/records/{seen}/folder", "patch", folder, folder="Архив")
+    refused("/records/move", refs=[seen], folder="Архив")
+    for path, method, route, body in (("/submit", "post", None, {"proposals": [new], "crystal": str(shut)}),
+                                      (f"/records/{hidden}/folder", "patch", folder, {"folder": "Архив"}),
+                                      ("/records/move", "post", None, {"refs": [hidden], "folder": "Архив"})):
+        shown = json.dumps(asked(client, path, status=404, method=method, route=route, **body), ensure_ascii=False)
+        assert str(shut) not in shown and hidden not in shown and "закрыта" not in shown
+
+    # the person: by the cookie, and by their page before it has one; the header makes a program even of these
+    person, page = start(person=True), start(page=True)
+    for theirs in (person, page):
+        assert found(who=None, by=theirs) == {seen, hidden, f"atm:{secret}"}
+        assert found(by=theirs) == {seen}
+    moved = person.patch(f"{V1}/records/{hidden}/folder", json={"folder": "Архив"})
+    assert moved.status_code == 200, moved.text
+
+
+def test_what_is_not_divided_by_crystals_waits_until_every_one_is_open(start, kb):
+    _, shut, _, _ = frames(kb)
+    client = start()
+    refused = asked(client, "/review/queue", status=403)
+    assert refused["code"] == "forbidden" and WHERE in refused["detail"] and str(shut) not in json.dumps(refused)
+    asked(client, "/review/queue", who=None)
+    choose(kb, "codex", None, crystal=shut)
+    asked(client, "/review/queue")
+
+
+def test_no_answer_to_a_program_names_what_is_closed_to_it(start, kb):
+    """The second line of defence: a reference to a hidden record inside a visible one, and the id of the base."""
+    _, shut, _, hidden = frames(kb)
+    text = f"Рама своя, см. {hidden}"
+    mine = f"atm:{write(kb, note(text, about=[hidden]))}"
+    client, home = start(), crystals.main_id(kb)
+    for path, route in ((f"/records/{mine}", "/records/{ref}"), (f"/records/{mine}/history", "/records/{ref}/history"),
+                        ("/records", None), ("/graph", None), ("/changes", None)):
+        shown = json.dumps(asked(client, path, route=route), ensure_ascii=False)
+        assert mine in shown and hidden[4:] not in shown and str(shut) not in shown, path
+    # amemo mcp finds the service of its base by this id, which is also the one of the main crystal; its name stays here
+    db.set_base_name(kb, "Дом")
+    assert asked(client, "/base")["name"] == asked(client, "/session")["base_name"] == "Дом"
+    choose(kb, "codex", "deny", crystal=home)
+    base, session = asked(client, "/base"), asked(client, "/session")
+    assert (base["base_id"], base["name"], session["base"], session["base_name"]) == (str(home), None, str(home), None)
+
+
+def test_a_program_sees_the_file_it_brought_and_then_only_through_a_record(start, kb):
+    client = start()
+    sent = client.post(f"{V1}/objects", files={"file": ("рама.txt", "Рама прогибается".encode(), "text/plain")},
+                       headers={"Origin": ORIGIN, "X-Amemo-Agent": CODEX})
+    assert sent.status_code == 201, sent.text
+    file = contract.check(sent, "/objects", "post")["id"]
+    asked(client, f"/objects/{file}", status=404, route="/objects/{id}")
+    write(kb, note("Рама прогибается", attachments=[{"object": f"obj:{file}", "object_version": 1}]))
+    assert asked(client, f"/objects/{file}", route="/objects/{id}")["id"] == file
+
+
+def test_every_route_open_to_a_program_is_a_real_one():
+    real = {(method, route.path) for route in http_v1.ROUTES for method in route.methods}
+    assert access.PROGRAM_HTTP <= real
 
 
 # --- the page of the person ---

@@ -274,6 +274,9 @@ def to_problem(exc: BaseException) -> Problem:
     return Problem(500, "internal", "internal service error; the details are in the service log")
 
 
+REFUSED = "the request was refused"             # in place of words that name what the agent does not see
+
+
 def cleaned(conn, scope, problem: Problem) -> Problem:
     """The refusal without what the agent does not see: detail and the extensions go through cloud_scope.clean strictly
     (a string that names it is dropped whole); what still names it leaves a common sentence. Nothing to drop — the same
@@ -286,7 +289,11 @@ def cleaned(conn, scope, problem: Problem) -> Problem:
     if detail == problem.detail and extra == dict(problem.extra or {}):
         return problem
     if detail is None and problem.detail is not None:
-        detail = "the request was refused"
+        detail = REFUSED
+    for name in ("issues", "warnings"):     # the contract wants a message in each
+        for issue in extra[name] if isinstance(extra.get(name), list) else ():
+            if isinstance(issue, dict) and "code" in issue:
+                issue.setdefault("message", REFUSED)
     out = Problem(problem.status, problem.code, detail, headers=problem.headers)
     out.extra = extra                       # the keys of the details are any, as in to_problem
     return out
