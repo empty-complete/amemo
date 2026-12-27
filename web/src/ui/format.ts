@@ -129,6 +129,15 @@ export function formatTime(at: string, lang = "ru") {
   }).format(new Date(at));
 }
 
+/** So many names of what was left out are written; the rest is a number. */
+const NAMED = 5;
+
+/** Each name once: «a.pdf, b.pdf, c.pdf, d.pdf, e.pdf +2». */
+export function namesText(names: string[]) {
+  const once = [...new Set(names)];
+  return once.slice(0, NAMED).join(", ") + (once.length > NAMED ? ` +${once.length - NAMED}` : "");
+}
+
 type Person = { uid: string; name?: string | null } | null | undefined;
 
 export function creditName(credit: components["schemas"]["RevisionCredit"] | undefined, t: TFunction) {

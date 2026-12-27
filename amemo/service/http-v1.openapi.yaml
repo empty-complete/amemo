@@ -12522,6 +12522,9 @@ components:
         name: { type: string }
         mime: { type: string }
         count: { type: integer }
+        missing: { type: array, items: { type: string }, description: "Labels of the text that no card has; absent when none" }
+        left: { type: array, items: { type: string }, description: "Names of the cited files whose work is not in the export; absent when none" }
+        no_path: { type: integer, description: "With paths: cards with a file of their own that went out without a path; absent when none" }
     ImportUnread:
       type: object
       required: [line, reason]
@@ -12578,6 +12581,9 @@ components:
         source: { type: object, additionalProperties: true }
         written_at: { type: [string, "null"], format: date-time }
         reachable: { type: boolean, description: "false — this computer cannot reach the folder (another side)" }
+        missing: { type: array, items: { type: string }, description: "When the file was written now: labels of the text that no card has; absent when none" }
+        left: { type: array, items: { type: string }, description: "When the file was written now: names of the cited files whose work is not in the export; absent when none" }
+        no_path: { type: integer, description: "When the file was written now with paths: cards with a file of their own that went out without a path; absent when none" }
     StyleTableChange:
       type: object
       required: [styles, last]

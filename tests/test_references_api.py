@@ -5,7 +5,7 @@ from amemo import exchange, folders, merges, objects, reference_list
 from amemo.ids import uuid7
 from amemo.service import http_references
 from test_mcp import call, connect, sync
-from test_service_write import MD, PERSON, QUOTE, fact, written
+from test_service_write import MD, PERSON, QUOTE, fact, ref_of, written
 
 pytest_plugins = ["test_service_write", "test_cli"]
 
@@ -30,6 +30,15 @@ def setup(kb, store, docs):
     ids = [f"atm:{r.records[0]['record_id']}" for r in (note, card, standard)]
     folders.move(kb, ids[0], "Статья", agent=PERSON)
     return ids
+
+
+def note_without_a_card(kb, store, docs) -> str:
+    """Заметка с цитатой из файла other.md, у которого нет карточки."""
+    (docs / "other.md").write_text((docs / MD).read_text(encoding="utf-8") + "\nКонец.\n", encoding="utf-8")
+    file = objects.ingest(kb, store, docs, "other.md", agent=PERSON)
+    return ref_of(written(kb, store, docs, fact(label="Кронштейн из другого файла", sources=[
+        {"object": file.ref, "object_version": file.n, "digest": file.digest, "quote": QUOTE,
+         "selectors": [{"type": "heading", "value": "Кронштейн"}]}]), agent=PERSON))
 
 
 class _Counted:
@@ -102,6 +111,7 @@ def test_p8_30_a_list_from_records_a_folder_and_a_tag_has_the_cards_of_their_sou
 
 def test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed_style(start, kb, store, docs, env):
     note, card, _ = setup(kb, store, docs)
+    lone = note_without_a_card(kb, store, docs)
     window = start(person=True).post(f"{V1}/references/list", json={"refs": [note], "style": "apa"}).json()
     kb.execute("INSERT INTO bib_style (id, origin, removed_at) VALUES ('ieee', 'shipped', now())")
 
@@ -111,6 +121,9 @@ def test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed
             assert not error and same["lines"] == window["lines"] and same["text"] == window["text"]
             error, refused = await call(client, "amemo_references", refs=[note], style="ieee")
             assert error and refused["code"] == "style_unknown" and "ieee" not in refused["styles"]
+            # a file of the cards names what is not in it, as the list does
+            error, file = await call(client, "amemo_references", refs=[note, lone], format="bibtex")
+            assert not error and (file["count"], file["missing"], file["left"]) == (1, [], ["other.md"])
     sync(main)
 
 

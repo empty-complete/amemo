@@ -12471,6 +12471,12 @@ export interface components {
             name: string;
             mime: string;
             count: number;
+            /** @description Labels of the text that no card has; absent when none */
+            missing?: string[];
+            /** @description Names of the cited files whose work is not in the export; absent when none */
+            left?: string[];
+            /** @description With paths: cards with a file of their own that went out without a path; absent when none */
+            no_path?: number;
         };
         ImportUnread: {
             /** @description the line of the file where the entry starts (CSL-JSON: the number of the item) */
@@ -12529,6 +12535,12 @@ export interface components {
             written_at?: string | null;
             /** @description false — this computer cannot reach the folder (another side) */
             reachable: boolean;
+            /** @description When the file was written now: labels of the text that no card has; absent when none */
+            missing?: string[];
+            /** @description When the file was written now: names of the cited files whose work is not in the export; absent when none */
+            left?: string[];
+            /** @description When the file was written now with paths: cards with a file of their own that went out without a path; absent when none */
+            no_path?: number;
         };
         StyleTableChange: {
             styles: components["schemas"]["ReferenceStyle"][];

@@ -7,12 +7,13 @@ import "./i18n/load";
 const ReferenceWindow = lazy(() => import("./ReferenceWindow"));
 
 export function useReferenceWindow() {
-  const [source, setSource] = useState<ReferenceSource | null>(null);
+  const [asked, setAsked] = useState<{ source: ReferenceSource; left: string[] } | null>(null);
   return {
-    open: setSource,
-    window: source && (
+    /** left — names of what was chosen and has no card: the window says they are not in the list. */
+    open: (source: ReferenceSource, left: string[] = []) => setAsked({ source, left }),
+    window: asked && (
       <Suspense fallback={null}>
-        <ReferenceWindow source={source} onClose={() => setSource(null)} />
+        <ReferenceWindow source={asked.source} left={asked.left} onClose={() => setAsked(null)} />
       </Suspense>
     ),
   };

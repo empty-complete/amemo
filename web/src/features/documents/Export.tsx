@@ -2,7 +2,8 @@
 // «LaTeX · .bib» is chosen at first; the last choice is remembered. «С путями» only for .bib and .ris (CSL-JSON has no
 // field for a path). «Сохранить» gives the file at once. «Папка» remembers it in a folder the person chose: the app's
 // folder dialog, or the field «Путь» in a browser; amemo names the file. A remembered file is written only by
-// «Обновить»; one changed elsewhere asks «Заменить» or «Сохранить рядом».
+// «Обновить»; one changed elsewhere asks «Заменить» or «Сохранить рядом». What is not in the file just written is
+// named: «Не вошли: …», and with paths «Без пути: 3».
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -12,6 +13,7 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
+import { namesText } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
@@ -20,6 +22,7 @@ import { keep, recall, recalled } from "../../ui/remember";
 import "./i18n/load";
 
 type Remembered = components["schemas"]["ExportFileRemembered"];
+type Written = Pick<Remembered, "missing" | "left" | "no_path">;
 export type ExportSource = { refs: string[] } | { folder: string } | { tag: string } | { all: true };
 
 /** The four programs of 8.1 and the format each one takes. */
@@ -57,6 +60,29 @@ function download(text: string, name: string, mime: string) {
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** What is not in the file: left — chosen rows without a card; the rest is the answer of the service. */
+function LeftOut({ got, left = [] }: { got: Written; left?: string[] }) {
+  const { t } = useTranslation();
+  const names = [...left, ...(got.missing ?? []).map((key) => `@${key}`), ...(got.left ?? [])];
+  if (!names.length && !got.no_path) return null;
+  return (
+    <div role="status" className="docs-export__left">
+      {names.length > 0 && (
+        <p>
+          <Icon name="warn" />
+          <span>{t("docs.export.left", { names: namesText(names) })}</span>
+        </p>
+      )}
+      {!!got.no_path && (
+        <p>
+          <Icon name="warn" />
+          <span>{t("docs.export.no_path", { count: got.no_path })}</span>
+        </p>
+      )}
+    </div>
+  );
 }
 
 function FileRow({ file }: { file: Remembered }) {
@@ -107,11 +133,21 @@ function FileRow({ file }: { file: Remembered }) {
         </p>
       )}
       {refresh.error && !changed && <p role="alert">{errorText(refresh.error, t("chat.offline"))}</p>}
+      {refresh.data && <LeftOut got={refresh.data} />}
     </li>
   );
 }
 
-export default function Export({ source, onClose }: { source: ExportSource; onClose: () => void }) {
+export default function Export({
+  source,
+  left = [],
+  onClose,
+}: {
+  source: ExportSource;
+  /** Names of the chosen rows that have no card (chosen.ts). */
+  left?: string[];
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const app = inDesktop();
@@ -119,17 +155,27 @@ export default function Export({ source, onClose }: { source: ExportSource; onCl
   const [paths, setPaths] = useState(false);
   const [path, setPath] = useState(() => recalled("docs-folder"));
   const [oldApp, setOldApp] = useState(false);
+  // the answer of the last «Сохранить» or «В папку»
+  const [written, setWritten] = useState<Written | null>(null);
   const format = PROGRAMS[program];
   const withPaths = paths && format !== "csl";
   const files = useQuery({ queryKey: ["export-files"], queryFn: exportApi.files });
   const save = useMutation({
     mutationFn: () => exportApi.file(source, format, withPaths),
-    onSuccess: (got) => download(got.text, got.name, got.mime),
+    onMutate: () => setWritten(null),
+    onSuccess: (got) => {
+      download(got.text, got.name, got.mime);
+      setWritten(got);
+    },
   });
   const remember = useMutation({
     mutationFn: (where: { ticket: string } | { path: string }) =>
       exportApi.remember({ source, format, paths: withPaths, ...where }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["export-files"] }),
+    onMutate: () => setWritten(null),
+    onSuccess: (got) => {
+      setWritten(got);
+      void client.invalidateQueries({ queryKey: ["export-files"] });
+    },
   });
   const folder = async () => {
     try {
@@ -211,6 +257,7 @@ export default function Export({ source, onClose }: { source: ExportSource; onCl
           <p role="status" aria-live="polite">
             {oldApp && t("docs.old_app")}
           </p>
+          {written && <LeftOut got={written} left={left} />}
           {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
           {!!files.data?.length && (
             <ul className="docs-export__files">
