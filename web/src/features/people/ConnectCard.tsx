@@ -74,7 +74,8 @@ function Fields({
   );
 }
 
-/** After the connection: the card goes to the new crystal too (one signature for all crystals). */
+/** After the connection: the card goes to the new crystal too (one signature for all crystals). Only what this screen
+ * shows is signed: a card that is there, as it stands, or «О себе». What else waits in the draft stays in it. */
 export function useShowAfterConnect() {
   const qc = useQueryClient();
   return async (choice: CardChoice, crystalId: string) => {
@@ -82,15 +83,22 @@ export function useShowAfterConnect() {
     const own = await ownCard.queryFn();
     const here = own.crystals.find((c) => c.crystal_id === crystalId);
     if (!here) return;
+    const { about, site, link, was = [] } = own.draft;
     const where = [...new Set([...own.crystals.filter((c) => c.want).map((c) => c.remote), here.remote])];
-    const about =
-      own.card && !own.card.gone
-        ? (own.card.about ?? "")
-        : choice.touched
-          ? choice.about
-          : (own.draft.about ?? "");
-    await keepDraft({ about, where, was: own.draft.was ?? [] });
-    await showCard();
+    const card = own.card && !own.card.gone ? own.card : null;
+    const seen = card ? (card.about ?? "") : choice.touched ? choice.about : (about ?? "");
+    await keepDraft({
+      about: seen,
+      ...(site === undefined ? {} : { site: card?.site ?? "" }),
+      ...(link === undefined ? {} : { link: card?.link ?? "" }),
+      where,
+      was,
+    });
+    try {
+      await showCard();
+    } finally {
+      await keepDraft({ about: card ? (about ?? seen) : seen, site, link, where, was });
+    }
     await qc.invalidateQueries({ queryKey: PEOPLE });
   };
 }

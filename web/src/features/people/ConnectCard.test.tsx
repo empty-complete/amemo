@@ -67,3 +67,13 @@ test("a kept «О себе» fills the field and goes into the card when the fie
   await connected()({ on: true, about: "" }, KITCHEN);
   await waitFor(() => expect(peopleMock.own.card?.about).toBe("Лаборатория, lab.example.org"));
 });
+
+test("only what the screen shows is signed: a text that waits in the draft stays there", async () => {
+  db.key.state = "locked"; // a new text would ask for the password
+  peopleMock.own.draft = { about: "Лаборатория", site: "lab.example.org", where: [], was: [] };
+  Object.assign(peopleMock.own.crystals[1] ?? {}, { crystal_id: KITCHEN });
+  await connected()({ on: true, about: "" }, KITCHEN);
+  expect(peopleMock.own.crystals.map((c) => c.want)).toEqual([false, true]);
+  expect(peopleMock.own.card).toMatchObject({ about: null, site: null });
+  expect(peopleMock.own.draft).toMatchObject({ about: "Лаборатория", site: "lab.example.org" });
+});
