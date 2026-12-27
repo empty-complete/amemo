@@ -74,6 +74,34 @@ test("each row: this one, another with «Отозвать», «ваш?» with «
   expect(items[4]).toHaveTextContent("ждёт связи: Кухня");
 });
 
+test("«Повторить» on a row that waits closes the access again; a crystal that cannot is named", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/identity/computers/:key/revoke", async ({ request, params }) => {
+      sent.push({ key: params.key, body: await request.json() });
+      keyMock.computers = keyMock.computers.map((c) => (c.key === params.key ? { ...c, waiting: [] } : c));
+      return HttpResponse.json({
+        crystals: [
+          { crystal: "c2", name: "Кухня", state: "closed" },
+          { crystal: "c3", name: "Склад", state: "unknown" },
+        ],
+        signed: false,
+        after: "key_was_open",
+      });
+    }),
+  );
+  const ul = await list("locked");
+  const row = within(ul).getAllByRole("listitem")[4] as HTMLElement;
+  expect(within(ul).getAllByRole("button", { name: "Повторить" })).toHaveLength(1);
+  await user.click(within(row).getByRole("button", { name: "Повторить" }));
+  await vi.waitFor(() => expect(row).not.toHaveTextContent("ждёт связи"));
+  expect(within(ul).queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+  expect(await screen.findByText("Склад: закройте там")).toBeInTheDocument();
+  // the password is not asked: nothing but the window goes
+  expect(sent).toEqual([{ key: KEY("e"), body: { window: expect.any(String) } }]);
+});
+
 test("«Да» on «Планшет ваш?» signs the computer", async () => {
   const user = userEvent.setup();
   const ul = await list();

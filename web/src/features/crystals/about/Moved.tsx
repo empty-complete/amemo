@@ -14,7 +14,8 @@ import "./i18n/load";
 import "../../settings/identity/i18n/load";
 import "./about.css";
 
-/** A member pastes the new address the owner sent: its statement is checked here; a checked one goes to «Перейти». */
+/** A member pastes the new address the owner sent, or the text under «Заявление»: the statement is checked here; a
+ * checked one goes to «Перейти». */
 export function MovedLook({ crystal, onFound }: { crystal: string; onFound: (url: string) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -52,12 +53,12 @@ export function MovedLook({ crystal, onFound }: { crystal: string; onFound: (url
       }}
     >
       <label htmlFor={`${id}-url`} className="settings__label">
-        {t("about.address")}
+        {t("about.address_or_statement")}
       </label>
       <input
         id={`${id}-url`}
         className="fld"
-        type="url"
+        type="text"
         inputMode="url"
         autoComplete="off"
         placeholder="https://"

@@ -1797,7 +1797,7 @@ paths:
     post:
       tags: [session]
       operationId: revokeComputer
-      summary: "«Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing, every exchange retries); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed, waiting or unknown (tokens of this person without a key are left there: close them there), signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing: every exchange retries, and the same request again — «Retry»; a crystal kept in brief has no exchange); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed, waiting or unknown (tokens of this person without a key are left there: close them there), signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
       requestBody:
         required: true
         content:
@@ -2067,7 +2067,7 @@ paths:
     post:
       tags: [session]
       operationId: showOwnCard
-      summary: "«Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. no-store. Only the person of the app; off on a team server"
+      summary: "«Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. A crystal kept in brief gets the card with this request, the others with the exchange. no-store. Only the person of the app; off on a team server"
       requestBody:
         content:
           application/json:
@@ -2087,7 +2087,7 @@ paths:
     post:
       tags: [session]
       operationId: removeOwnCard
-      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again. Only the person of the app; off on a team server"
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server"
       requestBody:
         required: false
         content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
@@ -5568,11 +5568,11 @@ paths:
     post:
       tags: [sync]
       operationId: lookCrystalMoved
-      summary: "net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. Answer: the checked new address or null. Only a person"
+      summary: "net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. statement — the text under «Заявление» instead of the address: nothing is asked. Answer: the checked new address or null. Only a person"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, additionalProperties: false, required: [url], properties: { url: { type: string } } } } }
+        content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { url: { type: string }, statement: { type: string, description: "The statement itself, as «Скопировать» gives it" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [moved], properties: { moved: { type: ["object", "null"] } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -8858,6 +8858,7 @@ components:
         neighbours: { type: array, items: { $ref: "#/components/schemas/Neighbour" } }
         role: { type: [string, "null"], description: "Own amemo: the role here" }
         url: { type: [string, "null"], description: "Own amemo: the address of the server (a link is <url>/about#<code>)" }
+        owner_id: { type: [string, "null"], description: "Own amemo: the id of the owner remembered here (the first one a page named); a new address counts only when this id signed it" }
         kept: { type: boolean, description: "Own amemo: the page as kept here" }
         fetched_at: { type: [string, "null"] }
         no_connection: { type: boolean }
@@ -9598,7 +9599,7 @@ components:
               remote: { type: string, format: uuid }
               crystal: { type: string }
               want: { type: boolean }
-              result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection" }
+              result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection. After «Remove»: remove, unshow — the removal waits for connection, held — the server needs the revocation" }
               older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
               crystal_id: { type: [string, "null"], format: uuid, description: "The crystal of this connection" }
         name_changed: { type: boolean }
@@ -10418,6 +10419,7 @@ components:
         object_kind: { type: string, enum: [file, web, message] }
         media_type: { type: string }
         object_version: { type: integer }
+        digest: { type: string, description: "On the server of a cloud crystal: the content of the cited version while the server holds the file (GET /sync/objects/{digest}); absent — no file there, or this is not such a server" }
         selectors: { type: array, items: { type: object } }
         quote: { type: string }
         role: { type: string, enum: [primary, secondary, derived] }

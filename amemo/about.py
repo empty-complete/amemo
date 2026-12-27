@@ -421,16 +421,18 @@ def moved_get(conn: psycopg.Connection) -> dict | None:
 
 def kept(conn: psycopg.Connection, crystal_id) -> dict:
     """The page of a crystal as it is kept here: the page of a connected crystal from remote.about, or one built
-    from the copy (name, number of records, frequent tags) when the server has no about."""
+    from the copy (name, number of records, frequent tags) when the server has no about. owner_id — the remembered id
+    of the owner, never the page's word: only that one signs a new address the members accept."""
     cid = _uuid(crystal_id, "crystal")
     from .far import BRIEF
-    row = conn.execute(f"SELECT r.about, r.url, cr.name, r.role, r.id IS NOT NULL AND {BRIEF} FROM crystal cr "
+    row = conn.execute(f"SELECT r.about, r.url, cr.name, r.role, r.id IS NOT NULL AND {BRIEF}, "
+                       "coalesce(r.owner_id, cr.mirror->>'owner_id') FROM crystal cr "
                        "LEFT JOIN remote r ON r.crystal = cr.id WHERE cr.id = %s", (cid,)).fetchone()
     if row is None:
         raise AboutError(f"no crystal {cid}", code="crystal_not_found", status=404)
-    stored, url, name, role, brief = row         # «кратко» (net-9): connected, no copy here; disconnected is not
+    stored, url, name, role, brief, owner_id = row   # «кратко» (net-9): connected, no copy here; disconnected is not
     if stored:
-        return {**stored, "role": role, "url": url, "kept": True, "brief": brief}
+        return {**stored, "role": role, "url": url, "kept": True, "brief": brief, "owner_id": owner_id}
     records = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status NOT IN "
                            "('rejected', 'retracted', 'superseded')", (cid,)).fetchone()[0]
     tags = [{"name": t, "tag": t, "n": n} for t, n in conn.execute(
@@ -439,7 +441,7 @@ def kept(conn: psycopg.Connection, crystal_id) -> dict:
         "GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (cid, TOPICS_MAX))]
     return {"crystal": {"id": str(cid), "name": name}, "about": None, "chosen": [], "topics": tags,
             "records": records, "counted_at": None, "owner": None, "moved": None, "hash": None, "role": role,
-            "url": url, "kept": True, "fetched_at": None, "brief": brief}
+            "url": url, "kept": True, "fetched_at": None, "brief": brief, "owner_id": owner_id}
 
 
 def store(conn: psycopg.Connection, crystal_id, fetched: dict) -> dict:
@@ -478,9 +480,10 @@ GO_FROM_PASTED = ("offline", "revoked", "other_server", "history_changed", "form
 
 
 def _remembered(conn, cid) -> tuple | None:
-    """(url, owner_id, about, sync_state, moved_n) of a connected crystal, or None."""
+    """(url, owner_id, about, sync_state, moved_n, brief) of a connected crystal, or None."""
+    from .far import BRIEF
     row = conn.execute("SELECT r.url, coalesce(r.owner_id, cr.mirror->>'owner_id'), r.about, r.sync_state, "
-                       "(cr.mirror->>'moved_n')::int FROM remote r JOIN crystal cr ON cr.id = r.crystal "
+                       f"(cr.mirror->>'moved_n')::int, {BRIEF} FROM remote r JOIN crystal cr ON cr.id = r.crystal "
                        "WHERE r.crystal = %s", (cid,)).fetchone()
     return row
 
@@ -488,18 +491,19 @@ def _remembered(conn, cid) -> tuple | None:
 def moved(conn: psycopg.Connection, crystal_id) -> dict | None:
     """The checked new address of a connected crystal, or None: a statement signed by the remembered id of the
     owner (judge_moved). From its own server it counts at once; a pasted one (POST …/moved) only while the exchange
-    with the former address stands or has no connection. Nothing moves here: «Перейти» is the person's press."""
+    with the former address stands or has no connection — a crystal kept in brief has none at all. Nothing moves
+    here: «Перейти» is the person's press."""
     from .remote import base_url
     cid = _uuid(crystal_id, "crystal")
     row = _remembered(conn, cid)
     if row is None:
         return None
-    url, owner_id, kept_page, state, moved_n = row
+    url, owner_id, kept_page, state, moved_n, brief = row
     kept_page = kept_page or {}
     for source, env in (("server", kept_page.get("moved")), ("pasted", kept_page.get("moved_seen"))):
         if not isinstance(env, dict):
             continue
-        if source == "pasted" and state not in GO_FROM_PASTED:
+        if source == "pasted" and state not in GO_FROM_PASTED and not brief:
             continue
         try:
             claim = judge_moved(env, owner_id=owner_id, crystal=cid, moved_n=moved_n)
@@ -515,11 +519,34 @@ def moved(conn: psycopg.Connection, crystal_id) -> dict | None:
     return None
 
 
-def moved_look(conn: psycopg.Connection, crystal_id, url) -> dict | None:
-    """POST /crystals/{id}/moved {url}: the person pasted a new address; its statement is read there (no token goes
-    out) and kept when it is checked. Answer: moved() after it."""
+def _pasted(text) -> dict:
+    """The text under «Заявление» (moved_sign) as the envelope {signed, sig, public}."""
+    from .remote import parse_json
+    if isinstance(text, str) and len(text) <= MOVED_MAX * 7:
+        try:
+            env = parse_json(text.strip().encode())
+        except ValueError:
+            env = None
+        if isinstance(env, dict):
+            return env
+    raise AboutError("statement: the text of the owner's statement is required", code="bad_request")
+
+
+def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -> dict | None:
+    """POST /crystals/{id}/moved {url} or {statement}: the person pasted a new address — its statement is read there
+    (no token goes out) — or the statement itself, which asks nobody. It is kept when it is checked. Answer: moved()
+    after it."""
     from . import remote
     cid = _uuid(crystal_id, "crystal")
+    if statement is not None:
+        if url is not None:
+            raise AboutError("url or statement: one of them", code="bad_request")
+        env = _pasted(statement)
+        row = _remembered(conn, cid)
+        if row is None:
+            raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)
+        judge_moved(env, owner_id=row[1], crystal=cid, moved_n=row[4])
+        return _keep_pasted(conn, cid, env)
     if not isinstance(url, str) or len(url) > 400:
         raise AboutError("url: an https address is required", code="bad_request")
     try:
@@ -533,6 +560,10 @@ def moved_look(conn: psycopg.Connection, crystal_id, url) -> dict | None:
         raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)
     env = remote.outside("GET", f"{base}/api/v1/about/moved")
     judge_moved(env, owner_id=row[1], crystal=cid, moved_n=row[4], url=base)
+    return _keep_pasted(conn, cid, env)
+
+
+def _keep_pasted(conn, cid, env: dict) -> dict | None:
     conn.execute("UPDATE remote SET about = coalesce(about, '{}'::jsonb) || jsonb_build_object('moved_seen', %s::jsonb) "
                  "WHERE crystal = %s", (Jsonb({k: env[k] for k in ("signed", "sig", "public")}), cid))
     return moved(conn, cid)

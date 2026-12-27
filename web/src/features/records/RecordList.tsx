@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDrag } from "react-aria";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -24,11 +24,14 @@ import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
 import { useReferenceWindow } from "../references/open";
 import { RowSyncMark } from "../team/marks";
+import { linkState } from "../team/state";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { hasFilter, RecordFilters } from "./RecordFilters";
 import "./records.css";
 import { RowVersionMark } from "../versions/marks";
+
+const About = lazy(() => import("../crystals/about/About").then((m) => ({ default: m.About })));
 
 type Summary = components["schemas"]["RecordSummary"];
 type Vocab = components["schemas"]["VocabEntry"][];
@@ -160,6 +163,12 @@ export function RecordList({
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const total = list.data?.pages[0]?.total ?? items.length;
+  // a crystal kept in brief has no copy here: its page stands in place of the list, and records that stayed on this
+  // computer are listed under it. A folder or a filter shows the list as usual
+  const remote = crystals.find((c) => c.id === crystal)?.remote;
+  const narrowed = folder !== null || hasFilter(given) || !!given.versions || given.author === "memory";
+  const brief = !narrowed && remote && linkState(remote) === "off" ? crystal : null;
+  const bare = !!brief && items.length === 0;
 
   // выбор: набор ссылок или «все отобранные» (все записи под фильтром, не только загруженные)
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -208,19 +217,28 @@ export function RecordList({
     (all && (crystal ? cloud.has(crystal) : crystals.some((c) => c.remote && c.atoms > 0)));
   const canCrystal = person && crystals.filter((c) => !c.remote).length > 1 && !inCloud;
   const refs = () => (all ? allRecordRefs(folder, filter) : Promise.resolve([...sel]));
+  const head = (
+    <div className="page-head">
+      <h1 id="records-title">{brief ? t("records.here") : title}</h1>
+      {list.data && <span className="count">{t("records.count", { count: total })}</span>}
+    </div>
+  );
   return (
-    <section aria-labelledby="records-title">
-      <div className="page-head">
-        <h1 id="records-title">{title}</h1>
-        {list.data && <span className="count">{t("records.count", { count: total })}</span>}
-      </div>
-      {onFilter ? (
+    <section aria-labelledby={bare ? undefined : "records-title"}>
+      {!brief && head}
+      {onFilter && !brief ? (
         <RecordFilters value={given} onChange={onFilter} lead={<CrystalSelect />} />
       ) : (
         <div className="filters recfilters">
           <CrystalSelect />
         </div>
       )}
+      {brief && (
+        <Suspense fallback={<RegionState state="loading" />}>
+          <About key={brief} crystal={brief} />
+        </Suspense>
+      )}
+      {brief && !bare && head}
       {onFilter && chosen > 0 && (
         <div className="selbar" role="toolbar" aria-label={t("select.bar")}>
           <span className="selbar__n" aria-live="polite">
@@ -246,7 +264,7 @@ export function RecordList({
           <IconButton icon="cross" label={t("select.clear")} onPress={clear} />
         </div>
       )}
-      {list.isPending ? (
+      {bare ? null : list.isPending ? (
         <RegionState state="loading" />
       ) : list.isError ? (
         <RegionState

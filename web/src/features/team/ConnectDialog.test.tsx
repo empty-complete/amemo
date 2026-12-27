@@ -99,6 +99,14 @@ test("«Хранить: целиком · кратко»: выбрано «це�
   expect(sent[0]).toMatchObject({ keep: "brief" });
 });
 
+test("«Перейти» у кристалла «кратко»: «Хранить» уже стоит на «кратко»", async () => {
+  serve();
+  await renderWithApp(<ConnectDialog offered="https://team.example.org" moved brief onClose={() => {}} />);
+  await userEvent.clear(await screen.findByLabelText(ru.team.link));
+  await paste(LINK);
+  expect(await screen.findByRole("radio", { name: ru.team.keep_brief })).toBeChecked();
+});
+
 test("ссылка из #open=: до «Продолжить» никуда не ходит, видно только имя сервера", async () => {
   const asked: string[] = [];
   serve(SEEN, asked);

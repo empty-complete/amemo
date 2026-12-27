@@ -254,7 +254,7 @@ let it through only if you want that button to work. A request names `amemo/<ver
 | **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
 | **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here |
 | **More styles** → **Download** in Settings → Styles | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
-| **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open |
+| **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
 
 Zotero is asked at `localhost:23119` only while Settings → Zotero is on. A server that this amemo asks without a

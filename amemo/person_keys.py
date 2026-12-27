@@ -1106,6 +1106,7 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
            transports: dict | None = None) -> dict:
     """«Отозвать»: сразу и без секрета — токены этого ключа на каждом сервере (без связи кристалл остаётся в
     computer_key.closing, закрытие повторяет каждый обмен); с секретом — подписан cancel, он уходит на все серверы.
+    «Повторить» — тот же вызов без секрета: у кристалла «кратко» обмена нет; подписанный раньше cancel уходит снова.
     Итог по кристаллам и что сказать после: ключ сохраняли файлом — «Пароль простой?», нет — «Ключ был открыт»."""
     from . import keyfile
 
@@ -1124,8 +1125,8 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
     result, waiting = [], []
     for remote in _remotes(conn, crystals):
         transport = (transports or {}).get(remote.name)
-        try:
-            done = _close_there(conn, remote, key, transport)
+        try:                                   # отключён здесь: своего токена нет, повтор не поможет — «закройте там»
+            done = "unknown" if remote.state == "detached" else _close_there(conn, remote, key, transport)
         except Exception:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
             done = False
         result.append({"crystal": str(remote.crystal), "name": remote.name,
@@ -1147,7 +1148,9 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
                          "cancelled = coalesce(computer_key.cancelled, now())",
                          (own_id, key, uid, env["signed"], keys.unb64url(env["sig"])))
             signed = True
-    if signed:                                 # cancel уходит сразу: расклад изменился
+        sent = conn.execute("SELECT 1 FROM computer_key WHERE key = %s AND cancel_signed IS NOT NULL",
+                            (key,)).fetchone() is not None
+    if sent:                                   # cancel уходит сразу: расклад изменился или в прошлый раз не дошёл
         _push_all(conn, transports)
     doc = keyfile.read(state)
     person = doc.get("person") if doc else None

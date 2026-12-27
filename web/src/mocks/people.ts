@@ -200,6 +200,8 @@ export const peopleHandlers = [
         { status: 400, headers: { "content-type": "application/problem+json" } },
       );
     o.signed = !!body.opener;
+    // a removal that waited for connection goes again with the same press and arrives
+    for (const c of o.crystals) if (c.result === "remove" || c.result === "unshow") c.result = null;
     // a server kept the card: the revocation signed with the password goes to it again
     for (const c of o.crystals) if (c.result === "held" && body.opener?.password) c.result = "remove";
     if (o.card) o.card = { ...o.card, gone: true };

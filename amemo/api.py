@@ -799,8 +799,23 @@ def _ancestors(conn: psycopg.Connection, ref: str | None) -> list[str]:
     return chain[::-1]
 
 
+def _held(conn: psycopg.Connection, rows: list[dict]) -> dict[tuple[str, int], str]:
+    """On the server of a cloud crystal: (object, version) of the sources → digest of the file whose bytes it holds,
+    the address of GET /sync/objects/{digest}. A reader who keeps the crystal in brief opens the file by it (net-9)."""
+    if not rows or not team.initialised(conn):
+        return {}
+    from . import sync_docs
+    cited = {(row["object"].split(":", 1)[1], row["object_version"]) for row in rows}
+    crystal = sync_docs.team_crystal(conn)
+    return {(str(oid), n): digest for oid, n, digest in conn.execute(
+        "SELECT object_id, n, digest FROM object_version WHERE object_id = ANY(%s::uuid[]) AND digest IS NOT NULL",
+        (sorted({oid for oid, _ in cited}),)).fetchall()
+        if (str(oid), n) in cited and sync_docs.stored(conn, crystal, digest)}
+
+
 def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
-    """SourceView источников ревизии: объект (голый UUID), его имя, вид и тип, место, роль, итог сверки (или null)."""
+    """SourceView источников ревизии: объект (голый UUID), его имя, вид и тип, место, роль, итог сверки (или null);
+    на сервере облачного кристалла — и digest файла, который он держит (_held)."""
     rows = lookup.revision_sources(conn, target, revision_id)
     ids = list(dict.fromkeys(row["object"].split(":", 1)[1] for row in rows))
     known = {}
@@ -810,6 +825,7 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
                 "SELECT id, kind, original_name, url, media_type FROM object WHERE id = ANY(%s::uuid[])", (ids,))}
     out = []
     checked = cloud_file.witnesses(conn, revision_id) if rows else {}
+    held = _held(conn, rows)
     for i, row in enumerate(rows):
         object_id = row["object"].split(":", 1)[1]
         obj = known.get(object_id, {})
@@ -823,6 +839,8 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
         if obj.get("media_type"):
             view["media_type"] = obj["media_type"]
         view |= {"object_version": row["object_version"], "selectors": row.get("selectors") or []}
+        if (digest := held.get((object_id, row["object_version"]))) is not None:
+            view["digest"] = digest
         for key in ("quote", "role", "page", "anchor", "edition", "checked_at", "prefix", "suffix", "identifier"):
             if key in row:
                 view[key] = row[key]
@@ -2098,7 +2116,7 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»).
 
     keep — «Хранить: целиком · кратко» (net-9): brief keeps no copy (remote.sync = false, no first exchange); the
-    page of the crystal is read once, as part of this click."""
+    page of the crystal is read once and the key is presented, as part of this click."""
     from . import crystals, identity, remote, sync
 
     _person_crystals(agent, "connects a team crystal")
@@ -2204,24 +2222,29 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
 
 
 def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str, moved: bool = False) -> dict:
-    from . import key_join, remote, sync
+    from . import far, key_join, remote, sync
 
+    # «Перейти» changes the address, not the choice «Хранить: кратко» (net-9): no copy starts by itself
+    brief = moved and conn.execute(f"SELECT 1 FROM remote r WHERE r.crystal = %s AND {far.BRIEF}",
+                                   (crystal,)).fetchone() is not None
     try:
         made = key_join.connect(conn, url, crystal, agent=agent, moved=moved)
     except remote.RemoteError as e:
         if e.code in ("restored", "key_refused") and not moved:
             key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
         raise
+    if brief:
+        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
     try:
         if conn.execute("SELECT base IS NULL FROM remote WHERE name = %s", (made["name"],)).fetchone()[0]:
             # a crystal new here takes a free name, as «Подключить кристалл» does
             conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s",
                          (remote.free_label(conn, made.get("crystal_name") or made["name"]), made["name"]))
-        sync.attach(conn, made["name"])
+        sync.attach(conn, made["name"], brief=brief)
     except Exception as e:                                   # noqa: BLE001 — подключение остаётся видимым
         _unfinished(conn, made["name"], e)
     return {"name": made["name"], "crystal": {"id": made["crystal"], "name": made.get("crystal_name")},
-            "role": made["role"], "keep": "full"}
+            "role": made["role"], "keep": "brief" if brief else "full"}
 
 
 def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
@@ -2365,6 +2388,9 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
              and v not in (None, "")}
     if query:
         target += "?" + urlencode(query)
+    if not remote.sync:
+        from . import far
+        far.bring(conn, remote)                 # «кратко»: what waits for this server goes before the request
     try:
         return sync.forward(conn, remote, method, target, body, agent=agent)
     except sync.SyncError as e:
@@ -2404,6 +2430,9 @@ def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, m
     target = f"/api/v1/{head}" + (f"/{tail}" if tail else "")
     if keep and method == "DELETE" and head == "about/links":
         target += "?keep=1"
+    if not remote.sync:
+        from . import far
+        far.bring(conn, remote)                 # «кратко»: what waits for this server goes before the request
     out = sync.forward(conn, remote, method, target, body, agent=agent)
     if method == "PUT" and isinstance(out, dict) and "hash" in out:
         about.store(conn, remote.crystal, out)
@@ -2419,6 +2448,9 @@ def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> 
     remote = _remote_of(conn, crystal_id)
     here = about.kept(conn, remote.crystal)
     brief = here["brief"]
+    if brief:
+        from . import far
+        far.bring(conn, remote, now=True)       # the key and what waits there go with this press (keys-access-2)
 
     def failed(e: sync.SyncError) -> dict:
         if e.status in (401, 403) or e.state == "revoked":

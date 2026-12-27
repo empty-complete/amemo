@@ -9,10 +9,15 @@ Requests: the list of a topic GET /api/v1/records?tag=…|folder=…&cursor=…,
 a search GET /api/v1/search?q=…&quiet=1&limit=20 (at most FAR_SEARCH_AT_ONCE crystals at once, each FAR_SEARCH_WAIT
 seconds), a file GET /api/v1/sync/objects/<digest>. All go with the token of this computer through sync.forward or its
 transport; an answer larger than FAR_ANSWER_MAX is «Нет связи».
+
+No exchange carries what else such a server must get — the closing of a lost computer, the key, the own card and its
+removal: it leaves with a press of the person (bring).
 """
 from __future__ import annotations
 
 import json
+import logging
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -75,8 +80,42 @@ def _way(conn, remote, seconds: float):
     return transport
 
 
+STATE_EVERY, STATE_AGAIN = 600.0, 60.0      # s: a click reads the state of a server at most so often; after a failure
+ASKED: dict[tuple, float] = {}              # (crystal, own id) → not before this time.monotonic()
+
+
+def bring(conn: psycopg.Connection, remote, transport=None, *, now: bool = False, card: bool = False) -> None:
+    """What waits for the server of a crystal in brief leaves with a press of the person, before the request of that
+    press. With any press: the closing of a lost computer («ждёт связи») and the statements of the key, for which the
+    state of the server is read at most once in STATE_EVERY (now — this press reads it anyway). Only with a press of
+    the card itself (card): the own card, its new version or its removal. No answer — all of it stays waiting, the next
+    press repeats it, and the request of the press goes on."""
+    from . import keyfile, people_net, person_keys, sync
+    if not conn.execute(f"SELECT {BRIEF} FROM remote r WHERE r.id = %s", (remote.id,)).fetchone()[0]:
+        return                                  # kept in full: the exchange does it; disconnected: nothing is sent
+    transport = transport or _way(conn, remote, limits.FAR_SEARCH_WAIT)
+    try:
+        person_keys.retry_closing(conn, remote, transport)
+        own = keyfile._own(conn)
+        mark = (str(remote.crystal), own[0] if own else None)
+        keyed = person_keys.HOME[0] is not None and person_keys._owner(conn, remote) is not None
+        if not card and not (keyed and (now or time.monotonic() >= ASKED.get(mark, 0.0))):
+            return
+        ASKED[mark] = time.monotonic() + STATE_AGAIN
+        state = sync.server_state(transport)
+        if remote.base is not None and str(state.get("base")) != str(remote.base):
+            return                              # another base at this address: neither the key nor the card goes there
+        ASKED[mark] = time.monotonic() + STATE_EVERY
+        sync.remember_features(conn, remote.crystal, state)
+        person_keys.send(conn, remote, transport, state)
+        people_net.in_brief(conn, remote, transport, state, card=card)
+    except Exception as e:                       # noqa: BLE001 — it stays waiting; the request of the press goes on
+        logging.getLogger("amemo.far").info("nothing is brought to %s: %s: %s", remote.name, type(e).__name__, e)
+
+
 def _ask(conn, remote, path: str, params: dict | None, *, agent: str):
     from . import sync
+    bring(conn, remote)
     answer = sync.forward(conn, remote, "GET", path, None, agent=agent, params=params,
                           transport=_way(conn, remote, limits.FAR_DEADLINE))
     if len(json.dumps(answer, ensure_ascii=False).encode()) > limits.FAR_ANSWER_MAX:
@@ -355,7 +394,7 @@ def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
     crystals — the ids the hint named («Запрос увидят: …»): only those that are still in brief are asked."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from . import sync
+    from . import person_keys, sync
     from .sync_ids import Ids
     if not isinstance(q, str) or not q.strip() or len(q) > 2000:
         raise FarError("q: the text of the query is required")
@@ -371,6 +410,8 @@ def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
         f"SELECT r.name, r.crystal FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} "
         "ORDER BY r.name").fetchall() if named is None or str(cid) in named]
     ways = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes]
+    for r, transport in ways:                   # no request when no closing waits there; the key goes with a page
+        person_keys.retry_closing(conn, r, transport)
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
 
     def one(way):

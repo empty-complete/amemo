@@ -163,7 +163,8 @@ def _forward(method: str, tail: str):
 
 
 async def crystal_moved(request: Request) -> JSONResponse:
-    """POST /crystals/{id}/moved {url}: the statement at a pasted address, checked by the remembered owner id."""
+    """POST /crystals/{id}/moved {url} or {statement}: the statement at a pasted address, or the pasted statement
+    itself, checked by the remembered owner id."""
     session.person_only(request, PERSON)
     body = await _body(request)
     cid = request.path_params["id"]
@@ -171,7 +172,7 @@ async def crystal_moved(request: Request) -> JSONResponse:
 
     def run(conn):
         try:
-            return {"moved": about.moved_look(conn, cid, body.get("url"))}
+            return {"moved": about.moved_look(conn, cid, body.get("url"), body.get("statement"))}
         except remote.RemoteError as e:
             raise about.AboutError(str(e), code=e.code or "unreachable", status=e.status or 502) from None
     return JSONResponse(await _about_call(request, run), headers={"Cache-Control": "no-store"})

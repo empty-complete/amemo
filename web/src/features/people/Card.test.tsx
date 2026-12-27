@@ -75,6 +75,24 @@ test("«Убрать» that fails says why in its window and keeps the card show
   expect(screen.getByRole("dialog", { name: w.remove_title })).toBeInTheDocument();
 });
 
+test("a removal that met no connection stays on the row, and «Убрать» sends it again without a password", async () => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, {
+    id: "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0",
+    card: { name: null, about: null, at: "2026-12-24", gone: true },
+  });
+  for (const c of peopleMock.own.crystals.slice(1)) c.result = "remove";
+  await renderWithApp(<Card name="Анна" />);
+  expect(await screen.findByText(`${w.remove}: Кухня · ${w.waits}`)).toBeInTheDocument();
+  expect(screen.queryByText(w.not_shown)).toBeNull();
+  await user.click(screen.getByRole("button", { name: w.remove }));
+  const ask = await screen.findByRole("dialog", { name: w.remove_title });
+  expect(within(ask).queryByLabelText(w.password)).toBeNull();
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  expect(await screen.findByText(w.not_shown)).toBeInTheDocument();
+  expect(screen.queryByText(`${w.remove}: Кухня · ${w.waits}`)).toBeNull();
+});
+
 test("«Назвались вами» · «Это я» opens «Ввести ключ»", async () => {
   const user = userEvent.setup();
   Object.assign(peopleMock.own, { claims: 2 });

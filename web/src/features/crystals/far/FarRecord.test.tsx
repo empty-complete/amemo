@@ -44,6 +44,7 @@ test("a record just read has no strip; a kept one without connection says the da
 
 test("the page shows the text of the record once, its sources and its files", async () => {
   const D = `sha256:${"ab".repeat(32)}`;
+  const S = `sha256:${"cd".repeat(32)}`;
   const note = shown("fresh");
   note.page = {
     payload: {
@@ -52,14 +53,34 @@ test("the page shows the text of the record once, its sources and its files", as
       summary_plain: { ru: "Нож из стекла" },
       body: { ru: "Режет хлеб и не тупится." },
     },
-    sources: [{ object: "x", object_name: "Каталог ножей.pdf" }],
+    sources: [
+      { object: "x", object_name: "Каталог ножей.pdf", object_version: 1, verdict: null },
+      {
+        object: "z",
+        object_name: "Руководство.pdf",
+        object_version: 2,
+        digest: S,
+        selectors: [{ type: "page", value: 12, label: "10" }],
+        quote: "Угол заточки 20 градусов.",
+        verdict: "ok",
+      },
+      { object: "z", object_name: "Акт.pdf", object_version: 1, page: 3, verdict: "ok" },
+    ],
     attachments: [{ object: "obj:y", object_version: 1, digest: D, label: "чертёж.png" }],
   } as never;
   server.use(record(note));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
   expect(await screen.findByText("Режет хлеб и не тупится.")).toBeInTheDocument();
   expect(screen.getAllByText("Нож из стекла")).toHaveLength(1);
+  // the file of a source opens from the server while it holds it; an older server names none: the plain name stays
   expect(screen.getByText("Каталог ножей.pdf")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Каталог ножей.pdf" })).toBeNull();
+  const manual = screen.getByRole("link", { name: "Руководство.pdf" });
+  expect(manual).toHaveAttribute("href", `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(S)}`);
+  expect(manual).toHaveAttribute("download", "Руководство.pdf");
+  expect(screen.getByText("с. 10")).toBeInTheDocument();
+  expect(screen.getByText("Угол заточки 20 градусов.")).toBeInTheDocument();
+  expect(screen.getByText("стр. файла 3")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "чертёж.png" })).toHaveAttribute(
     "href",
     `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`,

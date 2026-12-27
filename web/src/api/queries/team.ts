@@ -153,9 +153,15 @@ export const aboutApi = {
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
   look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),
-  /** net-17: the statement at an address the person pasted, checked by the remembered owner id */
-  moved: async (crystal: string, url: string) =>
-    data(await api.POST("/crystals/{id}/moved", { ...path(crystal), body: { url } })).moved,
+  /** net-17: the statement at an address the person pasted, or the pasted statement itself («Заявление» of the owner,
+   * which asks nobody), checked by the remembered owner id */
+  moved: async (crystal: string, pasted: string) =>
+    data(
+      await api.POST("/crystals/{id}/moved", {
+        ...path(crystal),
+        body: pasted.startsWith("{") ? { statement: pasted } : { url: pasted },
+      }),
+    ).moved,
   /** net-17 «Подписать»: the owner signs the new address; the server takes it when it answers */
   signMoved: async (crystal: string, url: string, window: string, password?: string) =>
     data(

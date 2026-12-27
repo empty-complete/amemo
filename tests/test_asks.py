@@ -74,7 +74,7 @@ def test_keep_goes_to_the_server_only_with_closing_a_link(monkeypatch):
 
     from amemo import api, sync
     sent = []
-    monkeypatch.setattr(api, "_remote_of", lambda conn, cid: SimpleNamespace(crystal=cid))
+    monkeypatch.setattr(api, "_remote_of", lambda conn, cid: SimpleNamespace(crystal=cid, sync=True))
     monkeypatch.setattr(sync, "forward", lambda conn, remote, method, target, body, agent: sent.append(target))
     lid = "0193b7c2-0000-7000-8000-00000000f00a"
     api.crystal_about_forward(None, "c", agent="person:a", method="DELETE", path=f"about/links/{lid}", keep=True)

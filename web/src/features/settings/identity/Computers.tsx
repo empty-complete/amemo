@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { type Computer, type Identity, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
-import { RevokeComputer } from "./RevokeComputer";
+import { RevokeComputer, type RevokeResult } from "./RevokeComputer";
 
 export function Computers({
   me,
@@ -61,6 +61,29 @@ export function Computers({
       setBusy("");
     }
   };
+  // «Повторить»: the closing that met no connection goes again (a crystal in brief has no exchange that would repeat
+  // it). No password: a cancel signed before goes with it
+  const retry = async (c: Computer) => {
+    setBusy(c.key);
+    setFailure("");
+    try {
+      const out = await withWindow("revoke", async (win) =>
+        data(
+          await api.POST("/identity/computers/{key}/revoke", {
+            params: { path: { key: c.key } },
+            body: { window: win },
+          }),
+        ),
+      );
+      const there = (out as unknown as RevokeResult).crystals.filter((x) => x.state === "unknown");
+      setFailure(there.map((x) => t("identity.close_there", { crystal: x.name })).join(" · "));
+      onChange();
+    } catch (e) {
+      setFailure(keyError(e, t));
+    } finally {
+      setBusy("");
+    }
+  };
   const line = (c: Computer) => {
     switch (c.state) {
       case "this":
@@ -89,6 +112,11 @@ export function Computers({
                 {t("identity.offline", { crystal })}
               </span>
             ))}
+            {(c.waiting ?? []).length > 0 && (
+              <Button size="sm" variant="ghost" isPending={busy === c.key} onPress={() => void retry(c)}>
+                {t("identity.retry")}
+              </Button>
+            )}
             {c.state === "other" && (
               <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
                 {t("identity.revoke")}

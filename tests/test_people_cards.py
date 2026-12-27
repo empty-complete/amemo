@@ -536,6 +536,94 @@ def test_a_removal_the_server_held_is_kept_for_a_revocation(kb):
     assert people_net._send_own(kb, remote, Held()) == 0                    # nothing is sent again by itself
 
 
+class _FarServer:
+    """The server of a crystal kept in brief: no connection until `there`; every request is written down."""
+
+    def __init__(self):
+        self.there, self.calls, self.timeout = False, [], 60.0
+
+    def request(self, method, path, *, params=None, json_body=None, **kw):
+        from amemo import sync
+        self.calls.append((method, path))
+        if not self.there:
+            raise sync.TransportError("no connection")
+        if path == "/api/v1/sync/state":
+            return _Answer(200, {"format": sync.FORMAT, "features": ["people", "keys"], "key_sets": [keys.SET]})
+        return _Answer(200, {"results": ["kept"]}) if method == "PUT" else _Answer(204, None)
+
+    def cards(self):
+        return [m for m, path in self.calls if path.startswith("/api/v1/people/cards")]
+
+
+def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait_without_connection(kb, monkeypatch):
+    """people-network-1: a crystal in brief has no exchange. «Показать» and «Убрать» send the card themselves; no
+    connection — the row waits, and the same press repeats it. Another click there never carries the card."""
+    from amemo import far, ids, people_net, person_keys, sync
+    from versions_support import cloud_crystal
+    remote, server = ids.uuid7(), _FarServer()
+    monkeypatch.setattr(person_keys, "HOME", ["state"])
+    monkeypatch.setattr(person_keys, "_owner", lambda conn, remote: uuid.UUID(int=1))
+    monkeypatch.setattr(person_keys, "send", lambda *a: None)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, sync) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', %s, false)", (remote, cloud_crystal(kb)))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')",
+               (uuid.uuid4(), ID))
+    today = date.today()
+    env = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(today, None), today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true)", (remote, ID))
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: server)
+
+    def row():
+        return kb.execute("SELECT want, result FROM people_there WHERE remote = %s AND id = %s",
+                          (remote, ID)).fetchone()
+    assert people_net.send_in_brief(kb) is True and row() == (True, None) and server.cards() == []
+    server.there = True
+    far.bring(kb, sync.get(kb, "lab"), now=True)                   # a click on a topic is not a press of the card
+    assert server.calls[-1][1] == "/api/v1/sync/state" and server.cards() == [] and row() == (True, None)
+    assert people_net.send_in_brief(kb) is True and row() == (True, "kept") and server.cards() == ["PUT"]
+    assert people_net.servers_with_cards(kb) == {str(remote): True}
+    assert people_net.send_in_brief(kb) is False                     # nothing waits: nothing is asked
+    # «Убрать» without connection waits as long as it needs, and the Profile sees it
+    people.threshold(kb, ID)
+    kb.execute("UPDATE people_there SET want = false, result = 'remove', at = current_date - 400")
+    server.there = False
+    assert people_net.send_in_brief(kb) is True and row() == (False, "remove")
+    people_net.trim_home(kb)
+    assert [(c["want"], c["result"]) for c in people._clouds(kb)] == [(False, "remove")]
+    server.there = True
+    assert people_net.send_in_brief(kb) is True and row() is None
+    assert server.cards() == ["PUT", "DELETE"]
+    # a disconnected crystal cannot be asked again: nothing waits there
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'remove')", (remote, ID))
+    kb.execute("UPDATE remote SET token = '', sync_state = 'detached'")
+    assert people_net.send_in_brief(kb) is False
+    assert [(c["want"], c["result"]) for c in people._clouds(kb)] == [(False, None)]
+
+
+def test_the_press_of_the_card_answers_with_what_the_server_of_a_crystal_in_brief_said(start, kb, monkeypatch):
+    """people-network-1: the answer of POST /people/me/show and /people/me/remove is read after the sending."""
+    from amemo import ids, sync
+    from test_service_write import V1
+    from versions_support import cloud_crystal
+    remote, server = str(ids.uuid7()), _FarServer()
+    server.there = True
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, sync) VALUES (%s, 'lab', "
+               "'https://lab.example.org', 'amt_x', %s, 'Лаборатория', false)", (remote, cloud_crystal(kb)))
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: server)
+    person = start(person=True)
+    assert person.put(f"{V1}/people/me", json={"about": "", "where": [remote]}).status_code == 200
+    shown = person.post(f"{V1}/people/me/show")
+    assert shown.status_code == 200, shown.text
+    assert [(c["want"], c["result"]) for c in shown.json()["crystals"]] == [(True, "kept")]
+    server.there = False
+    gone = person.post(f"{V1}/people/me/remove").json()
+    assert [(c["want"], c["result"]) for c in gone["crystals"]] == [(False, "remove")]
+    server.there = True
+    again = person.post(f"{V1}/people/me/remove").json()              # the same press once more
+    assert [(c["want"], c["result"]) for c in again["crystals"]] == [(False, None)]
+
+
 def test_a_known_person_s_card_set_aside_keeps_its_seven_days(kb, monkeypatch):
     """repairs-net-6: Anna's card has been known for a month (row read 30 days ago); her new version is set aside
     for its date. The next exchange, still with the slow clock, keeps it aside; once the clock is right it is taken."""

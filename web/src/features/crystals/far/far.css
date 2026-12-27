@@ -26,6 +26,20 @@
   color: var(--muted, inherit);
   font-size: 0.85rem;
 }
+.far__sources > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+}
+.far__place {
+  color: var(--muted, inherit);
+  font-size: 0.85rem;
+}
+.far__sources q {
+  flex-basis: 100%;
+  quotes: "«" "»";
+}
 .far__actions {
   display: flex;
   flex-wrap: wrap;

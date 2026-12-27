@@ -247,7 +247,8 @@
     "count_many": "{{count}} records",
     "count_other": "{{count}} records",
     "more": "Show more",
-    "loading_more": "Loading…"
+    "loading_more": "Loading…",
+    "here": "On this computer"
   },
   "filters": {
     "remove": "Remove the filter «{{name}}»",

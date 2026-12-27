@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { SAMPLE_IDS } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
 import { connectTeam, TEAM } from "../../../mocks/team";
 import { renderWithApp } from "../../../test/render";
@@ -50,6 +51,39 @@ test("an administrator creates a link: it is shown once with «Скопиров�
   await waitFor(() => expect(made).toEqual([{ label: "Вера" }]));
   expect(await screen.findByText("https://team.example/about#abc")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: A.copy })).toBeInTheDocument();
+});
+
+test("«Новый адрес» stands only for the owner whose id this amemo remembered", async () => {
+  const id = SAMPLE_IDS.made;
+  let remembered: string = id;
+  server.use(
+    http.get("/api/v1/identity", () =>
+      HttpResponse.json({
+        uid: ID,
+        name: "Анна",
+        agent: "person:anna",
+        id,
+        key: { state: "open", saved: null },
+      }),
+    ),
+    http.get(`/api/v1/crystals/${ID}/about`, () =>
+      HttpResponse.json({
+        ...page("admin"),
+        owner: { uid: "u", name: "Анна", id },
+        owner_id: remembered,
+      }),
+    ),
+    http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])),
+  );
+  const { unmount } = await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByRole("button", { name: A.new_address })).toBeInTheDocument();
+  unmount();
+  // named the owner later: the members' amemo knows the first one, a statement of this one would not count there
+  remembered = SAMPLE_IDS.file;
+  await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByText("Владелец: Анна")).toBeInTheDocument();
+  await screen.findByRole("button", { name: A.make });
+  expect(screen.queryByRole("button", { name: A.new_address })).toBeNull();
 });
 
 test("«Закрыть» takes the link off the screen: the answer 204 has no body", async () => {

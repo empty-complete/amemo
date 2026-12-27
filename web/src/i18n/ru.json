@@ -247,7 +247,8 @@
     "count_many": "{{count}} записей",
     "count_other": "{{count}} записи",
     "more": "Показать ещё",
-    "loading_more": "Загружаем…"
+    "loading_more": "Загружаем…",
+    "here": "На этом компьютере"
   },
   "filters": {
     "remove": "Убрать фильтр «{{name}}»",

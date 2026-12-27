@@ -9,7 +9,7 @@ export const Route = createFileRoute("/crystal/$id")({
     const { id } = Route.useParams();
     return (
       <Suspense fallback={null}>
-        <About crystal={id} />
+        <About key={id} crystal={id} />
       </Suspense>
     );
   },

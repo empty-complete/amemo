@@ -303,7 +303,8 @@ async def remote_key(request: Request) -> JSONResponse:
         moved = (await _body(request)).get("moved", False)
     made = await _call(request, lambda conn: api.remote_key(conn, request.path_params["id"],
                                                             agent=request.state.agent, moved=moved))
-    _start_first(request.app, made["name"])
+    if made.get("keep") != "brief":                  # «кратко» stays without a copy at the new address too (net-9)
+        _start_first(request.app, made["name"])
     return JSONResponse(made, status_code=201)
 
 

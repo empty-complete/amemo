@@ -11,6 +11,7 @@ import type { components } from "../../../api/schema";
 import { RegionState } from "../../../ui/RegionState";
 import { Body } from "../../record/Body";
 import { type Content, RecordContent } from "../../record/Content";
+import { placeText } from "../../source/SourcePanel";
 import { Exposure, needsExposure } from "../../versions/Exposure";
 import { farApi } from "./api";
 import "./i18n/load";
@@ -38,6 +39,16 @@ function plain(v: unknown, lang: string): string {
   return "";
 }
 
+/** A source of the page: its file by digest while the server holds it (a server before it was named gives none). */
+type Cited = {
+  key: string;
+  name: string;
+  digest: string | null;
+  quote: string;
+  selectors: unknown[];
+  page: unknown;
+};
+
 function text(
   page: Record<string, unknown> | null | undefined,
   lang: string,
@@ -47,7 +58,7 @@ function text(
   body: string;
   content: Content | null;
   tags: string[];
-  sources: string[];
+  sources: Cited[];
   files: { digest: string; label: string }[];
 } {
   const payload = (page?.payload ?? {}) as Record<string, unknown>;
@@ -66,8 +77,15 @@ function text(
     content: (payload.content as Content | null | undefined) ?? null,
     tags: Array.isArray(payload.tags) ? payload.tags.filter((t): t is string => typeof t === "string") : [],
     sources: list(page?.sources)
-      .map((s) => String(s.object_name ?? s.quote ?? ""))
-      .filter(Boolean),
+      .map((s) => ({
+        key: JSON.stringify([s.object, s.object_version, s.selectors, s.quote]),
+        name: typeof s.object_name === "string" ? s.object_name : "",
+        digest: typeof s.digest === "string" ? s.digest : null,
+        quote: typeof s.quote === "string" ? s.quote : "",
+        selectors: Array.isArray(s.selectors) ? s.selectors : [],
+        page: s.page,
+      }))
+      .filter((s) => s.name || s.quote),
     files: list(page?.attachments)
       .filter((a) => typeof a.digest === "string")
       .map((a) => ({ digest: String(a.digest), label: String(a.label ?? a.digest) })),
@@ -75,6 +93,29 @@ function text(
 }
 
 const search = (label: string) => ({ to: "/search" as const, search: { q: label } });
+
+/** A file of the server, asked by the click and not kept here. */
+const fileUrl = (crystal: string, digest: string) =>
+  `/api/v1/crystals/${crystal}/far/objects/${encodeURIComponent(digest)}`;
+
+function SourceLine({ crystal, source }: { crystal: string; source: Cited }) {
+  const { t } = useTranslation();
+  const found = typeof source.page === "number" ? t("source.page_file", { n: source.page }) : "";
+  const place = placeText(source.selectors, t) || found;
+  return (
+    <li>
+      {source.digest && source.name ? (
+        <a href={fileUrl(crystal, source.digest)} download={source.name}>
+          {source.name}
+        </a>
+      ) : (
+        source.name && <span>{source.name}</span>
+      )}
+      {place && <span className="far__place">{place}</span>}
+      {source.quote && <q>{source.quote}</q>}
+    </li>
+  );
+}
 
 export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) {
   const { t, i18n } = useTranslation();
@@ -162,9 +203,9 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
           {body.sources.length > 0 && (
             <section aria-label={t("record.sources")}>
               <h2>{t("record.sources")}</h2>
-              <ul>
-                {body.sources.map((name) => (
-                  <li key={name}>{name}</li>
+              <ul className="far__sources">
+                {body.sources.map((source) => (
+                  <SourceLine key={source.key} crystal={crystal} source={source} />
                 ))}
               </ul>
             </section>
@@ -174,12 +215,8 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
               <h2>{t("record.attachments")}</h2>
               <ul>
                 {body.files.map((f) => (
-                  // a file of the server, asked by this click and not kept here (far/objects)
                   <li key={f.digest}>
-                    <a
-                      href={`/api/v1/crystals/${crystal}/far/objects/${encodeURIComponent(f.digest)}`}
-                      download
-                    >
+                    <a href={fileUrl(crystal, f.digest)} download>
                       {f.label}
                     </a>
                   </li>

@@ -148,12 +148,15 @@ export function ConnectDialog({
   onClose,
   offered,
   moved = false,
+  brief = false,
 }: {
   onClose: (status?: string) => void;
   /** a link that another page put into #open=: shown as «Сервер: …» until «Продолжить» */
   offered?: string;
   /** «Перейти» (net-17): the same crystal at the address of the owner's checked statement */
   moved?: boolean;
+  /** the crystal is kept in brief here: «Хранить» stands on the same choice */
+  brief?: boolean;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -165,7 +168,7 @@ export function ConnectDialog({
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
   const [rebuilt, setRebuilt] = useState<boolean | null>(null);
-  const [keep, setKeep] = useState<"full" | "brief">("full");
+  const [keep, setKeep] = useState<"full" | "brief">(brief ? "brief" : "full");
   const [step, setStep] = useState<Step>({ kind: "ask" });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ text: string; code?: string; info?: boolean } | null>(null);

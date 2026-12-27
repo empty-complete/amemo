@@ -1,8 +1,10 @@
 // A connected team crystal in Settings → Кристаллы: a row like the local ones with the team mark, the role, the state
-// of the exchange as one icon, the count of records not sent, and a menu — exchange now, synchronisation on or off,
-// connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when opened.
+// of the exchange as one icon, the count of records not sent, and a menu — «О кристалле», exchange now, synchronisation
+// on or off, connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when
+// opened.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Suspense, useRef, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -41,6 +43,7 @@ export function RemoteRow({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const remote = crystal.remote;
   // «Тот же id» on the page of a person leads straight to «Команда» of this crystal
   const asked = useSettingsWindow() === teamOf(crystal.id);
@@ -212,6 +215,10 @@ export function RemoteRow({
                     ...(state === "detached" ? ["sync", "disconnect"] : []),
                   ]}
                   onAction={(key) => {
+                    if (key === "about") {
+                      void navigate({ to: "/crystal/$id", params: { id: crystal.id } });
+                      settingsWindow.close();
+                    }
                     if (key === "now") void run({ action: "now" }, t("team.synced"));
                     if (key === "sync") {
                       if (remote.sync) setLeaving("disable");
@@ -222,6 +229,9 @@ export function RemoteRow({
                     if (key === "rename") onRename?.(menu.current);
                   }}
                 >
+                  <Dropdown.Item id="about" textValue={t("crystals.about_page")}>
+                    <Label>{t("crystals.about_page")}</Label>
+                  </Dropdown.Item>
                   {remote.sync ? (
                     <Dropdown.Item id="now" textValue={t("team.now")}>
                       <Label>{t("team.now")}</Label>
@@ -312,11 +322,6 @@ export function RemoteRow({
               {t("team.reconnect")}
             </Button>
           )}
-          {person && state === "offline" && !remote.moved && (
-            <Suspense fallback={null}>
-              <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
-            </Suspense>
-          )}
           {person && state === "off" && (
             <Button
               size="sm"
@@ -326,6 +331,12 @@ export function RemoteRow({
             >
               {t("team.sync_on")}
             </Button>
+          )}
+          {/* in brief no exchange would say «no connection»: the address is offered at once */}
+          {person && (state === "offline" || state === "off") && !remote.moved && (
+            <Suspense fallback={null}>
+              <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
+            </Suspense>
           )}
         </div>
       )}
@@ -359,6 +370,7 @@ export function RemoteRow({
           <ConnectDialog
             offered={going}
             moved
+            brief={state === "off"}
             onClose={(text) => {
               setGoing(null);
               if (text) {

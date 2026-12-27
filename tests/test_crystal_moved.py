@@ -130,6 +130,41 @@ def test_a_pasted_statement_counts_only_while_the_former_address_is_silent(kb):
     assert about.moved(kb, lab)["from"] == "pasted"
 
 
+def test_a_pasted_statement_itself_is_checked_and_asks_nobody(kb, monkeypatch):
+    """people-network-5: the text under «Заявление» goes into the same field as the address. In brief there is no
+    exchange that would stand, so it counts at once; in full — while the former address is silent, as before."""
+    import json
+
+    from amemo import remote
+    monkeypatch.setattr(remote, "outside", lambda *a, **kw: pytest.fail("nothing leaves the computer"))
+    owner, other = _pair(), _pair()
+    lab, _ = _connected(kb, owner.id())
+    text = json.dumps(statement(owner, crystal=lab), ensure_ascii=False, separators=(",", ":"))
+    assert about.moved_look(kb, lab, statement=text) is None               # in_sync: the old server still answers
+    kb.execute("UPDATE remote SET about = about - 'moved_seen', sync = false, sync_state = NULL")
+    assert about.moved(kb, lab) is None
+    assert about.moved_look(kb, lab, statement=f"  {text}\n") == {
+        "url": "https://new.example.org", "host": "new.example.org", "n": 1, "from": "pasted"}
+    for wrong, code in ((json.dumps(statement(other, crystal=lab)), "not_owner"), ("not a statement", "bad_request"),
+                        ("[1]", "bad_request"), (7, "bad_request"), ("x" * 40_000, "bad_request")):
+        with pytest.raises(about.AboutError) as e:
+            about.moved_look(kb, lab, statement=wrong)
+        assert e.value.code == code
+    with pytest.raises(about.AboutError):
+        about.moved_look(kb, lab, "https://new.example.org", text)
+
+
+def test_the_kept_page_names_the_remembered_owner_not_the_one_of_the_server(kb):
+    """people-network-5: after «Назначить владельцем» the members' amemo still knows the first id, so the new owner
+    gets no «Новый адрес»: a statement of theirs would count nowhere."""
+    first, later = _pair(), _pair()
+    lab, _ = _connected(kb, first.id())
+    about.store(kb, lab, {"hash": "h2", "owner": {"uid": str(uuid.uuid4()), "name": "Boris", "id": later.id()},
+                          "owner_id": later.id()})
+    page = about.kept(kb, lab)
+    assert page["owner"]["id"] == later.id() and page["owner_id"] == first.id()
+
+
 def test_moving_keeps_the_row_and_the_unsent_edits(kb):
     from amemo import remote
     owner = _pair()
@@ -224,9 +259,11 @@ def test_read6_a_hostile_page_does_not_take_the_crystal_list_away(kb):
     assert listed[str(lab)]["remote"]["moved"] is None
 
 
-def test_go_there_by_key_takes_the_checked_address_and_asks_the_new_server_itself(kb, monkeypatch):
+@pytest.mark.parametrize("keep", ["full", "brief"])
+def test_go_there_by_key_takes_the_checked_address_and_asks_the_new_server_itself(kb, monkeypatch, keep):
     """net-10: «Перейти» by key, without a code. The address is the one of the owner's statement; the join_key mark
-    of the old server does not count for the new one: a new server without it is never sent a proof."""
+    of the old server does not count for the new one: a new server without it is never sent a proof. A crystal kept
+    in brief stays in brief at the new address."""
     from amemo import api, identity, key_join, keyfile, keys as keys_, person_keys, remote, sync
     from psycopg.types.json import Jsonb
     from test_service_write import PERSON
@@ -240,7 +277,8 @@ def test_go_there_by_key_takes_the_checked_address_and_asks_the_new_server_itsel
     monkeypatch.setattr(person_keys, "HOME", ["/state"])
     monkeypatch.setattr(keyfile, "works", lambda: True)
     monkeypatch.setattr(key_join, "proof", lambda conn, state, uid, *, server, crystal: {"join": {"server": server}})
-    monkeypatch.setattr(sync, "attach", lambda conn, name, **kw: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, **kw: None if kw == {"brief": keep == "brief"}
+                        else pytest.fail("another choice"))
     crystal = {"id": str(lab), "name": "lab"}
     features, asked = [], []
 
@@ -257,6 +295,7 @@ def test_go_there_by_key_takes_the_checked_address_and_asks_the_new_server_itsel
         api.remote_key(kb, str(lab), agent=PERSON, moved=True)
     assert e.value.code == "key_refused" and asked == ["https://new.example.org/api/v1/join/preview"]
     features.append("join_key")
-    api.remote_key(kb, str(lab), agent=PERSON, moved=True)
-    assert kb.execute("SELECT id, url, token FROM remote WHERE crystal = %s", (lab,)).fetchone() == \
-        (rid, "https://new.example.org", "new")
+    kb.execute("UPDATE remote SET sync = %s WHERE crystal = %s", (keep == "full", lab))
+    assert api.remote_key(kb, str(lab), agent=PERSON, moved=True)["keep"] == keep
+    assert kb.execute("SELECT id, url, token, sync FROM remote WHERE crystal = %s", (lab,)).fetchone() == \
+        (rid, "https://new.example.org", "new", keep == "full")

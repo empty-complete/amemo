@@ -102,6 +102,12 @@ async def draft(request: Request) -> JSONResponse:
     return JSONResponse(await _run(request, "keeping the card draft", lambda c, uid: people.save_draft(c, uid, body)))
 
 
+def _sent(conn, uid: str, name: str | None, answer: dict) -> dict:
+    """У кристалла «кратко» нет обмена: визитка, её новая версия и «Убрать» уходят туда этим же нажатием."""
+    from .. import people_net
+    return people.mine(conn, uid, name) if people_net.send_in_brief(conn) else answer
+
+
 async def show(request: Request) -> JSONResponse:
     """«Показать» и «Готово»: тело — пароль, слова или файл ({opener}), если секрет не `open`. Секрета нет и ничего
     не введено — 409 key_needed, текст остаётся черновиком. Ответ no-store, секрет не попадает в журнал и ошибку."""
@@ -113,8 +119,9 @@ async def show(request: Request) -> JSONResponse:
     state = request.app.state.settings.state
 
     def run(c, uid):
+        name = (identity.find(c, agent) or {}).get("name")
         try:
-            return people.show(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener)
+            return _sent(c, uid, name, people.show(c, state, uid, name, opener))
         except keyfile.KeyfileError as e:
             if opener is None and e.code in ("bad_request", "no_key"):
                 raise problems.Problem(409, "key_needed", "the private key is needed to sign the card") from None
@@ -130,8 +137,9 @@ async def deny(request: Request) -> JSONResponse:
     state = request.app.state.settings.state
 
     def run(c, uid):
+        name = (identity.find(c, agent) or {}).get("name")
         try:
-            return people.deny(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener)
+            return _sent(c, uid, name, people.deny(c, state, uid, name, opener))
         except keyfile.KeyfileError as e:
             if opener is None and e.code in ("bad_request", "no_key"):
                 raise problems.Problem(409, "key_needed", "the private key is needed to sign the card") from None
@@ -175,8 +183,9 @@ async def remove_own(request: Request) -> JSONResponse:
     state = request.app.state.settings.state
 
     def run(c, uid):
+        name = (identity.find(c, agent) or {}).get("name")
         try:
-            return people.remove_own(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener=opener)
+            return _sent(c, uid, name, people.remove_own(c, state, uid, name, opener=opener))
         except keyfile.KeyfileError as e:
             raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
     return JSONResponse(await _run(request, "removing the own card", run), headers=NO_STORE)

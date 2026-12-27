@@ -639,6 +639,12 @@ counts. Then the crystal's row in Settings shows «Кристалл переех
 sign-in by key comes) and «Попросите приглашение» says so. The copy keeps its connection row and its unsent edits, and
 the token of the old address is never sent to the new one. If the old address is already silent, a member can press
 «Новый адрес» under the row and paste the address the owner sent: the statement is read there and checked the same way.
+The same field takes the text under «Заявление» itself; then nobody is asked. A crystal kept in brief has «Новый адрес»
+at any time and stays in brief at the new address.
+
+Name another owner only after the move. The amemo of a member who joined before keeps the id of the first owner, so it
+does not accept a statement of the new one, and the new owner sees no «Новый адрес». Such members connect to the new
+address with an invitation.
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
@@ -651,7 +657,12 @@ stay, but no copy of the records is made on the member's computer. The choice is
 целиком · кратко», in full by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
 
 - A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
-  других» are each one click, and only that click reaches the server.
+  других» are each one click, and only that click reaches the server. In «Записи» the page «О кристалле» stands in
+  place of the list.
+- The person's key goes to its server when the crystal is connected and with the next such click after the key
+  changes. A computer revoked in «Компьютеры» is closed there first, before anything else is asked; «Повторить» in
+  the row of the computer does it at once. The own card, its new version and «Убрать» go with the press; without a
+  connection the row says «ждёт связи», and the same press sends it again.
 - The server sees what such a member opens and searches, and when. A search asks with `quiet=1`, so this server writes
   no retrieval row and no line of the query journal for it; an older or a changed server may still record it.
 - An opened record is kept on the member's computer as a page (at most 200 a crystal, 1.5 MiB each, the oldest goes).

@@ -31,6 +31,7 @@
     "new_owner": "New owner: {{name}} · {{date}}",
     "new_address": "New address",
     "address": "Address",
+    "address_or_statement": "Address or statement",
     "sign": "Sign",
     "statement": "Statement",
     "close_asks": "Requests by it: {{count}}",

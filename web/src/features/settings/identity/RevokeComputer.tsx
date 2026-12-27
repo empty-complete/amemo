@@ -9,7 +9,7 @@ import { InfoTip } from "../../../ui/InfoTip";
 import { type Computer, type KeyState, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 
-type Result = {
+export type RevokeResult = {
   crystals: { crystal: string; name: string; state: "closed" | "waiting" | "unknown" }[];
   after: string;
 };
@@ -31,7 +31,7 @@ export function RevokeComputer({
   const [password, setPassword] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<Result | null>(null);
+  const [done, setDone] = useState<RevokeResult | null>(null);
   const locked = keyState === "locked";
   const revoke = async () => {
     setBusy(true);
@@ -47,7 +47,7 @@ export function RevokeComputer({
           }),
         ),
       );
-      setDone(out as unknown as Result);
+      setDone(out as unknown as RevokeResult);
     } catch (e) {
       setFailure(keyError(e, t));
     } finally {

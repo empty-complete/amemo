@@ -813,10 +813,12 @@ def _own_id(conn) -> str | None:
 
 
 def _clouds(conn) -> list[dict]:
-    """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]."""
+    """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]. У отключённого
+    (токена нет) «Убрать» уже не ждёт: повторить его нечем."""
     kid = _own_id(conn)
     rows = conn.execute(
-        "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), t.result, r.crystal FROM remote r "
+        "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), CASE WHEN t.want OR r.token <> '' "
+        "THEN t.result END, r.crystal FROM remote r "
         "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %s ORDER BY 2", (kid or "",)).fetchall()
     from . import people_net
     has = people_net.servers_with_cards(conn)

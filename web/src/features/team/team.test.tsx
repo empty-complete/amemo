@@ -23,6 +23,7 @@ import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
 import { RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
+import { settingsWindow } from "../settings/store";
 import { splitLink } from "./ConnectDialog";
 import { PublishDialog } from "./PublishDialog";
 import { type LinkState, linkState } from "./state";
@@ -130,6 +131,33 @@ test("a crystal in brief says one word, and a disconnected one is not in brief",
   expect(screen.queryByRole("button", { name: "Хранить целиком" })).toBeNull();
 });
 
+test("a crystal in brief takes a new address too, and a refused key opens the code window on it", async () => {
+  const user = userEvent.setup();
+  connectTeam({ sync: false, state: null });
+  server.use(
+    http.post(`/api/v1/crystals/${TEAM}/moved`, () =>
+      HttpResponse.json({
+        moved: { url: "https://new.example.org", host: "new.example.org", n: 1, from: "pasted" },
+      }),
+    ),
+    http.post(`/api/v1/crystals/${TEAM}/remote/key`, () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "key_refused", status: 403, code: "key_refused" },
+        { status: 403, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<CrystalsSection />);
+  await user.click(await within(await teamRow()).findByRole("button", { name: "Новый адрес" }));
+  await user.type(
+    await within(await teamRow()).findByLabelText("Адрес или заявление"),
+    "https://new.example.org",
+  );
+  await user.click(within(await teamRow()).getByRole("button", { name: "Перейти" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByDisplayValue("https://new.example.org")).toBeInTheDocument();
+});
+
 test("records not sent are counted on the row; partial offers to send lost revisions again", async () => {
   const user = userEvent.setup();
   connectTeam({ state: "partial", lost: 2, unsent: 4 });
@@ -158,6 +186,19 @@ test("exchange now from the menu; offline says why", async () => {
   await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Обменяться сейчас" }));
   expect(await screen.findByText("Обмен завершён.")).toBeInTheDocument();
+});
+
+test("«О кристалле» in the menu of the row opens the page and closes the settings", async () => {
+  const user = userEvent.setup();
+  connectTeam({ sync: false, state: null });
+  const close = vi.spyOn(settingsWindow, "close");
+  const { router } = await renderWithApp(<CrystalsSection />);
+  const row = await teamRow();
+  await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "О кристалле" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/crystal/${TEAM}`));
+  expect(close).toHaveBeenCalled();
+  close.mockRestore();
 });
 
 test("the kinds button stays in the personal and the connected crystal rows", async () => {

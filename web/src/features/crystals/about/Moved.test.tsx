@@ -57,7 +57,28 @@ test("a member pastes the new address: a checked statement leads to «Перей
   );
   await renderWithApp(<MovedLook crystal={ID} onFound={(url) => found.push(url)} />);
   await userEvent.click(await screen.findByRole("button", { name: A.new_address }));
-  await userEvent.type(screen.getByLabelText(A.address), "https://new.example.org");
+  await userEvent.type(screen.getByLabelText(A.address_or_statement), "https://new.example.org");
   await userEvent.click(screen.getByRole("button", { name: "Перейти" }));
   await waitFor(() => expect(found).toEqual(["https://new.example.org"]));
+});
+
+test("a member pastes the statement itself: it goes as a statement, not as an address", async () => {
+  const statement = '{"signed":"s","sig":"g","public":"p"}';
+  const sent: unknown[] = [];
+  const found: string[] = [];
+  server.use(
+    http.post(`/api/v1/crystals/${ID}/moved`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        moved: { url: "https://new.example.org", host: "new.example.org", n: 1, from: "pasted" },
+      });
+    }),
+  );
+  await renderWithApp(<MovedLook crystal={ID} onFound={(url) => found.push(url)} />);
+  await userEvent.click(await screen.findByRole("button", { name: A.new_address }));
+  await userEvent.click(screen.getByLabelText(A.address_or_statement));
+  await userEvent.paste(statement);
+  await userEvent.click(screen.getByRole("button", { name: "Перейти" }));
+  await waitFor(() => expect(found).toEqual(["https://new.example.org"]));
+  expect(sent).toEqual([{ statement }]);
 });

@@ -427,13 +427,45 @@ def forget(conn: psycopg.Connection, remote_id) -> None:
     conn.execute("UPDATE people_there SET n = NULL, result = NULL WHERE remote = %s AND want", (remote_id,))
 
 
+def _with_cards(state: dict) -> bool:
+    features = state.get("features") or []
+    return "people" in features and "keys" in features and keys.SET in (state.get("key_sets") or [])
+
+
+def in_brief(conn: psycopg.Connection, remote, transport, state: dict, *, card: bool) -> None:
+    """Кристалл «кратко» обмена не ведёт: список не читается, чужие визитки туда не едут. Здесь запоминается, есть ли
+    у сервера визитки («сервер старее»), а своя визитка, её новая версия и «Убрать» уходят, только когда нажали саму
+    визитку (card; far.bring)."""
+    from . import keyfile
+
+    if not _has(conn, "people_card"):
+        return
+    has = _with_cards(state)
+    _remember(conn, remote.id, has)
+    if card and has and keyfile.works():
+        _send_own(conn, remote, transport, pressed=True)
+
+
+def send_in_brief(conn: psycopg.Connection) -> bool:
+    """«Показать», «Готово», «Убрать», «Это не я»: сразу после нажатия — на серверы кристаллов «кратко», где своя
+    визитка ждёт. Нет связи — строка ждёт дальше, повтор — тем же нажатием. True — такие кристаллы были."""
+    from . import far, sync
+
+    names = [r[0] for r in conn.execute(
+        f"SELECT r.name FROM remote r JOIN people_there t ON t.remote = r.id WHERE {far.BRIEF} AND t.id = %s "
+        "AND r.crystal IS NOT NULL AND CASE WHEN t.want THEN coalesce(t.result, 'wait') IN ('wait', 'later', 'bad') "
+        "ELSE t.result IN ('remove', 'unshow') END ORDER BY r.name", (people._own_id(conn) or "",)).fetchall()]
+    for name in names:
+        far.bring(conn, sync.get(conn, name), card=True)
+    return bool(names)
+
+
 def exchange(conn: psycopg.Connection, remote, transport, state: dict) -> dict | None:
     """Шаги обмена «Людей»: прочитать страницы списка, положить или убрать свою визитку. Сервер без people и без keys
     не получает ни одного запроса. Сбой обмен не останавливает: визитки уйдут и придут следующим."""
     from . import keyfile
 
-    features = state.get("features") or []
-    has = "people" in features and "keys" in features and keys.SET in (state.get("key_sets") or [])
+    has = _with_cards(state)
     if not _has(conn, "people_card"):
         return None
     _remember(conn, remote.id, has)
@@ -529,7 +561,10 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
     на одном моём сервере — уходит; от одного сервера до 2 000, всего до 5 000 — уходит самая старая от самого полного
     источника. Остаётся порог. Знакомые, названные мной и соединённые не вытесняются и в счёт не идут."""
     today = today or date.today()
-    aged = {r[0] for r in conn.execute("DELETE FROM people_there WHERE NOT want AND at < %s RETURNING id",
+    # своя визитка, которую ещё не убрали с сервера (remove, unshow, held), ждёт, пока он подключён
+    aged = {r[0] for r in conn.execute("DELETE FROM people_there t WHERE NOT want AND at < %s AND (coalesce(result, '')"
+                                       " NOT IN ('remove', 'unshow', 'held') OR EXISTS (SELECT 1 FROM remote r "
+                                       "WHERE r.id = t.remote AND r.token = '')) RETURNING id",
                                        (today - timedelta(days=limits.NOT_MET_DAYS),)).fetchall()}
     own = people._own_id(conn) or ""
     rows = conn.execute(
@@ -643,7 +678,8 @@ def _own_ids(conn, kid: str) -> list[str]:
     return sorted({kid, *(r[0] for r in rows)})
 
 
-def _send_own(conn, remote, transport) -> int:
+def _send_own(conn, remote, transport, *, pressed: bool = False) -> int:
+    """pressed — нажатие самой визитки: после wait, later и bad сервер спрашивают снова, не дожидаясь завтра."""
     from .sync import TransportError
 
     kid = people._own_id(conn)
@@ -657,7 +693,7 @@ def _send_own(conn, remote, transport) -> int:
     card = conn.execute("SELECT signed, sig, public, proof, gone FROM people_card WHERE id = %s", (kid,)).fetchone()
     try:
         if want and card is not None and card[0] is not None and not card[4] and (
-                result is None or (result in ("wait", "later", "bad") and day < date.today())):
+                result is None or (result in ("wait", "later", "bad") and (pressed or day < date.today()))):
             word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
             if word is None:
                 return 0

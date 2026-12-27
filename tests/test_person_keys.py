@@ -275,7 +275,7 @@ def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
     from amemo import keyfile
 
     lost = keys.derive(b"\x05" * 32, "computer").id()
-    remote = SimpleNamespace(name="lab", crystal=uuid.uuid4())
+    remote = SimpleNamespace(name="lab", crystal=uuid.uuid4(), state=None)
     closed = []
     monkeypatch.setattr(keyfile, "_own", lambda conn: None)
     monkeypatch.setattr(keyfile, "read", lambda state: None)
@@ -286,6 +286,31 @@ def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
     assert got["crystals"] == [{"crystal": str(remote.crystal), "name": "lab", "state": "closed"}]
     with pytest.raises(person_keys.KeysRefused):   # подписать cancel без ключа по-прежнему нечем
         person_keys.revoke(_Conn(), None, uuid.uuid4(), lost, secret=b"\x01" * 32)
+
+
+def test_retry_sends_the_signed_cancel_again_and_a_disconnected_crystal_does_not_wait(monkeypatch):
+    """keys-access-1: «Повторить» — тот же вызов без секрета. Кристалл без связи ждёт дальше, подписанный раньше
+    cancel уходит снова; отключённый здесь не ждёт: повторить нечем, «закройте там»."""
+    from types import SimpleNamespace
+
+    from amemo import keyfile
+
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    brief = SimpleNamespace(name="kitchen", crystal=uuid.uuid4(), state="offline")
+    gone = SimpleNamespace(name="lab", crystal=uuid.uuid4(), state="detached")
+    asked, pushed = [], []
+
+    def silent(conn, r, key, t=None):
+        asked.append(r.name)
+        raise OSError("no connection")
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn, crystals: [brief, gone])
+    monkeypatch.setattr(person_keys, "_close_there", silent)
+    monkeypatch.setattr(person_keys, "_push_all", lambda conn, transports=None: pushed.append(True))
+    got = person_keys.revoke(_Conn(), None, uuid.uuid4(), lost)
+    assert [c["state"] for c in got["crystals"]] == ["waiting", "unknown"]
+    assert asked == ["kitchen"] and pushed == [True] and got["signed"] is False
 
 
 def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():

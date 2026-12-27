@@ -103,6 +103,62 @@ def test_an_hour_at_home_asks_a_crystal_in_brief_nothing(kb, monkeypatch):
     assert [r[1] for r in wire.requests] == ["/api/v1/records"]
 
 
+def test_a_press_closes_a_lost_computer_first_and_a_silent_server_keeps_it_waiting(kb, monkeypatch):
+    """keys-access-1: «ждёт связи» of a crystal in brief: no exchange repeats it, the next request there does."""
+    from amemo import keys
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/records": (200, {"items": [], "next_cursor": None, "total": 0}),
+                                        "/api/v1/search": (200, {"items": []})})
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    kb.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s)",
+               ("I" * 43, lost, uuid7(), [lab]))
+
+    def closing():
+        return kb.execute("SELECT closing FROM computer_key WHERE key = %s", (lost,)).fetchone()[0]
+    far.records(kb, lab, agent=PERSON, tag="ножи")           # the list of tokens does not answer: the page still opens
+    assert [r[1] for r in wire.requests] == ["/api/v1/team/tokens", "/api/v1/records"] and closing() == [lab]
+    wire.requests.clear()
+    wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [
+        {"id": "t1", "key": lost, "revoked_at": None}, {"id": "t2", "key": "M" * 43, "revoked_at": None,
+                                                        "current": True}]})
+    far.search(kb, "ножи", agent=PERSON)                      # «Искать в других» is such a request too
+    assert [(r[0], r[1]) for r in wire.requests] == [
+        ("GET", "/api/v1/team/tokens"), ("POST", "/api/v1/team/tokens/revoke"), ("GET", "/api/v1/search")]
+    assert closing() == []
+    wire.requests.clear()
+    far.records(kb, lab, agent=PERSON, tag="ножи")           # nothing waits any more: one request
+    assert [r[1] for r in wire.requests] == ["/api/v1/records"]
+
+
+def test_the_key_goes_to_a_crystal_in_brief_with_a_press_and_never_by_itself(kb, monkeypatch):
+    """keys-access-2: the statements of the key leave before the request of a press; the state of the server is read
+    at most once in ten minutes, «Обновить» of its page reads it anyway. Another base at the address gets nothing."""
+    from amemo import keys, person_keys
+    base = uuid7()
+    state = {"format": sync.FORMAT, "base": str(base), "features": ["keys", "about"], "key_sets": [keys.SET]}
+    lab, wire = brief(kb, monkeypatch, {
+        "/api/v1/sync/state": (200, state),
+        "/api/v1/about": (200, {"crystal": {"id": "x", "name": "Кухня"}, "about": None, "chosen": [], "topics": [],
+                                "records": 0}),
+        "/api/v1/records": (200, {"items": [], "next_cursor": None, "total": 0})})
+    kb.execute("UPDATE remote SET base = %s WHERE crystal = %s", (base, lab))
+    sent = []
+    monkeypatch.setattr(person_keys, "HOME", ["state"])
+    monkeypatch.setattr(person_keys, "_owner", lambda conn, remote: uuid.UUID(int=1))
+    monkeypatch.setattr(person_keys, "send", lambda conn, remote, transport, st: sent.append(remote.name))
+    monkeypatch.setattr(far, "ASKED", {})
+    sync.exchange_all(kb, now=0.0)
+    assert sent == [] and wire.requests == []
+    far.records(kb, lab, agent=PERSON, tag="ножи")
+    far.records(kb, lab, agent=PERSON, tag="ножи")
+    assert sent == ["lab"]
+    assert [r[1] for r in wire.requests] == ["/api/v1/sync/state", "/api/v1/records", "/api/v1/records"]
+    api.crystal_about_fresh(kb, lab, agent=PERSON)
+    assert sent == ["lab", "lab"]
+    wire.answers["/api/v1/sync/state"] = (200, {**state, "base": str(uuid7())})
+    api.crystal_about_fresh(kb, lab, agent=PERSON)
+    assert sent == ["lab", "lab"]
+
+
 def test_a_quiet_search_writes_no_retrieval_row(kb):
     def count():
         return kb.execute("SELECT count(*) FROM retrieval").fetchone()[0]

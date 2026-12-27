@@ -64,10 +64,21 @@ function where(own: OwnCard, t: (k: string) => string): string {
     .join(", ");
 }
 
+/** The crystals whose server has not removed the card yet (no connection): «Убрать» goes there again. */
+const leaving = (own: OwnCard) =>
+  own.crystals.filter((c) => !c.want && (c.result === "remove" || c.result === "unshow"));
+
+const WAIT_EVERY = 10_000; // ms: something waits for connection, the exchange may have carried it meanwhile
+const waits = (own?: OwnCard) =>
+  !!own && (leaving(own).length > 0 || own.crystals.some((c) => c.want && c.result === null));
+
 export default function Card({ name }: { name: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const own = useQuery(ownCard);
+  const own = useQuery({
+    ...ownCard,
+    refetchInterval: (query) => (waits(query.state.data) ? WAIT_EVERY : false),
+  });
   const me = useQuery(IDENTITY);
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -86,6 +97,7 @@ export default function Card({ name }: { name: string }) {
   const held = own.data.crystals.some((c) => c.result === "held");
   // a key saved with a password signs nothing by itself: the password is offered, and may stay empty
   const locked = me.data?.key?.state === "locked";
+  const left = leaving(own.data);
   const remove = async () => {
     setBusy(true);
     setFailed("");
@@ -177,6 +189,11 @@ export default function Card({ name }: { name: string }) {
           </Button>
         </span>
       )}
+      {left.length > 0 && (
+        <span className="people__muted">
+          {t("people.card.remove")}: {left.map((c) => c.crystal).join(", ")} · {t("people.card.waits")}
+        </span>
+      )}
       {shown ? (
         <>
           <span className="people__where">{where(own.data, t)}</span>
@@ -198,8 +215,10 @@ export default function Card({ name }: { name: string }) {
         </>
       ) : (
         <>
-          <span className="people__muted">{held ? t("people.card.held") : t("people.card.not_shown")}</span>
-          {held && (
+          {(held || left.length === 0) && (
+            <span className="people__muted">{held ? t("people.card.held") : t("people.card.not_shown")}</span>
+          )}
+          {(held || left.length > 0) && (
             <Button
               size="sm"
               variant="ghost"

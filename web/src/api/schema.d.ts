@@ -1962,7 +1962,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing, every exchange retries); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed, waiting or unknown (tokens of this person without a key are left there: close them there), signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** «Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing: every exchange retries, and the same request again — «Retry»; a crystal kept in brief has no exchange); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed, waiting or unknown (tokens of this person without a key are left there: close them there), signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["revokeComputer"];
         delete?: never;
         options?: never;
@@ -2194,7 +2194,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. no-store. Only the person of the app; off on a team server */
+        /** «Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. A crystal kept in brief gets the card with this request, the others with the exchange. no-store. Only the person of the app; off on a team server */
         post: operations["showOwnCard"];
         delete?: never;
         options?: never;
@@ -2211,7 +2211,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again. Only the person of the app; off on a team server */
+        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server */
         post: operations["removeOwnCard"];
         delete?: never;
         options?: never;
@@ -5328,7 +5328,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. Answer: the checked new address or null. Only a person */
+        /** net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. statement — the text under «Заявление» instead of the address: nothing is asked. Answer: the checked new address or null. Only a person */
         post: operations["lookCrystalMoved"];
         delete?: never;
         options?: never;
@@ -8418,6 +8418,8 @@ export interface components {
             role?: string | null;
             /** @description Own amemo: the address of the server (a link is <url>/about#<code>) */
             url?: string | null;
+            /** @description Own amemo: the id of the owner remembered here (the first one a page named); a new address counts only when this id signed it */
+            owner_id?: string | null;
             /** @description Own amemo: the page as kept here */
             kept?: boolean;
             fetched_at?: string | null;
@@ -9214,7 +9216,7 @@ export interface components {
                 remote: string;
                 crystal: string;
                 want: boolean;
-                /** @description The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection */
+                /** @description The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection. After «Remove»: remove, unshow — the removal waits for connection, held — the server needs the revocation */
                 result: string | null;
                 /** @description The server has no business cards (no feature people): «older server» */
                 older?: boolean;
@@ -10116,6 +10118,8 @@ export interface components {
             object_kind?: "file" | "web" | "message";
             media_type?: string;
             object_version: number;
+            /** @description On the server of a cloud crystal: the content of the cited version while the server holds the file (GET /sync/objects/{digest}); absent — no file there, or this is not such a server */
+            digest?: string;
             selectors?: Record<string, never>[];
             quote?: string;
             /** @enum {string} */
@@ -23040,7 +23044,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    url: string;
+                    url?: string;
+                    /** @description The statement itself, as «Скопировать» gives it */
+                    statement?: string;
                 };
             };
         };

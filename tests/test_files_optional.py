@@ -98,6 +98,26 @@ def test_a_file_sent_with_its_bytes_is_stored_and_says_so(two):
     assert b.conn.execute("SELECT stored FROM cloud_file WHERE digest = %s", (version.digest,)).fetchone() == (True,)
 
 
+def test_the_record_of_the_server_names_the_file_of_a_source_while_the_server_holds_it(two):
+    """people-network-11: a reader who keeps the crystal in brief has the page of the record alone; the digest at the
+    source is the address of the file there. Taken back — no address, the name stays."""
+    from amemo import api
+    a, http, reader = two["a"], two["http"], auth(two["world"], "reader")
+    record, version = cite(a)
+    publish(a, record, files={version.digest: True})
+    a.exchange()
+
+    def source():
+        [one] = http.get(f"{V1}/records/atm:{record}", headers=reader).json()["sources"]
+        return one
+    assert source()["digest"] == version.digest and source()["object_name"] == "протокол.md"
+    got = http.get(f"{V1}/sync/objects/{source()['digest']}", headers=reader)
+    assert got.status_code == 200 and got.content == TEXT.encode()
+    assert "digest" not in api.record(a.conn, f"atm:{record}")["sources"][0]     # at home the file opens as before
+    sync.take_back(a.conn, a.name, version.digest, store=a.store)
+    assert "digest" not in source() and source()["object_name"] == "протокол.md"
+
+
 # --- a file not here: a new server takes the record without it; an older one waits (reading of lit-3) ---
 
 def test_a_file_gone_before_the_sending_goes_without_bytes_to_a_new_server(two):
