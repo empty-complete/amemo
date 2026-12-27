@@ -67,6 +67,8 @@ function fresh() {
     reviewViews: clone(reviewViewsFx) as Record<string, (typeof reviewViewsFx)[keyof typeof reviewViewsFx]>,
     decisions: [] as { id: string; outcome: string; by: string; at: string }[],
     submits: 0,
+    /** The answers of /submit by client_key: a packet sent twice is written once. */
+    answered: {} as Record<string, Record<string, unknown>>,
     /** Прежние тела записей по номеру ревизии: GET /records/{ref}?revision=n. */
     revisions: {} as Record<string, Record<number, unknown>>,
     /** Crystals of the base (main first); a record without a placement is in the main one. */

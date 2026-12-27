@@ -20,7 +20,7 @@ export const KEYS = [
   "tags",
 ];
 
-/** Решение по пункту — та же очередь с окном отмены, что у записи (часть D): 6 с, keepalive при уходе. */
+/** Решение по пункту — та же очередь с окном отмены, что у записи (часть D): 8 с, keepalive при уходе. */
 export function useDecision(onAlready: (who: string) => void) {
   const qc = useQueryClient();
   return useCallback(

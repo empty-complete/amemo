@@ -65,6 +65,8 @@ const SECONDS = {
   "99-about-link": 6,
   "108-person-card": 7,
   "109-team-outside-cards": 7,
+  "116-typed-text": 24,
+  "117-typed-cloud": 11,
   "118-owner-hand-over": 11,
   "119-rights-crystals": 13,
   "120-rights-many": 5,

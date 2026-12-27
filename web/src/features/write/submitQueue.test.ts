@@ -6,9 +6,11 @@ import {
   landing,
   landSaves,
   lands,
+  noAnswer,
   packetOf,
   resetQueue,
   say,
+  takeBack,
   UNDO_MS,
   undo,
   wayOf,
@@ -113,14 +115,15 @@ test("a refused move says what did not happen; without a connection it can be tr
   enqueue({ ...move, apply: () => Promise.reject(forbidden), revert: async () => {} });
   await vi.waitFor(() => expect(failures.result.current).toHaveLength(1));
   expect(failures.result.current[0]?.text).toBe("Не перенесено. Ваша роль не даёт это сделать");
-  expect(failures.result.current[0]?.again).toBeUndefined();
+  expect(failures.result.current[0]?.go).toBeUndefined();
   dismissFailure(failures.result.current[0]?.id ?? "");
   // the undo of a move has its own words, and trying again undoes it, not moves it once more
   const apply = vi.fn(async () => {});
   const revert = vi.fn(async () => {}).mockRejectedValueOnce(offline);
   undo(enqueue({ ...move, apply, revert }));
   await vi.waitFor(() => expect(failures.result.current[0]?.text).toBe("Не отменено: нет связи"));
-  failures.result.current[0]?.again?.();
+  expect(failures.result.current[0]?.go?.word).toBe("Повторить");
+  failures.result.current[0]?.go?.press();
   await vi.waitFor(() => expect(revert).toHaveBeenCalledTimes(2));
   expect(apply).toHaveBeenCalledOnce();
 });
@@ -138,7 +141,8 @@ test("a caller's onIssues still gets the refusal, and no line is added", async (
     apply: () => Promise.reject(new ApiError(403, "Ваша роль не даёт это сделать.", undefined, "forbidden")),
     onIssues: issues,
   });
-  await vi.waitFor(() => expect(issues).toHaveBeenCalledWith([], "Ваша роль не даёт это сделать."));
+  const refusal = [[], "Ваша роль не даёт это сделать.", expect.any(ApiError)];
+  await vi.waitFor(() => expect(issues.mock.calls).toEqual([refusal]));
   expect(failures.result.current).toHaveLength(0);
 });
 
@@ -165,6 +169,13 @@ test("an edit whose text is already the current one («same: main») is done, no
   await vi.waitFor(() => expect(done).toHaveBeenCalled());
   expect(done.mock.calls[0]?.[0].records[0].same).toBe("main");
   expect(issues).not.toHaveBeenCalled();
+});
+
+test("the server of a crystal that was not asked has refused nothing", async () => {
+  const { ApiError } = await import("../../api/errors");
+  const silent = (code: string) => noAnswer(new ApiError(409, "", undefined, code));
+  const codes = ["needs_connection", "first_read_running", "private_record"];
+  expect(codes.map(silent)).toEqual([true, true, false]);
 });
 
 const NOTE = "0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -244,4 +255,60 @@ test("«Отменить» tells the one who sent, and the line with «Верн�
   hush("atm:1");
   lines.rerender();
   expect(lines.result.current).toEqual([]);
+});
+
+test("a fourth line sends the oldest one early", () => {
+  const sent = ["Раз", "Два", "Три", "Четыре"].map((label) => {
+    const run = vi.fn(() => Promise.resolve());
+    enqueue({ ...meta, label, body: body(label), run });
+    return run;
+  });
+  expect(sent.map((x) => x.mock.calls.length)).toEqual([1, 0, 0, 0]);
+});
+
+test("a hidden page cuts the time to undo on a phone alone", () => {
+  const run = vi.fn(() => Promise.resolve());
+  enqueue({ ...meta, label: "Раз", body: body("Раз"), run });
+  const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const touch = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(run).not.toHaveBeenCalled();
+  touch.mockReturnValue({ matches: true } as MediaQueryList);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(run).toHaveBeenCalledTimes(1);
+  hidden.mockRestore();
+  touch.mockRestore();
+});
+
+test("a text taken back within its time does not go out, one already sent is not taken back", async () => {
+  const onSend = vi.fn();
+  const change = { ...body("Мачта").proposals[0], target: "atom" as const, record_id: NOTE };
+  const text = { ...meta, label: "Мачта", body: { proposals: [change] as never, links: [] } };
+  enqueue({ ...text, key: "edit:0123456789abcdef:1", onSend });
+  expect(takeBack(NOTE)).toBe(true);
+  expect(landing(NOTE)).toBe(false);
+  flushAll();
+  expect(onSend).not.toHaveBeenCalled();
+  // one whose packet is not made yet
+  const { go, made } = ending();
+  expect(takeBack(NOTE)).toBe(true);
+  go();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(made).not.toHaveBeenCalled();
+  enqueue({ ...text, key: "edit:0123456789abcdef:2", onSend });
+  flushAll();
+  expect(takeBack(NOTE)).toBe(false);
+  await vi.waitFor(() => expect(landing(NOTE)).toBe(false));
+});
+
+test("a typed text goes out under its own key, and is told what went", async () => {
+  const spy = vi.spyOn(globalThis, "fetch");
+  const onSend = vi.fn();
+  enqueue({ ...meta, label: "Мачта", body: body("Мачта"), key: "edit:0123456789abcdef:7", onSend });
+  flushAll();
+  await vi.waitFor(() => expect(writeLog).toEqual(["submit"]));
+  const sent = JSON.parse(String(spy.mock.calls[0]?.[1]?.body)) as object;
+  expect(sent).toEqual({ ...onSend.mock.calls[0]?.[0], client_key: "edit:0123456789abcdef:7" });
+  spy.mockRestore();
 });

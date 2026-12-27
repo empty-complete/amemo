@@ -1,7 +1,7 @@
 // «Черновики» (the library, under «Все записи»): every draft of this vault and login in one list. A row: the first
-// line, when it was last changed, why it is still a draft; a press on it continues the draft in the capture field.
-// One button saves it now, «Удалить» stands under ⋯ and asks once. A phone has no room for the button: its deed
-// stands under ⋯ too.
+// line, when it was last changed, why it is still a draft; a press on it continues the draft in the capture field, or on
+// the page of its record. One button saves a thought now, the rest stands under ⋯: «Скопировать» for the text of a
+// record, and «Удалить», which asks once. A phone has no room for the button: its deed stands under ⋯ too.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -13,32 +13,62 @@ import { CrystalLabel } from "../../ui/CrystalLabel";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
+import { useCopy } from "../../ui/useCopy";
 import { Window, WindowFoot } from "../../ui/Window";
 import { useTarget } from "../crystals/choice";
+import { arriveOwn } from "../record/arrival";
+import { recordPath } from "../record/ref";
 import { onPhone } from "../settings/turn";
+import { draftMark, draftText } from "../write/drafts";
 import { useMentionKind } from "../write/mentionKind";
-import { continueDraft, type DraftRow, deleteDraft, type Reason, rememberDraft, useDrafts } from "./drafts";
+import { continueDraft, type DraftRow, deleteDraft, rememberDraft, useDrafts } from "./drafts";
+import { goOn } from "./waiting";
 import "../records/records.css";
 import "./drafts.css";
 
+/** Nothing has failed: the person wants the text here, or it goes by itself. */
+const CALM = new Set([
+  "drafts.reason.private",
+  "drafts.reason.public_saved",
+  "session.held",
+  "session.offline",
+  "session.undone",
+  "session.removed",
+]);
+
 /** Why it is still a draft. The words of a failure up to the colon have the warning colour. */
-function State({ reason }: { reason: Reason }) {
+function State({ says, why }: { says: string; why?: string }) {
   const { t } = useTranslation();
-  const [first, ...why] = t(`drafts.reason.${reason}`).split(":");
-  if (reason === "private" || reason === "public_saved") return <span>{first}</span>;
+  const [first, ...rest] = t(says, { why }).split(":");
+  if (CALM.has(says)) return <span>{first}</span>;
   return (
     <span>
       <b className="drafts__failed">{first}</b>
-      {why.length > 0 && `:${why.join(":")}`}
+      {rest.length > 0 && `:${rest.join(":")}`}
     </span>
   );
 }
 
-/** What stands under ⋯ of a row; it is drawn as the menu opens, so it knows the window of that moment. */
-function RowDeeds({ save, remove }: { save?: { label: string; run: () => void }; remove: () => void }) {
+/** What stands under ⋯ of a row; it is drawn as the menu opens, so it knows the window of that moment. copy: the deed
+ * of a text that waits for its record, the first in any window. */
+function RowDeeds({
+  copy,
+  save,
+  remove,
+}: {
+  copy?: () => void;
+  save?: { label: string; run: () => void };
+  remove: () => void;
+}) {
   const { t } = useTranslation();
+  const deeds: Record<string, (() => void) | undefined> = { copy, save: save?.run, delete: remove };
   return (
-    <Dropdown.Menu onAction={(id) => (id === "save" ? save?.run() : remove())}>
+    <Dropdown.Menu onAction={(id) => deeds[id]?.()}>
+      {copy ? (
+        <Dropdown.Item id="copy" textValue={t("session.copy")}>
+          <Label>{t("session.copy")}</Label>
+        </Dropdown.Item>
+      ) : null}
       {save && onPhone() ? (
         <Dropdown.Item id="save" textValue={save.label}>
           <Label>{save.label}</Label>
@@ -62,8 +92,9 @@ export function DraftsPage() {
   const [asking, setAsking] = useState<DraftRow[] | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const { copy, message } = useCopy(t("record.copy_failed"));
   const chosen = rows.filter((r) => sel.has(r.key));
-  const titleOf = (r: DraftRow) => r.title ?? t("quick.private_draft");
+  const titleOf = (r: DraftRow) => r.title ?? t(r.typed ? "signin.untitled" : "quick.private_draft");
   const mark = (keys: string[], on: boolean) =>
     setBusy((prev) => {
       const next = new Set(prev);
@@ -73,10 +104,22 @@ export function DraftsPage() {
       }
       return next;
     });
+  /** The crystal of the record a text is typed over, and why it waits. Where the thoughts go is said once, above the
+   * list. */
+  const placeOf = ({ typed, reason }: DraftRow) => {
+    const home = target.crystals.length > 1 && target.crystals.find((c) => c.id === typed?.crystal);
+    const says = typed ? typed.says : reason && `drafts.reason.${reason}`;
+    return (
+      <>
+        {home && <CrystalLabel name={home.name} />}
+        {says && <State says={says} why={typed?.why} />}
+      </>
+    );
+  };
   const list = rows.map((r) => ({
     id: r.key,
     title: titleOf(r),
-    place: r.reason && <State reason={r.reason} />,
+    place: placeOf(r),
     at: r.updated ?? undefined,
     draft: r,
   }));
@@ -85,10 +128,22 @@ export function DraftsPage() {
     r.canRemember
       ? { label: t(r.reason ? "drafts.again" : "capture.save"), run: () => void remember(r) }
       : undefined;
+  const copying = ({ typed }: DraftRow) =>
+    typed &&
+    (() => {
+      setNotice(null);
+      void copy(draftText(draftMark(typed.key) ?? "").text, t("record.copied"));
+    });
 
   function open(r: DraftRow) {
     // a shared text continues on its record («Продолжить» there)
     if (r.shared) return void navigate({ to: "/atom/$ref", params: { ref: r.shared.ref } });
+    if (r.typed) {
+      const to = goOn(r.typed);
+      if ("search" in to) return void navigate({ to: "/new", search: to.search });
+      if (to.own) arriveOwn(to.ref);
+      return void navigate(recordPath(to.ref));
+    }
     if (!scope) return;
     continueDraft(r, scope, i18n.language);
     void navigate({ to: "/", search: {} });
@@ -147,7 +202,7 @@ export function DraftsPage() {
         role={notice?.error ? "alert" : "status"}
         data-error={notice?.error || undefined}
       >
-        {notice?.text ?? ""}
+        {message || (notice?.text ?? "")}
       </p>
       {!ready ? (
         <RegionState state="loading" skeleton={<RowsWait count={4} />} />
@@ -197,7 +252,7 @@ export function DraftsPage() {
                     <Icon name="more" />
                   </Button>
                   <Dropdown.Popover>
-                    <RowDeeds save={save} remove={() => setAsking([draft])} />
+                    <RowDeeds copy={copying(draft)} save={save} remove={() => setAsking([draft])} />
                   </Dropdown.Popover>
                 </Dropdown>
               </>

@@ -1,0 +1,132 @@
+// Typed texts whose page or window is gone (Sessions.tsx): what goes by itself, what waits, and what the person is told.
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import views from "../../mocks/fixtures/records-b.json";
+import templates from "../../mocks/fixtures/templates.json";
+import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
+import { renderWithApp } from "../../test/render";
+import { ID, N1, typedService, watchWords } from "../../test/typedService";
+import { draftKey, loadDraft, saveDraft } from "./drafts";
+import { type Draft, fromPayload, type Template } from "./proposal";
+import Sessions from "./Sessions";
+import { asideOf, type Session, type SessionState, touch } from "./session";
+import { landing, resetQueue } from "./submitQueue";
+import { UndoToasts } from "./UndoToast";
+
+const KEY = draftKey("edit", N1);
+const TYPED = "Крепление мачты";
+const note = (templates as Template[]).find((x) => x.code === "note");
+const typed: Draft = { ...fromPayload(views[N1].payload, note, "atom"), revision: 1, label: TYPED };
+const of = { by: "", crystal: null, base: null };
+
+/** A text left by a window that is gone. */
+const lay = (state: SessionState, more: Partial<Session> = {}) =>
+  saveDraft(KEY, { ...typed, session: { ...touch(undefined, of, state), hand: "gone", at: 1, ...more } });
+
+/** amemo is opened on the list of records. */
+const start = () =>
+  renderWithApp(
+    <>
+      <Sessions />
+      <UndoToasts />
+    </>,
+    "/records",
+  );
+const button = async (words: string, name: string) => {
+  const line = (await screen.findByText(words)).closest(".undo") as HTMLElement;
+  return within(line).getByRole("button", { name });
+};
+
+beforeEach(() => window.localStorage.setItem("amemo.session.found", "1"));
+afterEach(async () => {
+  cleanup();
+  await act(async () => {});
+  resetQueue();
+  window.localStorage.clear();
+});
+
+test.each<SessionState>(["typing", "ended"])(
+  "the window was closed over a text (%s): it is a version at the next start, and a line leads to it",
+  async (state) => {
+    const seen = typedService();
+    lay(state);
+    const lost = watchWords(seen, TYPED);
+    const { router } = await start();
+    const open = await button(`Набранное сохранено: «${TYPED}»`, "Открыть");
+    expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: TYPED }]);
+    await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+    expect(lost()).toBe(0);
+    await userEvent.click(open);
+    await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${N1}`));
+  },
+);
+
+test.each<[SessionState, string, number]>([
+  ["typing", "nobody pressed anything: it waits for a press", 0],
+  ["ended", "it was pressed, and only did not get there", 1],
+])("in a crystal that others see a left text (%s): %s", async (state, _why, sent) => {
+  connectTeam();
+  const seen = typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
+  lay(state, { crystal: TEAM });
+  await start();
+  await waitFor(() => expect(loadDraft(KEY)?.session?.state ?? "gone").toBe(sent ? "gone" : "held"));
+  expect(seen.sent).toHaveLength(sent);
+  expect(landing(ID)).toBe(false);
+});
+
+test("a left text that is refused stays, and the red line leads to its record", async () => {
+  const seen = typedService();
+  seen.answers = "refused";
+  lay("typing");
+  const { router } = await start();
+  const open = await button(`Не сохранилось: «${TYPED}». Укажите единицу измерения`, "Открыть");
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "refused" } });
+  await userEvent.click(open);
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${N1}`));
+});
+
+test("a text nobody answered goes at the next start, and once the network is back", async () => {
+  const seen = typedService();
+  seen.answers = "away";
+  lay("ended", { silent: { times: 1, at: 1 } });
+  await start();
+  await waitFor(() => expect(loadDraft(KEY)?.session?.silent?.times).toBe(2));
+  await waitFor(() => expect(landing(ID)).toBe(false));
+  seen.answers = "ok";
+  act(() => void window.dispatchEvent(new Event("online")));
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.packets[1]).toEqual(seen.packets[0]);
+});
+
+test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped", async () => {
+  window.localStorage.removeItem("amemo.session.found");
+  const seen = typedService();
+  const keys = [KEY, draftKey("new", null), draftKey("new", "quote:1a2b")];
+  for (const key of keys) saveDraft(key, typed);
+  const { router } = await start();
+  await userEvent.click(await button("Нашлись несохранённые тексты: 3", "Показать"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/drafts"));
+  cleanup();
+  // the next start, seen by a text put aside long ago
+  const old = asideOf(KEY, "old");
+  saveDraft(old, { ...typed, kept: { as: "undone", at: 1 } });
+  await start();
+  await waitFor(() => expect(loadDraft(old)).toBeNull());
+  expect(screen.queryByText(/^Нашлись/)).toBeNull();
+  expect(keys.map((key) => loadDraft(key)?.label)).toEqual([TYPED, TYPED, TYPED]);
+  expect(seen.sent).toEqual([]);
+});
+
+test("a text the person took back goes after 7 days, but not one that nobody took back", async () => {
+  typedService();
+  const days = (n: number) => Date.now() - n * 24 * 3600_000;
+  const lie = (id: string, as: NonNullable<Draft["kept"]>["as"], at: number) => {
+    saveDraft(asideOf(KEY, id), { ...typed, kept: { as, at } });
+    return asideOf(KEY, id);
+  };
+  const old = lie("a", "removed", days(8));
+  const rest = [lie("b", "private", days(8)), lie("c", "other", days(8)), lie("d", "undone", days(6))];
+  await start();
+  await waitFor(() => expect(loadDraft(old)).toBeNull());
+  expect(rest.map((key) => loadDraft(key)?.label)).toEqual([TYPED, TYPED, TYPED]);
+});
