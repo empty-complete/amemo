@@ -9,10 +9,11 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import contract
-from amemo import about, api, asks, authorship, bundle, db, identity, merges, needs, records, review, sync
+from amemo import about, api, asks, authorship, away, bundle, db, identity, merges, needs, records, review, sync
 from amemo.catalyst import done
 from amemo.ids import uuid7
 from amemo.maintenance import runs
+from amemo.versions import actions
 from catalyst_support import distinct
 from check_support import CHECK_PACK, value
 from merge_support import OWNER, checked_pair, put
@@ -298,6 +299,32 @@ def test_a_record_put_into_the_queue_by_hand_is_a_question_and_a_sample_is_not(o
         undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
         assert page(own())["items"] == [] and head(kb, record)[3] == "verified"
         assert needs.undo(own(), undo) == {"undone": 1, "skipped": []} and head(kb, record)[3] == "auto_verified"
+
+
+def test_what_the_program_puts_into_the_queue_for_the_person_asks_nothing(own, store, docs):
+    """An own version and a personal copy of a cloud record nobody checked, and a record brought back whose status
+    the log does not know: the person pressed another thing and asked nothing."""
+    kb = own().conn
+    lab = cloud_crystal(kb)
+    one, two = (f"atm:{write(kb, body(t), crystal=lab, agent=BOT, status='auto_verified')}"
+                for t in ("Высота опоры", "Шаг опор"))
+    made = [actions.own(kb, one, {}, agent=PERSON)["ref"]]
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync, sync_state, synced_at) VALUES "
+               "(%s, 'lab', 'https://team.example', 't', %s, 'member', true, 'in_sync', now())", (uuid7(), lab))
+    made += [api.personal_copy(kb, store, docs, two, agent=PERSON)["ref"],
+             f"atm:{write(kb, body('Старая запись'), status='deprecated')}"]
+    assert away.bring_back(kb, made[2:], agent=PERSON)["done"] == made[2:]
+    waits = dict(kb.execute("SELECT 'atm:' || record_id, id FROM review_item WHERE reason = 'audit' "
+                            "AND state = 'queued'").fetchall())
+    assert set(waits) == set(made) and {head(kb, r[4:])[3] for r in made} == {"needs_review"}
+    assert page(own())["items"] == [] and api.base(kb)["review_open"] == 0
+    # now the person asks about each of them, and that is a question
+    asked = [review.enqueue(kb, r, "audit", agent=PERSON) for r in made]
+    assert not {*asked} & {*waits.values()}
+    assert [review.enqueue(kb, r, "audit", agent=PERSON) for r in made] == asked
+    seen = page(own())["items"]
+    assert {(row["kind"], row["refs"][0]["ref"]) for row in seen} == {("rule", r) for r in made}
+    assert len(seen) == api.base(kb)["review_open"] == 3
 
 
 def test_a_departure_from_a_decision_out_of_use_asks_nothing(own):

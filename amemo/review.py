@@ -49,6 +49,10 @@ SEMANTIC_MIN_CONFIDENCE = 0.8                                   # ниже — �
 MATCHED = ("ok", "moved")                                       # сверка нашла цитату источника в самом файле
 # «всегда к человеку» из поставки: у решения — ядра до 2.2.2, у отклонения — пакет team (вопрос — только departs_sql)
 SHIPPED_ALWAYS = ("decision", "deviation")
+# details.made — пункт поставила сама программа, хотя агент в нём человек: он нажал другое (копия, своя версия,
+# «Вернуть»). Пункты 0.1.0a19 этого поля не несут, их видно по заметке
+MADE = "made"
+MADE_NOTE = "^(A personal copy|An own version) of atm:"
 LEASE = timedelta(minutes=15)
 
 
@@ -315,10 +319,10 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
 
     person — открытый вопрос человеку: чужая правка, расхождение, ждущая загрузка, опровергнутое, противоречие,
     отклонение от записи человека, «всегда» его собственного шаблона и то, что он отложил себе сам (enqueue; выборка
-    аудита из пакета или от модели — quiet). catalyst — чужую запись можно сравнить: у неё есть цитата, которую нашли
-    в файле (сверка или свидетель), а у source_changed — ещё и текст новейшей версии файла. Остальное — quiet: своё
-    Каталист не проверяет, закрытое владельцем и карточки не трогает, а пока открыт source_changed, подтвердить запись
-    по прежней версии файла нельзя (verify.unverifiable).
+    аудита из пакета или от модели и пункт, который программа поставила за него, — quiet). catalyst — чужую запись
+    можно сравнить: у неё есть цитата, которую нашли в файле (сверка или свидетель), а у source_changed — ещё и текст
+    новейшей версии файла. Остальное — quiet: своё Каталист не проверяет, закрытое владельцем и карточки не трогает, а
+    пока открыт source_changed, подтвердить запись по прежней версии файла нельзя (verify.unverifiable).
 
     О копии облачного кристалла спрашивает его сервер, поэтому здесь она quiet; copies — считать вопросами и их
     (экран очереди, где такой пункт решают). Кристалл, который программе только читать (rights), вопросов человека не
@@ -343,7 +347,8 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
                 f"OR {credits.writer_sql('rv.id', revision=True)} IS NOT DISTINCT FROM {keeper}")
     # выборка аудита после вердикта (_apply) помнит его; спрошенная заново («Вернуть»), она записана человеком
     by_hand = (f"{ri}.reason IN {MANUAL_REASONS!r} AND {ri}.changeset_id IS NULL "
-               f"AND starts_with({ri}.created_by, 'person:') AND NOT {ri}.details ? 'verification'")
+               f"AND starts_with({ri}.created_by, 'person:') AND NOT {ri}.details ?| array['verification', '{MADE}'] "
+               f"AND NOT coalesce({ri}.details->>'note', '') ~ '{MADE_NOTE}'")
     return (
         f"(SELECT CASE {here}"
         f"WHEN {ri}.reason IN ('edit', 'divergence') OR ({by_hand}) THEN 'person' "
@@ -1119,9 +1124,13 @@ def _record(conn, ref: str) -> tuple[str, uuid.UUID]:
         raise ReviewError(f"ref {ref!r}: a string atm:… or ent:… is required", code="invalid") from e
 
 
-def enqueue(conn: psycopg.Connection, ref: str, reason: str, *, agent: str, note: str | None = None) -> uuid.UUID:
+def enqueue(conn: psycopg.Connection, ref: str, reason: str, *, agent: str, note: str | None = None,
+            made: str | None = None) -> uuid.UUID:
     """Поставить пункт на текущую ревизию записи вручную (разд. 8.6): calibration или audit, только person:.
-    Открытый пункт той же причины не дублируется — возвращается его id."""
+    Открытый пункт той же причины не дублируется — возвращается его id. Но пункт, который ждёт молча (его поставила
+    программа), вопрос самого человека заменяет.
+
+    made — пункт ставит программа, а не человек: copy — личная копия, own — своя версия. Он никого не спрашивает."""
     _require_autocommit(conn)
     if reason not in MANUAL_REASONS:
         raise ReviewError(f"only {', '.join(MANUAL_REASONS)} are enqueued by hand, not {reason!r}", code="invalid")
@@ -1138,12 +1147,22 @@ def enqueue(conn: psycopg.Connection, ref: str, reason: str, *, agent: str, note
         current = conn.execute(f"SELECT id FROM {target}_current WHERE {target}_id = %s", (record_id,)).fetchone()
         if current is None:
             raise ReviewError(f"{ref}: the record has no current revision", code="invalid")
-        item = insert_item(conn, target, record_id, current[0], reason, changeset_id=None,
-                           details={"note": note} if note else {}, agent=agent, at=at)
+        details = {**({"note": note} if note else {}), **({MADE: made} if made else {})}
+
+        def put() -> dict | None:
+            return insert_item(conn, target, record_id, current[0], reason, changeset_id=None, details=details,
+                               agent=agent, at=at)
+        item = put()
         if item is not None:
             return item["id"]
-        return conn.execute(f"SELECT id FROM review_item WHERE {target}_revision_id = %s AND reason = %s "
-                            "AND state = ANY(%s)", (current[0], reason, list(OPEN))).fetchone()[0]
+        there, waits = conn.execute(
+            f"SELECT ri.id, ri.state = 'queued' AND {lane_sql(copies=True)} <> 'person' FROM review_item ri "
+            f"WHERE ri.{target}_revision_id = %s AND ri.reason = %s AND ri.state = ANY(%s)",
+            (current[0], reason, list(OPEN))).fetchone()
+        if made is not None or not waits:
+            return there
+        _close(conn, there, "obsolete", at)
+        return put()["id"]
 
 
 def _record_id(conn, record) -> uuid.UUID:

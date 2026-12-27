@@ -36,6 +36,10 @@ LANES = [
     ("audit", {}, "person"),                                                   # человек отложил запись себе
     ("calibration", {}, "person"),
     ("audit", {"verification": "сравнение Каталиста"}, "quiet"),               # выборка, поставленная заново отменой
+    ("audit", {"made": "copy"}, "quiet"),                                      # программа поставила за человека
+    ("audit", {"note": "A personal copy of atm:1: the original is draft, not verified"}, "quiet"),     # 0.1.0a19
+    ("audit", {"note": "An own version of atm:1: the cloud text is draft, not verified"}, "quiet"),
+    ("audit", {"note": "сверить с чертежом"}, "person"),
     ("source_changed", {}, "quiet"),                                           # новой версии у файла нет
 ]
 
@@ -76,7 +80,11 @@ def test_a_sample_of_the_program_asks_nobody(kb, store, docs):
     changeset = kb.execute("SELECT changeset_id FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()[0]
     assert review.lane(kb, ask(kb, rec, "audit", agent=AUTHOR)) == "quiet"
     # правка человека оставила запись auto_verified: выборка пакета, хотя агент пакета — человек
-    assert review.lane(kb, ask(kb, rec, "audit", changeset=changeset)) == "quiet"
+    sample = ask(kb, rec, "audit", changeset=changeset)
+    assert review.lane(kb, sample) == "quiet"
+    # человек спросил сам: его вопрос заменяет выборку, а не прячется за ней
+    mine = review.enqueue(kb, f"atm:{rec['record_id']}", "audit", agent=PERSON)
+    assert mine != sample and review.lane(kb, mine) == "person"
 
 
 def test_a_record_with_nothing_to_compare_waits_quietly(kb, store, docs):

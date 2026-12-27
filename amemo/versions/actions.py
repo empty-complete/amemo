@@ -718,9 +718,9 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
                                status=422) from None
         mine = uuid.UUID(done["records"][0]["ref"].split(":", 1)[1])
         if status == "needs_review":
-            # waiting for review means a queue item the person can answer, as the personal copy makes (C8, M18)
+            # waiting for review means a queue item, a quiet one, as the personal copy makes (C8, M18)
             from .. import review
-            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent,
+            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent, made="own",
                            note=f"An own version of atm:{cloud_id}: the cloud text is {dot['status']}, not verified")
         made = conn.execute("SELECT id, n, changeset_id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
         answer_id = None
@@ -775,7 +775,7 @@ def own_far(conn: psycopg.Connection, crystal: uuid.UUID, wire: uuid.UUID, body:
         mine = uuid.UUID(done["records"][0]["ref"].split(":", 1)[1])
         if status == "needs_review":
             from .. import review
-            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent,
+            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent, made="own",
                            note=f"An own version of atm:{wire} of a crystal in brief: the text there is not verified")
         pair = store.make_pair(conn, mine, crystal, wire, None, "own")
         made = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()

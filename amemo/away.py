@@ -283,7 +283,9 @@ def _ask_again(conn, record: uuid.UUID, since: datetime, *, fell: bool, agent: s
                            details=review.source_changed_details(newer), agent=agent, at=at)
     if fell and conn.execute("SELECT 1 FROM review_item WHERE record_id = %s AND state = ANY(%s)",
                              (record, list(review.OPEN))).fetchone() is None:
-        review.insert_item(conn, "atom", record, text, "audit", changeset_id=None, details={}, agent=agent, at=at)
+        # it says why the record is not checked; the person pressed «Вернуть» and asked nothing, so it waits quietly
+        review.insert_item(conn, "atom", record, text, "audit", changeset_id=None, details={review.MADE: "back"},
+                           agent=agent, at=at)
 
 
 def _pairs_away(conn, ids: list[uuid.UUID]) -> None:

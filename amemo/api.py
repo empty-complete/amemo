@@ -2844,7 +2844,7 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         else:
             made = done["records"][0]["ref"]
             if not verified:
-                review.enqueue(conn, made, "audit", agent=agent,
+                review.enqueue(conn, made, "audit", agent=agent, made="copy",
                                note=f"A personal copy of {source}: the original is {home[2]}, not verified")
     if rejected is not None:
         raise rejected

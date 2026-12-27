@@ -127,7 +127,7 @@ def test_the_status_before_returns_while_it_is_still_true(kb, store, docs):
 
     round_trip(made)
     assert status(kb, x) == "verified" and asked(kb, x) == []
-    # its kind requires the link, and the link is gone: no longer checked, and the person is asked
+    # its kind requires the link, and the link is gone: no longer checked, and an item says so
     records.retire_link(kb, link_id, agent=PERSON, reason="not it")
     round_trip(made)
     assert status(kb, x) == "needs_review" and asked(kb, x) == [("audit", 1, PERSON, None)]
