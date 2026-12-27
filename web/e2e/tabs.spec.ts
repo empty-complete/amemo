@@ -28,7 +28,7 @@ test.describe("the program", () => {
       .getByRole("link", { name: "Все записи", exact: true })
       .click();
     await expect(list(page)).toBeVisible();
-    await page.getByRole("main").locator(".rows a").first().click();
+    await page.getByRole("main").locator(".rowgrid a").first().click();
     await expect(page).toHaveURL(/\/atom\//);
     await bar.getByRole("button", { name: "Назад" }).click();
     await expect(list(page)).toBeVisible();
@@ -56,7 +56,7 @@ test("a page begins at its top and is found again where it was left", async ({ p
   const top = () =>
     page.evaluate(() => Math.max(document.body.scrollTop, document.getElementById("main")?.scrollTop ?? 0));
   // the last row whose record the sample holds in full
-  const rows = page.getByRole("main").locator(".rows a");
+  const rows = page.getByRole("main").locator(".rowgrid a");
   await expect(rows.first()).toBeVisible();
   const hrefs = await rows.evaluateAll((all) =>
     all.map((a) => decodeURIComponent(a.getAttribute("href") ?? "")),
@@ -72,4 +72,5 @@ test("a page begins at its top and is found again where it was left", async ({ p
   await page.goBack();
   await expect(list(page)).toBeVisible();
   await expect.poll(top).toBeCloseTo(left, 0);
+  await expect(page.locator(".record-list__return")).toBeFocused();
 });

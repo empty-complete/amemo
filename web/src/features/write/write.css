@@ -12,18 +12,32 @@
 .undo {
   width: max-content;
   max-width: calc(100% - 2 * var(--s-md));
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: var(--s-md);
-  height: 44px;
+  min-height: 44px;
   padding: 0 var(--s-2xs) 0 var(--s-md);
   border-radius: var(--r-panel);
-  background: var(--press);
-  color: var(--press-ink);
+  background: var(--overlay);
+  color: var(--foreground);
+  animation: undo-in 300ms var(--sp-pop);
   font-size: var(--t-label);
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
+}
+.undo[data-lived]:not(:hover, :focus-within) {
+  animation:
+    undo-in 300ms var(--sp-pop),
+    undo-out 150ms var(--mv-out) var(--undo-delay, 7850ms);
+}
+.undo[data-lived="notice"] {
+  --undo-delay: 2250ms;
+}
+@keyframes undo-out {
+  to {
+    opacity: 0;
+  }
 }
 .undo.undo-failed {
   max-width: min(640px, calc(100% - 2 * var(--s-md)));
@@ -31,29 +45,41 @@
   height: auto;
   min-height: 44px;
   padding-block: var(--s-xs);
-  background: var(--danger);
-  color: var(--danger-foreground);
-}
-.undo.undo-failed button {
-  color: var(--danger-foreground);
+  color: var(--warn);
 }
 .undo button {
+  flex: none;
   height: 36px;
   padding: 0 var(--s-md);
   border: 0;
   border-radius: var(--radius);
   background: transparent;
-  color: var(--press-ink);
+  color: var(--foreground);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 .undo button:hover {
-  background: color-mix(in oklab, var(--press-ink) 14%, transparent);
+  background: var(--quiet);
 }
 .undo button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+:root[data-move="fade"] .undo {
+  animation: undo-fade 120ms var(--mv-out) !important;
+}
+@keyframes undo-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes undo-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--s-sm);
+  }
 }
 
 /* правка записи — тот же экран, что чтение (эскиз v8-note) */

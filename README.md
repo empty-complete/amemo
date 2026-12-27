@@ -143,10 +143,10 @@ other records.
   without being copied. Other files are attached. Sent thoughts wait for the connection to return. If the service
   rejects one, open Library → **Drafts** to edit it.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
-  Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
-  the map picks what is shown: one crystal or **All crystals**. New records go to **Inbox** or to the crystal chosen
-  at the capture field, a record begun on the page of another one to the crystal of that one, agents' records to
-  **From agents**.
+  Create, rename or merge them in Settings → Crystals. In the record list, choose **Filters → Crystal**. On the Capture
+  screen, in search and on the map, use the switcher to see one crystal or **All crystals**. New records go to
+  **Inbox** or to the crystal chosen at the capture field. A record begun on another record's page goes to the same
+  crystal. Agents' records go to **From agents**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
   of an Obsidian folder stay where they lie.

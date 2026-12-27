@@ -46,17 +46,35 @@ test("фильтр списка записей живёт в адресе: пе�
     .getByRole("main")
     .getByRole("button", { name: /^Фильтры/ })
     .click();
-  await page.getByRole("button", { name: /Статус$/ }).click();
-  await page.getByRole("option", { name: "Проверено", exact: true }).click();
+  await page.getByRole("option", { name: "Вид" }).click();
+  await page.getByRole("option", { name: "Факт", exact: true }).click();
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/status=/);
+  await expect(page).toHaveURL(/kind=/);
   await expect(count).not.toHaveText(all ?? "");
   const filtered = await count.textContent();
   await page.reload();
-  await expect(page.locator(".recfilters .uifilter__chip")).toHaveText(/Проверено/);
+  await expect(page.locator(".recfilters .uifilter__chip")).toHaveText(/Вид: Факт/);
   await expect(count).toHaveText(filtered ?? "");
-  await page.getByRole("button", { name: "Убрать фильтр «Проверено»" }).click();
+  await page.getByRole("button", { name: "Убрать фильтр «Вид: Факт»" }).click();
   await expect(count).toHaveText(all ?? "");
+});
+
+test("отмена снятия фильтра автора возвращает выбор и в библиотеке", async ({ page, isMobile }) => {
+  test.skip(isMobile, "колонка открыта на компьютере");
+  await page.goto("./records");
+  const all = page.getByRole("button", { name: "Чьи записи: Все" });
+  const mine = page.getByRole("button", { name: "Чьи записи: Я" });
+  const chip = page.getByRole("main").getByRole("button", { name: "Убрать фильтр «Я»" });
+  await all.click();
+  await page.getByRole("option", { name: "Я", exact: true }).click();
+  await expect(mine).toBeVisible();
+  await chip.click();
+  await expect(all).toBeVisible();
+  await expect(page).not.toHaveURL(/author=/);
+  await page.getByRole("button", { name: "Отменить" }).click();
+  await expect(page).toHaveURL(/author=mine/);
+  await expect(chip).toBeVisible();
+  await expect(mine).toBeVisible();
 });
 
 /** A deed of the bar of a choice: on a phone what does not fit into the bar stands under «Ещё». */
@@ -76,16 +94,13 @@ test("все отобранные — в папку одним запросом,
   const count = page.locator(".page-head .count");
   await expect(count).toHaveText(/^3 /);
   const n = Number((await count.textContent())?.match(/\d+/)?.[0]);
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
   await page
     .getByRole("checkbox", { name: /^Выбрать «/ })
     .first()
     .check();
   const bar = page.getByRole("toolbar", { name: "Выбранные записи" });
   if (n > 1) await deed(bar, `Все ${n}`);
-  await deed(bar, "Экспорт");
-  const dlg = page.getByRole("dialog", { name: "Выгрузить подборкой" });
-  await expect(dlg.getByText(new RegExp(`^В подборке ${n} запис`))).toBeVisible();
-  await page.keyboard.press("Escape");
   const moves: string[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/records/move")) moves.push(r.postData() ?? "");
@@ -97,5 +112,25 @@ test("все отобранные — в папку одним запросом,
   await expect(bar).toBeHidden();
   await expect.poll(() => moves.length).toBe(1);
   await page.getByRole("button", { name: "Отменить" }).click();
-  await expect(count).toHaveText(new RegExp(`^${n} `));
+  await expect(bar).toContainText(`Выбрано ${n}`);
+  const selected = page.locator(".record-list [data-selected][data-row]");
+  const refs = await selected.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-row")));
+  expect(refs).toHaveLength(n);
+  await deed(bar, "Скачать");
+  const dialog = page.getByRole("dialog", { name: "Выгрузить подборкой" });
+  await expect(dialog.getByText(new RegExp(`^В подборке ${n} запис`))).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(bar).toContainText(`Выбрано ${n}`);
+  await expect(selected).toHaveCount(n);
+  await deed(bar, "Скачать");
+  const request = page.waitForRequest((r) => r.url().endsWith("/bundles/export"));
+  await dialog.getByRole("button", { name: "Собрать подборку" }).click();
+  expect((await request).postDataJSON()).toMatchObject({ format: "bundle", selection: { refs } });
+  await expect(dialog.getByRole("heading", { name: "Подборка собрана" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(bar).toBeHidden();
+  await expect(selected).toHaveCount(0);
+  await expect(page.locator("#records-title")).toBeFocused();
 });

@@ -48,6 +48,7 @@ for (const feature of [
   "crystals/far",
   "settings",
   "review",
+  "records",
   "documents",
   "versions",
   "live",
@@ -3372,16 +3373,16 @@ const scenes = {
   async "31-crystal-records-home"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/records");
-    await crystalSwitcher(page).waitFor();
-    // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
+    await page.locator(".record-filter").waitFor();
+    // The title and both tools stay on one line. The chips live below and start out empty.
     const filterRow = await page
-      .locator(".recfilters")
-      .first()
-      .evaluate((el) => {
-        // a hidden or empty child has no box: its top equals its bottom and would count as a new line
-        const kids = [...el.children]
-          .map((c) => ({ name: `${c.tagName.toLowerCase()}.${c.className}`, b: c.getBoundingClientRect() }))
-          .filter((k) => k.b.width > 0 && k.b.height > 0);
+      .locator(".record-list > .page-head :is(h1, .record-filter, .record-list__choose)")
+      .evaluateAll((els) => {
+        if (els.length !== 3) throw new Error("the record list is missing its title or tools");
+        const kids = els.map((c) => ({
+          name: `${c.tagName.toLowerCase()}.${c.className}`,
+          b: c.getBoundingClientRect(),
+        }));
         const firstBottom = Math.min(...kids.map((k) => k.b.bottom));
         const below = kids.filter((k) => k.b.top >= firstBottom).map((k) => k.name);
         return { lines: below.length ? 2 : 1, below };
@@ -3392,6 +3393,17 @@ const scenes = {
       throw new Error(
         `the records filter row wraps into ${filterLines} lines: ${filterRow.below.join(", ")}`,
       );
+    await page.locator(".record-filter").click();
+    await page.getByRole("option", { name: t("recordList.kind"), exact: true }).click();
+    await page.locator(".record-filter__menu [role=option]").first().waitFor();
+    await shot(page, "31-records-filter-kinds");
+    await page.keyboard.press("Escape");
+    if (!phone) {
+      await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+      await page.getByRole("menuitem", { name: t("recordList.open") }).waitFor();
+      await shot(page, "31-records-row-menu");
+      await page.keyboard.press("Escape");
+    }
     await open(page, "/ui/");
     await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await shot(page, "31-crystal-home-all");
@@ -3415,7 +3427,7 @@ const scenes = {
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
-      switcher: await crystalSwitcher(page).textContent(),
+      switcher: await page.locator(".record-filter__edit").first().textContent(),
     });
   },
   // 31b. «Все записи», когда не всё гладко: ответ ещё идёт; список не отвечает (500); нет службы — это видно по всей
@@ -3433,7 +3445,7 @@ const scenes = {
       await route.fulfill(problemJson(500, "internal"));
     });
     await page.reload();
-    await page.locator(".main .skeleton-row").first().waitFor();
+    await page.locator(".record-list .rowgrid__wait").first().waitFor();
     await shot(page, "31b-records-loading");
     answer();
     await retry.first().waitFor();
@@ -3454,7 +3466,7 @@ const scenes = {
       await route.fulfill({ response, json: body });
     });
     await open(page, "/ui/records");
-    await page.locator(".main .rows").getByText(name).waitFor();
+    await page.locator(".record-list .rowgrid").getByText(name).waitFor();
     await shot(page, "31b-records-long-name");
     await page.unroute(list);
     await page.route(
@@ -3465,10 +3477,11 @@ const scenes = {
       },
     );
     await open(page, "/ui/records");
-    await page.locator(".main .rows").waitFor();
+    await page.locator(".record-list .rowgrid__open").first().waitFor();
     await shot(page, "31b-records-reader");
     // a chosen row: the bar offers only what one who reads may do
-    const tick = page.locator(".row__chk").nth(1);
+    await page.locator(".record-list__choose").click();
+    const tick = page.locator(".record-list .rowgrid__chk").nth(1);
     await tick.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await tick.click({ force: true });
     await page.locator(".choicebar").waitFor();
@@ -3561,7 +3574,8 @@ const scenes = {
     await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
     await open(page, "/ui/records");
-    const boxes = page.locator(".row__chk");
+    await page.locator(".record-list__choose").click();
+    const boxes = page.locator(".record-list .rowgrid__chk");
     await boxes.first().waitFor();
     // флажок — в середину окна: у нижнего края его закрывает строка состояния, а у неё теперь есть кнопки
     for (const i of [1, 2, 3]) {
@@ -3581,11 +3595,11 @@ const scenes = {
       await page.keyboard.press("Escape");
       await page.getByRole("menu").waitFor({ state: "hidden" });
     }
-    const deed = bar.getByRole("button", { name: t("select.crystal") });
+    const deed = bar.getByRole("button", { name: t("recordList.move") });
     if (await deed.isVisible()) await deed.click();
     else {
       await more.click();
-      await page.getByRole("menuitem", { name: t("select.crystal") }).click();
+      await page.getByRole("menuitem", { name: t("recordList.move") }).click();
     }
     await page.locator(".modal").waitFor();
     await page.locator(".uiradio").filter({ hasText: "Манипулятор" }).click();
@@ -3933,13 +3947,14 @@ const scenes = {
       throw new Error(`«${t("team.open_server")}» is missing on some team rows: ${serverLinks}`);
     // G18: the crystal switcher marks each team crystal with the same state icon
     await page.keyboard.press("Escape");
-    await open(page, "/ui/records");
+    await open(page, "/ui/");
+    await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await openCrystalMenu(page);
-    await shot(page, "41-team-switcher", {
-      states: await page
-        .locator(".crymenu .crysel__state")
-        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
-    });
+    const states = await page
+      .locator(".crymenu .crysel__state")
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
+    if (states.length !== STATES.length) throw new Error(`missing crystal states in the switcher: ${states}`);
+    await shot(page, "41-team-switcher", { states });
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
@@ -4000,8 +4015,9 @@ const scenes = {
       teamRefs: [ref, other],
     });
     await open(page, "/ui/records");
-    await page.locator(".recmark").first().waitFor();
-    await shot(page, "43-team-records-list", { marks: await page.locator(".recmark").count() });
+    await page.locator(".record-list .rowgrid__open").first().waitFor();
+    const rows = await page.locator(".record-list .rowgrid__open").count();
+    await shot(page, "43-team-records-list", { rows });
     // a value filled in on a record of a cloud crystal that takes no values: the line says who sees it. Nothing goes
     // to the service
     const sensor = await find("Датчик влажности В-2");
@@ -5048,20 +5064,29 @@ const scenes = {
     await open(page, "/ui/drafts");
     const rows = page.locator(".drafts .rowgrid__row");
     await rows.first().waitFor();
+    const failed = rows.nth(1);
+    const reason = failed.locator(".rowgrid__need");
+    await reason.waitFor();
+    if (await reason.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+      throw new Error("the draft reason is cut off");
     await shot(page, "39-drafts-list", { rows: await rows.count() });
-    await rows.first().locator(".rowgrid__chk").check();
-    await page.locator(".drafts .choicebar").waitFor();
+    const bar = page.locator(".drafts .choicebar");
+    const row = failed.locator(".rowgrid__open");
+    if (phone) {
+      await row.dispatchEvent("pointerdown", { pointerType: "touch" });
+      await bar.waitFor();
+      await row.dispatchEvent("pointerup", { pointerType: "touch" });
+    } else await failed.locator(".rowgrid__chk").check();
+    await bar.getByRole("button", { name: t("capture.save"), exact: true }).waitFor();
     await shot(page, "39-drafts-selected");
-    await rows.first().locator(".rowgrid__chk").uncheck();
-    // a failed draft: on a phone its one button stands under ⋯
-    await rows
-      .nth(1)
-      .getByRole("button", { name: t("record.more"), exact: true })
-      .click();
-    const remove = page.getByRole("menuitem", { name: t("drafts.delete") });
-    await remove.waitFor();
-    await shot(page, "39-drafts-row-menu");
-    await remove.click();
+    if (phone) await deed(page, t("drafts.delete"));
+    else {
+      await failed.locator(".rowgrid__chk").uncheck();
+      await row.press("Shift+F10");
+      await page.getByRole("menuitem", { name: t("drafts.again") }).waitFor();
+      await shot(page, "39-drafts-row-menu");
+      await page.getByRole("menuitem", { name: t("drafts.delete") }).click();
+    }
     await page.getByRole("dialog", { name: t("drafts.ask_one").split("{{")[0].trim() }).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "39-drafts-delete");

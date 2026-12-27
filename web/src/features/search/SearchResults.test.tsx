@@ -32,11 +32,13 @@ test("обычные статусы скрыты, неактуальные за�
     "deprecated",
     "superseded",
     "rejected",
+    "superseded",
   ];
   const items = statuses.map((status, i) => ({
     ...search.items[0],
     ref: `atm:0193b7c2-5e1a-7d40-9f2e-00000000000${i}`,
     status,
+    ...(i === 7 ? { merged: true } : {}),
   }));
   server.use(
     http.get("/api/v1/search", () => HttpResponse.json({ ...search, candidate_count: items.length, items })),
@@ -44,9 +46,11 @@ test("обычные статусы скрыты, неактуальные за�
   await renderWithApp(<SearchResults params={p("погрешность")} />);
   const rows = await screen.findAllByRole("link");
   for (const row of rows.slice(0, 4)) expect(row).not.toHaveTextContent(/Черновик|Ждёт проверки|Проверено/);
-  expect(rows[4]).toHaveTextContent("Устарело");
-  expect(rows[5]).toHaveTextContent("Заменено");
-  expect(rows[6]).toHaveTextContent("Отклонено");
+  expect(rows[4]).toHaveTextContent("Убрана");
+  expect(rows[5]).toHaveTextContent("Убрана");
+  expect(rows[6]).toHaveTextContent("Убрана");
+  expect(rows[7]).toHaveTextContent("Объединена");
+  expect(document.querySelectorAll(".rowgrid__open[tabindex='0']")).toHaveLength(1);
 });
 
 test("ошибка службы — что сломалось и «Повторить»", async () => {
