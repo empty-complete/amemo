@@ -311,7 +311,8 @@ amemo embed status                   # active model, how many records have a vec
   its vector. If the database has no active model but the model files are already on disk (a restored or moved
   database), the service switches the search back on; it never downloads anything. Without a running service run
   `amemo embed enable` again: it downloads nothing and embeds only the records added or changed since.
-  `amemo embed status` shows how many lack a vector, and search results report the share as `embedding_coverage`.
+  `amemo embed status` shows how many lack a vector; `GET /api/v1/search?…&coverage=1` counts the share as
+  `embedding_coverage`.
 - **Who enables.** Only a person: a model gets exit code 2 from `amemo embed enable`, since it downloads a model and
   changes the installation. `amemo embed status` is for everyone.
 - **Turning it off and on.** Settings → General → Search by meaning. The same in `amemo.toml`:

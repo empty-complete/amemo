@@ -372,6 +372,19 @@ def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
     return crystal_id
 
 
+def _crystals(conn: psycopg.Connection, values) -> list[uuid.UUID] | None:
+    """Crystal filter of a search: one crystal or several (a record of any of them); nothing named — None, all."""
+    if values is None or isinstance(values, (str, uuid.UUID)):
+        values = [values]
+    return [found for value in values if (found := _crystal(conn, value)) is not None] or None
+
+
+def _tags(values) -> list[str] | None:
+    """Tag filter: a record has every tag named, exactly as written (the list of records does the same)."""
+    named = [values] if values is None or isinstance(values, str) else list(values)
+    return sorted({unicodedata.normalize("NFC", tag) for tag in named if _str(tag, "tag")}) or None
+
+
 def _author(value, name: str = "author") -> str:
     """Whose records: the written form of a filter of one or several authors (authorship.check_scope)."""
     try:
@@ -431,7 +444,8 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
 
 def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, entity_class=None, target=None,
            limit=None, provider=None, activity: uuid.UUID | None = None, about=None, author=None,
-           owner: str | None = None, crystal=None, quiet: bool = False) -> dict:
+           owner: str | None = None, crystal=None, tag=None, since=None, quiet: bool = False,
+           coverage: bool = False) -> dict:
     """SearchResult рецепта exact_fact; выдача пишется в retrieval от имени agent (activity — задача сессии MCP:
     находки этой выдачи сессия потом отмечает helpful). Если provider не может посчитать вектор запроса, смысловой
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
@@ -440,17 +454,19 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
     author — whose records to search (authorship: one or several authors), relative to owner (the person of the base);
     the scope is applied inside every channel before ranking, the limit and candidate_count. Each hit has its author
     class.
-    crystal — only records of this crystal (amemo.crystals), the same way; None — every crystal."""
+    crystal — only records of this crystal or of any of several (amemo.crystals), the same way; None — every crystal.
+    tag — only records with every tag named; since — only records changed at this moment or later.
+    coverage — count embedding_coverage, a query over the whole base; else it is None."""
     if _str(q, "q") is None:
         raise BadRequest("q: the text of the query is required")
     scope = _author(author)
-    crystal = _crystal(conn, crystal)
     result = recipes.exact_fact(
         conn, private.strip(q), agent=agent, activity=activity,
         limit=_int(limit, "limit", low=1, high=100, default=10),
         kind=_record_kinds(conn, target, kind, entity_class), statuses=_statuses(status), provider=provider,
         on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner,
-        crystal=crystal, log=not quiet)       # quiet (net-9): a search of a crystal in brief writes no retrieval
+        crystal=_crystals(conn, crystal), tags=_tags(tag), since=_moment(since, "since"), coverage=coverage,
+        log=not quiet)       # quiet (net-9): a search of a crystal in brief writes no retrieval
     return _derived_groups(conn, _search_result(conn, result, owner))
 
 
@@ -1696,14 +1712,15 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
             for i, t, k, label in rows]
 
 
-def _shown_rows(conn: psycopg.Connection, rows: list, read) -> list:
+def _shown_rows(conn: psycopg.Connection, rows: list, read, seen: set | None = None) -> list:
     """rows (first column the record id) with each row replaced by the version it is shown as in «Все кристаллы»
     (versions.view.shown_as) when read(ids) — the same query for those ids — returns that version, i.e. it passes
-    the same conditions; else the row stays itself. Order kept, repeats removed by the record shown."""
+    the same conditions; else the row stays itself. Order kept, repeats removed by the record shown. seen — the
+    records shown already, when one answer is made of several queries (amemo/find.py)."""
     from .versions import view as versions_view
     shown = versions_view.shown_as(conn, [r[0] for r in rows])
     passing = {r[0]: r for r in read(sorted(set(shown.values())))} if shown else {}
-    out, seen = [], set()
+    out, seen = [], set() if seen is None else seen
     for row in rows:
         # repeats go by the record a row is shown as: two cloud versions of one record whose own row does not pass
         # are one suggestion (view-r6-suggest-two-cloud-versions-twice)

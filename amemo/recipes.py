@@ -105,7 +105,7 @@ def _timed(channel, function, durations):
 def _response(conn: psycopg.Connection, recipe: str, channels: dict, *, query: str, agent: str,
               activity, limit: int, include_record: bool, semantic: str, reasons: dict, model,
               durations_ms: dict, useful: bool, log: bool, now, lang: str | None = None,
-              weights: dict | None = None) -> dict:
+              weights: dict | None = None, coverage: bool = False) -> dict:
     from .versions import view as versions_view
     channels = versions_view.fold_channels(conn, channels)    # one record per pair of versions, before the limit
     # a channel read deeper when versions fold (search._channel_limit) holds _CHANNEL_LIMIT records again
@@ -133,7 +133,7 @@ def _response(conn: psycopg.Connection, recipe: str, channels: dict, *, query: s
         },
         "semantic": semantic,
         "candidate_count": ranked["candidate_count"],
-        "embedding_coverage": embed.embedding_coverage(conn, model[0]) if model is not None else None,
+        "embedding_coverage": embed.embedding_coverage(conn, model[0]) if coverage and model is not None else None,
         "items": items,
         "retrieval_id": retrieval_id,
     }
@@ -373,12 +373,13 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                limit: int = 10, target=None, kind=None, entity_class=None, statuses=None,
                include_record: bool = False, provider: embed.EmbeddingProvider | None = None,
                usefulness: bool = True, log: bool = True, now=None, on_semantic_error: str = "raise",
-               lang: str | None = None, about=None, author=None, owner=None, crystal=None) -> dict:
+               lang: str | None = None, about=None, author=None, owner=None, crystal=None, tags=None,
+               since=None, coverage: bool = False) -> dict:
     """Найти марку или формулировку всеми четырьмя каналами, не выбирая один «лучший» ответ.
 
     author — one or several authors relative to owner (amemo.authorship): a condition inside every channel, so it
-    applies before ranking and the limit. crystal — id кристалла (amemo.crystals): так же внутри каждого канала;
-    None — все кристаллы.
+    applies before ranking and the limit. crystal — id кристалла или нескольких (amemo.crystals): так же внутри каждого
+    канала; None — все кристаллы. tags — на записи стоят все эти теги; since — изменена не раньше этого времени.
 
     about — id записи: искать в пределах объекта — записи о нём и о его частях (search.object_scope).
     Марка не нашлась ни целиком, ни по началу — запасной канал code_fuzzy (марки на одну-две правки).
@@ -389,7 +390,7 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
     запроса (не та модель, нет fastembed, сбой модели, неизвестный AMEMO_BACKEND): raise — EmbeddingError, skip —
     смысловой канал пропускается с причиной в channels.reasons.vector, остальные каналы отвечают как обычно.
     lang — язык фрагмента находки (amemo.lang; None — ru, затем en); на поиск он не влияет: запрос идёт по всем
-    слотам.
+    слотам. coverage — посчитать embedding_coverage (доля записей с вектором, запрос по всей базе); иначе None.
 
     Запасной ход: полнотекстовый канал требует все слова запроса сразу, и длинный вопрос часто не находит ничего.
     Когда fts пуст, а слов в запросе больше одного, канал fts_any ищет записи хотя бы с одним из слов
@@ -397,7 +398,8 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
     filters = {"target": target, "kind": search._codes(kind, "kind"),
                "entity_class": search._codes(entity_class, "entity_class"), "statuses": statuses,
                "scope": search.object_scope(conn, about) if about is not None else None,
-               "author": authorship.check_scope(author), "owner": owner, "crystal": crystal}
+               "author": authorship.check_scope(author), "owner": owner, "crystal": crystal, "tags": tags,
+               "since": since}
     durations = {}
     channels = {
         "code_exact": _timed("code_exact", lambda: search._code_exact(conn, query, **filters), durations),
@@ -429,7 +431,7 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                      limit=limit, include_record=include_record,
                      semantic="used" if channels["vector"] is not None else "unavailable",
                      reasons=reasons, model=model, durations_ms=durations, useful=usefulness, log=log, now=now,
-                     lang=lang, weights=weights)
+                     lang=lang, weights=weights, coverage=coverage)
 
 
 def _source_document(conn: psycopg.Connection, ref: str):

@@ -583,6 +583,11 @@ def test_access_log_drops_the_oauth_query():
                               ("127.0.0.1:1", "GET", "/api/v1/search?q=x", "1.1", 200), None)
     http_cloud.RedactOAuthQuery().filter(other)
     assert "q=x" in other.getMessage()
+    # what a person types into the search window, letter by letter
+    typed = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1, '%s - "%s %s HTTP/%s" %d',
+                              ("127.0.0.1:1", "GET", "/api/v1/find?q=secret&in=records", "1.1", 200), None)
+    http_cloud.RedactOAuthQuery().filter(typed)
+    assert typed.getMessage() == '127.0.0.1:1 - "GET /api/v1/find HTTP/1.1" 200'
     # an access key put into the address by mistake never reaches the log, at any path
     for path in ("/mcp?key=amk_secret-Key_0123", "/api/v1/search?q=amk_secret-Key_0123", "/amk_secret-Key_0123"):
         wrong = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1, '%s - "%s %s HTTP/%s" %d',

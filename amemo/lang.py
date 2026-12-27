@@ -10,11 +10,13 @@ MCP по аргументу lang, CLI по --lang, а без них — Settings
 amemo/api.py его читают и передают библиотеке (lookup, recipes) явно.
 
 FTS — конфигурация полнотекстового поиска PostgreSQL для слота: ru — russian (она же для языконезависимого текста:
-ASCII-слова она ведёт английским стеммером), en — english. tsquery(expr) — запрос на любом из языков.
+ASCII-слова она ведёт английским стеммером), en — english. tsquery(expr) — запрос на любом из языков,
+tsquery_typing — он же при наборе, когда последнее слово ещё не дописано.
 """
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import Iterator
 from contextvars import ContextVar
 
@@ -108,6 +110,44 @@ def tsquery(param: str, *, legacy_case: bool = False) -> str:
     legacy_case нужен для чтения старой проекции при создании дампа до обновления базы."""
     expr = param if legacy_case else unicode_lower(param)
     return "(" + " || ".join(f"websearch_to_tsquery('{FTS[slot]}', {expr})" for slot in LANGS) + ")"
+
+
+def tsquery_typing(head: str, last: str, stem: str) -> str:
+    """SQL запроса при наборе: слова head — как в tsquery, и вместе с ними последнее. last — оно по набранным буквам
+    (beginning или stems), без словаря языка: словарь отрезал бы у недописанного слова окончание («усил» — «ус») и
+    выбросил бы «for», начало «force». stem — оно же через словарь (stemmed): слово могло быть и дописано. Все три —
+    заполнители psycopg. Пустой head и дописанное стоп-слово («ветер на») ничего не требуют: && с пустым запросом —
+    другой."""
+    def query(config: str) -> str:
+        words = f"websearch_to_tsquery('{config}', {unicode_lower(head)})"
+        return (f"({words} && to_tsquery('simple', {unicode_lower(last)})) "
+                f"|| ({words} && to_tsquery('{config}', {unicode_lower(stem)}))")
+    return "(" + " || ".join(query(FTS[slot]) for slot in LANGS) + ")"
+
+
+def _operand(word: str) -> str:
+    """Слово операндом to_tsquery: в кавычках, поэтому знаки в нём — не операторы."""
+    return "'" + word.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+def beginning(word: str) -> str:
+    """Запрос to_tsquery: слова, которые начинаются с word."""
+    return _operand(word) + ":*"
+
+
+def stems(word: str) -> str:
+    """Запрос to_tsquery: слова, чья основа — word без последних букв, от одной до четырёх. Поиск хранит основы, и
+    недописанное слово бывает длиннее своей: «calculat» — «calcul», «устойчивос» — «устойчив»."""
+    return " | ".join(_operand(word[:n]) for n in range(len(word) - 1, max(3, len(word) - 4) - 1, -1))
+
+
+_PARTS = re.compile(r"[^\W_][\W_]+[^\W_]")          # слово из частей: «снего-ветровая», «м/с», «МС-1»
+
+
+def stemmed(word: str, asked: str) -> str:
+    """Запрос to_tsquery для словаря языка: слово целиком. У слова из частей — asked (beginning или stems): первые его
+    части хранятся основами («снего» — «снег»), и по одним буквам недописанное «снего-ветр» не нашлось бы."""
+    return asked if _PARTS.search(word) else _operand(word)
 
 
 def current() -> str | None:

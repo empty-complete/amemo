@@ -3,6 +3,7 @@ import { handlersCare } from "./care";
 import { handlersConnections } from "./connections";
 import { handlersCrystals } from "./crystals";
 import { handlersDocuments } from "./documents";
+import { handlersFind } from "./find";
 import bundleZipUrl from "./fixtures/bundle-sample.zip?url";
 import manualPdfUrl from "./fixtures/manual.pdf?url";
 import { handlers } from "./handlers";
@@ -43,6 +44,7 @@ export const worker = setupWorker(
   ...handlersTeamWork,
   ...handlersCrystals,
   ...handlersTags,
+  ...handlersFind,
   ...chatHandlers(talk),
   ...handlersLinking,
   ...handlersE,

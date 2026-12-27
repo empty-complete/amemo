@@ -333,3 +333,13 @@ def test_check_files_and_find_leave_a_removed_document_alone(kb, store, docs, tm
     assert moved.find_folder(kb, store, tmp_path / "away", agent=PERSON) == (0, 0)
     assert kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
                       (v.object_id,)).fetchone()[0] == 0
+
+
+def test_a_capital_cyrillic_letter_hides_no_document_in_a_base_without_a_locale(kb):
+    """The app makes its own base without a locale, where lower() leaves Cyrillic as it is: «сп 20» missed «СП 20»."""
+    kb.execute('CREATE TEMP TABLE x (card uuid, label text COLLATE "C", name text COLLATE "C", bib jsonb)')
+    kb.execute("INSERT INTO x VALUES (NULL, 'СП 20 Нагрузки', 'СКАН.pdf', '{}')")
+    for q in ("сп 20", "НАГРУЗКИ", "скан.PDF"):
+        args: dict = {}
+        where = document_list._matches(q, args)
+        assert kb.execute(f"SELECT count(*) FROM x WHERE {where}", args).fetchone()[0] == 1, q

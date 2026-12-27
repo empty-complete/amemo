@@ -182,7 +182,7 @@ embed.activate_model(conn, model["id"])                   # откажет, по
   `~/.local/share/amemo/models` (а не временная папка fastembed, которую чистит перезагрузка). Без
   `allow_download=True` провайдер читает только эти файлы и в сеть не ходит.
 - Запись пока сама свою ревизию не векторизует: досчитывает `sync_embeddings` (или повторный
-  `amemo embed enable`), а выдача поиска сообщает покрытую долю в `embedding_coverage`.
+  `amemo embed enable`), а `exact_fact(..., coverage=True)` считает покрытие в `embedding_coverage`.
 
 ## Автопроверка
 

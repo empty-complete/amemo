@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import uuid
 from dataclasses import dataclass
 from typing import Literal
 
@@ -376,9 +377,9 @@ _CHANNEL_READ_VERSIONS = 2 * _CHANNEL_LIMIT
 
 
 def _channel_limit(conn: psycopg.Connection, crystal) -> int:
-    """Rows a channel reads: _CHANNEL_LIMIT, or _CHANNEL_READ_VERSIONS in all crystals when a record has a version
-    in a cloud crystal."""
-    if crystal is not None:
+    """Rows a channel reads: _CHANNEL_LIMIT, or _CHANNEL_READ_VERSIONS in many crystals when a record has a version
+    in a cloud crystal. One crystal holds one version of a record; several may hold two."""
+    if crystal is not None and (isinstance(crystal, (str, uuid.UUID)) or len(crystal) == 1):
         return _CHANNEL_LIMIT
     paired = conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE different IS NULL "
                           "AND cloud IS NOT NULL)").fetchone()[0]
@@ -498,18 +499,30 @@ def _like_prefix(value: str) -> str:
 
 
 def _crystal_condition(crystal, conditions: list[str], params: dict) -> None:
-    """Только записи кристалла crystal (amemo.crystals) — в самом канале, до ранжирования; None — все."""
+    """Только записи кристалла crystal или любого из нескольких (amemo.crystals) — в самом канале, до ранжирования;
+    None — все."""
     if crystal is not None:
-        params["crystal"] = crystal
-        conditions.append("rec.crystal = %(crystal)s")
+        params["crystal"] = [crystal] if isinstance(crystal, (str, uuid.UUID)) else list(crystal)
+        conditions.append("rec.crystal = ANY(%(crystal)s::uuid[])")
     from . import visibility
     if visibility.current() is not None:          # облачный вызов: только выданные кристаллы, без скрытых
         conditions.append(visibility.sql("rec"))
 
 
+def _revision_conditions(tags, since, conditions: list[str], params: dict) -> None:
+    """tags — на текущей ревизии стоят все эти теги (как отбор списка записей); since — изменена не раньше."""
+    if tags:
+        params["tags"] = Jsonb(list(tags))
+        conditions.append("EXISTS (SELECT 1 FROM atom_revision tr WHERE tr.id = d.revision_id "
+                          "AND tr.payload->'tags' @> %(tags)s)")
+    if since is not None:
+        params["since"] = since
+        conditions.append("d.updated_at >= %(since)s")
+
+
 def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, target=None,
                      kind=None, entity_class=None, statuses=None, exclude=None, scope=None,
-                     author=None, owner=None, crystal=None) -> list[dict]:
+                     author=None, owner=None, crystal=None, tags=None, since=None) -> list[dict]:
     if not isinstance(query, str):
         raise ValueError("the query must be a string")
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
@@ -543,6 +556,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
+        _revision_conditions(tags, since, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
             known = " OR " + _CARD_KEY_MATCH if "card_keys" in params else ""
@@ -690,7 +704,7 @@ def _current_embedding(conn: psycopg.Connection, target: Target, record_id, mode
 
 def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=None,
             entity_class=None, statuses=None, exclude=None, scope=None, author=None, owner=None,
-            crystal=None, cards: bool | None = None) -> list[dict]:
+            crystal=None, tags=None, since=None, cards: bool | None = None) -> list[dict]:
     """Топ-50 по фактическому cosine distance среди свежих векторов активной модели."""
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
     targets = _channel_targets(target, kinds, classes)
@@ -723,6 +737,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
+        _revision_conditions(tags, since, conditions, params)
         selects.append(
             f"SELECT d.target, d.record_id, d.revision_id, e.vec <=> %(query_vector)s AS source_rank "
             f"FROM search_document d JOIN {table} rec ON rec.id = d.record_id "
