@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
 import { answers, found, HOME, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
-import { CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
+import { CATALYST_TEAM, CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
 
 type Session = components["schemas"]["Session"];
 const person: Session = {
@@ -39,6 +39,7 @@ const OLD: Record<string, string> = {
   keeper: "keeper",
   agents: "keeper",
   linking: "keeper",
+  [CATALYST_TEAM]: "keeper/team",
   team: "team",
   [MENU]: "profile",
   "no-such-place": "profile",

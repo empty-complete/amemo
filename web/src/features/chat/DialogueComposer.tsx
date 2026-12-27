@@ -1,14 +1,6 @@
 import "./dialogue-i18n/CatalystTexts";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  type Ref,
-  Suspense,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText, LocalError } from "../../api/errors";
@@ -16,7 +8,7 @@ import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
-import { TeamBuilder } from "../keeper/TeamEntry";
+import { CATALYST_TEAM, settingsWindow } from "../settings/store";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
 import { commandHints } from "./commands";
@@ -95,7 +87,6 @@ export function DialogueComposer({
   }, [owner, key, pending]);
   const entries = state.entries ?? live;
   const qc = useQueryClient();
-  const [teamCommand, setTeamCommand] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);
   const token = mentionAt(state.text.slice(0, caret));
   const filterId = (type: string) =>
@@ -138,6 +129,12 @@ export function DialogueComposer({
   // the check of the base the person is asked about, with what it was asked for
   const [check, setCheck] = useState<{ selection: Selection; offer: RevisionOffer } | null>(null);
   const revision = revisionCommand(state.text);
+  // /team is a page of the settings, nothing is asked in the talk
+  const team = /^\/team(?:\s|$)/.test(state.text);
+  const openTeam = () => {
+    settingsWindow.open(CATALYST_TEAM);
+    updateDraft(key, { text: "" });
+  };
   // /research and /literature_review: a card filled in from the typed words; the arrow presses its button
   const research = /^\/(research|literature_review)(?:\s|$)/.exec(state.text)?.[1];
   const researchCard = useRef<ResearchHandle>(null);
@@ -167,11 +164,6 @@ export function DialogueComposer({
     mutationKey: ["keeper-work", "dialogue", owner],
     mutationFn: async () => {
       const text = state.text.trim();
-      if (/^\/team(?:\s|$)/.test(text)) {
-        setTeamCommand(text.slice(5).trim());
-        updateDraft(key, { text: "" });
-        return;
-      }
       if (revision) {
         let selection: Selection | null;
         if (text.startsWith("/")) {
@@ -266,7 +258,6 @@ export function DialogueComposer({
   useEffect(() => {
     if (lastKey.current === key) return;
     lastKey.current = key;
-    setTeamCommand(null);
     setCheck(null);
     setCaret(0);
     resetPick();
@@ -282,7 +273,7 @@ export function DialogueComposer({
     !commandHints(state.text).length &&
     !revision &&
     !research &&
-    !/^\/team(?:\s|$)/.test(state.text);
+    !team;
   const preview =
     send.data &&
     send.data.key === key &&
@@ -291,16 +282,7 @@ export function DialogueComposer({
       ? send.data
       : null;
   const err = send.error ?? pick.error;
-  if (
-    contextOnly &&
-    !state.scoped &&
-    !entries.length &&
-    !state.text &&
-    !pending &&
-    !preview &&
-    !check &&
-    teamCommand === null
-  )
+  if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview && !check)
     return (
       <button type="button" className="chat-textbtn" onClick={() => updateDraft(key, { scoped: true })}>
         {t("dialogue.start")}
@@ -348,18 +330,19 @@ export function DialogueComposer({
           </div>
         )}
         {commandHints(state.text).length > 0 && (
-          <ul className="chat-chips" aria-label={t("dialogue.commands.title")}>
+          <ul className="chat-menu" aria-label={t("dialogue.commands.title")}>
             {commandHints(state.text).map((name) => (
               <li key={name}>
                 <button
                   type="button"
-                  className="chat-chip"
+                  className="chat-menu__item"
                   onClick={() => {
+                    if (name === "team") return openTeam();
                     writeDraft(owner, key, `/${name} `);
                     field.current?.focus();
                   }}
                 >
-                  <strong>/{name}</strong> · {t(`dialogue.commands.${name}`)}
+                  <span>{t(`dialogue.commands.${name}`)}</span> <code>/{name}</code>
                 </button>
               </li>
             ))}
@@ -387,16 +370,6 @@ export function DialogueComposer({
             <p className="muted">{t("dialogue.ontology_preview")}</p>
           </div>
         )}
-        {teamCommand !== null && (
-          <Suspense fallback={null}>
-            <TeamBuilder
-              key={key + teamCommand}
-              scope={[owner]}
-              initial={teamCommand}
-              onClose={() => setTeamCommand(null)}
-            />
-          </Suspense>
-        )}
         {asleep && <p className="muted chat-note">{t("dialogue.no_session")}</p>}
         {check && (
           <RevisionStart
@@ -419,7 +392,8 @@ export function DialogueComposer({
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
         onSend={() => {
-          if (research) researchCard.current?.find();
+          if (team) openTeam();
+          else if (research) researchCard.current?.find();
           else if (scoped) send.mutate();
           else if (onLegacy) {
             onLegacy(state.text);
@@ -427,12 +401,9 @@ export function DialogueComposer({
           }
         }}
         canSend={
+          team ||
           !!research ||
-          (scoped
-            ? (revision || entries.length > 0 || /^\/team(?:\s|$)/.test(state.text)) &&
-              !send.isPending &&
-              !pick.isPending
-            : legacyReady)
+          (scoped ? (revision || entries.length > 0) && !send.isPending && !pick.isPending : legacyReady)
         }
       />
     </>

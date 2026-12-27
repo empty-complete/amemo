@@ -5190,21 +5190,47 @@ const scenes = {
     await card.waitFor({ state: "detached" });
     await shot(page, "71-catalyst-research-started", { turn: await box(turn) });
   },
+  // 73. «/team» открывает «Каталист › Команда»: поведение, один специалист, история и сравнение двух версий
   async "73-catalyst-team"(page) {
+    const answer = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const at = (hours) => Math.round(Date.now() / 1000) - hours * 3600;
+    const history = [
+      { commit: "b".repeat(40), summary: "Select work style", action: "select", at: at(2) },
+      { commit: "a".repeat(40), summary: "Save specialist", action: "role", at: at(26) },
+    ];
+    // the settings of the real service with two saved versions in their history
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/team"),
+      async (route) => route.fulfill(answer({ ...(await (await route.fetch()).json()), history })),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/team/compare"),
+      (route) => route.fulfill(answer(TEAM_DIFF)),
+    );
     const panel = await catalystChat(page);
     const field = panel.getByRole("textbox").last();
     await field.fill("/team");
     await field.press("Enter");
-    const close = panel.getByRole("button", { name: t("teamBuilder.close") });
-    await close.waitFor();
-    await page.waitForLoadState("networkidle").catch(() => {});
-    await page.waitForTimeout(800);
-    await shot(page, "73-catalyst-team");
-    // the Git tab with its history: one row per entry
-    await panel.getByRole("tab", { name: t("teamBuilder.tab_git") }).click();
-    await panel.getByRole("button", { name: t("teamBuilder.history") }).click();
-    await page.waitForTimeout(300);
-    await shot(page, "73-catalyst-team-git");
+    const builder = page.locator(".setwin .team-builder");
+    await builder.getByRole("tab").first().waitFor();
+    await idle(page);
+    await shot(page, "73-catalyst-team", { builder: await box(builder) });
+    await builder.getByRole("tab", { name: t("teamBuilder.tab_role") }).click();
+    await builder.getByRole("button", { name: new RegExp(`${t("teamBuilder.specialist")}$`) }).click();
+    await page.locator('[role="option"]:has([data-value="reviewer"])').click();
+    await builder.getByText(t("teamBuilder.purpose_reviewer")).waitFor();
+    await shot(page, "73-catalyst-team-role", { builder: await box(builder) });
+    // the versions: one row per entry, two of them compared
+    await builder.getByRole("tab", { name: t("teamBuilder.tab_git") }).click();
+    await builder.getByRole("button", { name: t("teamBuilder.history") }).click();
+    const rows = builder.locator(".team-history__row");
+    await rows.last().waitFor();
+    for (const row of await rows.all()) await row.locator("label").click();
+    await builder.getByRole("button", { name: t("teamBuilder.compare"), exact: true }).click();
+    const changes = builder.locator(".team-compare");
+    await changes.waitFor();
+    await changes.scrollIntoViewIfNeeded();
+    await shot(page, "73-catalyst-team-git", { changes: await box(changes) });
   },
   async "74-catalyst-revision"(page) {
     const panel = await catalystChat(page, { reports: true });
@@ -6426,6 +6452,28 @@ const REPORT_WAITING = {
   },
 };
 /** Шаг задачи в истории чата: отказ подписки, ответ ключа API или Claude Code. */
+/** Two versions of the team compared: a changed specialist and another style. */
+const TEAM_DIFF = {
+  changes: [
+    {
+      section: "roles",
+      id: "researcher",
+      change: "changed",
+      previous: null,
+      fields: [
+        { field: "name", before: "Researcher", after: "Field researcher" },
+        { field: "sources", before: ["selection"], after: ["selection", "document"] },
+      ],
+    },
+    {
+      section: "preferences",
+      id: "style",
+      change: "changed",
+      previous: null,
+      fields: [{ field: "style", before: "scholar", after: "curator" }],
+    },
+  ],
+};
 const dialogueStep = (n, role, state, reason, client = "claude-code") => ({
   step: role,
   attempt_id: `0193b7c2-0000-7000-8000-00000000f${role === "reviewer" ? 2 : 1}0${n}`,

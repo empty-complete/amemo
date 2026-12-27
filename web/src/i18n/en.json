@@ -1,8 +1,6 @@
 {
   "teamBuilder": {
-    "title": "Catalyst team",
-    "close": "Close team settings",
-    "open": "Set up"
+    "title": "Team"
   },
   "ontology": {
     "fullCopy": "Download full crystal copy",

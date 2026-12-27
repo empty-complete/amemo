@@ -1,4 +1,4 @@
-/** Команды чата Каталиста. Набранный «/» без пробела показывает подходящие с одной строкой пояснения. */
+/** Команды чата Каталиста. Набранный «/» без пробела показывает подходящие: имя и сама команда. */
 export const COMMANDS = ["deep_revision", "research", "literature_review", "team", "ontology"] as const;
 export type Command = (typeof COMMANDS)[number];
 

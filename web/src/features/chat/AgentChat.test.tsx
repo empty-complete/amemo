@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { sampleTalk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { RecordPage } from "../record/RecordPage";
+import { CATALYST_TEAM, settingsWindow, useSettingsWindow } from "../settings/store";
 import { StatusBar } from "../statusbar/StatusBar";
 import { AgentChat } from "./AgentChat";
 import { draftKey, updateDraft } from "./context";
@@ -617,7 +618,7 @@ test("in the browser a job says to open the app; «/team» and a half-typed comm
   }
 });
 
-test("выбор команды из подсказки возвращает фокус в поле, текст можно печатать дальше", async () => {
+test("выбор команды возвращает фокус в поле, «Команда» сразу открывает своё место в настройках", async () => {
   const user = userEvent.setup();
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })));
   await renderWithApp(
@@ -631,8 +632,19 @@ test("выбор команды из подсказки возвращает ф�
   );
   const field = screen.getByRole("textbox");
   await user.type(field, "/");
-  await user.click(await screen.findByRole("button", { name: /\/team/ }));
+  await user.click(await screen.findByRole("button", { name: "Find contradictions /deep_revision" }));
   await waitFor(() => expect(field).toHaveFocus());
-  await user.keyboard("style");
-  expect(field).toHaveValue("/team style");
+  await user.keyboard("now");
+  expect(field).toHaveValue("/deep_revision now");
+  const { result: opened } = renderHook(() => useSettingsWindow());
+  await user.clear(field);
+  await user.type(field, "/te");
+  await user.click(await screen.findByRole("button", { name: "Team /team" }));
+  expect(opened.current).toBe(CATALYST_TEAM);
+  expect(field).toHaveValue("");
+  act(() => settingsWindow.close());
+  // the same by hand, whatever stands after it
+  await user.type(field, "/team style{Enter}");
+  expect(opened.current).toBe(CATALYST_TEAM);
+  act(() => settingsWindow.close());
 });

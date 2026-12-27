@@ -6,7 +6,6 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Fold } from "../../ui/Fold";
-import { IconButton } from "../../ui/IconButton";
 import { SpecialistEditor } from "./SpecialistEditor";
 import { StylePicker } from "./StylePicker";
 import { TeamHistory } from "./TeamHistory";
@@ -14,29 +13,13 @@ import type { Change } from "./teamTypes";
 import "./team-i18n/load";
 import "./catalyst-ui.css";
 
-export function TeamBuilder({
-  scope,
-  initial = "",
-  onClose,
-}: {
-  scope: unknown[];
-  initial?: string;
-  /** A close icon in the head (the chat's team command); without it the editor has no close of its own. */
-  onClose?: () => void;
-}) {
+/** «Каталист › Команда» of the settings: the page names it. */
+export function TeamBuilder({ scope }: { scope: unknown[] }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const key = ["catalyst-team", ...scope];
   const query = useQuery({ queryKey: key, queryFn: async () => data(await api.GET("/catalyst/team")) });
-  const [tab, go] = useState(
-    initial.startsWith("style")
-      ? "style"
-      : initial.startsWith("role")
-        ? "role"
-        : initial === "git" || initial === "reset"
-          ? "git"
-          : "style",
-  );
+  const [tab, go] = useState("style");
   const [offer, setOffer] = useState<components["schemas"]["TeamPreview"] | null>(null);
   const preview = useMutation({
     mutationFn: async (change: Change) =>
@@ -76,11 +59,7 @@ export function TeamBuilder({
     preview.mutate(change);
   };
   return (
-    <section className="team-builder cat-ui cat-card" aria-label={t("teamBuilder.title")}>
-      <div className="team-builder__head">
-        <h4>{t("teamBuilder.title")}</h4>
-        {onClose && <IconButton icon="cross" label={t("teamBuilder.close")} onPress={onClose} />}
-      </div>
+    <section className="team-builder cat-ui" aria-label={t("teamBuilder.title")}>
       {error && (
         <p role="alert">
           {errorText(error, t("chat.offline"))}{" "}
@@ -159,20 +138,10 @@ export function TeamBuilder({
             </Tabs.List>
           </Tabs.ListContainer>
           <Tabs.Panel id="style">
-            <StylePicker
-              key={team.generation}
-              team={team}
-              review={review}
-              initial={initial.replace(/^style\s*/, "")}
-            />
+            <StylePicker key={team.generation} team={team} review={review} />
           </Tabs.Panel>
           <Tabs.Panel id="role">
-            <SpecialistEditor
-              key={team.generation}
-              team={team}
-              review={review}
-              initial={initial.replace(/^role\s*/, "")}
-            />
+            <SpecialistEditor key={team.generation} team={team} review={review} />
           </Tabs.Panel>
           <Tabs.Panel id="git">
             <TeamHistory team={team} review={review} />

@@ -15,11 +15,11 @@ const texts = [
   "example_input",
   "example_output",
 ] as const;
-function blank(purpose: string): Definition {
+function blank(): Definition {
   return {
     id: "",
     name: "",
-    purpose,
+    purpose: "",
     instruction: "",
     input: "",
     output: "",
@@ -34,11 +34,11 @@ function blank(purpose: string): Definition {
 function binding(c: Team["choices"][number]) {
   return [c.id, c.client, c.model, c.effort].join("|");
 }
-export function SpecialistEditor({ team, review, initial = "" }: EditorProps & { initial?: string }) {
+export function SpecialistEditor({ team, review }: EditorProps) {
   const { t } = useTranslation();
   const [id, select] = useState("");
   const role = team.roles.find((r) => r.id === id);
-  const [form, setForm] = useState<Definition>(() => blank(initial));
+  const [form, setForm] = useState<Definition>(blank);
   const [temporary, setTemporary] = useState(false);
   const [readSelected, allowRead] = useState(false);
   const [alias, setAlias] = useState("");
@@ -50,7 +50,7 @@ export function SpecialistEditor({ team, review, initial = "" }: EditorProps & {
     allowRead(!clone && !!source?.read_selected);
     setAlias(clone ? "" : source?.alias || "");
     connect(clone ? "" : source?.connection_id || "");
-    const next = blank("");
+    const next = blank();
     if (source) {
       for (const field of texts) next[field] = source[field];
       Object.assign(next, {

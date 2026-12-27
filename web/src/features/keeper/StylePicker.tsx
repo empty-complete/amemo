@@ -13,9 +13,9 @@ const fields = {
   focus: ["assistance", "questions", "alternatives", "sources", "structure"],
 } as const;
 
-export function StylePicker({ team, review, initial }: EditorProps & { initial?: string }) {
+export function StylePicker({ team, review }: EditorProps) {
   const { t } = useTranslation();
-  const [id, setId] = useState(initial || team.style);
+  const [id, setId] = useState(team.style);
   const [language, setLanguage] = useState(team.language);
   const [patch, setPatch] = useState<Record<string, string>>({});
   const [copy, setCopy] = useState(false);

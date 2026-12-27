@@ -91,7 +91,7 @@ export const PLACES: readonly Place[] = [
     title: "keeper.title",
     needs: ["catalyst"],
     aliases: ["agents", "linking"],
-    pages: [],
+    pages: [{ id: "team", title: "teamBuilder.title" }],
   },
   {
     id: "general",
@@ -276,6 +276,7 @@ export const SETTINGS: readonly Setting[] = [
       "провайдер модель усилие проверять другой моделью фоновая работа расходы память " +
       "provider model effort check with another model background work costs memory",
   },
+  { id: "specialists", at: "keeper/team", words: "специалисты роли стиль specialists roles style git" },
   {
     id: "usage",
     at: "keeper",

@@ -200,13 +200,6 @@
 }
 
 /* the team editor: title and close icon on one line, tabs, forms of one column */
-.team-builder__head {
-  justify-content: space-between;
-  flex-wrap: nowrap !important;
-}
-.team-builder__head > h4 {
-  flex: 1 1 auto !important;
-}
 .team-builder__tabs {
   flex: 1 1 100%;
   min-width: 0;

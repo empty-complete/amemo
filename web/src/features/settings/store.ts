@@ -41,6 +41,9 @@ export const ONTOLOGY_LIBRARY = "storage/library";
 /** «Кристаллы» with «Команда» of one cloud crystal open: settingsWindow.open(teamOf(id)). */
 export const teamOf = (crystal: string) => `storage/team/${crystal}`;
 
+/** «Каталист › Команда» (the command /team): settingsWindow.open(CATALYST_TEAM). */
+export const CATALYST_TEAM = "keeper/team";
+
 /** «Приложения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
 export const CLOUD_CHATS = "connections/cloud";
 

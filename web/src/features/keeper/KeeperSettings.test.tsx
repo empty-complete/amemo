@@ -303,6 +303,13 @@ test("в настройках один раздел «Каталист», раз
   expect(screen.getAllByRole("button", { name: "Каталист" })).toHaveLength(1);
   // the switch of the limits in the status bar is about Catalyst's providers: it is here
   expect(screen.getByRole("switch", { name: "Расход лимитов в строке состояния" })).toBeInTheDocument();
+  // the specialists are a page behind their row
+  const empty = { generation: 0, head: null, style: "scholar", language: "system" };
+  const team = { ...empty, roles: [], styles: [], choices: [], history: [] };
+  server.use(http.get("*/api/v1/catalyst/team", () => HttpResponse.json(team)));
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Команда" }));
+  expect(await screen.findByRole("heading", { name: "Команда", level: 2 })).toBeInTheDocument();
+  expect(await screen.findByRole("tab", { name: "Специалисты" })).toBeInTheDocument();
 });
 
 test("опрос чаще во время прохода, подпись причины — по основе кода", () => {

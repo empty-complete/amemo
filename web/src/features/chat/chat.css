@@ -353,6 +353,44 @@ a.chat-ref:focus-visible {
 .chat-chip__tool.iconbtn[aria-pressed="true"] {
   color: var(--accent);
 }
+/* the commands after «/»: rows, the name on the left and the word to type on the right */
+.chat-menu {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  text-align: start;
+  cursor: pointer;
+}
+.chat-menu__item:hover {
+  background: var(--surface-secondary);
+}
+.chat-menu__item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.chat-menu__item > code {
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .chat-menu__item {
+    min-height: 44px;
+  }
+}
 .chat-start {
   padding-top: var(--s-xs);
 }
