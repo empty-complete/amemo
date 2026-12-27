@@ -1,0 +1,129 @@
+// The editor of a page behind another tab of amemo (rest.ts): a look elsewhere is not a version of the record.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useParams,
+} from "@tanstack/react-router";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { openHistory } from "../../app/tabs/history";
+import { useShownTab, watchPages } from "../../app/tabs/memory";
+import { tabs } from "../../app/tabs/store";
+import views from "../../mocks/fixtures/records-b.json";
+import { server } from "../../mocks/node";
+import { ID, N1, typedService, watchWords } from "../../test/typedService";
+import { RecordPage } from "../record/RecordPage";
+import { draftKey, loadDraft } from "./drafts";
+import Sessions from "./Sessions";
+import { flushAll, landing, resetQueue } from "./submitQueue";
+import { UndoToasts } from "./UndoToast";
+
+vi.mock("../../app/shell/WindowControls", async (original) => ({
+  ...(await original<object>()),
+  inApp: true,
+}));
+
+const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
+const TYPED = "Крепление мачты";
+
+function Shell() {
+  return (
+    <>
+      <Sessions />
+      <UndoToasts />
+      <Outlet key={useShownTab()} />
+    </>
+  );
+}
+function Atom() {
+  const { ref } = useParams({ strict: false }) as { ref: string };
+  return <RecordPage recordRef={ref} view="human" />;
+}
+const List = () => <h1>Все записи</h1>;
+
+const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+const noEditor = () => waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+const show = (id: string) => act(() => tabs.show(id));
+const close = (id: string) => act(() => tabs.close(id));
+
+/** The program on the page of N1, with a new title typed in its editor. */
+async function typing() {
+  window.history.replaceState(null, "", `/ui/atom/${N1}`);
+  const root = createRootRoute({ component: Shell });
+  const pages = [
+    { path: "/", component: List },
+    { path: "/records", component: List },
+    { path: "/atom/$ref", component: Atom },
+  ];
+  const router = createRouter({
+    routeTree: root.addChildren(pages.map((page) => createRoute({ getParentRoute: () => root, ...page }))),
+    basepath: "/ui",
+    history: openHistory(),
+  });
+  watchPages(router);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await user.clear(await title());
+  await user.type(await title(), TYPED);
+  return { user, mine: tabs.get().front };
+}
+
+beforeEach(() => window.localStorage.clear());
+afterEach(async () => {
+  cleanup();
+  await act(async () => {});
+  resetQueue();
+});
+
+test.each([
+  ["the list", "/ui/records"],
+  ["another record", `/ui/atom/${A3}`],
+])("looks into another tab (%s) make no version; closing the tab makes one", async (_name, beside) => {
+  const seen = typedService();
+  const other = `/api/v1/records/${encodeURIComponent(A3)}`;
+  server.use(http.get(other, () => HttpResponse.json(views[A3])));
+  const { user, mine } = await typing();
+  const lost = watchWords(seen, TYPED);
+  const { id } = tabs.open(beside);
+  for (let look = 0; look < 3; look += 1) {
+    await show(id);
+    await noEditor();
+    await show(mine);
+    expect(await title()).toHaveValue(TYPED); // the editor is open again, and nothing was pressed
+  }
+  flushAll();
+  expect(landing(ID)).toBe(false);
+  await user.type(await title(), " М-2");
+  await show(id);
+  await noEditor();
+  expect(landing(ID)).toBe(false);
+  await close(mine);
+  expect(await screen.findByText(`Сохранено: «${TYPED} М-2»`)).toBeInTheDocument();
+  expect(seen.sent).toEqual([]); // with the same time to undo
+  flushAll();
+  await waitFor(() => expect(loadDraft(draftKey("edit", N1))).toBeNull());
+  expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: `${TYPED} М-2` }]);
+  expect(lost()).toBe(0);
+});
+
+test("the tab in front is closed over its editor: the text is saved", async () => {
+  const seen = typedService();
+  const { mine } = await typing();
+  tabs.open("/ui/records");
+  await close(mine);
+  await noEditor();
+  expect(await screen.findByText(`Сохранено: «${TYPED}»`)).toBeInTheDocument();
+  flushAll();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+});
