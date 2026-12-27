@@ -1075,6 +1075,7 @@ export function RecordEditor(p: RecordEditorProps) {
                     shared={shared}
                     ref={editor}
                     value={d.body}
+                    textStyle={tpl?.style}
                     onSelection={p.onBodySelection}
                     onReady={ready}
                     onChange={(v) =>
@@ -1124,6 +1125,7 @@ export function RecordEditor(p: RecordEditorProps) {
                   <AsideText
                     name={t(decided ? "teamwork.deviation.decided" : "review.field.description")}
                     text={aside}
+                    textStyle={tpl?.style}
                   />
                 )}
               </div>

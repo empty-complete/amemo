@@ -208,6 +208,44 @@ test("заметка человека без источника — основа
   expect(document.querySelector(".prose strong")?.textContent).toBe("верхний и средний");
 });
 
+test.each([
+  { style: { font: "mono", size: "small", width: "wide" }, expected: ["mono", "small", "wide"] },
+  { style: { font: "url(unknown)", size: "text", width: "full" }, expected: [null, "text", null] },
+])("чтение и правка берут только знакомые слова из оформления вида $style", async ({ style, expected }) => {
+  const ref = "atm:after_wind"; // адрес по ключу, служба возвращает постоянную ссылку
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...views[N1], crystal: { id: MAIN_CRYSTAL, name: "Основной" } }),
+    ),
+    http.get("/api/v1/templates", ({ request }) => {
+      const here = new URL(request.url).searchParams.get("crystal") === MAIN_CRYSTAL;
+      return HttpResponse.json(templates.map((x) => (here && x.code === "note" ? { ...x, style } : x)));
+    }),
+  );
+  const attributes = (selector: string) => {
+    const text = document.querySelector(selector);
+    return ["font", "size", "width"].map((key) => text?.getAttribute(`data-${key}`));
+  };
+  await renderWithApp(<RecordPage recordRef={ref} />, `/atom/${ref}`);
+  await waitFor(() => expect(attributes(".note > .prose")).toEqual(expected));
+  await userEvent.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await waitFor(() => expect(attributes(".bodyedit .cm--edit")).toEqual(expected));
+});
+
+test("тот, кто только читает, ради вида текста описания видов не запрашивает", async () => {
+  const asked: string[] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, can_write: false })),
+    http.get("/api/v1/templates", ({ request }) => {
+      asked.push(request.url);
+      return HttpResponse.json(templates);
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await waitFor(() => expect(document.querySelector(".note > .prose")).not.toBeNull());
+  expect(asked).toEqual([]);
+});
+
 test("нет записи — 404 словами", async () => {
   await renderWithApp(<RecordPage recordRef="atm:нет" view="human" />, "/atom/atm:нет");
   expect(await screen.findByRole("alert")).toHaveTextContent("Записи atm:нет нет");

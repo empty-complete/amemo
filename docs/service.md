@@ -163,6 +163,9 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   asks for what amemo will check. `GET /templates` returns the forms of one crystal's kinds (`crystal`, the main one by
   default), and `view=library` those of the whole installed library. How a pack template sets the form (the `ui`
   block) is in [amemo/packs/README.md](../amemo/packs/README.md).
+- **Record text.** A pack template can set `ui.style` for reading and editing. It accepts only `font` (`text` or
+  `mono`), `size` (`text` or `small`) and `width` (`text` or `wide`). Each defaults to `text`. For each key the last
+  template that sets it wins. The style stays in the template.
 - **My kinds.** A person creates a kind in Settings → Atoms → Kinds → My kinds. To make it available in a crystal, open
   Settings → Crystals → Add kinds, choose **My own set**, preview the changes and add them.
   Changes to a kind are applied the same way. Your kinds are stored in the database as the `mine` pack, one for all

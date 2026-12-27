@@ -12462,6 +12462,13 @@ components:
         form: { type: array, items: { $ref: "#/components/schemas/FormField" } }
         body: { type: string, enum: [wanted, required, none] }
         widgets: { type: array, items: { type: string, enum: [sources, links, around, values_table, similar, children] } }
+        style:
+          type: object
+          additionalProperties: false
+          properties:
+            font: { type: string, enum: [text, mono] }
+            size: { type: string, enum: [text, small] }
+            width: { type: string, enum: [text, wide] }
         editable: { type: boolean }
         records: { type: integer, description: "Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых" }
         links:
