@@ -1202,6 +1202,102 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
   });
 });
 
+describe("a shared text with nothing to write («Записать» is inactive)", () => {
+  const rev5 = { kind: "note", label: { ru: "Мачта" }, body: { ru: "Отвес\r\nцел", en: "Plumb" } };
+  /** A text open over that revision, opened by the editor with the one of this id. */
+  const opened = (over: Body = {}, id = "rev5") => {
+    const changes: Body[] = [];
+    const e = shared({
+      from: () => rev5,
+      fromId: () => id,
+      post: async (body) => {
+        if (body.type === "room.change") changes.push(body);
+        return ok({});
+      },
+    });
+    const update = docOf("Отвес\nцел");
+    const room = { room: "R", origin: "O", update, version: 1, base: 5, base_id: "rev5", slot: "ru", you: 1 };
+    const fields = { kind: "note", label: { ru: "Мачта" }, body: { en: "Plumb" } };
+    const opens = () => e.receive("room.open", { ...room, fields: { ...fields }, ...over });
+    opens();
+    /** The event of the n-th own change of the text. */
+    const back = (n: number, version: number) =>
+      e.receive("room.change", { room: "R", update: changes[n]?.update, version, from: 1 });
+    const set = (value: string, version: number) =>
+      e.receive("room.set", { room: "R", key: "label", value: { ru: value }, version, from: 2 });
+    const saved = (written: number, version = written) =>
+      e.receive("room.saved", { room: "R", revision: 6, base_id: "rev6", version, written });
+    return { e, opens, back, set, saved };
+  };
+
+  it("a letter or a field of anyone is something to write; taken back, it is not", async () => {
+    const { e, set } = opened();
+    expect(e.nothing).toBe(true); // the line ends of the record are no change
+    type(e, 0, "а");
+    expect(e.nothing).toBe(false);
+    await e.flush();
+    expect(e.nothing).toBe(false);
+    e.text.delete(0, 1);
+    await e.flush();
+    expect(e.nothing).toBe(true);
+    set("Борино", 2);
+    expect(e.nothing).toBe(false);
+    set("Мачта", 3);
+    expect(e.nothing).toBe(true);
+  });
+
+  it("over a revision this editor does not know there may be something to write", () => {
+    expect(opened({ base: 6, base_id: "rev6" }).e.nothing).toBe(false);
+    expect(opened({ base_id: undefined }).e.nothing).toBe(false);
+    const { e, opens } = opened();
+    e.receive("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6", left: ["label"] });
+    expect(e.nothing).toBe(false);
+    opens();
+    expect(e.nothing).toBe(true); // back on the known one
+  });
+
+  it("the own text once written is nothing to write, until the next letter", async () => {
+    const { e, saved } = opened();
+    type(e, 0, "а");
+    await e.flush();
+    e.sends({ version: 2, payload: e.roomPayload() });
+    expect(e.nothing).toBe(false);
+    saved(2); // before the answer
+    e.written("Анна");
+    expect(e.nothing).toBe(true);
+    type(e, 0, "б");
+    await e.flush();
+    e.sends({ version: 3, payload: e.roomPayload() });
+    e.sends(null); // refused
+    expect(e.nothing).toBe(false);
+    e.sends({ version: 3, payload: e.roomPayload() });
+    e.written("Анна", true); // the record had it already
+    expect(e.nothing).toBe(true);
+  });
+
+  it("another's save holds what is here only when nothing of this person is on its way", async () => {
+    const { e, back, set, saved } = opened();
+    set("Борино", 2);
+    saved(2);
+    expect(e.nothing).toBe(true);
+    type(e, 0, "а");
+    await e.flush();
+    saved(2); // taken by the room, and its event has not come
+    expect(e.nothing).toBe(false);
+    back(0, 3);
+    saved(2, 3);
+    expect(e.nothing).toBe(false); // frozen before that letter
+    saved(3);
+    expect(e.nothing).toBe(true);
+    await e.putFields({ ...rev5, tags: ["ветер"] });
+    saved(3);
+    expect(e.nothing).toBe(false); // the own tag is set, and its event has not come
+    e.receive("room.set", { room: "R", key: "tags", value: ["ветер"], version: 4, from: 1 });
+    saved(4);
+    expect(e.nothing).toBe(true);
+  });
+});
+
 it("a room made again after another's save starts from that save, with the room's fields and slot (read-8 live-witness-1, read-9 live-screens-1)", async () => {
   const sent: Body[] = [];
   const e = shared({

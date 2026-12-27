@@ -360,10 +360,19 @@ export function RecordEditor(p: RecordEditorProps) {
     const { links } = latest.current;
     return links !== sentLinks.current && Object.values(links ?? {}).some((refs) => refs.length > 0);
   };
+  // the same of the records picked for a [[Name]] of the text: another's save links it by the name alone
+  const sentPicks = useRef<Draft["wiki"]>(undefined);
+  const picksWait = () => {
+    const { wiki, body } = latest.current;
+    if (!wiki || wiki === sentPicks.current) return false;
+    const text = body.toLowerCase();
+    return Object.keys(wiki).some((label) => text.includes(`[[${label}`));
+  };
   const writtenAt = sharedText?.saved?.at ?? 0;
   const settled = useRef(() => {});
   settled.current = () => {
-    if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait()) return;
+    if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait() || picksWait())
+      return;
     settleDraft(sharedText, false);
     dirty.current = sharedText.mine; // «Выйти» asks only about what is in no record
   };
@@ -565,6 +574,12 @@ export function RecordEditor(p: RecordEditorProps) {
     );
     return [...field, ...added];
   };
+  /** The shared text and every field stand in the record as they are here: «Записать» has nothing to write. */
+  const idle = () => {
+    if (!sharedText?.nothing || source || fields.rest() || linksWait() || picksWait()) return false;
+    const now = latest.current;
+    return tagsOf(now).length === ((now.values.tags as string[] | undefined) ?? []).length;
+  };
   const own = p.own;
   const ownText: OwnTextNow = async () => {
     const now = latest.current;
@@ -573,6 +588,7 @@ export function RecordEditor(p: RecordEditorProps) {
     return together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
   };
   const save = async () => {
+    if (idle()) return;
     // Ctrl+Enter in a shared text: the person goes on typing where they were
     const inText = !!document.activeElement?.closest(".bodyedit");
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
@@ -652,6 +668,7 @@ export function RecordEditor(p: RecordEditorProps) {
         // everyone stays in the text (spec «Сейчас», «Общий редактор»); «Выйти» closes it
         dirty.current = text.mine;
         sentLinks.current = draft.links;
+        sentPicks.current = draft.wiki;
         settleDraft(text, false, mark);
         setSharedNote(null);
         if (inText) requestAnimationFrame(() => editor.current?.focus());
@@ -858,7 +875,7 @@ export function RecordEditor(p: RecordEditorProps) {
                       own={own && { ...own, make: () => own.make(ownText) }}
                     />
                   )}
-                  {sharedNote && <p className="muted">{sharedNote}</p>}
+                  {sharedNote && !idle() && <p className="muted">{sharedNote}</p>}
                   <BodyEditor
                     key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
                     shared={shared}
@@ -931,7 +948,11 @@ export function RecordEditor(p: RecordEditorProps) {
       <div className={p.recordId ? "editor__foot editor__foot--stick" : "editor__foot"}>
         {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
         {/* a shared text that is over here cannot be written: the bar above offers «Своя версия» */}
-        <Button className="pillbtn" onPress={save} isDisabled={busy || sharedText?.state === "closed"}>
+        <Button
+          className="pillbtn"
+          onPress={save}
+          isDisabled={busy || sharedText?.state === "closed" || idle()}
+        >
           {t("edit.save")}
         </Button>
         <Button variant="ghost" onPress={cancel}>

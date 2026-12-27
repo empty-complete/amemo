@@ -294,6 +294,7 @@ export function useTogether(i: TogetherInput): Together {
           kept,
           post: (body) => liveStream.room(crystal ?? "", body),
           from: () => input.current.base?.payload,
+          fromId: () => input.current.base?.id,
           here: () => (shown.current === inst ? (typed.current?.() ?? null) : null),
           onChange: () => follow.current(inst),
           others: (origin) => keeper.others(origin),
@@ -654,16 +655,21 @@ export function useTogether(i: TogetherInput): Together {
         : sent.error
           ? { status: sent.response.status, code: (sent.error as { code?: string }).code }
           : null;
-    const done = (sent: Sent) => {
+    const done = async (sent: Sent) => {
       const no = refusal(sent);
       if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
+      const unchanged = (sent as { data?: { same?: string } }).data?.same === "main";
+      // the text was the record's already, and the server wrote nothing of the batch: the links go alone
+      if (unchanged && links.length) {
+        const body = { proposals: [], links: links as never, ...(crystal ? { crystal } : {}) };
+        const written = await api.POST("/submit", { body }).catch(() => null);
+        if (!written || written.error) return "failed" as const;
+      }
       // saved, and this person stays in the text: from here on a copy is kept only of what is typed here after the
       // frozen version, never of what the others type (read-6 live-moved-3)
-      inst.written(youRef.current);
+      inst.written(youRef.current, unchanged);
       if (!inst.mine) forget(inst);
-      return (sent as { data?: { same?: string } }).data?.same === "main"
-        ? ("same" as const)
-        : ("saved" as const);
+      return unchanged ? ("same" as const) : ("saved" as const);
     };
     // a room lost meanwhile (a restart, a new stream) opens again by itself: the same step once more then
     const frozen = async () => {
@@ -706,13 +712,16 @@ export function useTogether(i: TogetherInput): Together {
       const version = await frozen();
       if (version === null) return "failed" as const;
       if (tries) await inst.reaches(version, CATCHES_UP); // refused once: the change that moved it may be on its way
+      const text = inst.roomPayload(); // the room's fields and text: what the other one changed stays
+      inst.sends({ version, payload: text });
       const sent = await submit({
         target: "atom",
         record_id: record,
-        payload: inst.roomPayload(), // the room's fields and text: what the other one changed stays
+        payload: text,
         together: { room: inst.o.room, version },
       });
       const no = refusal(sent);
+      if (no) inst.sends(null);
       // the text moved after the freeze, or the room was made again: frozen again
       if (!(no?.status === 409 && (no.code === "room_text" || no.code === "room_moved"))) return done(sent);
     }

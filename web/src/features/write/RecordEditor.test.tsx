@@ -1016,6 +1016,7 @@ async function besideBoris(over: Partial<Together> = {}, props: Partial<RecordEd
     me: { name: "Анна", color: "#000", colorLight: "#0003" },
     slot: "ru",
     from: () => base,
+    fromId: () => "rev5",
     onChange: () => again.draw(),
     post: async (body) => {
       sent.push(body);
@@ -1135,6 +1136,43 @@ test("a #tag taken out of the field after it stood there does not come back from
   await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
   const payload = vi.mocked(together.save).mock.calls[0]?.[0];
   expect(payload?.tags ?? []).toEqual([]);
+  shared.leave();
+});
+
+test("«Записать» is active only while there is something to write", async () => {
+  const user = userEvent.setup();
+  const { shared, together, title, room } = await besideBoris();
+  const button = () => screen.getByRole("button", { name: "Записать" });
+  expect(button()).toBeEnabled(); // the text of Борис is in no record yet
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
+  expect(button()).toBeDisabled();
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(together.save).not.toHaveBeenCalled();
+  room("room.set", { key: "label", value: { ru: "Борино" }, version: 3, from: 2 });
+  expect(button()).toBeEnabled();
+  room("room.saved", { revision: 7, base_id: "rev7", version: 3, written: 3 });
+  expect(button()).toBeDisabled();
+  await user.type(title, " 2");
+  expect(button()).toBeEnabled();
+  shared.leave();
+});
+
+test("a record picked for a [[Name]] here is not in another's save: «Записать» stays active", async () => {
+  const draft = { ...emptyDraft(), label: "Мачта", body: "до общего", wiki: { мачта: N1 } };
+  const { shared, together, room } = await besideBoris({}, { initial: draft });
+  const button = () => screen.getByRole("button", { name: "Записать" });
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(shared.doc));
+  doc.getText("body").insert(0, "[[Мачта]] ");
+  const update = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.change", { update, version: 3, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 3, written: 3 });
+  expect(button()).toBeEnabled();
+  await userEvent.setup().click(button());
+  await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(button()).toBeDisabled());
   shared.leave();
 });
 
