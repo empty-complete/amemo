@@ -90,7 +90,6 @@ async function diagnose(port) {
 async function ready(page) {
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//, { timeout: 150_000 });
   await expect(page.locator('header[data-app="tauri"]')).toBeVisible();
-  await expect(page.locator("textarea[data-home-input]")).toBeVisible();
   await passWizard(page);
 }
 
@@ -177,6 +176,7 @@ const keyboard = await installed(
   { AMEMO_UPDATE_URL: "http://127.0.0.1:9/latest.json" },
   async (page, child) => {
     await ready(page);
+    await expect(page.locator("textarea[data-home-input]")).toBeVisible();
     await externalLinks(page);
     await updateNow(page);
     const before = await get(page, "/base");
@@ -293,6 +293,8 @@ assert.equal(JSON.parse(await readFile(saved, "utf8")).text, offlineText);
 
 async function recovered(page) {
   await ready(page);
+  // the window opens on the page it was closed on: the first run left it on the map
+  await expect(page).toHaveURL(/[?&]view=map/);
   const base = await get(page, "/base");
   assert.equal(base.base_id, keyboard.vault);
   assert.equal(base.counts.atoms, keyboard.initialAtoms + 2);

@@ -8,6 +8,7 @@ import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
+import { tabs } from "../app/tabs/store";
 import { DefaultNames } from "../features/crystals/DefaultNames";
 import { DocsNotice } from "../features/documents/Notice";
 import { personPage, usePersonPage } from "../features/people/store";
@@ -56,6 +57,16 @@ function PersonLazy() {
       )}
     </Leaving>
   );
+}
+
+/** The tabs belong to a base and a person: the names in the first answer tell whose they are. */
+function TabsOwner() {
+  const session = useQuery(q.session());
+  const owner = session.data && JSON.stringify([session.data.base, session.data.agent]);
+  useEffect(() => {
+    if (owner) tabs.belong(owner);
+  }, [owner]);
+  return null;
 }
 
 const BARE = ["/join", "/about"];
@@ -167,6 +178,7 @@ function Shell() {
       {/* inside the router: the summary of the connect dialog holds router links */}
       <OfferedConnect />
       <PersonLazy />
+      <TabsOwner />
       <DefaultNames />
       <SignIn />
     </div>
