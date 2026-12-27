@@ -38,7 +38,7 @@ export function inputFromActivity(a: {
   };
 }
 
-export function useCatalystCrystalState(): { state: CrystalState; level: number } {
+export function useCatalystCrystalState({ attention = true } = {}): { state: CrystalState; level: number } {
   const { query, session, scope, owner } = useConnections();
   const signals = useCrystalSignals();
   const client = useQueryClient();
@@ -118,7 +118,7 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
   const input: CrystalInput = {
     ...fromApp,
     streaming: fromApp.streaming || signals.streaming,
-    attention: fromApp.attention || signals.attention,
+    attention: attention && (fromApp.attention || signals.attention),
     dictating: signals.dictating,
     doneAt: signals.doneAt,
   };

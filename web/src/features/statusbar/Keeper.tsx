@@ -102,7 +102,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const pass = usePass();
   const paused = pass.m?.paused ?? query.data?.paused;
   const running = pass.running && !paused;
-  const crystal = useCatalystCrystalState();
+  const crystal = useCatalystCrystalState({ attention: false });
   const motion = useCrystalMotion();
   const activity = query.data?.activity;
   const error = query.error ?? session.error;
@@ -178,7 +178,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     if (crystal.state === "listening" || crystal.state === "answering") return crystal.state;
     if (paused) return "sleeping";
     if (running) return "thinking";
-    return crystal.state === "attention" ? "idle" : crystal.state;
+    return crystal.state;
   };
   const go = (to: string) => {
     place.show(null);

@@ -1,6 +1,6 @@
 // Кристалл Каталиста следит за настоящими источниками: стадией хранителя, заданиями Каталиста, запросами диалога,
 // диктовкой и предложениями, ждущими человека (gap G7).
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
@@ -299,7 +299,7 @@ describe("где стоит большой кристалл", () => {
 });
 
 describe("строка состояния говорит то же, что кристалл", () => {
-  test("вопрос ждёт в «Новом», строка его не повторяет", async () => {
+  beforeEach(() => {
     const job: components["schemas"]["CatalystJob"] = {
       id: "0193b000-0000-7000-8000-000000000022",
       version: 3,
@@ -308,11 +308,32 @@ describe("строка состояния говорит то же, что кр�
       steps: [],
     };
     server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [job], active: 0 })));
+  });
+
+  test("вопрос ждёт в «Новом», строка его не повторяет", async () => {
     await renderWithApp(<StatusBar onChat={() => {}} />);
     await waitFor(() =>
       expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "idle"),
     );
     expect(document.querySelector(".sbar__state")).toBeNull();
+  });
+
+  test("пока одно задание ждёт решения, в строке видно, что Каталист думает", async () => {
+    const user = userEvent.setup();
+    keeperIn("working");
+    await renderWithApp(
+      <>
+        <CatalystCrystal size={32} />
+        <StatusBar onChat={() => {}} />
+      </>,
+    );
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "attention"));
+    const figure = await screen.findByRole("button", { name: "Catalyst: Thinking" });
+    expect(figure.querySelector(".cr")).toHaveAttribute("data-state", "thinking");
+    await user.click(figure);
+    const win = within(await screen.findByRole("dialog", { name: "Catalyst" }));
+    expect(win.getByText("Thinking")).toBeVisible();
+    expect(win.getByRole("button", { name: "Run" })).toBeDisabled();
   });
 });
 
