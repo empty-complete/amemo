@@ -156,6 +156,6 @@
 @media (max-width: 60rem) {
   .capture-home {
     padding-top: clamp(6.5rem, 19svh, 11rem);
-    padding-inline: max(16px, 5vw);
+    padding-inline: var(--s-md);
   }
 }
