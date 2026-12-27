@@ -4,7 +4,8 @@ POST /documents/add с телом application/octet-stream (?name=…&source=dro
 выбранного в браузере файла: amemo ищет файл на диске или придерживает байты (amemo/held.py).
 POST /documents/find — «Указать папку»: билет окна выбора (вид folder) или путь папки человека; придержанные
   файлы, найденные там, получают место. С object (файл, у которого нажали «Найти») — и второй шаг: other, файлы той же
-  работы по DOI (moved.same_work). Путей в ответе нет: служба помнит предложенные файлы час по их id.
+  работы по DOI и по цитатам записей (moved.same_work). Путей в ответе нет: служба помнит предложенные файлы час по их
+  id.
 POST /documents/find/apply — «Принять»: {ids} из other → файлы становятся файлами своих карточек: {"added": 1}.
 POST /documents/held/save — «Сохранить»: придержанные байты → «Загрузки» папки документов.
 DELETE /documents/held/{digest} — «Удалить»: стереть придержанные байты; файл, который цитируют записи, — 409
@@ -142,10 +143,12 @@ async def endpoint(request):
             bound = held.bind_folder(conn, store, Path(folder), agent=agent, cut=cut)
             # «Найти» (lit-9): documents that are not found, by their fingerprint: «Найдено 214 из 230»
             left: list = []
-            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left)
+            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left, cut=cut)
             other = []
-            if also is not None:                # the second step (6.5): files that name the DOI of their card
-                works = moved.same_work(conn, Path(folder), left, forbidden=_forbidden(settings), cut=cut)
+            if also is not None:                # the second step (6.5): files with the DOI or the quotes of their card
+                works = moved.same_work(conn, Path(folder), left, first=also, forbidden=_forbidden(settings), cut=cut)
+                if len(works) > OFFERS:
+                    cut.append(True)
                 other = _offer(conn, works[:OFFERS])
             return {"bound": bound, "found": found, "total": total, "cut": bool(cut),
                     **({"other": other} if other else {})}

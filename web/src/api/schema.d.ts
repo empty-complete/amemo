@@ -649,7 +649,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found; the person accepts them by documentFindApply. */
+        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found, or have every quote the records took from it; the person accepts them by documentFindApply. */
         post: operations["documentFind"];
         delete?: never;
         options?: never;
@@ -14033,7 +14033,7 @@ export interface operations {
                         found?: number;
                         /** @description Documents that were not found (lit-9) */
                         total?: number;
-                        /** @description The search of a held file stopped at the limit of a folder: a narrower folder is needed */
+                        /** @description The search stopped at a limit (files of the folder, time, offers): a narrower folder is needed */
                         cut?: boolean;
                         /** @description «Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour */
                         other?: {

@@ -8,9 +8,10 @@
   find_folder(conn, store, folder, agent=…, also=…) — «Найти», первый шаг: по отпечатку; (найдено, искали):
     «Найдено 214 из 230». also — файл, у которого нажали «Найти»: он ищется, даже когда пришёл из облачного кристалла и
     места здесь не имел.
-  same_work(conn, folder, objects) — «Найти», второй шаг, для файлов, которых не нашёл первый: PDF этой папки, который
-    сам называет DOI их карточки (издатели штампуют каждую скачанную копию, отпечатки не сходятся). Только предлагает;
-    привязывает accept_work — «Принять»: файл становится ещё одним файлом карточки («Ещё файл»).
+  same_work(conn, folder, objects) — «Найти», второй шаг, для файлов, которых не нашёл первый (издатели штампуют каждую
+    скачанную копию, отпечатки не сходятся): PDF этой папки, который сам называет DOI их карточки, потом PDF, где
+    дословно стоят все цитаты записей (same_quotes). Только предлагает; привязывает accept_work — «Принять»: файл
+    становится ещё одним файлом карточки («Ещё файл»).
   new_version(conn, store, object_id, file, agent=…) — тот же путь, новые байты: новая версия того же объекта, без
     копии; тот же текст (same_text) — пунктов нет, иначе source_changed.
   check_all(conn, store, agent=…) — «Проверить файлы»: все места по нажатию; быстрая проверка (размер и время),
@@ -26,7 +27,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import cards, copies, held, objects, places, review, same_text
+from . import cards, copies, held, objects, places, review, same_quotes, same_text
 from .ocfl_store import ObjectStore
 
 log = logging.getLogger(__name__)
@@ -145,25 +146,37 @@ def put_back(conn, object_id, n: int) -> int | None:
 
 
 def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str,
-                also: uuid.UUID | None = None, left: list | None = None) -> tuple[int, int]:
-    """left получает id файлов, которых в папке не нашлось: их ищет второй шаг (same_work)."""
+                also: uuid.UUID | None = None, left: list | None = None,
+                cut: list | None = None) -> tuple[int, int]:
+    """left получает id файлов, которых в папке не нашлось: их ищет второй шаг (same_work). Папка обходится один раз
+    на все файлы; предел — как у «Папка» (doc_jobs.FOLDER_MAX), и остановка на нём отмечается в cut, если нашлось не
+    всё."""
+    from .doc_jobs import FOLDER_MAX
     missing = _not_found(conn, store, also)
+    stopped: list = []
+    sized: dict[int, list[Path]] = {}
+    if missing:
+        for size, file in held._sized(Path(folder), {row[3] or 0 for row in missing}, limit=FOLDER_MAX, cut=stopped):
+            sized.setdefault(size, []).append(file)
     found = 0
     for object_id, n, digest, size, name in missing:
-        file = held._search([Path(folder)], name or "", size or 0, digest)
+        file = held.pick(sized.get(size or 0, []), name or "", digest)
         if file is not None:
             _note(conn, object_id, n, file, agent)
             _recheck_quietly(conn, store, digest, agent=agent)
             found += 1
         elif left is not None:
             left.append(object_id)
+    if stopped and found < len(missing) and cut is not None:
+        cut.append(True)
     return found, len(missing)
 
 
-# --- «Найти», the second step (6.5): another file of the same work, by the DOI the file itself names ---
+# --- «Найти», the second step (6.5): another file of the same work, by the DOI the file itself names, then by the
+# quotes of the records ---
 
-WORK_FILES = 2_000              # PDFs opened for one press; more — «Укажите папку точнее»
-WORK_SECONDS = 60
+WORK_FILES = 2_000              # PDFs opened for one look at the folder; more — «Укажите папку точнее»
+WORK_SECONDS = 60               # for the whole second step
 
 
 def _works(conn, files: list) -> dict[str, list[tuple[str, set]]]:
@@ -210,25 +223,57 @@ def _named_doi(file: Path) -> str | None:
     return patterns.find(*pages, xmp=xmp).get("DOI") if pages else None
 
 
-def same_work(conn: psycopg.Connection, folder: Path, files: list, *, forbidden: tuple = (),
-              cut: list | None = None) -> list[dict]:
-    """[{card, file, digest}] — PDFs of the folder that name the trusted DOI of a card of one of these files (object
-    ids) and that the card does not hold yet. Nothing is written. A search stopped at its limit is marked in cut."""
-    works = _works(conn, files) if files else {}
-    if not works:
-        return []
+def _quoted(conn, files: list, first, offered: set[str]) -> list[list]:
+    """What same_quotes.fitting looks for: [((card, the digests it holds), its quotes)] of the person's own cards that
+    hold one of these files whole; first the cards of the file on whose page «Найти» was pressed, then the rest. A card
+    of some pages of a file, one with too little quoted (same_quotes.needed) and an offered one are not here."""
+    out: list[list] = [[], []]
+    for card, object_id, payload, digests in conn.execute(
+            "SELECT DISTINCT a.id, s.object_id, r.payload, ARRAY(SELECT v.digest FROM source f JOIN object_version v "
+            "ON v.object_id = f.object_id WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND v.digest IS NOT NULL "
+            "ORDER BY 1) FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = ANY(%s) AND s.quote IS NULL "
+            "AND a.kind = 'document' AND r.payload ? 'bib' "
+            "AND a.status <> ALL(%s) AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
+            "ORDER BY a.id, s.object_id", (files, list(cards.RETIRED))).fetchall():
+        if str(card) in offered or cards.part_of(payload, object_id) is not None:
+            continue
+        quotes = same_quotes.needed([q for q in same_quotes.of_card(conn, card) if q.object_id == object_id])
+        if quotes:
+            out[0 if object_id == first else 1].append(((str(card), set(digests)), quotes))
+    return out
+
+
+def same_work(conn: psycopg.Connection, folder: Path, files: list, *, first: uuid.UUID | None = None,
+              forbidden: tuple = (), cut: list | None = None) -> list[dict]:
+    """[{card, file, digest}] — PDFs of the folder that a card of one of these files (object ids) does not hold yet and
+    that name its trusted DOI or, for a card with no such PDF, have every quote of the records from the file. The DOI
+    is looked for in the whole folder first: reading for the quotes takes only the time that is left, first for the
+    file `first`. Nothing is written. A search stopped at its limit is marked in cut."""
     out, seen, until = [], set(), time.monotonic() + WORK_SECONDS
-    for opened, file in enumerate(_pdfs(Path(folder), forbidden)):
-        if opened >= WORK_FILES or time.monotonic() > until:
-            if cut is not None:
-                cut.append(True)
-            break
-        fit = works.get(_named_doi(file) or "")
-        digest = held._sha(file) if fit else None
-        for card, known in fit or ():
-            if digest is not None and digest not in known and (card, digest) not in seen:
-                seen.add((card, digest))
-                out.append({"card": card, "file": file, "digest": digest})
+    stopped = False
+
+    def look(fitting) -> None:
+        nonlocal stopped
+        for opened, file in enumerate(_pdfs(Path(folder), forbidden)):
+            if opened >= WORK_FILES or time.monotonic() > until:
+                stopped = True
+                return
+            fit = fitting(file)
+            digest = held._sha(file) if fit else None
+            for card, known in fit:
+                if digest is not None and digest not in known and (card, digest) not in seen:
+                    seen.add((card, digest))
+                    out.append({"card": card, "file": file, "digest": digest})
+
+    works = _works(conn, files) if files else {}
+    if works:
+        look(lambda file: works.get(_named_doi(file) or "", []))
+    for waiting in _quoted(conn, files, first, {one["card"] for one in out}) if files else ():
+        if waiting:
+            look(lambda file, waiting=waiting: same_quotes.fitting(file, waiting, until=until))
+    if cut is not None and (stopped or time.monotonic() > until):
+        cut.append(True)
     return out
 
 
