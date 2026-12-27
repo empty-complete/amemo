@@ -6,9 +6,10 @@ export default ({ t, open, shot }) => ({
     await page.getByRole("button", { name: t("edit.add_source_full") }).click();
     const dialog = page.getByRole("dialog", { name: t("pick.title") });
     const file = (name) => dialog.locator(".pick__list .cite", { hasText: name }).first();
-    await file(".pdf").waitFor();
+    // the manual: an imported vault may have brought a .pdf without a page to draw
+    await file("Руководство_МС-1.pdf").waitFor();
     await shot(page, "lit19-source-picker");
-    await file(".pdf").click();
+    await file("Руководство_МС-1.pdf").click();
     await dialog.locator(".pdf__inner canvas").first().waitFor();
     await shot(page, "lit19-source-picker-pdf");
     await dialog.getByRole("button", { name: t("pick.other") }).click();

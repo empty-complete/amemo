@@ -41,7 +41,7 @@ REFUSALS = ("private_record", "person_record", "private_mark", "personal_referen
 MOVED = "version_moved"                  # the text changed after the preview: nothing leaves, nothing is moved
 DIGEST_PREFIX = "sha256:"
 _UUID_REF = re.compile(rf"\b(atm|ent):({canon.UUID7})\b")
-_WIKI = re.compile(r"\[\[([^\[\]\n|#]+)(?:#[^\[\]\n|]*)?(?:\|[^\[\]\n]*)?\]\]")
+_WIKI = re.compile(r"\[\[([^\[\]\n|#]+?)(?:#[^\[\]\n|]*)?(?:\\?\|[^\[\]\n]*)?\]\]")
 _AT = re.compile(r"(?<!\S)@([^\W_](?:[\w.-]*[^\W_])?)")      # @Name: amemo/titles.py, rule 3
 MENTIONS_MAX = 50                         # names listed per record; mentions_total counts all
 
@@ -282,7 +282,9 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> tuple[l
     for _, text in _strings(body):
         ids |= {uuid.UUID(m.group(2)) for m in _UUID_REF.finditer(text)}
         for m in _WIKI.finditer(text):
-            titles.add(m.group(1).strip().rsplit("/", 1)[-1])     # [[Folder/Note]] — the note's own name
+            title = m.group(1).strip()
+            if not title.startswith(("atm:", "ent:")):     # an address was counted by _UUID_REF
+                titles.add(title.rsplit("/", 1)[-1])       # [[Folder/Note]] — the note's own name
         titles |= {m.group(1) for m in _AT.finditer(text)}
     ids -= together | _structured_refs(body)          # structured references are checked and listed apart
     out: dict[uuid.UUID, dict] = {}

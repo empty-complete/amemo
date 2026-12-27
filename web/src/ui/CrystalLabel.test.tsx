@@ -20,19 +20,20 @@ test("with every crystal shown, list rows name their crystal; with one crystal c
   db.crystals.push({ id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
   db.placement[STATION] = WORK;
   await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
-  const row = (await screen.findByText("Метеостанция МС-1", { selector: ".ttl" })).closest(
+  const row = (await screen.findByText("Метеостанция МС-1", { selector: ".rowgrid__title" })).closest(
     "li",
   ) as HTMLElement;
   await waitFor(() => expect(within(row).getByTitle("Работа")).toBeInTheDocument());
-  const other = screen.getByText("Датчик температуры Т-1", { selector: ".ttl" }).closest("li") as HTMLElement;
+  const sensor = "Датчик температуры Т-1";
+  const other = screen.getByText(sensor, { selector: ".rowgrid__title" }).closest("li") as HTMLElement;
   expect(within(other).getByTitle("Основной")).toBeInTheDocument();
   rememberCrystal(WORK);
-  await waitFor(() => expect(screen.queryByText("Датчик температуры Т-1", { selector: ".ttl" })).toBeNull());
+  await waitFor(() => expect(screen.queryByText(sensor, { selector: ".rowgrid__title" })).toBeNull());
   expect(screen.queryByTitle("Работа")).not.toBeInTheDocument();
 });
 
 test("with a single crystal the rows carry no label", async () => {
   await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
-  await screen.findByText("31 запись");
+  await screen.findByText("30 записей");
   expect(screen.queryByTitle("Основной")).not.toBeInTheDocument();
 });

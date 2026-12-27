@@ -22,7 +22,9 @@ test("«Найти дубликаты» запускает обход и пиш�
   const user = userEvent.setup();
   await renderWithApp(<DuplicateScan />);
   await user.click(screen.getByRole("button", { name: "Найти дубликаты" }));
-  expect(await screen.findByText("Новые пары: 2")).toBeInTheDocument();
+  // пары ждут молча, во вкладке «Вам» их нет: итог сам их открывает
+  const found = await screen.findByRole("link", { name: "Новые пары: 2" });
+  expect(found).toHaveAttribute("href", "/review?reason=duplicate");
   await user.click(screen.getByRole("button", { name: "Найти дубликаты" }));
   expect(await screen.findByText("Новых дубликатов нет")).toBeInTheDocument();
   expect(calls).toBe(2);

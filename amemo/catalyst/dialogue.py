@@ -5,6 +5,7 @@ from psycopg.types.json import Jsonb
 
 from .. import api, private, rights, verbatim, visibility
 from ..agents import chat, chat_files
+from ..check.level1 import catalyst_text
 from ..ids import uuid7
 from . import credits, destinations, jobs, scope, orchestrator
 from .dispatch import Refused
@@ -419,16 +420,18 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                 text = payload["body"][src["language"]]
                 if text[src["start"]:src["end"]] != plan["before"]:
                     raise Refused("selection_changed", 409)
-                payload["body"][src["language"]] = text[:src["start"]] + plan["after"] + text[src["end"]:]
+                changed = text[:src["start"]] + plan["after"] + text[src["end"]:]
+                payload["body"][src["language"]] = changed if plan["human"] else catalyst_text(conn, changed, text)
                 dependencies = plan["dependencies"]
                 if dependencies:
                     payload["derived_from"] = list(dict.fromkeys([*payload.get("derived_from", []), *dependencies]))
                 record = {"target": "atom", "record_id": src["atom"], "base_revision": src["number"], "payload": payload}
             else:
-                record = {"target": "atom", "payload": {"kind": plan.get("kind") or plan.get("record_kind", "note"), "label": {src["language"]: plan["after"][:120]},
-                          "summary_plain": {src["language"]: plan["after"][:500] if plan.get("kind") else plan["after"]}, "basis": "assumed",
-                          "derived_from": plan["dependencies"],
-                          "body": {src["language"]: plan["after"]}}}
+                text = plan["after"] if plan["human"] else catalyst_text(conn, plan["after"])
+                record = {"target": "atom", "payload": {
+                    "kind": plan.get("kind") or plan.get("record_kind", "note"), "label": {src["language"]: text[:120]},
+                    "summary_plain": {src["language"]: text[:500] if plan.get("kind") else text}, "basis": "assumed",
+                    "derived_from": plan["dependencies"], "body": {src["language"]: text}}}
                 if citations := plan.get("citations"):
                     from .. import objects
                     pinned = []

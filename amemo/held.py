@@ -264,6 +264,8 @@ def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *,
     with conn.transaction():
         conn.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, %s, %s, %s, %s) "
                      "ON CONFLICT (digest) DO NOTHING", (digest, name, size, source, _now()))
+    from . import moved
+    moved.arrived(conn, store, digest)
     return {"id": str(got.version.object_id), "version": got.version.n, "name": name,
             "created": got.version.created, "state": "no_place",
             **({"cut": True} if cut and found is None else {})}

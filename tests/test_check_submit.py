@@ -105,25 +105,27 @@ def test_clean_pdf_atom_is_draft_and_queued_for_level5(kb, store, docs):
     assert row[3]["risk"] == [] and "issues" in row[3]
 
 
-def test_message_source_goes_to_person(kb, store, docs):
+def test_a_remark_is_no_question_to_the_person(kb, store, docs):
+    """Замечание проверки не вопрос человеку: запись — черновик, пункт ждёт сверки или молчит (нет цитаты)."""
     v = objects.message(kb, "Письмо о креплении кронштейна")
     result = send(kb, store, docs, atom("@a", sources=[{"object": v.ref, "object_version": 1}]))
     [rec] = result.records
-    assert rec["status"] == "needs_review"
+    assert rec["status"] == "draft"
     assert [q["reason"] for q in result.queued] == ["warning"]
-    assert result.levels["5"] == "not_applicable" and result.complete is False
+    assert review.lane(kb, result.queued[0]["id"]) == "quiet"
+    assert result.levels["5"] == "queued" and result.complete is False
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (result.queued[0]["id"],)).fetchone()[0]
     assert "external_source" in details["issues"]
 
 
-def test_decision_is_high_risk(kb, store, docs):
+def test_a_programs_decision_is_a_draft_like_any_record(kb, store, docs):
     result = send(kb, store, docs, atom("@d", kind="decision", label=lab("Кронштейны крепим анкерами М10")))
     assert codes(result) == [] or all(c[1] == "info" for c in codes(result))
     [rec] = result.records
-    assert rec["status"] == "needs_review"
-    assert result.report["records"][0]["risk"] == ["template:decision:always"]
-    assert [q["reason"] for q in result.queued] == ["high_risk"]
-    assert result.levels["5"] == "not_applicable"
+    assert rec["status"] == "draft"
+    assert result.report["records"][0]["risk"] == []
+    assert [q["reason"] for q in result.queued] == ["semantic"]
+    assert result.levels["5"] == "queued"
 
 
 def test_rule_with_number_is_numeric_risk(kb, store, docs):
@@ -132,8 +134,9 @@ def test_rule_with_number_is_numeric_risk(kb, store, docs):
     result = send(kb, store, docs, body)
     assert result.state == "approved"
     assert result.report["records"][0]["risk"] == ["template:rule:numeric"]
-    assert result.records[0]["status"] == "needs_review"
+    assert result.records[0]["status"] == "draft"
     assert [q["reason"] for q in result.queued] == ["high_risk"]
+    assert review.lane(kb, result.queued[0]["id"]) == "catalyst"            # число сверяют с источником, не с человеком
 
 
 # --- объекты (атомы видов семьи object) ---
@@ -148,8 +151,10 @@ def test_clean_entity_is_auto_verified_and_complete(kb, store, docs):
                                          "risk": []}]
 
 
-def test_entity_audit_sample(kb, store, docs, monkeypatch):
+def test_the_audit_sample_is_drawn_only_for_a_second_model(kb, store, docs, monkeypatch):
     monkeypatch.setattr(review, "AUDIT_RATE", 1.0)
+    assert send(kb, store, docs, entity("@e0", label=lab("Журнал обхода площадки"))).queued == []
+    kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")
     result = send(kb, store, docs, entity("@e"))
     assert result.records[0]["status"] == "auto_verified"
     assert [q["reason"] for q in result.queued] == ["audit"]
@@ -165,8 +170,9 @@ def test_in_audit_is_deterministic():
     assert 0.01 < share < 0.03
 
 
-def test_entity_with_risk_goes_to_person(pg, store, docs, monkeypatch, tmp_path):
-    """Шаблон пакета с прежним target entity читается как шаблон атома (templates.normalize)."""
+def test_an_own_always_rule_asks_the_person(pg, store, docs, monkeypatch, tmp_path):
+    """«Всегда» своего шаблона — вопрос человеку. Шаблон пакета с прежним target entity читается как шаблон атома
+    (templates.normalize)."""
     risky = pack(tmp_path / "risky", "risky", {"any_entity": {
         "code": "any_entity", "version": "1.0.0", "target": "entity",
         "description": {"ru": "Все сущности — к человеку."}, "high_risk": ["always"]}})
@@ -175,8 +181,9 @@ def test_entity_with_risk_goes_to_person(pg, store, docs, monkeypatch, tmp_path)
     db.prepare(pg)
     result = send(pg, store, docs, entity("@e"))
     assert result.records[0]["status"] == "needs_review"
-    assert result.report["records"][0]["risk"] == ["template:document:always"]
+    assert result.report["records"][0]["risk"] == ["template:any_entity:always"]
     assert [q["reason"] for q in result.queued] == ["high_risk"]
+    assert review.lane(pg, result.queued[0]["id"]) == "person"
 
 
 # --- правки ---
@@ -215,16 +222,13 @@ def test_edit_of_draft_replaces_semantic_item(kb, store, docs):
     assert closed == kb.execute("SELECT created_at FROM changeset WHERE id = %s", (result.changeset_id,)).fetchone()[0]
 
 
-def test_edit_with_warning_moves_status_to_needs_review(kb, store, docs):
+def test_an_edit_with_a_remark_stays_a_draft(kb, store, docs):
     rec = first(kb, store, docs, wind())
     v = objects.message(kb, "Письмо о ветровом давлении")
     result = send(kb, store, docs, Proposal("atom", wind(sources=[{"object": v.ref, "object_version": 1}]),
                                             rec["record_id"]))
-    assert result.records[0]["status"] == "needs_review"
-    assert status(kb, "atom", rec["record_id"]) == "needs_review"
-    log = kb.execute("SELECT status, agent, reason FROM status_log WHERE record_id = %s ORDER BY changed_at, id",
-                     (rec["record_id"],)).fetchall()
-    assert log[-1] == ("needs_review", AGENT, "autocheck")
+    assert result.records[0]["status"] == "draft"
+    assert status(kb, "atom", rec["record_id"]) == "draft"
     assert [r[:2] for r in items(kb, rec["record_id"])] == [("semantic", "obsolete"), ("warning", "queued")]
 
 
@@ -493,7 +497,7 @@ def test_conflict_is_risk_and_goes_to_person(kb, store, docs):
     assert result.report["records"][0]["risk"] == ["conflict"]
     assert result.records[0]["status"] == "needs_review"
     [queued] = result.queued
-    assert queued["reason"] == "high_risk"
+    assert queued["reason"] == "high_risk" and review.lane(kb, queued["id"]) == "person"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (queued["id"],)).fetchone()[0]
     assert details["risk"] == ["conflict"]
     assert {"code": "conflict", "ref": rival, "suggest": "contradicts"} in details["candidates"]
@@ -508,11 +512,11 @@ def test_moved_quote_fixes_page_in_source(kb, store, docs):
     assert row[:2] == ("moved", 2) and row[2] == [{"type": "page", "value": "3"}]
 
 
-def test_similar_object_goes_to_person_with_merge(kb, store, docs):
+def test_similar_object_is_a_pair_to_decide(kb, store, docs):
     old = first(kb, store, docs, entity("@e0", cls="organization", label=lab("Пример"),
                                         aliases=["Пример и партнёры"]))
     result = send(kb, store, docs, entity("@e1", cls="organization", label=lab("Пример и партнеры")))
-    assert result.records[0]["status"] == "needs_review"
+    assert result.records[0]["status"] == "draft"
     [queued] = result.queued
     # название — другое название записи того же вида: пункт «дубликат» с парой (спецификация дубликатов)
     assert queued["reason"] == "duplicate"

@@ -100,6 +100,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
     ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,
     ("GET", f"{V}/objects/{{id}}/versions/{{n}}/text"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/sheet"): R,
+    # картинка по адресу из текста записи: сайт спрашивает сервер, один раз и по нажатию самого человека
+    ("POST", f"{V}/pictures"): _r(READER, person=True), ("GET", f"{V}/pictures/{{id}}"): R,
     ("GET", f"{V}/review/queue"): R, ("GET", f"{V}/review/items"): R, ("GET", f"{V}/review/items/{{id}}"): R,
     ("GET", f"{V}/review/stats"): R, ("GET", f"{V}/tasks"): R, ("GET", f"{V}/vocab/{{scheme}}"): R,
     ("GET", f"{V}/tags"): R, ("POST", f"{V}/tags/rename"): _r(OFF, why=TAGS), ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
@@ -452,7 +454,7 @@ TOOLS: dict[str, Rule] = {
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
                               "amemo_keeper_note", "amemo_duplicate_propose", "amemo_keeper_lesson",
-                              "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")},
+                              "amemo_verify_queue", "amemo_verify_record")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
@@ -528,7 +530,7 @@ CLOUD_NEVER = frozenset({
     "amemo_duplicate_propose", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_hook",
     "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
     "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
-    "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_release",
     "amemo_document",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",

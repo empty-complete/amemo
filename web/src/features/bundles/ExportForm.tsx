@@ -84,7 +84,11 @@ function ReportButton({ href }: { href: string }) {
 
 /** Экспорт (разд. 5.10): отбор, «приложить исходные документы», «для Obsidian» (заметки .md), отчёт для чтения (антология).
  * refs — выбранные в списке записи: отбор — ровно они (поля отбора скрыты), статусы — любые. */
-export function ExportForm({ refs, share = false }: { refs?: string[]; share?: boolean } = {}) {
+export function ExportForm({
+  refs,
+  share = false,
+  onBuilt,
+}: { refs?: string[]; share?: boolean; onBuilt?: () => void } = {}) {
   const { t, i18n } = useTranslation();
   const kinds = useKindVocab();
   const projects = useQuery({
@@ -141,7 +145,10 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
           ...(anthology && !md && title.trim() ? { title: title.trim() } : {}),
         },
       });
-      if (r.data) setRes(r.data as Result);
+      if (r.data) {
+        setRes(r.data as Result);
+        onBuilt?.();
+      }
     } catch (e) {
       setErr(errorText(e, t("region.offline")));
     } finally {

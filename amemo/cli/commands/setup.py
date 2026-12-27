@@ -298,10 +298,11 @@ def run_base(ctx, args) -> int:
     if args.what is None:
         if args.name is not None:
             raise CliError("amemo base: the name is set like this — amemo base name NAME", exit=2, code="usage")
-        info = api.base(conn)
+        info = api.base(conn, owner=ctx.settings.agent)
         ctx.emit(info, lambda b: f"Database {b['base_id']}" + (f" «{b['name']}»" if b["name"] else "")
                  + f", amemo {b['amem_version']}\n"
-                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items()) + f"; open for review: {b['review_open']}",
+                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items())
+                 + f"; needs you: {b['review_open']}, to compare: {b.get('to_compare', 0)}",
                  clean=False)                      # the id of the base is also the one of the main crystal
         return 0
     if args.name is None:

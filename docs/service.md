@@ -103,9 +103,11 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
 ## State
 
 `AMEMO_STATE` (`~/.local/state/amemo`) keeps drafts, the update state and dictation models. Bundles you exported or
-uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` per owner (10 GiB). Attachments of
-records go to the documents folder and are not deleted; PDFs and other documents are not copied. The query log is
-`AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to stderr.
+uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` per owner (10 GiB). Pictures that texts
+show by their address stay in `pictures`, up to 500 MB: the longest unread go first, and no backup or exchange takes
+them. Attachments of records go to the documents folder and are not deleted; PDFs and other documents are not copied.
+The query log is `AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to
+stderr.
 
 Catalyst keeps original documents, including private passages, in `AMEMO_STATE/chat-files/<base_id>/` until the
 conversation is deleted. Pictures expire after the exchange. A sweep removes unused uploads after 24 hours.
@@ -287,10 +289,11 @@ amemo ocr remove deu
 
 ## What the service asks on the internet
 
-By itself the service checks for new versions of amemo at start and every 6 hours (`api.github.com`, and `pypi.org` for
-a newer version) and exchanges with the servers of the connected cloud crystals. Each request below starts with a press
-in the app and goes from the service, so a firewall must let it through only if you want that button to work. A request
-names `amemo/<version>` and carries no e-mail.
+By itself the service checks for new versions of amemo at start and every 6 hours (`api.github.com`, and `pypi.org`
+for a newer version) and exchanges with the servers of the connected cloud crystals. A picture you typed into a text
+by its address, `![](https://…)`, is fetched when you read the text. Each request below starts with a press in the app
+and goes from the service, so a firewall must let it through only if you want that button to work. A request names
+`amemo/<version>` and carries no e-mail.
 
 | Button | Address | What leaves |
 |---|---|---|
@@ -301,6 +304,11 @@ names `amemo/<version>` and carries no e-mail.
 | `/research` or `/literature_review` in the Catalyst chat → **Search** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the words in the field **Words sent to Europe PMC** |
 | **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
+| **Show** in the place of a picture that an agent, another person or an import wrote by its address, or nobody here knows who | the site of the picture | the whole address, as the row shows it |
+
+A site gives a picture once: the copy stays here for everybody on this computer; **Retry** asks again. Only `https`,
+port 443 and public addresses are asked, with no cookies and no page address; what comes must be PNG, JPEG, GIF or WebP
+up to 10 MB. For a cloud crystal opened on its server the server asks.
 
 Zotero is asked at `127.0.0.1:23119` only while Zotero is on in Settings → Documents → Bibliography. A server that this
 amemo asks without a connection must be `https` with a public address; `AMEMO_OUTSIDE_PRIVATE` (key `outside_private`)

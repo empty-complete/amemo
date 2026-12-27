@@ -96,12 +96,11 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ catalyst_verifies: v })}
           />
         </Row>
-        {s.verification && (s.verification.open_semantic > 0 || s.verification.open_other > 0) && (
+        {s.verification && s.verification.open_semantic > 0 && (
           <Row label={t("keeper.queue")}>
             <span>
               {t("keeper.queue_state", {
-                semantic: s.verification.open_semantic,
-                other: s.verification.open_other,
+                n: s.verification.open_semantic,
                 budget: s.verification.budget,
               })}
             </span>

@@ -244,14 +244,15 @@ What the direct installation writes:
 - **How a text is written.** One thought is one paragraph, things of one sort are a list, numbers that changed are a
   table. A paragraph over 400 characters with six sentences or six values goes back to the agent. amemo tidies the
   layout of an agent's text by itself, the words stay; yours only when you press "Tidy the layout" in "⋯" of the
-  record. For example:
+  record. The agent links each thing it names at the first mention. If there is no record for it, the agent
+  creates one in the same batch.
 
   ```markdown
   The north span is raised by 200 mm, the rest of the bridge stays.
 
   | What | Was | Now |
   |---|---|---|
-  | Top of the span | 3.526 m | 3.726 m |
+  | Top of [[@span\|S-3]] | 3.526 m | 3.726 m |
   | Slope | 5 % | 6 % |
 
   The boat hire asked for more room under the deck.
@@ -324,8 +325,8 @@ If **Check with another model** is on, it needs two different models that the ru
 OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them proposals wait.
 
 **Checking drafts against sources.** Turn on **Catalyst verifies records** in Settings → Catalyst. In every background
-pass Catalyst checks model drafts against their sources and advises on the rest of the queue. You decide. It is off by
-default. You can also run the same check yourself, for example every night with cron (with the direct installation in
+pass Catalyst compares the records of programs with their sources. It asks you only when a source says something else.
+It is off by default. You can also run the same check yourself, for example every night with cron (with the direct installation in
 Claude Code):
 
 ```cron

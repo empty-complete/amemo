@@ -788,7 +788,7 @@ def test_review_list_claim_release_resolve_stats(run, kb, store, docs, start):
 
     second = queued(written(kb, store, docs, fact(label="Крепление анкера")), "semantic")
     note = "Сверено  по цитате."
-    code, out, err = run("review", "resolve", second, "uncertain", "--confidence", "0.5", "--note", note, extra=judge)
+    code, out, err = run("review", "resolve", second, "refuted", "--confidence", "0.9", "--note", note, extra=judge)
     assert code == 0 and "Resolved. Record status: needs_review. New review items:" in out, err
     assert kb.execute("SELECT note FROM verification WHERE review_item_id = %s", (second,)).fetchone() == (note,)
 

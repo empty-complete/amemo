@@ -39,6 +39,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .catalyst import credits
+from .check.level1 import catalyst_text
 from . import authorship, derived, link_review, private, records, textform, verbatim, visibility
 from .maintenance import access, runs
 from .ids import uuid7
@@ -399,6 +400,7 @@ def _split_body(conn, body) -> tuple[dict, list]:
         raise _translate(e) from None
     ancestors = {_norm(t) for t in _ancestor_texts(conn, payload)}
     for p in parts:
+        p["text"] = catalyst_text(conn, p["text"], p["quote"])
         if _norm(p["text"]) in ancestors:
             raise Invalid("recursive_decomposition", f"parts[{p['position']}] repeats an ancestor of {_ref(parent)}")
     return ({"parent": _ref(parent), "revision": n, "reason": reason,
@@ -536,6 +538,9 @@ def _clarify_body(conn, body) -> tuple[dict, list]:
         raise Invalid("bad_edit", "lang must name the existing English or Russian body")
     original = (payload.get("body") or {}).get(slot)
     before, after = body.get("before"), body.get("after")
+    if (isinstance(before, str) and isinstance(after, str) and max(len(before), len(after)) <= 240
+            and "\x00" not in after and not private.marked(after)):
+        after = catalyst_text(conn, after, before)
     if (not isinstance(original, str) or not isinstance(before, str) or not isinstance(after, str)
             or not before.strip() or not after.strip() or max(len(before), len(after)) > 240
             or before == after or original.count(before) != 1
@@ -1036,7 +1041,8 @@ def _apply_clarify(conn, p, context) -> dict:
     atom_id = uuid.UUID(body["atom"][4:])
     _, payload, _, status = _lock_inputs(conn, p)[atom_id]
     slot = body["lang"]
-    words = payload["body"][slot].replace(body["before"], body["after"], 1)
+    original = payload["body"][slot]
+    words = catalyst_text(conn, original.replace(body["before"], body["after"], 1), original)
     payload = {**payload, "body": {**payload["body"], slot: words}}
     model = conn.execute("SELECT model FROM link_run WHERE run_id = %s", (p["proposer_run_id"],)).fetchone()[0]
     written = records.commit(conn, [records.Item("atom", payload, record_id=atom_id)],
@@ -1100,6 +1106,8 @@ def _apply_split(conn, p, context) -> dict:
     except derived.DerivedError as e:
         raise _Closed("rejected", e.code) from None
     slot = derived._slot(payload)
+    for part in checked:
+        part["text"] = catalyst_text(conn, part["text"], part["quote"])
     why = f"split {context['proposal']} of {body['parent']} revision {n} (runs {context['proposer_run']} → " \
           f"{context['reviewer_run']})"
     if visibility.current_atoms() is not None:

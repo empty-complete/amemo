@@ -41,7 +41,9 @@ const fact = await find(sample.fact);
 const card = await find(sample.card);
 const items = await api("/review/items?state=queued");
 const item = items.find((x) => (x.label ?? "").startsWith(sample.review)) ?? items[0];
-const reviewTab = item.reason === "semantic" ? "?who=model" : "";
+// чей это пункт, решает служба, а не причина: пункт сравнения стоит во второй вкладке
+const compared = (await api("/review/queue?who=model&limit=500")).items;
+const reviewTab = compared.some((x) => x.id === item.id) ? "?who=model" : "";
 
 // «О кристалле» облачного кристалла: в образце нет сервера, поэтому ответ GET /crystals/{id}/about подставлен
 const ABOUT_WORDS =

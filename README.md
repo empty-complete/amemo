@@ -106,7 +106,7 @@ other records.
       <b>Checked on every write</b><br>Schema, units, the quote, common sense and duplicates are checked before a record enters the crystal. A rejected batch writes nothing.
     </td>
     <td width="50%" valign="top">
-      <b>The human has the last word</b><br>A model may check a draft against its source. Doubtful and risky claims and edits wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
+      <b>The human has the last word</b><br>A model may compare a draft with its source. Contradictions and edits of your records wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
     </td>
   </tr>
 </table>
@@ -121,7 +121,7 @@ other records.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-dark.png"><img alt="Review: the queue on the left; the claim, the quote, the records around it and the decision buttons on the right" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-light.png"></picture>
-      <h3>Review in one keystroke</h3> Anything doubtful, risky or changed goes to a queue. The "You" tab holds your decisions, "Model" holds drafts to check against sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
+      <h3>Review in one keystroke</h3> Contradictions, edits of your records and claims their source refutes go to a queue. The "You" tab holds your decisions, "Model" holds records to compare with sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
     </td>
   </tr>
   <tr>
@@ -143,17 +143,17 @@ other records.
   without being copied. Other files are attached. Sent thoughts wait for the connection to return. If the service
   rejects one, open Library → **Drafts** to edit it.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
-  Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
-  the map picks what is shown: one crystal or **All crystals**. New records go to **Inbox** or to the crystal chosen
-  at the capture field, a record begun on the page of another one to the crystal of that one, agents' records to
-  **From agents**.
+  Create, rename or merge them in Settings → Crystals. In the record list, choose **Filters → Crystal**. On the Capture
+  screen, in search and on the map, use the switcher to see one crystal or **All crystals**. New records go to
+  **Inbox** or to the crystal chosen at the capture field. A record begun on another record's page goes to the same
+  crystal. Agents' records go to **From agents**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
   of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
-- **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
-  **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
+- **Duplicates.** **Find duplicates** in Review says how many similar pairs it found and opens them: **Merge**,
+  **Different** or **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
 - **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
@@ -358,10 +358,11 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
-  list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals you
-  keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a request for
-  the page whose address you give there. By itself amemo asks GitHub and PyPI for a new version; nothing of yours goes
-  with it.
+  list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals
+  you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a request
+  for the page whose address you give there; the address of a picture in a text to its site, once: at once if you
+  typed it, after **Show** if an agent or another person wrote it. By itself amemo asks GitHub and PyPI for a new
+  version; nothing of yours goes with it.
 - To Zotero on this computer: cards and files after **Send to Zotero**; Zotero may upload the files to its server.
 - Your private key: only as a file or the words.
 

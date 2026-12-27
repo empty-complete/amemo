@@ -1,7 +1,7 @@
 // Вход в общую службу (AMEMO_TOKENS): API — только по `Authorization: Bearer`, cookie нет. Локальная служба входит
 // по cookie сама — токена нет, заголовка нет. Токен по умолчанию живёт до закрытия вкладки (sessionStorage);
 // «Запомнить на этом устройстве» — localStorage. Сам токен не попадает ни в адрес, ни в журналы.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { problemFromResponse } from "./errors";
 
 const KEY = "amemo.token";
@@ -77,9 +77,12 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 export const useAuthNeeded = () => useSyncExternalStore(auth.subscribe, auth.needed, auth.needed);
 export const useAuthToken = () => useSyncExternalStore(auth.subscribe, auth.token, auth.token);
 
-/** Адрес файла API для <img>: без токена — как есть; с токеном — blob-адрес по запросу с заголовком. */
-export function useAuthedSrc(url: string | null | undefined): string | undefined {
+/** Адрес файла API для <img>: без токена — как есть; с токеном — blob-адрес по запросу с заголовком; onLost — запрос
+ * не удался. */
+export function useAuthedSrc(url: string | null | undefined, onLost?: () => void): string | undefined {
   const tok = useAuthToken();
+  const lost = useRef(onLost);
+  lost.current = onLost;
   const [src, setSrc] = useState<string | undefined>(tok ? undefined : (url ?? undefined));
   useEffect(() => {
     if (!url) return setSrc(undefined);
@@ -93,7 +96,11 @@ export function useAuthedSrc(url: string | null | undefined): string | undefined
         made = URL.createObjectURL(b);
         if (live) setSrc(made);
       })
-      .catch(() => live && setSrc(undefined));
+      .catch(() => {
+        if (!live) return;
+        setSrc(undefined);
+        lost.current?.();
+      });
     return () => {
       live = false;
       if (made) URL.revokeObjectURL(made);

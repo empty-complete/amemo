@@ -8,11 +8,20 @@ export function More({ deeds }: { deeds: readonly Deed[] }) {
   const { t } = useTranslation();
   return (
     <Dropdown>
-      <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
+      <Button
+        isIconOnly
+        size="sm"
+        variant="ghost"
+        aria-label={t("record.more")}
+        isDisabled={deeds.every((d) => d.disabled)}
+      >
         <Icon name="more" />
       </Button>
       <Dropdown.Popover>
-        <Dropdown.Menu onAction={(id) => deeds.find((d) => d.id === id)?.run()}>
+        <Dropdown.Menu
+          disabledKeys={deeds.filter((d) => d.disabled).map((d) => d.id)}
+          onAction={(id) => deeds.find((d) => d.id === id)?.run()}
+        >
           {deeds.map((d) => (
             <Dropdown.Item key={d.id} id={d.id} textValue={d.label}>
               <Label>{d.label}</Label>

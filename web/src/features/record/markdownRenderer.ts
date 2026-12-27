@@ -277,7 +277,8 @@ function build(resolve: Resolve, katex: Katex | null, breaks: boolean) {
   md.renderer.rules.math_block = (t, i) => `${tex(content(t, i), true)}\n`;
   md.renderer.rules.table_open = () => '<div class="prose__table"><table>\n';
   md.renderer.rules.table_close = () => "</table></div>\n";
-  // a picture by an address is its words: a page asks nobody by itself (the cleaner would come after the request)
+  // a picture by an address is its words: a page asks nobody by itself (the cleaner would come after the request). On
+  // the page of a record the picture or its row stands before them (Pictures.tsx)
   const image = md.renderer.rules.image as RendererRule;
   md.renderer.rules.image = (t, i, options, env, self) => {
     const src = String(t[i]?.attrGet("src") ?? "");
@@ -286,9 +287,46 @@ function build(resolve: Resolve, katex: Katex | null, breaks: boolean) {
     const plain = esc(self.renderInlineAsText(words, options, env));
     const shown = self.renderInline(words, options, env) || esc(md.normalizeLinkText(src));
     const title = esc(String(t[i]?.attrGet("title") ?? ""));
-    return `<span class="pic" data-src="${esc(src)}" data-words="${plain}" title="${title}">${shown}</span>`;
+    const inside = `<span class="pic__at"></span><span class="pic__words">${shown}</span>`;
+    return `<span class="pic" data-src="${esc(src)}" data-words="${plain}" title="${title}">${inside}</span>`;
   };
   return md;
+}
+
+/** Адреса картинок текста — те же, что на его странице в data-src. */
+export function pictureAddresses(src: string): string[] {
+  if (!src.includes("![")) return [];
+  const found = new Set<string>();
+  const walk = (tokens: Token[]) => {
+    for (const token of tokens) {
+      if (token.type === "image") found.add(String(token.attrGet("src") ?? ""));
+      if (token.children) walk(token.children);
+    }
+  };
+  walk(build((to) => to, null, true).parse(src, {}));
+  return [...found];
+}
+
+/** Код одного знака UTF-8 в адресе: от одного до четырёх байтов. */
+const CODED =
+  /%(?:[0-7][\da-f]|[cd][\da-f]%[89ab][\da-f]|e[\da-f](?:%[89ab][\da-f]){2}|f[0-7](?:%[89ab][\da-f]){3})/gi;
+
+/** Адрес картинки для глаз: весь, без «https://», буквы и цифры — буквами. Остальное остаётся кодом: по этой строке
+ * человек решает, что уйдёт на сайт. */
+export function addressWords(url: string): string {
+  const [, host = "", rest = ""] = /^https:\/\/([^/?#]+)(.*)$/is.exec(url) ?? [];
+  if (!host) return url;
+  // «пример.рф» — буквами; похожее на чужое имя под латинским окончанием («аpple.com») остаётся кодом
+  const site = /\.xn--[^.]+$/i.test(host) ? new MarkdownIt().normalizeLinkText(`//${host}`).slice(2) : host;
+  const path = rest.replace(CODED, (code) => {
+    try {
+      const sign = decodeURIComponent(code);
+      return /^[\p{L}\p{N}]$/u.test(sign) && !/\p{Default_Ignorable_Code_Point}/u.test(sign) ? sign : code;
+    } catch {
+      return code;
+    }
+  });
+  return site + path;
 }
 
 /** Рисуется, но не пишется: число не отрывается от своей единицы. Буквы те же — выделение находит своё место. */

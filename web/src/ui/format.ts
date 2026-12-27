@@ -165,7 +165,7 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";
 /** The agent of the merges the Catalyst makes itself (merges.CATALYST of the service): the same Catalyst on screen. */
-const MERGING_AGENT = "model:amemo-catalyst";
+export const MERGING_AGENT = "model:amemo-catalyst";
 export const isCatalyst = (agent: string | null | undefined) =>
   agent === KEEPER_AGENT || agent === MERGING_AGENT;
 

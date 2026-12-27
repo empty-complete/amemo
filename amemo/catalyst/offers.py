@@ -3,7 +3,8 @@ days, no model and no training. One is open at a time, a new one comes at most o
 
 No offer spends a key of the person instead of a subscription, raises a limit or touches an answer somebody waits for:
 an offer only makes the background work rarer or smaller, gives the cards to a cheaper model of the same connection,
-or takes back what earlier offers did.
+or takes back what earlier offers did. There is no offer about his advice any more: he gives none, a refutation is a
+question of its own (review.lane_sql); the column maintenance_state.advice_paused of 0092 is left unused.
 """
 from __future__ import annotations
 
@@ -19,7 +20,6 @@ from . import ceiling, notices, prices, share, spending, spending_report
 EVERY = timedelta(days=7)                # between two offers, and the days of statistics a rule needs
 RESULTS = 20                             # results that were looked at before a rule says anything
 DEAR = 10                                # percent of the tokens of Catalyst: below that there is nothing to save
-UNREAD, UNREAD_DAYS, READ_AGAIN = 50, 14, 10     # advice nobody looks at; it is given again under READ_AGAIN
 CLEAN = 95                               # percent of the checks that found no fault
 BUDGET = 30                              # records per pass then
 RARER = {"now": "day", "day": "week"}
@@ -34,7 +34,6 @@ class Facts:
     tokens: dict = field(default_factory=dict)          # by purpose
     links: tuple[int, int] = (0, 0)
     checks: tuple[int, int] = (0, 0)
-    unread: int = 0                                     # advice that waits for UNREAD_DAYS or longer
     weeks: tuple[int, ...] = ()                         # the most that was used in each of the last WEEKS weeks
     agreed: tuple[dict, ...] = ()                       # notices in force for REST or longer
 
@@ -59,8 +58,6 @@ def offers(st: dict, facts: Facts) -> list[Offer]:
     if not st["links_weekly"] and of >= RESULTS and kept * 10 <= of and part("links", "links_review") >= DEAR:
         out.append(Offer("links", {"links_weekly": False}, {"links_weekly": True},
                          {"percent": part("links", "links_review"), "kept": kept, "of": of}))
-    if not st["advice_paused"] and facts.unread >= UNREAD:
-        out.append(Offer("advice", {"advice_paused": False}, {"advice_paused": True}, {"count": facts.unread}))
     clean, of = facts.checks
     if (st["verify_budget"] > BUDGET and of >= RESULTS and clean * 100 >= of * CLEAN
             and part("records_check") >= DEAR):
@@ -113,24 +110,8 @@ def _facts(conn, st: dict, now: datetime) -> Facts:
                           "WHERE kind = 'verdict' AND state = 'applied' AND created_at > now() - %s",
                           (EVERY,)).fetchone()
     return Facts(tokens={p["purpose"]: p["tokens"] for p in told["purposes"]}, links=(kept, kept + dropped),
-                 checks=checks, unread=_unread(conn, timedelta(days=UNREAD_DAYS)), weeks=_weeks(conn, st, now),
+                 checks=checks, weeks=_weeks(conn, st, now),
                  agreed=tuple(n for n in notices.agreed(conn, st) if n["answered_at"] <= now - REST))
-
-
-def _unread(conn, older: timedelta) -> int:
-    """Advice of Catalyst that has waited for the person at least so long."""
-    return conn.execute("SELECT count(DISTINCT v.review_item_id) FROM catalyst_verdict v "
-                        "JOIN review_item ri ON ri.id = v.review_item_id WHERE v.kind = 'recommendation' "
-                        "AND v.state = 'published' AND ri.state IN ('queued', 'claimed') "
-                        "AND v.created_at <= now() - %s", (older,)).fetchone()[0]
-
-
-def advice_paused(conn, st: dict) -> bool:
-    """«Пока не искать новые» holds until fewer than READ_AGAIN pieces of advice wait; then it ends by itself."""
-    if st["advice_paused"] and _unread(conn, timedelta(0)) < READ_AGAIN:
-        conn.execute("UPDATE maintenance_state SET advice_paused = false WHERE id = 1")
-        return False
-    return st["advice_paused"]
 
 
 def _weeks(conn, st: dict, now: datetime) -> tuple[int, ...]:

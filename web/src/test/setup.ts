@@ -50,6 +50,7 @@ import { keyMock } from "../mocks/keys";
 import { needsMock } from "../mocks/needs";
 import { server } from "../mocks/node";
 import { peopleMock } from "../mocks/people";
+import { picturesMock } from "../mocks/pictures";
 import { rightsMock } from "../mocks/rights";
 import { resetSpeech } from "../mocks/speech";
 import { resetTeam } from "../mocks/team";
@@ -79,6 +80,7 @@ afterEach(async () => {
   careMock.reset();
   autobackupMock.reset();
   needsMock.reset();
+  picturesMock.reset();
   writeLog.length = 0;
   deviceDrafts.clear();
   expect(errors, "ответы моков не по контракту").toEqual([]);

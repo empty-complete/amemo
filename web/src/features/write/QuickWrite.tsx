@@ -49,7 +49,8 @@ import {
   forgetOnDevice,
   generationKey,
   holdOpen,
-  isOpen,
+  holdSent,
+  isSent,
   type Named,
   newQuickDraft,
   publicDraftText,
@@ -105,7 +106,7 @@ export function QuickWrite({
       return (
         readQuickDrafts().find(
           (d) =>
-            !isOpen(d.id) &&
+            !isSent(d.id) &&
             d.delivery !== "queued" &&
             d.homeScope === home.scope &&
             (d.id === continued || (d.id === current && !d.refused && d.delivery !== "published")),
@@ -516,7 +517,7 @@ export function QuickWrite({
       return;
     }
     // When the page reopens before a reply, the next thought must get its own draft and storage slot.
-    const release = holdOpen(current.id);
+    const release = holdSent(current.id);
     sending.current.add(current.id);
     setDraft({ ...draft });
     unschedule(current.id);

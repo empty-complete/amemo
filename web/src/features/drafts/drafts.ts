@@ -80,7 +80,8 @@ function localRow(d: QuickDraft, copy?: string | null): DraftRow {
   const title =
     publicDraftText(d).trim().split("\n")[0]?.slice(0, 120) || (!hidden && d.files?.[0]?.name) || null;
   return {
-    key: `local:${d.id}`,
+    // A held thought keeps its tick if a lost reply leaves a local copy for retry.
+    key: d.recover ? `held:${d.recover}` : `local:${d.id}`,
     local: d,
     title,
     updated: d.updated ?? null,
@@ -251,16 +252,17 @@ export async function rememberDraft(
     scope: string;
     lang: string;
     markKind: string;
+    epoch: number;
     crystal: string | null;
     qc: QueryClient;
   },
 ) {
   const { qc } = ctx;
   const before = asLocal(row, ctx.scope, ctx.lang);
-  const epoch = auth.generation();
   const checkSession = () => {
-    if (epoch !== auth.generation()) throw new ApiError(403, "session changed");
+    if (ctx.epoch !== auth.generation()) throw new ApiError(403, "session changed");
   };
+  checkSession();
   const body = before.text;
   const slot = textLang(body, before.lang ?? ctx.lang);
   const label = { [slot]: titleOf(body.trim()) };

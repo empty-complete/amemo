@@ -48,6 +48,7 @@ for (const feature of [
   "crystals/far",
   "settings",
   "review",
+  "records",
   "documents",
   "versions",
   "live",
@@ -2870,16 +2871,15 @@ const scenes = {
       task: "statistics",
       created_at: at(0.8),
       question: "Сколько у меня записей и связей?",
-      answer:
-        "Проверки ждут 896 пунктов, больше половины — черновики моделей. Откройте проверку, чтобы разобрать её.",
+      answer: "Вас ждут 34 вопроса, больше половины — где источник говорит другое. Откройте проверку.",
       sources: [],
       statistics: {
         atoms: 1155,
         objects: 279,
         links: 749,
-        review_open: 896,
+        review_open: 34,
         pending_proposals: 7,
-        review_reasons: { semantic_doubt: 586, warning: 163 },
+        review_reasons: { semantic_doubt: 21, edit: 9 },
         review_oldest_days: 34,
       },
       followups: [],
@@ -3428,16 +3428,16 @@ const scenes = {
   async "31-crystal-records-home"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/records");
-    await crystalSwitcher(page).waitFor();
-    // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
+    await page.locator(".record-filter").waitFor();
+    // The title and both tools stay on one line. The chips live below and start out empty.
     const filterRow = await page
-      .locator(".recfilters")
-      .first()
-      .evaluate((el) => {
-        // a hidden or empty child has no box: its top equals its bottom and would count as a new line
-        const kids = [...el.children]
-          .map((c) => ({ name: `${c.tagName.toLowerCase()}.${c.className}`, b: c.getBoundingClientRect() }))
-          .filter((k) => k.b.width > 0 && k.b.height > 0);
+      .locator(".record-list > .page-head :is(h1, .record-filter, .record-list__choose)")
+      .evaluateAll((els) => {
+        if (els.length !== 3) throw new Error("the record list is missing its title or tools");
+        const kids = els.map((c) => ({
+          name: `${c.tagName.toLowerCase()}.${c.className}`,
+          b: c.getBoundingClientRect(),
+        }));
         const firstBottom = Math.min(...kids.map((k) => k.b.bottom));
         const below = kids.filter((k) => k.b.top >= firstBottom).map((k) => k.name);
         return { lines: below.length ? 2 : 1, below };
@@ -3448,6 +3448,17 @@ const scenes = {
       throw new Error(
         `the records filter row wraps into ${filterLines} lines: ${filterRow.below.join(", ")}`,
       );
+    await page.locator(".record-filter").click();
+    await page.getByRole("option", { name: t("recordList.kind"), exact: true }).click();
+    await page.locator(".record-filter__menu [role=option]").first().waitFor();
+    await shot(page, "31-records-filter-kinds");
+    await page.keyboard.press("Escape");
+    if (!phone) {
+      await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+      await page.getByRole("menuitem", { name: t("recordList.open") }).waitFor();
+      await shot(page, "31-records-row-menu");
+      await page.keyboard.press("Escape");
+    }
     await open(page, "/ui/");
     await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await shot(page, "31-crystal-home-all");
@@ -3458,7 +3469,8 @@ const scenes = {
     // where the note goes is chosen in the pill of the field alone: the list has not changed it
     await page.locator("textarea[data-home-input]").fill(lines[0]);
     const target = page.locator(".thought-composer .field-row .crystal-target");
-    if ((await target.textContent())?.includes("Obsidian"))
+    // the value alone: the hidden select beside it names every crystal
+    if ((await target.locator(".crysel__value").textContent())?.includes("Obsidian"))
       throw new Error("кристалл, выбранный в списке, стал местом новой записи");
     await target.getByRole("button").click();
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
@@ -3470,7 +3482,7 @@ const scenes = {
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
-      switcher: await crystalSwitcher(page).textContent(),
+      switcher: await page.locator(".record-filter__edit").first().textContent(),
     });
   },
   // 31b. «Все записи», когда не всё гладко: ответ ещё идёт; список не отвечает (500); нет службы — это видно по всей
@@ -3488,7 +3500,7 @@ const scenes = {
       await route.fulfill(problemJson(500, "internal"));
     });
     await page.reload();
-    await page.locator(".main .skeleton-row").first().waitFor();
+    await page.locator(".record-list .rowgrid__wait").first().waitFor();
     await shot(page, "31b-records-loading");
     answer();
     await retry.first().waitFor();
@@ -3509,7 +3521,7 @@ const scenes = {
       await route.fulfill({ response, json: body });
     });
     await open(page, "/ui/records");
-    await page.locator(".main .rows").getByText(name).waitFor();
+    await page.locator(".record-list .rowgrid").getByText(name).waitFor();
     await shot(page, "31b-records-long-name");
     await page.unroute(list);
     await page.route(
@@ -3520,10 +3532,11 @@ const scenes = {
       },
     );
     await open(page, "/ui/records");
-    await page.locator(".main .rows").waitFor();
+    await page.locator(".record-list .rowgrid__open").first().waitFor();
     await shot(page, "31b-records-reader");
     // a chosen row: the bar offers only what one who reads may do
-    const tick = page.locator(".row__chk").nth(1);
+    await page.locator(".record-list__choose").click();
+    const tick = page.locator(".record-list .rowgrid__chk").nth(1);
     await tick.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await tick.click({ force: true });
     await page.locator(".choicebar").waitFor();
@@ -3616,7 +3629,8 @@ const scenes = {
     await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
     await open(page, "/ui/records");
-    const boxes = page.locator(".row__chk");
+    await page.locator(".record-list__choose").click();
+    const boxes = page.locator(".record-list .rowgrid__chk");
     await boxes.first().waitFor();
     // флажок — в середину окна: у нижнего края его закрывает строка состояния, а у неё теперь есть кнопки
     for (const i of [1, 2, 3]) {
@@ -3636,11 +3650,11 @@ const scenes = {
       await page.keyboard.press("Escape");
       await page.getByRole("menu").waitFor({ state: "hidden" });
     }
-    const deed = bar.getByRole("button", { name: t("select.crystal") });
+    const deed = bar.getByRole("button", { name: t("recordList.move") });
     if (await deed.isVisible()) await deed.click();
     else {
       await more.click();
-      await page.getByRole("menuitem", { name: t("select.crystal") }).click();
+      await page.getByRole("menuitem", { name: t("recordList.move") }).click();
     }
     await page.locator(".modal").waitFor();
     await page.locator(".uiradio").filter({ hasText: "Манипулятор" }).click();
@@ -3849,7 +3863,8 @@ const scenes = {
     await dialog.getByText(t("team.everywhere")).waitFor();
     await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
-    await dialog.locator(".teamdlg__progress").waitFor();
+    // the window has another title from here on: «Кристалл «…» подключён»
+    await page.getByRole("dialog").locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page
       .getByRole("dialog")
@@ -3987,13 +4002,14 @@ const scenes = {
       throw new Error(`«${t("team.open_server")}» is missing on some team rows: ${serverLinks}`);
     // G18: the crystal switcher marks each team crystal with the same state icon
     await page.keyboard.press("Escape");
-    await open(page, "/ui/records");
+    await open(page, "/ui/");
+    await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await openCrystalMenu(page);
-    await shot(page, "41-team-switcher", {
-      states: await page
-        .locator(".crymenu .crysel__state")
-        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
-    });
+    const states = await page
+      .locator(".crymenu .crysel__state")
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
+    if (states.length !== STATES.length) throw new Error(`missing crystal states in the switcher: ${states}`);
+    await shot(page, "41-team-switcher", { states });
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
@@ -4054,8 +4070,9 @@ const scenes = {
       teamRefs: [ref, other],
     });
     await open(page, "/ui/records");
-    await page.locator(".recmark").first().waitFor();
-    await shot(page, "43-team-records-list", { marks: await page.locator(".recmark").count() });
+    await page.locator(".record-list .rowgrid__open").first().waitFor();
+    const rows = await page.locator(".record-list .rowgrid__open").count();
+    await shot(page, "43-team-records-list", { rows });
     // a value filled in on a record of a cloud crystal that takes no values: the line says who sees it. Nothing goes
     // to the service
     const sensor = await find("Датчик влажности В-2");
@@ -5102,20 +5119,29 @@ const scenes = {
     await open(page, "/ui/drafts");
     const rows = page.locator(".drafts .rowgrid__row");
     await rows.first().waitFor();
+    const failed = rows.nth(1);
+    const reason = failed.locator(".rowgrid__need");
+    await reason.waitFor();
+    if (await reason.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+      throw new Error("the draft reason is cut off");
     await shot(page, "39-drafts-list", { rows: await rows.count() });
-    await rows.first().locator(".rowgrid__chk").check();
-    await page.locator(".drafts .choicebar").waitFor();
+    const bar = page.locator(".drafts .choicebar");
+    const row = failed.locator(".rowgrid__open");
+    if (phone) {
+      await row.dispatchEvent("pointerdown", { pointerType: "touch" });
+      await bar.waitFor();
+      await row.dispatchEvent("pointerup", { pointerType: "touch" });
+    } else await failed.locator(".rowgrid__chk").check();
+    await bar.getByRole("button", { name: t("capture.save"), exact: true }).waitFor();
     await shot(page, "39-drafts-selected");
-    await rows.first().locator(".rowgrid__chk").uncheck();
-    // a failed draft: on a phone its one button stands under ⋯
-    await rows
-      .nth(1)
-      .getByRole("button", { name: t("record.more"), exact: true })
-      .click();
-    const remove = page.getByRole("menuitem", { name: t("drafts.delete") });
-    await remove.waitFor();
-    await shot(page, "39-drafts-row-menu");
-    await remove.click();
+    if (phone) await deed(page, t("drafts.delete"));
+    else {
+      await failed.locator(".rowgrid__chk").uncheck();
+      await row.press("Shift+F10");
+      await page.getByRole("menuitem", { name: t("drafts.again") }).waitFor();
+      await shot(page, "39-drafts-row-menu");
+      await page.getByRole("menuitem", { name: t("drafts.delete") }).click();
+    }
     await page.getByRole("dialog", { name: t("drafts.ask_one").split("{{")[0].trim() }).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "39-drafts-delete");
@@ -6100,7 +6126,11 @@ const scenes = {
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты.");
-    await page.getByRole("button", { name: t("teamwork.deviation.save") }).click();
+    // the bar on top has a button of the same name: a new thought
+    await page
+      .locator(".tw-form")
+      .getByRole("button", { name: t("teamwork.deviation.save") })
+      .click();
     await page.getByText(t("teamwork.deviation.missing.decided")).waitFor();
     await shot(page, "64-deviation-error");
   },
@@ -6215,6 +6245,61 @@ const scenes = {
     await shot(page, "68-text-look-editor-end");
     await page.locator(".cm--edit .cm-lp-co-head").last().scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-callouts");
+  },
+  // pictures of a text by their address: the rows that wait, the whole address in each, and one that is never asked;
+  // after a press the picture with its words under it, and one that did not open. No site is asked: the scene answers
+  // for the service
+  async "68-text-pictures"(page) {
+    await page.setContent(
+      '<svg width="340" height="190" style="display:block"><path fill="#e8efe3" d="M0 0h340v190H0z"/>' +
+        '<path fill="#c4cebe" d="M24 24h110v64H24zM196 40h120v120H196z"/>' +
+        '<circle cx="96" cy="136" r="9" fill="#b4642c"/>' +
+        '<path fill="none" stroke="#78846f" stroke-width="5" d="M0 108h340M164 0v190"/></svg>',
+    );
+    const plan = await page.locator("svg").screenshot();
+    const here = new Set();
+    await page.route(
+      (u) => u.pathname.endsWith("/api/v1/pictures"),
+      (route) => {
+        const { urls, load } = route.request().postDataJSON();
+        const items = urls.map((url) => {
+          if (load && !/gone|^http:/.test(url)) here.add(url);
+          if (here.has(url)) return { url, state: "here", src: "/api/v1/pictures/plan" };
+          return { url, state: load || url.startsWith("http:") ? "failed" : "ask", src: null };
+        });
+        return json(route, { items });
+      },
+    );
+    await page.route(
+      (u) => u.pathname.endsWith("/api/v1/pictures/plan"),
+      (route) => route.fulfill({ status: 200, contentType: "image/png", body: plan }),
+    );
+    const ref = await find("Проверить крепление мачты");
+    const address = "https://example.org/планы/площадка.png?q=мачта%20у%20павильона&n=ключ%20от%20склада";
+    const body = [
+      "Мачту ставим у павильона, подъезд с востока.",
+      `![План площадки с местом мачты](${address})`,
+      "![](https://gone.example/photo.jpg)",
+      "![Прежний план](http://example.org/old.png)",
+      "Основание проверить до монтажа.",
+    ].join("\n\n");
+    await page.route(
+      (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const view = await (await route.fetch()).json();
+        return json(route, { ...view, payload: { ...view.payload, body: { ru: body } } });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
+    await page.locator(".pic__row").nth(1).waitFor();
+    await shot(page, "68-text-pictures");
+    const places = await page.locator(".pic").all();
+    for (const place of places.slice(0, 2)) await place.getByRole("button").click();
+    await page.locator('.pic[data-state="here"]').waitFor();
+    await page.locator('.pic[data-state="failed"]').nth(1).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "68-text-pictures-shown");
   },
   // «Поправить оформление»: its line in «⋯» of a record with a crooked layout, then the tidied text with «Отменить»
   async "68-text-tidy"(page) {

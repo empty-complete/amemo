@@ -42,23 +42,13 @@
   overflow-wrap: anywhere;
 }
 
-.search-results .row {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.search-results .ttl {
-  font-weight: 500;
-}
-
 .search-snippet {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  min-width: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  color: var(--ink-2);
-  font-size: var(--t-label);
+  text-overflow: ellipsis;
+}
+.search-meta > :not(.search-snippet) {
+  flex: none;
 }
 
 .search-author {
@@ -88,7 +78,7 @@
 }
 
 .search-parts {
-  margin-inline-start: var(--s-md);
+  margin-inline: var(--s-lg);
   padding-inline-start: var(--s-sm);
   border-inline-start: 2px solid var(--border);
 }

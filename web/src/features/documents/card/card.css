@@ -132,8 +132,7 @@
 .card-proposals__all {
   justify-self: start;
 }
-.card-proposals__list,
-.card-records__list {
+.card-proposals__list {
   display: grid;
   gap: var(--s-sm, var(--s-xs));
   margin: 0;
