@@ -29,7 +29,8 @@ concepts:
     ru: часть
     en: part of
   definition:
-    ru: A — часть B.
+    ru: A — деталь, глава или отдел B, того же рода. Документ о предмете — не часть, он о нём.
+    en: A is a component, a chapter or a department of B, of the same sort. A document about a thing is not a part of it.
   inverse_label:
     ru: состоит из
   pairs:

@@ -14,7 +14,7 @@ from amemo.check import templates
 from ontology_support import activate_library
 
 CHECK = Path(__file__).with_name("packs") / "check"
-INTERFACES = ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0")
+INTERFACES = ("has_label@1.0.1", "has_source@1.1.0", "has_value@1.0.0")
 # шаблоны видов-объектов ядра 2.0.0 (расширяют абстрактный object)
 PRESET = ("project", "document", "edition", "organization", "person", "place", "software", "topic", "artifact")
 
@@ -161,7 +161,7 @@ def test_active_reads_bodies_of_active_versions(pg, monkeypatch):
 
 def test_rules_of_kind_with_own_template(pg, monkeypatch):
     rules = templates.rules_for(_prepare(pg, monkeypatch), "atom", "rule")
-    assert rules.templates == ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0", "rule@1.0.0")
+    assert rules.templates == ("has_label@1.0.1", "has_source@1.1.0", "has_value@1.0.0", "rule@1.0.0")
     assert rules.high_risk == frozenset({"numeric"})
     assert rules.allowed == frozenset({"refines", "see_also", "about"})
     assert rules.fields["content.values"]["severity"] == "violation"
@@ -240,5 +240,5 @@ def test_merge_follows_application_order(pg, monkeypatch, chain):
     assert rules.required_links == ({"rel": "about", "to_kinds": ["project"]}, {"rel": "see_also"})
     assert rules.high_risk == frozenset({"always", "numeric"})
     # шаблон действующего правила — для замечаний: body и about заменил note_b, see_also остался от note_c
-    assert rules.field_origins["body"] == "note_b@1.0.0" and rules.field_origins["label"] == "has_label@1.0.0"
+    assert rules.field_origins["body"] == "note_b@1.0.0" and rules.field_origins["label"] == "has_label@1.0.1"
     assert rules.link_origins == {"about": "note_b@1.0.0", "see_also": "note_c@1.0.0"}

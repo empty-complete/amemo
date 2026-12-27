@@ -880,8 +880,10 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
             source_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (src,)).fetchone()
             dest_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (dst,)).fetchone()
             concept = registry.concept(conn, source_home, "rel", rel)
-            if source_home != dest_home and concept != registry.concept(conn, dest_home, "rel", rel):
-                raise RecordError(f"link {rel}: endpoint ontologies disagree")
+            if source_home != dest_home:
+                other = registry.concept(conn, dest_home, "rel", rel)
+                if not registry.same_relation(rel, concept and concept[0], other and other[0]):
+                    raise RecordError(f"link {rel}: endpoint ontologies disagree")
         else:
             concept = conn.execute("SELECT data FROM concept WHERE scheme='rel' AND code=%s", (rel,)).fetchone()
         if concept is None:

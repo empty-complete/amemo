@@ -12,6 +12,8 @@ loaded with other content — raise the version`. For a user that means the upda
 
 - Changed `pack.yaml`, a vocabulary or a template, even a comment: raise `version` in `pack.yaml`
   (patch for fixes and wording, minor for new codes, major when codes go away or change meaning).
+- A new wording of the core (patch) also goes into `packs.SAME_CODES`: the released version whose codes it repeats,
+  with its digest. Bundles and crystal schemas then name that release, and an older amemo takes them.
 - Changed only skill texts (`skills/`) or other files: no new version is needed; they are not in the digest.
 
 CI checks this: `python tools/check_pack_versions.py` compares the packs with the latest release tag, and the

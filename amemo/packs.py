@@ -403,6 +403,19 @@ SHIPPED_LEGACY: dict[tuple[str, str, str], frozenset[str]] = {
 }
 
 
+# Ядро, в котором против выпуска поменялись только слова (patch, packs/README.md): (имя, версия) → версия и дайджест
+# выпуска с теми же кодами. Подборка и схема кристалла называют его: иначе прежний amemo отказался бы от них из-за слов.
+SAME_CODES: dict[tuple[str, str], tuple[str, str]] = {
+    ("core", "2.2.1"): ("2.2.0", "531c779624f34b7e318537f4cb581fb4156553b2ee3c5a39ee7191412cc86344"),    # v0.1.0a19
+}
+
+
+def as_released(row: dict) -> dict:
+    """Строка пакета для подборки: пакет с новыми словами называет выпуск, коды которого он повторяет."""
+    version, digest = SAME_CODES.get((row["name"], row["version"]), (row["version"], row["digest"]))
+    return {**row, "version": version, "digest": digest}
+
+
 def same_content(pack: Pack, stored: str) -> bool:
     """Дайджест из базы (строка pack) или из манифеста подборки — то же содержимое, что у пакета: дайджест нового вида,
     дайджест прежнего вида тех же файлов или дайджест, с которым этот же пакет ставил прежний выпуск (SHIPPED_LEGACY)."""

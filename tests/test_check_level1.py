@@ -21,7 +21,7 @@ from check_support import CHECK_PACK, MD, PDF, atom, entity, legacy_entity, pack
 
 AGENT = "model:tester"
 HUMAN = "person:reviewer"
-INTERFACES = ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0")
+INTERFACES = ("has_label@1.0.1", "has_source@1.1.0", "has_value@1.0.0")
 OBJECT = ("object@1.0.0",)
 DOC = entity("@doc")
 

@@ -177,7 +177,7 @@ def _impact(conn, crystal, pin, raw, folder, renames, owner):
         for endpoint in (src, dst):
             if endpoint in external:
                 counterpart = registry.concept(conn, external[endpoint][1], "rel", rel)
-                if not counterpart or counterpart[0] != relations.get(rel):
+                if not counterpart or not registry.same_relation(rel, counterpart[0], relations.get(rel)):
                     problems.add("incompatible_rel." + rel)
         outgoing.setdefault(src, []).append((rel, dst))
         if relations.get(rel, {}).get("symmetric"):

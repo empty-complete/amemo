@@ -88,7 +88,7 @@ def propose(conn, owner, snapshot, args):
             # the crystal's own ontology, changed: its id and version stay, the digest tells the two apart
             "id": doc["id"],
             "version": doc["version"],
-            "core": artifact.core().version,
+            "core": artifact.schema_core(),
             "concepts": [c for c in doc["concepts"] if (c["scheme"], c["code"]) not in codes] + args["concepts"],
             "templates": [t for t in doc["templates"] if t["code"] not in names] + args["templates"],
         }

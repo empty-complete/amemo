@@ -752,7 +752,7 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         manifest = {"format": FORMAT_CARDS if with_cards else FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
                     "base_id": base_id[0],
                     "agent": agent, "amem_version": __version__, "selection": selection.as_json(),
-                    "packs": pack_rows,
+                    "packs": [packs.as_released(row) for row in pack_rows],
                     "counts": {"atoms": len(atom_rows), "links": len(link_rows),
                                "objects": len(object_rows), "sources": len(source_rows),
                                "concepts": len(concept_rows), "splits": len(split_rows),
@@ -1135,7 +1135,8 @@ def _same_on_disk(name, version, digest) -> bool:
 def _older_core(version, loaded) -> bool:
     """Ядро подборки старше загруженного в базе: новое ядро содержит всё прежнего — 2.x всё из 1.x (классы сущностей —
     виды семьи object, спецификация objects-as-atoms, разд. 4.6), 2.1.0 — всё из 2.0.0 и ещё naming и merged_into
-    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part. Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
+    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part, 2.2.1 — те же коды другими словами
+    (packs.SAME_CODES). Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
     from packaging.version import InvalidVersion, Version
     try:
         return isinstance(version, str) and isinstance(loaded, str) and Version(version) < Version(loaded)

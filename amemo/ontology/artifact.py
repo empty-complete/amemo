@@ -23,6 +23,13 @@ def core():
     return packs.load_pack(packs.CORE_PACK)
 
 
+def schema_core():
+    """The core version a schema names. A core that changed words alone is named by the release it repeats
+    (packs.SAME_CODES): its codes are the same, and an amemo of that release opens the schema."""
+    version = core().version
+    return packs.SAME_CODES.get(("core", version), (version,))[0]
+
+
 BUILTIN_KINDS = {
     "research": ("hypothesis", "experiment", "tests_hypothesis"),
     "project": ("milestone", "deliverable", "contributes_to"),
@@ -79,8 +86,8 @@ def builtin(name):
     doc = {
         "format": "amemo.ontology/1",
         "id": name,
-        "version": core().version,
-        "core": core().version,
+        "version": schema_core(),
+        "core": schema_core(),
         "concepts": concepts,
         "templates": templates,
     }
