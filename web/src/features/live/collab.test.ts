@@ -968,6 +968,14 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.aside).toEqual({ label: { ru: "Аннино" } });
   });
 
+  it("the own value the server listed for everyone is shown once, and still asked about", async () => {
+    const { e, opens } = withBoris();
+    await e.putFields(own);
+    const place = { field: "label", revision: null, by: null, name: null, value: own.label };
+    opens({ room: "R2", fields: { ...start, label: { ru: "Верино" } }, left: [place] });
+    expect([e.left, e.aside, e.wrote]).toEqual([[place], {}, true]);
+  });
+
   it("a revision of before the own value comes after the answer: the value stays (read-24)", async () => {
     const { e } = withBoris();
     const revision = (version: number, label: unknown) =>

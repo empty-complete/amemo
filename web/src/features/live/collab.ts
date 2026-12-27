@@ -624,9 +624,13 @@ export class SharedText {
         else [set.in, set.again] = [false, true];
       }
       if (went.size) this.wrote = true;
+      // the server may have listed it for everyone already («Не вошло»): it is shown once
+      const listed = (key: string) =>
+        this.left.some((p) => p.field === key && "value" in p && same(p.value, had?.[key]));
       if (had) {
         for (const key of this.placed.keys())
-          if (inRoom(key) && !went.has(key) && !same(had[key], this.fields[key])) this.giveWay(key, had[key]);
+          if (inRoom(key) && !went.has(key) && !listed(key) && !same(had[key], this.fields[key]))
+            this.giveWay(key, had[key]);
       }
       if (other) this.news = "rebuilt";
       // the hold of before went with the old connection, or stays there with nobody in the field
