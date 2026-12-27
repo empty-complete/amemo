@@ -163,6 +163,28 @@ test("машинная связь без проверки показана ка�
   ).toBeInTheDocument();
 });
 
+test("a link that was not made says why, and not that the owner removed it", async () => {
+  const user = userEvent.setup();
+  serve();
+  const closed = (id: string, pending_reason: string) => ({
+    ...proposal,
+    proposal_id: id,
+    state: "withdrawn",
+    pending_reason,
+    link_id: null,
+    reviews: [],
+  });
+  const items = [closed("cloud", "cloud_record"), closed("owner", "owner_withdrawn")];
+  server.use(http.get("/api/v1/link-proposals", () => HttpResponse.json({ items, total: items.length })));
+  await renderWithApp(<LinksWidget recordRef={A} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }),
+  );
+  const cloud = (await screen.findByText("Не установлена")).closest("li");
+  expect(cloud).toHaveTextContent("Запись в облачном кристалле: её меняют там.");
+  expect(screen.getByText("Убрана владельцем").closest("li")).toHaveTextContent("вы её убрали");
+});
+
 test("владелец убирает связь с причиной и возвращает её; всё с клавиатуры", async () => {
   const user = userEvent.setup();
   const { calls } = serve();

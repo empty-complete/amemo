@@ -2158,6 +2158,9 @@
       "tools_missing": "OpenCode did not see the amemo tools.",
       "linker_incomplete": "Not all links found; the next pass continues.",
       "runner_error": "The pass stopped; the next one tries again.",
+      "cloud_record": "The record is in a cloud crystal: it is changed there.",
+      "not_written": "It could not be saved; Catalyst will not try again.",
+      "placeholder_reason": "The reason for the link said nothing.",
       "exit": "The program exited with an error code.",
       "stale_revision": "A note changed after the proposal; it needs a new check.",
       "vetoed": "You withdrew this link.",
@@ -2221,6 +2224,8 @@
       "reviewer_rejected": "the reviewer rejected it",
       "already_split": "already split",
       "already_grouped": "already grouped",
+      "cloud_record": "the record is in a cloud crystal: it is changed there",
+      "not_written": "it could not be saved",
       "owner_rejected": "you kept it as is"
     },
     "checked_by": "proposed by {{proposer}}, checked by {{reviewer}}",
@@ -2256,6 +2261,7 @@
       "rejected": "Rejected by the reviewer",
       "stale": "Out of date: a note changed after the check",
       "withdrawn": "Withdrawn by the owner",
+      "not_made": "Not made",
       "countered": "Replaced by the reviewer's corrected proposal"
     },
     "pending": {
