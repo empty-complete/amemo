@@ -976,8 +976,8 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         tick("notes", len(part))
 
     wanted = [(ids[a], ids[b]) for a, b in pairs(source, set(ids), _tail_links(source, planned))]
-    held = list(set(ids.values()))
-    have, gone = _have_links(conn, held), _gone_links(conn, held)
+    atoms = list(set(ids.values()))
+    have, gone = _have_links(conn, atoms), _gone_links(conn, atoms)
     links = [{"rel": REL, "src": f"atm:{a}", "dst": f"atm:{b}"} for a, b in wanted
              if frozenset((a, b)) not in have and frozenset((a, b)) not in gone]
     made_links = 0
