@@ -4,6 +4,7 @@
 // без карточек переключателя нет; карточки ещё нет, а ключ заперт или его нет — тоже: без пароля подписать нечем,
 // путь — карточка в Профиле.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { InfoTip } from "../../ui/InfoTip";
@@ -34,6 +35,7 @@ export function ConnectCard({
   onChange: (v: CardChoice) => void;
 }) {
   const { t } = useTranslation();
+  const ids = useId();
   const own = useQuery(ownCard).data;
   const me = useQuery({
     queryKey: IDENTITY,
@@ -49,6 +51,7 @@ export function ConnectCard({
   // another name in the field above: the connection takes it, and the card is signed anew with it
   const renamed = { ...face, name, issued: null, verified: false, draft: true };
   const field = {
+    id: ids,
     className: "fld",
     value: about,
     onChange: (e: { target: { value: string } }) =>
@@ -68,7 +71,7 @@ export function ConnectCard({
         </InfoTip>
       </span>
       {value.on && !signed && (
-        <label className="people__label">
+        <label className="people__label" htmlFor={ids}>
           <span>{t("pcard.about")}</span>
           {isLong(kept) ? (
             <textarea {...field} rows={3} maxLength={ABOUT_MAX} />

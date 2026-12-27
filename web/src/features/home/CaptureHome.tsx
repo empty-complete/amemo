@@ -61,9 +61,7 @@ export function CaptureHome() {
       if (!state?.__TSR_key || tabs.stays(state, toLocation.state)) return;
       const active = document.activeElement;
       const noteRef = active instanceof HTMLElement ? active.dataset.thoughtRef : undefined;
-      const selector = noteRef
-        ? ".thought-suggestions h2"
-        : active?.closest(searchInput) && searchInput;
+      const selector = noteRef ? ".thought-suggestions h2" : active?.closest(searchInput) && searchInput;
       if (selector) returnFocus.set(state.__TSR_key, { selector, noteRef });
       else returnFocus.delete(state.__TSR_key);
     });

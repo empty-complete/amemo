@@ -192,6 +192,7 @@ export function PassCard(p: PassCardProps) {
                 <path d={SLANTS} />
               </svg>
             </div>
+            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a drawing takes no focus */}
             <canvas ref={canvas} className="pcard__portrait" width={201} height={237} aria-hidden="true" />
             {!onChange && (
               <button
@@ -312,5 +313,8 @@ export function PassCard(p: PassCardProps) {
 /** The portrait of a list: small and still. Without the id of a checked card it is bare plastic. */
 export function PassFace({ id }: { id?: string | null }) {
   const canvas = useStillPortrait(id);
-  return <canvas ref={canvas} className="pface" width={64} height={64} aria-hidden="true" />;
+  return (
+    // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a drawing takes no focus
+    <canvas ref={canvas} className="pface" width={64} height={64} aria-hidden="true" />
+  );
 }

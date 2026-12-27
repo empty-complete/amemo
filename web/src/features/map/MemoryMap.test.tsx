@@ -174,7 +174,6 @@ test("карточка заметки показывает её слова бе�
     kind: "note",
     family: "work",
     status: "draft",
-    pending: false,
     object: false,
     degree: 0,
     depth: 0,

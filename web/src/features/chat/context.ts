@@ -204,9 +204,7 @@ export function researched(entries: readonly Entry[]): readonly Entry[] {
   const records = entries.some((e) => e.kind === "source");
   return entries.filter(
     (e) =>
-      e.kind === "source" ||
-      e.kind === "document" ||
-      (records && (e.kind === "graph" || e.kind === "draft")),
+      e.kind === "source" || e.kind === "document" || (records && (e.kind === "graph" || e.kind === "draft")),
   );
 }
 
