@@ -28,6 +28,8 @@ test("«Люди»: you, «Знакомы» with numbers and crystals, «Убр�
   const met = screen.getByRole("region", { name: ru.people.met });
   expect(within(met).getByText("Анна Петрова (2)")).toBeInTheDocument();
   expect(within(met).getByText("Кухня, Лаборатория")).toBeInTheDocument();
+  // every row has a small still portrait: a picture of its id, or bare plastic without a card
+  await waitFor(() => expect(met.querySelectorAll("canvas.pface")).toHaveLength(3));
   await user.click(screen.getByRole("button", { name: "Убраны: 1" }));
   expect(screen.getByText("Вера")).toBeInTheDocument();
   await user.type(screen.getByRole("searchbox", { name: ru.people.find }), "бор");

@@ -1,21 +1,20 @@
 // Настройки → «Люди» (net-4): своя строка, «Знакомы» — люди облачных кристаллов, «Убраны: N». Строка открывает
-// страницу человека. Ищет служба: имя, «Имя у меня» и «О себе» всех; в группе 200 строк, дальше «Показать ещё».
-// Список работает без связи: он читает только свою базу. «Не встречались: N» (визитки, чей id здесь никому не
-// принадлежит) с «Очистить»; «Получать» стоит и без них, пока есть сервер с визитками или приём выключен: иначе его
-// не включить. При двух серверах с визитками — «Передавать визитки между кристаллами» · «Включить» (net-13).
-// Передача выключена, пока её не включили.
+// страницу человека; слева малый портрет из id его Pass Card, без карточки — пустой рельеф. Ищет служба: имя, «Имя у
+// меня» и «О себе» всех; в группе 200 строк, дальше «Показать ещё». Список работает без связи: он читает только свою
+// базу. «Не встречались: N» (карточки, чей id здесь никому не принадлежит) с «Очистить»; «Получать» стоит и без них,
+// пока есть сервер с карточками или приём выключен: иначе его не включить. При двух таких серверах — «Передавать Pass
+// Card между кристаллами» · «Включить» (net-13). Передача выключена, пока её не включили.
 import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
 import { Check } from "../../ui/Check";
 import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { useDebounced } from "../write/Suggest";
 import { clearNotMet, crystalsOf, nameOf, PAGE, PEOPLE, type PersonRow, people, peopleSettings } from "./api";
-import Card from "./Card";
+import { PassFace } from "./lazy";
 import { personPage } from "./store";
 import "./i18n/load";
 import "./people.css";
@@ -25,21 +24,14 @@ function Row({ row, you }: { row: PersonRow; you?: boolean }) {
   const where = crystalsOf(row.met);
   return (
     <button type="button" className="people__row" onClick={() => personPage.open(row.who)}>
-      <span className="people__name">{you ? t("people.you") : nameOf(row)}</span>
-      {where && <span className="people__where">{where}</span>}
+      <PassFace id={row.portrait} />
+      <span className="people__who">
+        <span className="people__name">{you ? t("people.you") : nameOf(row)}</span>
+        {where && <span className="people__where">{where}</span>}
+      </span>
       <Icon name="chev" size={13} />
     </button>
   );
-}
-
-/** «Визитка» · «не показана» · «Показать»: the own card row of the Profile, with the name of the Profile. */
-function NotHere() {
-  const me = useQuery({
-    queryKey: ["identity"],
-    queryFn: async () => data(await api.GET("/identity")),
-    retry: false,
-  });
-  return me.data ? <Card name={me.data.name} /> : null;
 }
 
 /** «Показать ещё» while the group has more people than rows. */
@@ -80,14 +72,7 @@ export default function People() {
   const empty = nobody && !searching;
   return (
     <div className="people">
-      {list.data.me ? (
-        <Row row={list.data.me} you />
-      ) : (
-        <div className="people__nothere">
-          <span className="people__name">{t("people.card.title")}</span>
-          <NotHere />
-        </div>
-      )}
+      {list.data.me && <Row row={list.data.me} you />}
       {!empty && (
         <input
           className="fld people__find"

@@ -584,8 +584,8 @@ def _claim(conn, p: dict, everyone: list[dict], met: dict, own_ids: list[str]) -
                 # обе визитки называют друг друга, но этот человек пишет и там, где его прежний id не назван
                 # (_owners): само не соединяется, «Один человек» и «Нет» стоят у строки
                 "both": bool(known and was in both), "old": here is not None,
-                "before": {"name": before[0], "about": before[1], **more(before[5]), "at": before[2].isoformat()}
-                if before else None,
+                "before": {"name": before[0], "about": before[1], **more(before[5]), "at": before[2].isoformat(),
+                           **_sealed(conn, was)} if before else None,
                 "denied": before[2].isoformat() if before and before[3] else None,
                 "writes": before[2].isoformat() if before and not before[3] and row[1] and before[2] > row[1]
                 else None}

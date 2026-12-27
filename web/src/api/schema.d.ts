@@ -9839,6 +9839,10 @@ export interface components {
                     link?: string | null;
                     /** Format: date */
                     at: string;
+                    /** @description The signature of the former card, as in card */
+                    sig?: string;
+                    /** @description It was checked on this computer for this answer and is right */
+                    verified?: boolean;
                 };
                 /** Format: date */
                 denied: string | null;

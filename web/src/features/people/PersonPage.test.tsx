@@ -1,7 +1,8 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
+import { SAMPLE_IDS } from "../../mocks/keys";
 import { server } from "../../mocks/node";
 import { noKey, peopleMock } from "../../mocks/people";
 import { connectTeam, ME, TEAM, TEAM_NAME, team } from "../../mocks/team";
@@ -39,6 +40,27 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
   expect(await screen.findByText(ru.people.removed)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: ru.people.return }));
   expect(await screen.findByRole("button", { name: ru.people.remove })).toBeInTheDocument();
+});
+
+test("the page of a person shows their card as they signed it; an address on it is a link, nothing else is", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open("0193b000-0000-7000-8000-0000000000b1"));
+  const card = await screen.findByRole("article", { name: "Pass Card: Анна Петрова" });
+  expect(within(card).getByText("Метеоролог")).toBeInTheDocument();
+  const site = within(card).getByRole("link", { name: "anna.example.org" });
+  expect(site).toHaveAttribute("href", "https://anna.example.org/");
+  expect(site).toHaveAttribute("rel", "noreferrer noopener");
+  expect(within(card).queryByRole("textbox")).toBeNull();
+  await user.click(within(card).getByRole("button", { name: "Обратная сторона" }));
+  expect(await within(card).findByText("Подпись верна")).toBeInTheDocument();
+});
+
+test("the own signed card that no crystal has says «Видите только вы»", async () => {
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(db.person.uid));
+  expect(await screen.findByRole("article", { name: `Pass Card: ${db.person.name}` })).toBeInTheDocument();
+  expect(await screen.findByText(ru.people.card.only_you)).toBeInTheDocument();
 });
 
 test("the own page names you and says that the card is not shown; a failed answer says so", async () => {
@@ -222,6 +244,20 @@ const member = (over: Record<string, unknown> = {}) =>
       ...over,
     }),
   );
+
+test("a card whose signature is not right here stands without the seal; the cards of other ids are words", async () => {
+  const words = { about: null, site: null, link: null, at: "2026-03-03", gone: false };
+  const other = { ...words, id: SAMPLE_IDS.file, name: "Анна", about: "Другая Анна", by: "Кухня" };
+  const card = { ...words, id: SAMPLE_IDS.made, name: "Борис", sig: "AAAA", verified: false };
+  server.use(member({ card: { ...card, by: "Метеостанция", others: [other] } }));
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(BORIS));
+  const shown = await screen.findByRole("article", { name: "Pass Card: Борис" });
+  expect(within(shown).queryByText("Постквантовая подпись")).toBeNull();
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByText("Другая Анна")).toBeInTheDocument();
+  expect(screen.getByText(`от ${MARCH} · по словам: Кухня`)).toBeInTheDocument();
+});
 
 test("«Убрать с сервера» turns into «Вернуть на сервер» in the same place, also after a reload", async () => {
   const user = userEvent.setup();
