@@ -164,6 +164,46 @@ def test_a_step_on_an_own_key_has_its_price_and_never_the_key(pg, dsn, monkeypat
     assert "credential" not in whole and "tial" not in whole
 
 
+# ---------- the runs of the day ----------
+
+def test_a_subscription_run_is_a_run_of_the_day_and_never_touches_the_budget_of_a_key(kb):  # noqa: F811
+    policy = resources.DEFAULTS | {"runs": 2, "cost": 2, "tokens": 1024, "calls": 1}
+    key = dispatch.Connection("key", "claude-api", "claude-sonnet-5-5", "low", 2, 1024, 1)
+    signin = dispatch.Connection("login", "claude-code", "claude-opus-5-5", None, 0, 0, 1)
+
+    def state(spec):
+        return resources.available(kb, OWNER, uuid.uuid4(), policy, {}, spec, background=False)
+
+    def start_two(result=Result("done", usage=SAID), **kw):
+        with spending.journal(kb, asked=True, **kw):
+            for _ in range(2):
+                spending.note("claude-code", "claude-opus-5-5", spending.now(), result)
+
+    start_two(ref_kind="job", ref=uuid.uuid4())                         # the ledger of the jobs counts these itself
+    start_two(Result("failed", "usage_limit"))                          # nothing ran
+    assert (state(key), state(signin)) == ("ready", "ready")
+    start_two()
+    assert (state(key), state(signin)) == ("ready", "runs_limit")
+    assert kb.execute("SELECT count(*) FROM catalyst_usage").fetchone() == (0,)
+
+
+def test_only_work_nobody_asked_for_stops_at_the_runs_of_the_day(kb, monkeypatch):  # noqa: F811
+    from amemo.catalyst import recovery
+
+    monkeypatch.setattr(recovery, "live", lambda: True)
+    monkeypatch.setattr(recovery, "credential_live", lambda *_: True)
+    monkeypatch.setitem(resources.DEFAULTS, "runs", 1)
+    out, spawn, _ = go(kb, SAME_CLI, scheduled=True)
+    assert [c["role"] for c in spawn.seen] == ["linker"]
+    assert out["reviewer"] == {"state": "skipped", "reason": "runs_limit"} and out["reasons"] == ["runs_limit"]
+    checkpoint = runs.state(kb)["checkpoint"]
+    out, spawn, _ = go(kb, SAME_CLI, scheduled=True)
+    assert spawn.seen == [] and (out["result"], out["reasons"]) == ("skipped", ["runs_limit"])
+    assert runs.state(kb)["checkpoint"] == checkpoint                   # what was not read waits
+    out, spawn, _ = go(kb, SAME_CLI)
+    assert out["result"] == "done" and len(spawn.seen) == 2
+
+
 # ---------- keeping ----------
 
 def test_the_first_write_of_a_day_drops_what_is_too_old(kb):  # noqa: F811

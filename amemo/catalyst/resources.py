@@ -5,6 +5,7 @@ from dataclasses import asdict
 
 from psycopg.types.json import Jsonb
 
+from . import spending
 from .dispatch import Refused
 
 DIMENSIONS = ("cost", "tokens", "calls")
@@ -14,7 +15,8 @@ DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
 PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
 SIGNIN = ("claude-code", "codex")
 # cost, tokens and calls bound API keys (money). A subscription has no per-token price: its runs are counted
-# separately ("runs", per rolling 24 hours), each run bounded in time by the adapter.
+# separately ("runs", per rolling 24 hours: jobs, chat and the background pass together), each run bounded in time by
+# the adapter.
 # enabled — the rollback switch (plans 02–04): off stops new jobs; running ones finish or are cancelled.
 DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0, "runs": 40,
             "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True}
@@ -28,6 +30,26 @@ def runs_reserve(policy):
 def background_runs(policy):
     """Runs of the day a background job may use."""
     return policy["runs"] - runs_reserve(policy)
+
+
+def runs_used(conn, owner):
+    """Runs of Claude Code and Codex in the last 24 hours: steps of jobs by the ledger, where a step holds its run
+    until it is settled; every other start by the journal."""
+    steps = conn.execute(
+        """SELECT coalesce(sum(coalesce(b.calls,r.calls)),0) FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
+           JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
+           LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
+           WHERE j.owner=%s AND r.client=ANY(%s)
+             AND (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours')""",
+        (owner, list(SIGNIN))).fetchone()[0]
+    return int(steps) + spending.runs_today(conn)
+
+
+def background_left(conn, agent):
+    """Runs of the day left for work nobody asked for; agent — the person this computer writes as."""
+    base = conn.execute("SELECT value #>> '{}' FROM meta WHERE key='base_id'").fetchone()[0]
+    owner = f"{base}/{agent}"                       # as app.state.catalyst_owner
+    return background_runs(settings(conn, owner)) - runs_used(conn, owner)
 
 
 def admit(remaining, reserve, upper_bound, needs_consent):
@@ -241,15 +263,14 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
                   coalesce(sum(cost) FILTER (WHERE in_window),0), coalesce(sum(tokens) FILTER (WHERE in_window),0),
                   coalesce(sum(calls) FILTER (WHERE in_window AND NOT signin),0),
                   coalesce(sum(cost) FILTER (WHERE same_job),0),
-                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0),
-                  coalesce(sum(calls) FILTER (WHERE in_window AND signin),0)
+                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0)
            FROM ledger""", (job, list(SIGNIN), owner, job)).fetchone()
     if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
         return "busy"
     signin = conn_spec.client in SIGNIN
     # a quarter of the day's runs stays for the open chat: a background job (a revision) does not use them up
-    if signin and admit(policy["runs"] - row[8], runs_reserve(policy) if background else 0, conn_spec.calls,
-                        False) != "ready":
+    if signin and admit(max(policy["runs"] - runs_used(conn, owner), 0), runs_reserve(policy) if background else 0,
+                        conn_spec.calls, False) != "ready":
         return "runs_limit"     # amemo's own runs of the day
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)

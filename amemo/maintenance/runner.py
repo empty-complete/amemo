@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import api, settings, visibility
-from ..catalyst import scope, spending
+from ..catalyst import resources, scope, spending
 from . import attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
 
@@ -65,6 +65,7 @@ REASONS = {
     "auth_required": "The agent client needs you to sign in.",
     "usage_limit": "The agent client reached its usage limit.",
     "interrupted": "The run was interrupted before it finished.",
+    "runs_limit": "Catalyst has no runs left for today; the work continues later.",
     "text_only": "Semantic search was unavailable; text search only.",
     "paused": "Paused by the owner; nothing ran.",
     "lease_held": "Another pass holds the lease; nothing ran.",
@@ -446,12 +447,19 @@ def keeper_memory(conn, st, owner=None) -> str:
 
 
 CLIENT_DOWN = ("auth_required", "usage_limit", "model_unavailable", "spawn_failed", "executor_missing",
-               "executor_incompatible", "cancelled", "killed", "tools_missing")
+               "executor_incompatible", "cancelled", "killed", "tools_missing", "runs_limit")
 
 
 def reasonless(code: str | None) -> str:
     """Код причины без уточнения после двоеточия."""
     return (code or "").split(":", 1)[0]
+
+
+def _spent(conn, role: Role, flags) -> bool:
+    """Work nobody asked for keeps to the runs of the day (resources.background_runs). What a person started is
+    counted and never stopped here."""
+    return ("desktop_session" in flags and role.client in resources.SIGNIN
+            and resources.background_left(conn, runs.owner()) <= 0)
 
 
 def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder) -> dict:
@@ -465,12 +473,15 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
     if linker.problem:
         return {"state": "skipped", "reason": linker.problem, "runs": [], "handled": 0}
     role = Role("verifier", linker.client, linker.model, "keeper", None, linker.effort)
-    remaining, handled, done = int(st.get("verify_budget") or 0), 0, []
+    remaining, handled, done, idle = int(st.get("verify_budget") or 0), 0, [], "nothing_to_verify"
     # the size of the whole stage, for its progress over every chunk (maintenance.progress)
     stage = min(remaining, sum(verify.open_counts(conn)))
     while remaining > 0:
         semantic, other = verify.split(min(remaining, verify.CHUNK), *verify.open_counts(conn))
         if semantic + other == 0:
+            break
+        if _spent(conn, role, flags):
+            idle = "runs_limit"
             break
         runs.renew(conn, holder=holder)
         res = _one(conn, role=role, prompt=verify.prompt(semantic, other), interval_end=None,
@@ -484,9 +495,10 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
         if res["state"] != "done" or seen == 0:
             break
     if not done:
-        return {"state": "skipped", "reason": "nothing_to_verify", "runs": [], "handled": 0}
+        return {"state": "skipped", "reason": idle, "runs": [], "handled": 0}
     last = done[-1]
-    return {"state": last["state"], "reason": last["reason"], "runs": done, "handled": handled}
+    return {"state": last["state"], "reason": last["reason"] or (idle if idle == "runs_limit" else None), "runs": done,
+            "handled": handled}
 
 
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
@@ -567,6 +579,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         if not read:
             out["linker"] = _nothing_new(conn, role=linker, interval_start=st["checkpoint"], interval_end=end,
                                          flags=flags, store=store)
+        elif _spent(conn, linker, flags):
+            out["linker"] = {"state": "skipped", "reason": "runs_limit"}
         else:
             out["linker"] = _one(
                 conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn,
@@ -595,6 +609,9 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             out["reasons"].append(pub["reason"])
         elif not store.reviewable(conn):
             out["reviewer"] = {"state": "skipped", "reason": "nothing_to_review"}
+        elif _spent(conn, reviewer, flags):
+            out["reviewer"] = {"state": "skipped", "reason": "runs_limit"}
+            out["reasons"].append("runs_limit")
         else:
             out["reviewer"] = _one(
                 conn, role=reviewer, interval_end=None, flags=flags, spawn=spawn, executors=executors, store=store,
@@ -609,6 +626,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 store.mark_waiting(conn, reason="reviewer_unavailable")
         out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,
                                         env=env, amemo=list(amemo), holder=holder)
-        if out["verifier"].get("reason") and out["verifier"]["state"] not in ("done", "skipped"):
+        if out["verifier"].get("reason") and (out["verifier"]["state"] not in ("done", "skipped")
+                                              or out["verifier"]["reason"] == "runs_limit"):
             out["reasons"].append(out["verifier"]["reason"])
         return _finish(conn, out, started_at=end)

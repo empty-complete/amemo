@@ -5,7 +5,8 @@ after its transaction: a chat exchange that failed is rolled back, its tokens ar
 cannot be written is logged and forgotten: it never breaks the work it counts.
 
 Only numbers and names of programs and models: no question, no title, no id of a record; an account only as a hash.
-catalyst_usage stays the ledger of the reservations of jobs and gets nothing from here.
+catalyst_usage stays the ledger of the reservations of jobs and gets nothing from here; what the journal gives back
+is the number of runs of the day (resources.runs_used).
 """
 from __future__ import annotations
 
@@ -143,6 +144,14 @@ def _insert(conn, book: Journal, s: Start) -> None:
          (named or s.model)[:160], named is not None, s.effort, s.account, s.own_key,
          *(getattr(used, name, None) for name in ("input", "cache_write", "cache_read", "output", "reasoning")),
          weight, weight if s.own_key else None, s.state, s.reason, s.items, book.ref_kind, book.ref))
+
+
+def runs_today(conn) -> int:
+    """Starts of Claude Code and Codex in the last 24 hours, without the steps of jobs (the ledger counts those) and
+    without the ones the provider refused."""
+    return conn.execute("SELECT count(*) FROM model_run WHERE started_at > now() - interval '24 hours' "
+                        "AND client = ANY(%s) AND ref_kind IS DISTINCT FROM 'job' "
+                        "AND (reason IS NULL OR reason <> ALL(%s))", (list(SIGNIN), list(UNUSED))).fetchone()[0]
 
 
 def _sweep(conn) -> None:
