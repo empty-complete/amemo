@@ -32,7 +32,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0061_keys.sql", "0062_join.sql", "0063_same.sql", "0064_people.sql", "0065_together.sql",
               "0070_files_in_place.sql", "0071_cards.sql", "0072_cloud_files.sql", "0073_zotero.sql",
               "0074_exchange.sql", "0075_styles.sql",
-              "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql"]
+              "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql",
+              "0082_report_format.sql"]
 
 
 def test_migration_files_are_listed():
@@ -283,10 +284,18 @@ def test_changeset_person_is_the_only_column_that_changes(pg):
     first, second = ids.uuid7(), ids.uuid7()
     pg.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'ann', 'person:ann')", (first,))
     pg.execute("UPDATE changeset SET person = %s WHERE id = %s", (first, cs))
+    # 0082: у пакета с отчётом есть вычисляемая колонка — в триггере её у новой строки ещё нет, и смена person проходит
+    checked = ids.uuid7()
+    pg.execute("INSERT INTO changeset (id, agent, state, check_report, created_at) VALUES "
+               "(%s, 'model:claude', 'approved', '{\"format\": \"amem.check/1\"}', now())", (checked,))
+    pg.execute("UPDATE changeset SET person = %s WHERE id = %s", (first, checked))
     pg.execute("UPDATE person SET uid = %s WHERE uid = %s", (second, first))         # каскад в changeset
-    assert pg.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()[0] == second
-    with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице changeset запрещено"):
-        pg.execute("UPDATE changeset SET reason = 'задним числом' WHERE id = %s", (cs,))
+    assert pg.execute("SELECT person, report_format FROM changeset WHERE id = ANY(%s) ORDER BY report_format",
+                      ([cs, checked],)).fetchall() == [(second, "amem.check/1"), (second, None)]
+    for one, change in ((cs, "reason = 'задним числом'"), (checked, "reason = 'задним числом'"),
+                        (checked, "check_report = '{\"format\": \"amem.tags/1\"}'")):
+        with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице changeset запрещено"):
+            pg.execute(f"UPDATE changeset SET {change} WHERE id = %s", (one,))
     with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице changeset запрещено"):
         pg.execute("DELETE FROM changeset WHERE id = %s", (cs,))
     with pytest.raises(psycopg.errors.CheckViolation):

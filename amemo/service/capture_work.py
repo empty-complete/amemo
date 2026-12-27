@@ -26,7 +26,7 @@ def next_capture(conn):
         "SELECT r.recorded_at FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE r.recorded_at > coalesce(%s::timestamptz, '-infinity') AND c.agent LIKE 'person:%%' "
         # a tag rename changes a label: it wakes no model work (spec 2026-12-21-amemo-tag-management-design)
-        f"AND coalesce(c.check_report->>'format', '') <> '{authorship.TAG_REPORT}' "
+        f"AND NOT {authorship.renamed_sql('c')} "
         f"AND {visibility.record_sql('r.atom_id')} AND {visibility.revision_sql('r')} "
         "ORDER BY r.recorded_at LIMIT 1", (runs.checkpoint(conn, state[0]),),
     ).fetchone()

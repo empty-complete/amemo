@@ -44,6 +44,7 @@ def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, 
     """candidates и признак truncated (M4 рецензии): названия целиком (признаки 1–2) проверяются все, без предела;
     слова имени (признак 3) — до ROWS_MAX записей, и тогда truncated = True: частое имя не замедляет запись, но и
     не проходит молча."""
+    from . import records
     kind = payload.get("kind") if isinstance(payload, dict) else None
     naming = vocab.naming(conn, kind, crystal=crystal) if isinstance(kind, str) else "none"
     if naming == "none":
@@ -51,17 +52,18 @@ def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, 
     keys = _keys(payload, naming)
     if not keys or conn.execute("SELECT to_regclass('distinct_pair')").fetchone()[0] is None:
         return [], False                  # база до 0042: названий для поиска ещё нет
-    sql = ("SELECT a.id, c.payload, c.n FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+    # сначала — какие это записи, по ключам названий; тело читается только у них (records.present_sql)
+    sql = ("WITH named AS MATERIALIZED (SELECT a.id FROM atom a "
            "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
            "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "
            "AND NOT a.id = ANY(%s::uuid[]) AND " + visibility.sql("a") + " "
-           f"AND {access.references_sql('c.payload')} "
            "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.withdrawn_at IS NULL "
            "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) "
            # a version of the same record (amemo/versions) is that record, not a duplicate of it
            "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.different IS NULL "
-           "  AND ((vp.mine = a.id AND vp.cloud = %s::uuid) OR (vp.cloud = a.id AND vp.mine = %s::uuid))) "
-           "ORDER BY a.id")
+           "  AND ((vp.mine = a.id AND vp.cloud = %s::uuid) OR (vp.cloud = a.id AND vp.mine = %s::uuid)))) "
+           f"SELECT named.id, c.payload, c.n FROM named JOIN {records.present_sql('named.id')} c ON true "
+           f"WHERE {access.references_sql('c.payload')} ORDER BY named.id")
     base = (kind, list(LIVE), crystal, [str(x) for x in exclude], of, of, of, of)
     rows = conn.execute(sql, ([k for k in keys if k.startswith("n:")], *base)).fetchall()
     seen = {r[0] for r in rows}
@@ -236,7 +238,9 @@ def _ruled(conn: psycopg.Connection, rows, namings: dict) -> list[dict]:
     ids = sorted({str(x) for row in rows for x in row})
     info = {r[0]: r for r in conn.execute(
         "SELECT a.id, a.kind, a.created_at, c.payload, a.crystal FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", (ids,))} if ids else {}
+        # условие — на столбец atom_current: на a.id внутрь представления не попало бы, и читались бы ревизии всей базы
+        f"WHERE c.atom_id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}",
+        (ids,))} if ids else {}
     out = []
     for x, y in rows:
         if x not in info or y not in info:
@@ -365,7 +369,7 @@ def _person_hands(conn, record_id) -> bool:
     return conn.execute(
         "SELECT EXISTS (SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "  WHERE r.atom_id = %(id)s AND ((c.agent NOT LIKE 'model:%%' "
-        "  AND coalesce(c.check_report->>'format', '') <> %(rename)s) OR coalesce(r.reviewed_by, 'model:') "
+        "  AND coalesce(c.report_format, '') <> %(rename)s) OR coalesce(r.reviewed_by, 'model:') "
         "  NOT LIKE 'model:%%')) "
         "OR EXISTS (SELECT 1 FROM status_log s WHERE s.record_id = %(id)s AND s.agent NOT LIKE 'model:%%')",
         {"id": record_id, "rename": authorship.TAG_REPORT}).fetchone()[0]
@@ -543,7 +547,9 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
     name_words, evidence, cited, distinct, undone, contradiction:<что>."""
     rows = {r[0]: r for r in conn.execute(
         "SELECT a.id, a.kind, a.crystal, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", ([str(older), str(newer)],))}
+        # на c.atom_id, а не на a.id — см. _ruled
+        f"WHERE c.atom_id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}",
+        ([str(older), str(newer)],))}
     if len(rows) < 2:
         return "missing"
     (_, ka, ha, pa), (_, kb, hb, pb) = rows[older], rows[newer]

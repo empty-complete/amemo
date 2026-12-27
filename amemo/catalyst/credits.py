@@ -20,7 +20,7 @@ def _legacy(field):
     first = (authorship.origin_sql if field == "agent" else authorship.origin_person_sql)("atom", "cr.atom_id")
     imported = authorship._legacy_import("atom", cs="cc", revision="cr")
     return (f"CASE WHEN cr.n = 1 THEN {first} WHEN ca.kind = 'migration' "
-            f"OR cc.check_report->>'format' = '{authorship.IMPORT_REPORT}' OR {imported} "
+            f"OR cc.report_format = '{authorship.IMPORT_REPORT}' OR {imported} "
             f"THEN NULL ELSE cc.{field} END")
 
 

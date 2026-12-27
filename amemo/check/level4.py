@@ -47,18 +47,20 @@ _SPACE = re.compile(r"\s+")
 # Текстовые кандидаты: лексемы подписи по конфигурациям всех языков (amemo.lang.FTS: индекс ведёт слоты ru и en
 # разными стеммерами) — запрос «любое из слов» (simple, без повторного разбора).
 # Имена таблицы и столбца кода — только из CODE_FIELD; self — NULL у новой записи, поэтому IS DISTINCT FROM.
+# Сначала выбираются кандидаты, потом читаются тела — только их: слово подписи бывает у половины базы.
 _LEXEMES = " || ".join(lang.tsvector(config, "%(label)s") for config in dict.fromkeys(lang.FTS.values()))
 _TEXT_SQL = """
 WITH q AS (SELECT to_tsquery('simple', string_agg(quote_literal(l), ' | ')) AS query
-             FROM unnest(tsvector_to_array(""" + _LEXEMES + """)) l)
-SELECT d.record_id, c.payload
+             FROM unnest(tsvector_to_array(""" + _LEXEMES + """)) l),
+top AS MATERIALIZED (
+SELECT d.record_id, ts_rank_cd(d.search_vector, q.query) AS score
   FROM q, search_document d
   JOIN {t} a ON a.id = d.record_id
-  JOIN {t}_current c ON c.{t}_id = a.id
  WHERE q.query IS NOT NULL AND d.target = '{t}' AND a.{code} = %(code)s
    AND a.status = ANY(%(statuses)s) AND a.id IS DISTINCT FROM %(self)s
    AND d.search_vector @@ q.query AND {vis}
- ORDER BY ts_rank_cd(d.search_vector, q.query) DESC, d.record_id LIMIT {limit}
+ ORDER BY score DESC, d.record_id LIMIT {limit})
+SELECT top.record_id, c.payload FROM top JOIN {present} c ON true ORDER BY top.score DESC, top.record_id
 """
 
 
@@ -231,7 +233,7 @@ def _text_rows(conn, item: Prepared) -> list[tuple]:
         return []
     from .. import visibility
     sql = _TEXT_SQL.format(t=item.target, code=CODE_FIELD[item.target], limit=CANDIDATES,
-                           vis=visibility.sql("a"))
+                           vis=visibility.sql("a"), present=records.present_sql("top.record_id"))
     return conn.execute(sql, {"label": words, "code": item.code, "statuses": list(LIVE),
                               "self": item.record_id}).fetchall()
 

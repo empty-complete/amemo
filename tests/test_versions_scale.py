@@ -2,12 +2,18 @@
 statement each»): the summary of the crystal, the state of one record, a search and the map. Each must answer in
 about a second; the times are printed for the pull request."""
 import time
+from pathlib import Path
 
 import pytest
 
-from amemo import api, db, folders, records, review
+from amemo import api, crystals, db, embed, folders, recipes, records, review, search
+from amemo.catalyst import credits
+from amemo.check import Proposal, level1, level4
+from amemo.check.report import Report
+from amemo.ids import uuid7
 from amemo.versions import store, view
 from check_support import CHECK_PACK
+from conftest import FakeProvider
 from sync_support import doc
 from versions_support import cloud_crystal, edit_many, many, twins
 
@@ -24,6 +30,7 @@ LIMIT = 1.3
 FIRST_LIMIT = 3.0
 FIRST = "summary, first (finds the pairs)"
 PERSON = "person:ann"
+INITIALS = "АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭ"                # 25: with a second one, 625 people of one surname
 
 
 @pytest.fixture
@@ -41,6 +48,17 @@ def note(i: int) -> dict:
             "basis": "author"}
 
 
+def package_report(size: int = 500) -> dict:
+    """The check report of a package of size records, each like five others: hundreds of kilobytes, as the check of a
+    large package leaves it. A list once opened it about four times for each of its records (0082)."""
+    issues = [{"level": 4, "severity": "info", "code": "related", "where": f"items[{i}]",
+               "message": "Similar records already exist: link them or refer to them.",
+               "details": {"candidates": [{"ref": f"atm:{uuid7()}", "channel": "text", "score": 60 + i % 30,
+                                           "suggest": "link"} for _ in range(5)]}} for i in range(size)]
+    return {"format": "amem.check/1", "levels": dict.fromkeys("1234", "done"), "issues": issues, "degraded": [],
+            "templates": [], "records": [{"label": f"items[{i}]", "ref": f"atm:{uuid7()}"} for i in range(size)]}
+
+
 def timed(name: str, call, times: dict):
     best = None
     for _ in range(3):                        # the best of three: the first warms the caches of the database
@@ -56,22 +74,25 @@ def timed(name: str, call, times: dict):
 def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     kb = scale_kb
     lab = cloud_crystal(kb)
-    mine = many(kb, [note(i) for i in range(N)])
-    clouds = twins(kb, mine, lab)
+    checked = package_report()
+    mine = many(kb, [note(i) for i in range(N)], check_report=checked)
+    clouds = twins(kb, mine, lab, check_report=checked)
     # other members' records: cloud rows that have no pair and never will (actions-11)
-    many(kb, [{**note(N + i), "label": {"ru": f"Чужая {i}"}} for i in range(N)], crystal=lab, agent="model:server")
+    many(kb, [{**note(N + i), "label": {"ru": f"Чужая {i}"}} for i in range(N)], crystal=lab, agent="model:server",
+         check_report=checked)
     # the same folder imported here and on the server under another vault name: equal records written apart, no
     # pairs (view-r4-equal-square: the row «equal» once grew with the square of their number)
     equal = [{"kind": "note", "label": {"ru": f"Равная {i}"}, "summary_plain": {"ru": f"Записано отдельно {i}"},
               "basis": "author"} for i in range(EQUAL)]
-    many(kb, equal)
-    many(kb, equal, crystal=lab, agent="model:server")
+    many(kb, equal, check_report=checked)
+    many(kb, equal, crystal=lab, agent="model:server", check_report=checked)
     # a member changed 1000 of them on the server, and I changed 500 others here
     payloads = dict(kb.execute("SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)",
                                (clouds[:1000] + mine[1000:1500],)).fetchall())
-    edit_many(kb, {c: {**payloads[c], "summary_plain": {"ru": "изменено на сервере"}} for c in clouds[:1000]})
+    edit_many(kb, {c: {**payloads[c], "summary_plain": {"ru": "изменено на сервере"}} for c in clouds[:1000]},
+              check_report=checked)
     edit_many(kb, {m: {**payloads[m], "summary_plain": {"ru": "изменено здесь"}} for m in mine[1000:1500]},
-              agent=PERSON)
+              agent=PERSON, check_report=checked)
     # links and folders, as a real base has them (view-r5-full-map-not-measured): a chain of links among the own
     # records and the same links among their cloud versions, and every record in one of 20 folders
     for at in range(0, LINKS, 500):
@@ -84,8 +105,8 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     times: dict[str, float] = {}
     parts: dict[str, float] = {}
 
-    def timed_part(name):                      # the parts of the first summary, printed below
-        inner = getattr(store, name)
+    def timed_part(owner, name):               # the parts of the first summary and of the full map, printed below
+        inner = getattr(owner, name)
 
         def call(*args, **kw):
             t0 = time.perf_counter()
@@ -93,10 +114,25 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
                 return inner(*args, **kw)
             finally:
                 parts[name] = parts.get(name, 0.0) + time.perf_counter() - t0
-        monkeypatch.setattr(store, name, call)
+        monkeypatch.setattr(owner, name, call)
+
+    def explained(name, call):                 # how PostgreSQL ran the longest statement of a call
+        asked, plain = [], kb.execute
+        with monkeypatch.context() as watched:
+            watched.setattr(kb, "execute", lambda q, *args, **kw: (asked.append((q, args)), plain(q, *args, **kw))[1])
+            call()
+        query, args = max(asked, key=lambda one: len(str(one[0])))
+        print(f"\nplan of {name}:")
+        for (line,) in kb.execute("EXPLAIN (ANALYZE, BUFFERS) " + query, *args).fetchall():
+            print(f"  {line[:160]}")
+
+    def proposed(body):                        # a new record as the check of a package sees it
+        batch = level1.check(kb, [Proposal("atom", body)], [], Report())
+        assert batch.items[0].ok
+        return batch
     for name in ("_pairs_by_id", "_found_in_crystal", "_make_pairs", "_analyze_pairs", "settle_sent",
                  "crystal_pairs_split", "facts", "move_silently", "stamp", "equal_candidates"):
-        timed_part(name)
+        timed_part(store, name)
     start = time.perf_counter()
     first = store.summary(kb, lab)            # finds the 20 000 pairs by id in one statement and moves no base
     times[FIRST] = time.perf_counter() - start
@@ -114,7 +150,12 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     assert len(refs) == len(set(refs))
     graph = timed("map", lambda: api.graph(kb), times)
     assert graph["nodes"]
-    timed("list of all crystals", lambda: api.record_list(kb, limit=50), times)
+    page = timed("list of all crystals", lambda: api.record_list(kb, limit=50), times)
+    explained("who wrote the records of a page", lambda: credits.current(kb, [r["ref"] for r in page["items"]]))
+    # who wrote a text is asked of every record of the base here: printed, not bounded
+    found = timed("  list, the filter «Агенты»",
+                  lambda: api.record_list(kb, author="agents", owner=PERSON, limit=50), times)
+    assert len(found["items"]) == 50
     # the places that fold the versions of the whole base (round 4: lists, search, maps)
     row = timed(f"row «equal» ({EQUAL} equal records written apart)", lambda: view.row_keys(kb, lab, "equal"), times)
     assert len(row) == EQUAL
@@ -134,11 +175,50 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
         call()
         times[f"  known before round 4: {name}"] = time.perf_counter() - start
     timed("map around one record", lambda: api.graph(kb, ref=f"atm:{mine[7]}"), times)
-    # the home map asks for every node: printed once, compared with the base in the pull request
+    # the check of a new record, at home on each save and on the server for each record received: its label shares a
+    # word with half of the base
+    new = proposed({**note(3 * N), "label": {"ru": "Запись об обходе"}})
+    timed("check of one new record", lambda: level4.check(kb, new, Report()), times)
+    # the home map asks for every node: printed once with its parts, compared with the base in the pull request. The
+    # rule for a20: a part that takes more than about half of the time gets a repair of its own query; when none does,
+    # the map stays as it is
+    whole = ((recipes, "overview"), (api, "_fold_versions"), (api, "_labels"), (credits, "current"),
+             (crystals, "of_records"))
+    for owner, name in whole:
+        timed_part(owner, name)
+    parts.clear()
     start = time.perf_counter()
     full = api.graph(kb, limit="all")
     times["  full map (limit all, with links and folders)"] = time.perf_counter() - start
+    times.update({f"  of the full map: {name}": parts[name] for _, name in whole})
     assert full["edges"] and not full["truncated"]
+    # the two channels of that check apart, for a record and for a person whose surname 625 people have
+    many(kb, [{"kind": "person", "label": {"ru": f"Соколов {a}. {b}."}} for a in INITIALS for b in INITIALS])
+    person = proposed({"kind": "person", "label": {"ru": "Соколов Иван Петрович"}})
+    for name, batch in (("a record", new), ("a person", person)):
+        near = timed(f"  check of {name}: by text", lambda: level4._text_rows(kb, batch.items[0]), times)
+        assert len(near) == level4.CANDIDATES
+        said = Report()
+        timed(f"  check of {name}: by name",
+              lambda: level4._names_channel(kb, batch.items, said, mode="warn", crystal=None), times)
+        assert bool(said.issues) == (batch is person)
+    # by meaning: printed only, the query changes when its plan shows that the texts of the base are what it waits for
+    fake = FakeProvider()
+    model = embed._model_row(kb, embed.register_model(kb, fake)["id"])
+    texts = kb.execute("SELECT target, record_id, revision_id, document FROM search_document ORDER BY record_id "
+                       "LIMIT 2000").fetchall()
+    embed._write_embeddings(kb, model, texts, [fake.vector(t[3]) for t in texts])
+    kb.execute("UPDATE embedding_model SET active = true WHERE id = %s", (model[0],))
+    explained(f"the check by meaning, {len(texts)} vectors", lambda: search._vector(
+        kb, fake.vector("Запись об обходе"), model[0], target="atom", kind="note", statuses=level4.LIVE, cards=False))
+    # the update 0082 falls on the first start: the table of the packages is written anew and an index is built
+    size = kb.execute("SELECT pg_size_pretty(pg_total_relation_size('changeset'))").fetchone()[0]
+    kb.execute("DROP INDEX atom_revision_old_import")
+    kb.execute("ALTER TABLE changeset DROP COLUMN report_format")
+    update = Path(db.__file__).with_name("sql").joinpath("0082_report_format.sql").read_text(encoding="utf-8")
+    start = time.perf_counter()
+    kb.execute(update)
+    times[f"  the update 0082 (table of packages: {size})"] = time.perf_counter() - start
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
