@@ -34,7 +34,8 @@ test("not shown · «Показать»: no box is ticked, the window says one l
 
 test("a locked secret asks for the password; «Убрать» asks one line and no password", async () => {
   const user = userEvent.setup();
-  peopleMock.own.locked = true;
+  Object.assign(db.key, { state: "locked", saved: "2026-12-24T05:02:11Z" });
+  peopleMock.own.card = null;
   await renderWithApp(<Card name="Анна" />);
   await user.click(await screen.findByRole("button", { name: w.show }));
   const dialog = await screen.findByRole("dialog", { name: w.title });
@@ -183,10 +184,9 @@ test("«Раньше вы были» names the former id by the beginning the Pr
 
 test("«Это не я» with a key saved with a password asks for it, then refuses the claim", async () => {
   const user = userEvent.setup();
+  Object.assign(db.key, { state: "locked", saved: "2026-12-24T05:02:11Z" });
   Object.assign(peopleMock.own, {
     claims: 1,
-    locked: true,
-    id: "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0",
     card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
   });
   for (const c of peopleMock.own.crystals.slice(0, 1)) c.want = true;
@@ -243,6 +243,7 @@ test("a key saved with a password: «Убрать» offers it for the others too
     Object.assign(peopleMock.own, {
       id: SAMPLE_IDS.made,
       card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
+      revocable: false,
     });
     for (const c of peopleMock.own.crystals.slice(0, 1)) c.want = true;
   };

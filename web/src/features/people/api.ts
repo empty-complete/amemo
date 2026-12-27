@@ -76,7 +76,14 @@ export const ownCard = {
   queryFn: async () => data(await api.GET("/people/me")),
 };
 
-export async function keepDraft(body: { about: string; where: string[]; was?: string[] }) {
+/** site, link and was stay as they are when the body does not carry them. */
+export async function keepDraft(body: {
+  about: string;
+  site?: string;
+  link?: string;
+  where: string[];
+  was?: string[];
+}) {
   return data(await api.PUT("/people/me", { body }));
 }
 export async function showCard(opener?: KeyOpener) {

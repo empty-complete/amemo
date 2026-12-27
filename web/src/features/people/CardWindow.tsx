@@ -21,6 +21,8 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
   const qc = useQueryClient();
   const clouds = own.crystals;
   const shownWhere = clouds.filter((c) => c.want).map((c) => c.remote);
+  // signed at the first step and shown nowhere yet: the press is still «Показать»
+  const shown = !!own.card && !own.card.gone && shownWhere.length > 0;
   const only = clouds.length === 1 ? clouds[0] : undefined;
   const [about, setAbout] = useState(own.draft.about ?? own.card?.about ?? "");
   const [where, setWhere] = useState<string[]>(
@@ -133,7 +135,7 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
               isDisabled={!clouds.length || !where.length || long || password === ""}
               onPress={() => void show()}
             >
-              {own.card && !own.card.gone ? t("people.card.done") : t("people.card.show")}
+              {shown ? t("people.card.done") : t("people.card.show")}
             </Button>
           </div>
         </Dialog>

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
-import { peopleMock } from "../../mocks/people";
+import { noKey, peopleMock } from "../../mocks/people";
 import { connectTeam, ME, TEAM, TEAM_NAME, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { shownId } from "../settings/identity/api";
@@ -41,6 +41,7 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
 
 test("the own page names you and says that the card is not shown; a failed answer says so", async () => {
   const user = userEvent.setup();
+  noKey();
   server.use(http.get(`*/api/v1/people/${db.person.uid}`, () => HttpResponse.error(), { once: true }));
   await renderWithApp(<PersonPage />);
   act(() => personPage.open(db.person.uid));

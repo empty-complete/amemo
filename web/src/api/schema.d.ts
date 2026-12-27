@@ -2227,7 +2227,7 @@ export interface paths {
         };
         /** The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server */
         get: operations["getOwnCard"];
-        /** The draft of the own card {about, site, link, where, was}: nothing is signed or sent; a field that is not in the body stays. Only the person of the app; off on a team server */
+        /** The draft of the own card {about, site, link, where, was}: nothing is signed or sent; site, link and was stay when the body does not carry them. Only the person of the app; off on a team server */
         put: operations["keepCardDraft"];
         post?: never;
         delete?: never;

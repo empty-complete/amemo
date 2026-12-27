@@ -8,6 +8,7 @@ import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
 import { keyMock, SAMPLE_IDS, SAMPLE_PASSWORD, SAMPLE_WORDS, sampleKeyFile } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
+import { noKey } from "../../../mocks/people";
 import { renderWithApp } from "../../../test/render";
 import { SettingsView } from "../SettingsView";
 import { shownId } from "./api";
@@ -31,6 +32,8 @@ function picker(answer: "write" | "cancel") {
   return written;
 }
 
+// every test names the key it begins with; without a word — there is none yet
+beforeEach(noKey);
 afterEach(() => {
   localStorage.clear();
   delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
