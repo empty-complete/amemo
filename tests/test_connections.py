@@ -298,7 +298,21 @@ def test_connect_all_keeps_the_persons_own_claude_code_entry_beside_a_plugin(env
     row = connections.row(connections.BY_ID["claude-code"], env)       # the entry alone: described by hand, not a fault
     assert (row.way, row.state) == ("manual", "never_called") and not {"fix", "switch_plugin"} & set(row.actions)
     assert all(r.program != "claude-code" for r in connections.connect_all(env))
+    assert connections.connect("claude-code", env).code == "other_entry"          # nor does «Повторить» of a broken row
     assert (home / ".claude.json").read_text() == own
+
+
+def test_the_plugin_of_claude_code_goes_beside_the_persons_own_entry_only_in_its_place(env, home, claude):
+    """The plugin beside an entry the person wrote is amemo twice: refused; with replace the entry goes."""
+    config = home / ".claude.json"
+    own = json.dumps({"mcpServers": {"amemo": {"command": "wsl.exe", "args": ["--", "amemo", "mcp"]}}})
+    config.write_text(own)
+    assert connections.connect("claude-code", env).code == "other_entry"
+    assert not [c for c in claude() if c[:2] == ["plugin", "install"]]
+    env = {**env, "STUB_PLUGINS": plugin_list(home, amemo=cowork.PLUGIN_API)}
+    assert connections.connect("claude-code", env, replace=True).ok
+    assert ["mcp", "remove", "--scope", "user", "amemo"] in claude()
+    assert [copy.read_text() for copy in home.glob(".claude.json.amemo-2*")] == [own]
 
 
 def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the_direct_install(env, home, claude):

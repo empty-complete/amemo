@@ -379,7 +379,7 @@ def test_changed_skill_is_kept_on_uninstall(home, env):
 def test_agent_command_failure_is_an_environment_error(home, env, claude):
     seed_claude(home)
     data = read_json(home / ".claude.json")
-    data["mcpServers"]["amemo"] = {"type": "stdio", "command": "old", "args": [], "env": {}}
+    data["mcpServers"]["amemo"] = install.mcp_entry(["old"], "claude-code")
     (home / ".claude.json").write_text(json.dumps(data), encoding="utf-8")
     report = install.plan("claude-code", env)
     assert [c[1:3] for c in report.commands] == [["mcp", "remove"], ["mcp", "add"]]   # старый amemo заменяется
@@ -490,9 +490,11 @@ def test_failed_add_after_remove_restores_the_old_server(home, env, claude):
     data["mcpServers"]["amemo"] = old
     (home / ".claude.json").write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(install.AgentCommandError, match="is restored"):
-        install.install("claude-code", {**env, "STUB_FAIL_ADD": "model:claude-code"})
+        install.install("claude-code", {**env, "STUB_FAIL_ADD": "model:claude-code"}, replace=True)
     assert [c[:2] for c in claude()] == [["mcp", "remove"], ["mcp", "add"], ["mcp", "add"]]
     assert read_json(home / ".claude.json")["mcpServers"]["amemo"] == old
+    copy, = home.glob(".claude.json.amemo-2*")                          # made before claude touched the file
+    assert read_json(copy) == data
 
 
 def test_same_server_without_type_or_with_extra_keys_runs_no_command(home, env, claude):
@@ -523,11 +525,19 @@ def test_uninstall_touches_amemo_hooks_only_in_its_own_events(home, env):
         "type": "stdio", "command": "wsl.exe", "args": ["--", "amemo", "mcp", "--agent", "model:claude-code"], "env": {}}}}),
     ("opencode", ".config/opencode/opencode.json", {"mcp": {"servers": {"amemo": {
         "type": "remote", "url": "https://amemo.example.org/mcp"}}}})])
-def test_uninstall_leaves_the_amemo_entry_the_person_wrote(home, env, agent, path, data):
-    (home / path).parent.mkdir(parents=True, exist_ok=True)
-    (home / path).write_text(json.dumps(data), encoding="utf-8")
+def test_the_amemo_entry_the_person_wrote_is_replaced_only_on_request(home, env, agent, path, data):
+    file = home / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(data), encoding="utf-8")
     report = install.uninstall(agent, env)                              # the uninstaller of the Windows app runs it too
-    assert read_json(home / path) == data and any("left in place" in w for w in report.warnings)
+    assert read_json(file) == data and any("left in place" in w for w in report.warnings)
+    with pytest.raises(install.InstallError, match="did not write") as refused:
+        install.install(agent, env)
+    assert refused.value.code == "other_entry" and f"model:{agent}" in str(refused.value) and read_json(file) == data
+    install.install(agent, env, replace=True)
+    assert f"model:{agent}" in file.read_text(encoding="utf-8") and read_json(file) != data
+    copy, = file.parent.glob(f"{file.name}.amemo-2*")
+    assert read_json(copy) == data and install.install(agent, env).changes == []      # amemo's own entry from now on
 
 
 def test_reports_tell_about_backups_and_empty_folders(home, env):

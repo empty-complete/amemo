@@ -11,6 +11,8 @@
 - правится только своё: в JSON — ключ `amemo` у mcpServers и элементы хуков с командой `amemo hook`; в TOML —
   текстовый блок между `# amemo:begin` и `# amemo:end` (без библиотеки записи TOML); в Markdown — блок между
   `<!-- amemo:begin -->` и `<!-- amemo:end -->`; чужие ключи, хуки и текст остаются как были;
+- сервер amemo, который описал сам человек, остаётся: установка отказывает и показывает оба описания, удаление его не
+  трогает; заменяет — только --replace, и рядом с файлом остаётся копия с датой;
 - перед первой правкой файла — копия рядом, `<файл>.amemo-backup` (уже есть — не перезаписывается);
 - запись атомарна (временный файл в той же папке и os.replace), права файла сохраняются, симлинк — пишется цель;
 - повторная установка ничего не меняет; dry_run ничего не пишет и не запускает, а показывает изменения;
@@ -497,16 +499,24 @@ def opencode_server(entry) -> dict | None:
     return entry
 
 
-def _by_person(lay: Layout, env: Mapping[str, str]) -> bool:
-    """В настройках Claude Code или OpenCode сервер amemo описал сам человек: запись есть, и она не та, что пишет amemo
-    (amemo в WSL, другая база, адрес службы команды)."""
-    entry = None
+def opencode_entry(entry: dict) -> dict:
+    """Запись mcp_entry в форме OpenCode."""
+    return {"type": "local", "command": [entry["command"], *entry["args"]], "environment": entry["env"]}
+
+
+def _persons_entry(lay: Layout, env: Mapping[str, str]):
+    """Запись сервера amemo в настройках Claude Code или OpenCode, которую написал сам человек: она не та, что пишет
+    amemo (amemo в WSL, другая база, адрес службы команды). None — такой нет."""
     if lay.opencode_json is not None:
-        entry = opencode_server(_opencode_servers(_load_json(lay.opencode_json, _read(lay.opencode_json))).get(SERVER))
+        entry = _opencode_servers(_load_json(lay.opencode_json, _read(lay.opencode_json))).get(SERVER)
+        ours = ours_entry(opencode_server(entry), "stdio", lay.model, env)
     elif lay.mcp_json is not None:
         servers = _load_json(lay.mcp_json, _read(lay.mcp_json)).get("mcpServers")
         entry = servers.get(SERVER) if isinstance(servers, dict) else None
-    return entry is not None and not ours_entry(entry, "stdio", lay.model, env)
+        ours = ours_entry(entry, "stdio", lay.model, env)
+    else:
+        return None
+    return None if ours else entry
 
 
 def _opencode_mcp(data, entry, remove):
@@ -517,8 +527,7 @@ def _opencode_mcp(data, entry, remove):
             return data
         del updated[SERVER]
     else:
-        desired = {"type": "local", "command": [entry["command"], *entry["args"]], "environment": entry["env"]}
-        updated[SERVER] = desired
+        updated[SERVER] = opencode_entry(entry)
     mcp = dict(data.get("mcp", {}), servers=updated)
     if not updated:
         del mcp["servers"]
@@ -792,6 +801,14 @@ def same_server(current, entry: dict) -> bool:
         current.get("args") == entry["args"] and (current.get("env") or {}) == entry["env"]
 
 
+def _other_entry(path: Path, theirs, ours: dict) -> InstallError:
+    """Отказ: сервер amemo в файле path описал сам человек. В тексте — оба описания."""
+    found, wanted = (json.dumps(x, ensure_ascii=False, indent=2) for x in (theirs, ours))
+    return InstallError(f"{path}: it already has an amemo entry that amemo did not write. Found:\n{found}\n"
+                        f"amemo writes:\n{wanted}\nRun with --replace to replace it, or keep your own",
+                        code="other_entry")
+
+
 def _add_command(claude: str, entry: dict) -> list[str]:
     env = [x for k, v in (entry.get("env") or {}).items() for x in ("--env", f"{k}={v}")]
     return [claude, "mcp", "add", "--scope", "user", *env, "--transport", "stdio", SERVER, "--",
@@ -804,7 +821,8 @@ def _claude(env: Mapping[str, str]) -> str | None:
 
 def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, remove: bool = False,
          dry_run: bool = False, replace: bool = False) -> Report:
-    """Что нужно сделать для установки (remove — для удаления), без записи."""
+    """Что нужно сделать для установки (remove — для удаления), без записи. replace — заменить (у Claude Code и OpenCode
+    при remove — убрать) и описание amemo, которое написал сам человек."""
     if project is not None:
         project = Path(project).expanduser().absolute()
         if not project.is_dir():
@@ -840,10 +858,7 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
                                        f"it was left in place")
                 return report
             if not replace:
-                raise InstallError(f"{lay.servers_json}: it already has an amemo entry that amemo did not write. "
-                                   f"Found:\n{json.dumps(current, ensure_ascii=False, indent=2)}\namemo writes:\n"
-                                   f"{json.dumps(server, ensure_ascii=False, indent=2)}\nRun with --replace to replace "
-                                   f"it, or keep your own", code="other_entry")
+                raise _other_entry(lay.servers_json, current, server)
             report.stamped.append(source)
         change = _json_change(lay.servers_json, drop_mcp if remove else (lambda d: put_mcp(d, server)), mode,
                               removing=remove, seed=seed)
@@ -853,10 +868,16 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
             report.backups.append(seed)
             report.notes.append(f"{lay.servers_json} did not exist: it starts from {seed}, so the servers set up there "
                                 f"stay. Backup: {seed.name}{BACKUP}")
-    if remove and _by_person(lay, env):
-        report.warnings.append(f"{lay.opencode_json or lay.mcp_json}: the amemo entry there is not the one amemo writes; "
-                               f"it was left in place")
-        lay = replace_(lay, opencode_json=None, mcp_json=None)
+    settings, theirs = lay.opencode_json or lay.mcp_json, _persons_entry(lay, env)
+    if settings is not None and theirs is not None:
+        if replace:
+            report.stamped.append(settings)
+        elif remove:
+            report.warnings.append(f"{settings}: the amemo entry there is not the one amemo writes; "
+                                   f"it was left in place")
+            lay = replace_(lay, opencode_json=None, mcp_json=None)
+        else:
+            raise _other_entry(settings, theirs, opencode_entry(entry) if lay.opencode_json is not None else entry)
     if lay.opencode_json is not None:
         change = _json_change(lay.opencode_json, lambda data: _opencode_mcp(data, entry, remove), mode,
                               removing=remove)
@@ -1006,6 +1027,8 @@ def apply(report: Report, env: Mapping[str, str]) -> Report:
     """Выполнить план: команды агента, затем файлы. dry_run — ничего."""
     if report.dry_run:
         return report
+    for path in report.stamped:           # до команд агента: claude меняет свой файл сам
+        stamped_copy(path)
     removed = False
     for command in report.commands:
         user_json = platforms.layout(report.agent, env, report.project).mcp_json
@@ -1023,8 +1046,6 @@ def apply(report: Report, env: Mapping[str, str]) -> Report:
                 raise AgentCommandError(f"{e}; the previous entry of the amemo server is restored") from None
             raise
         removed = removed or command[1:3] == ["mcp", "remove"]
-    for path in report.stamped:
-        stamped_copy(path)
     for path in report.backups:
         backup(path)
     done: list[Change] = []
@@ -1123,10 +1144,10 @@ OWN_ENTRY = "the amemo entry you wrote yourself stays"
 
 
 def own_server(env: Mapping[str, str]) -> bool:
-    """Сервер amemo в Claude Code описал сам человек (_by_person). Файл не читается — False: об этом скажет сама
+    """Сервер amemo в Claude Code описал сам человек (_persons_entry). Файл не читается — False: об этом скажет сама
     установка."""
     try:
-        return _by_person(platforms.layout("claude-code", env), env)
+        return _persons_entry(platforms.layout("claude-code", env), env) is not None
     except InstallError:
         return False
 
@@ -1149,8 +1170,9 @@ def prefer_plugin(env: Mapping[str, str], *, dry_run: bool = False) -> tuple[Rep
     return report, synced
 
 
-def uninstall(agent: str, env: Mapping[str, str], project: Path | None = None, *, dry_run: bool = False) -> Report:
-    return apply(plan(agent, env, project, remove=True, dry_run=dry_run), env)
+def uninstall(agent: str, env: Mapping[str, str], project: Path | None = None, *, dry_run: bool = False,
+              replace: bool = False) -> Report:
+    return apply(plan(agent, env, project, remove=True, dry_run=dry_run, replace=replace), env)
 
 
 # --- проверка установленного (amemo doctor) ---

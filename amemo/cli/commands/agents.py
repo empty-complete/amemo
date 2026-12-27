@@ -6,7 +6,8 @@
 опций и проверки агента (AMEMO_AS_MODEL с ошибкой не должен ронять сессию); разборщик ниже нужен для справки.
 
 `amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки, а в Claude
-Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` у Codex заменяет описание amemo вне блока);
+Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` заменяет описание amemo, которое человек
+написал сам);
 `amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное, и у VS Code тоже (подключает его
 `amemo connect vscode`). Базы установщик не касается.
 `amemo install cowork [--out FILE]` собирает по просьбе zip-плагин для аккаунта Claude (amemo/agents/cowork.py):
@@ -44,7 +45,7 @@ def register(sub, shared) -> None:
         p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
         if name == "install":
             p.add_argument("--replace", action="store_true",
-                           help="codex: replace an amemo server that is described outside the amemo block")
+                           help="replace an amemo entry that you wrote yourself; a dated copy is kept")
             p.add_argument("--unless-synced", action="store_true",
                            help="use a direct Claude Code installation until the claude.ai account plugin syncs, "
                                 "then remove the direct installation")

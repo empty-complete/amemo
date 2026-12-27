@@ -704,21 +704,26 @@ def _claude_settings(env: Mapping[str, str]) -> Path:
     return lay.hooks_json                                    # ~/.claude/settings.json (или CLAUDE_CONFIG_DIR)
 
 
-def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Result:
+def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False) -> Result:
     """Плагин amemo@amemo из каталога (ветка выпуска) с автообновлением; стоит старый — он обновляется; прямая установка
     снимается. Успех — новый плагин в `claude plugin list --json`, а не текст ответа; только после него пишется
     settings.json. Плагин не встал (нет сети, нет ветки выпуска) — ничего из каталога не остаётся, а если прямой
-    установки нет, ставится она. changed — изменилось ли что-нибудь на самом деле."""
+    установки нет, ставится она. changed — изменилось ли что-нибудь на самом деле. Описание amemo, которое человек
+    написал сам, остаётся, и первый плагин рядом с ним не ставится (amemo дважды); replace — оно заменяется."""
     claude = _which("claude", env)
     if claude is None:
         there = bool(plugins_by_files(env))       # рядом с плагином прямая установка — amemo дважды
-        report = (install.uninstall if there else install.install)("claude-code", env, dry_run=dry_run)
+        report = install.uninstall("claude-code", env, dry_run=dry_run, replace=replace) if there else \
+            install.install("claude-code", env, dry_run=dry_run, replace=replace)
         return Result("claude-code", True, bool(report.changes or report.commands),
                       notes=["Claude Code already has the amemo plugin: a direct installation is unnecessary." if there
                              else "claude is missing from PATH: amemo used the direct installation."])
     path = _claude_settings(env)
     plugins = claude_plugins(env)
     own = _own(plugins)
+    if not plugins and not replace and install.own_server(env):
+        raise install.InstallError("Claude Code already has an amemo entry that amemo did not write: replace it with "
+                                   "amemo connect claude-code --replace, or keep your own", code="other_entry")
     change = install._json_change(path, marketplace_settings, 0o600, removing=False)
     if dry_run:
         return Result("claude-code", True, own is None or _old(own) or change is not None or
@@ -760,7 +765,7 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     change = install._json_change(path, marketplace_settings, 0o600, removing=False)
     if change is not None:
         install._apply(change)
-    removed = install.uninstall("claude-code", env)
+    removed = install.uninstall("claude-code", env, replace=replace)
     notes = ["Run /reload-plugins in an open Claude Code session or start a new one."] if changed else []
     if removed.changes or removed.commands:
         notes.append("The direct installation was removed: the plugin replaces it.")
@@ -926,7 +931,7 @@ def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, rep
         return Result(program, False, error="this program cannot be connected from this computer", code="not_here")
     try:
         if program == "claude-code":
-            return connect_claude_code(env, dry_run=dry_run)
+            return connect_claude_code(env, dry_run=dry_run, replace=replace)
         if program == "vscode":
             return _connect_vscode(env, dry_run=dry_run)
         report = install.install(program, env, dry_run=dry_run, replace=replace)
