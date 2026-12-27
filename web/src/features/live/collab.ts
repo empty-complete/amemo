@@ -39,6 +39,7 @@ export function addedIds(before: string, after: string): string[] {
 
 const REMOTE = Symbol("remote");
 const CARRIED = Symbol("carried"); // typed before the shared text opened: Ctrl+Z does not take it away at once
+const TAB = Symbol("tab"); // from the copy another tab of this browser kept
 const FLUSH = 60; // ms: typing goes in small batches
 const AWARE = 100; // ms between two cursor messages
 const PAUSE = 500; // ms after «too many messages»
@@ -243,7 +244,7 @@ export class SharedText {
         : { type: "room.join", record, room, key, client },
     );
     this.entering = false;
-    if (this.gone) {
+    if (this.gone || this.is("closed")) {
       // closed here meanwhile: the server took this editor in, and lets it go
       if (answer.ok) void this.o.post({ type: "room.leave", room: answer.json?.room ?? this.o.room });
       return;
@@ -307,6 +308,16 @@ export class SharedText {
     this.back = ms === null ? null : setTimeout(() => void this.enter(), ms);
   }
 
+  /** The right to write is gone: out of the room, and the text stays on this screen, to copy. */
+  end(why: Ended) {
+    if (this.gone || this.is("closed")) return;
+    if (this.is("open")) void this.o.post({ type: "room.leave", room: this.o.room });
+    this.state = "closed";
+    this.ended = why;
+    this.later(null);
+    this.o.onChange?.();
+  }
+
   /** The stream of the crystal opened anew: with the old one the server took this editor out of the room. */
   broken() {
     if (this.entering) this.stale = true;
@@ -317,6 +328,11 @@ export class SharedText {
   async opens(ms: number): Promise<boolean> {
     for (let past = 0; past < ms && !this.is("open") && !this.is("closed"); past += 100) await pause(100);
     return this.is("open");
+  }
+
+  /** This text has every change of the room up to that version, or gets them within ms. */
+  async reaches(version: number, ms: number): Promise<void> {
+    for (let past = 0; past < ms && this.is("open") && this.version < version; past += 50) await pause(50);
   }
 
   /** A message to the room this editor is in. The room or the connection lost: the text goes back by itself. */
@@ -396,6 +412,32 @@ export class SharedText {
     };
   }
 
+  /** The copy another tab of this browser kept of the same text: its letters come in here, and go to the server from
+   * here, so writing over that copy loses none of them. */
+  adopt(other: Kept) {
+    if (this.gone || !this.whole || !this.origin || other.origin !== this.origin) return;
+    try {
+      Y.applyUpdate(this.doc, unb64(other.state), TAB);
+    } catch {
+      // a copy that cannot be read
+    }
+  }
+
+  /** Whether that copy says nothing this text does not. */
+  holds(other: Kept): boolean {
+    if ((other.origin ?? null) !== this.origin) return false;
+    const both = new Y.Doc();
+    try {
+      Y.applyUpdate(both, Y.encodeStateAsUpdate(this.doc));
+      Y.applyUpdate(both, unb64(other.state));
+      return both.getText("body").toString() === this.text.toString();
+    } catch {
+      return true; // cannot be read: nothing to keep
+    } finally {
+      both.destroy();
+    }
+  }
+
   // --- the events of the stream ---
 
   receive(event: string, data: Record<string, unknown>) {
@@ -453,8 +495,10 @@ export class SharedText {
       else this.fields[key] = data.value;
       this.version = Number(data.version ?? this.version);
     } else if (event === "room.aware") {
-      // the editor draws the cursors itself
-      if (typeof data.state === "string") applyAwarenessUpdate(this.awareness, unb64(data.state), REMOTE);
+      // the editor draws the cursors itself; a cursor that cannot be read is not drawn, and stops nothing
+      try {
+        if (typeof data.state === "string") applyAwarenessUpdate(this.awareness, unb64(data.state), REMOTE);
+      } catch {}
       return;
     } else if (event === "room.people") {
       this.people = (data.people as RoomPerson[] | undefined) ?? this.people;
@@ -516,7 +560,8 @@ export class SharedText {
       this.o.onRefused?.(a.code);
       if (this.pending.length > batch.length) this.schedule(); // typed meanwhile: it may have mended the text
     } else if (a.status === 429) this.schedule(PAUSE);
-    else if (a.status === 400 && this.is("open")) this.offline(); // it goes with the whole document instead
+    else if (a.status === 400 && this.is("open"))
+      this.offline(); // it goes with the whole document instead
     else this.fail(a);
     return false;
   }

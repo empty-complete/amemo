@@ -158,6 +158,19 @@ test("unsent captures are listed first, newest first, named by their first line;
   expect(rows.map((r) => r.textContent)).toEqual(["Новая мысль", "Старая мысль", "Замер у мачты"]);
 });
 
+test("an unsent shared text is listed: its name and its live text (read-15 live-editor-2)", () => {
+  const kept = (id: string, d: object) => localStorage.setItem(`amemo.live.kept:${id}`, JSON.stringify(d));
+  const label = { ru: "Мачта" };
+  kept("a", { slot: "en", payload: { label, body: { ru: "по-русски", en: "in English" } } });
+  kept("b", { slot: "en", payload: { body: { ru: "только русский" } } });
+  kept("c", { slot: "ru", payload: { label, body: { ru: "" } } });
+  localStorage.setItem("amemo.live.kept:d", "{");
+  expect(leftDrafts().map((d) => [d.name, d.text])).toEqual([
+    ["Мачта", "# Мачта\n\nin English"],
+    ["", "только русский"],
+  ]);
+});
+
 test("an editor with unsaved text stays usable: the sign-in waits in a corner and takes no focus", () => {
   const release = holdSignIn(() => true);
   try {

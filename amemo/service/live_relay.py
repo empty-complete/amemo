@@ -447,7 +447,11 @@ class Relay:
             out = self.ids(reader, out, inward=False)  # share.base and references go as the server's ids
         tab = body.get("tab") if isinstance(body.get("tab"), str) else None
         client = body.get("client")
-        if local is not None and kind in ("answer", "room.resume", "room.join"):
+        entry = kind in ("room.resume", "room.join")
+        if entry and tab not in self.tabs:
+            # its stream is closed (a hidden tab): no event would reach it, and nothing would ever free the room
+            raise live.Refused(503, "live_off", "the stream of this tab is closed: open it first")
+        if local is not None and (entry or kind == "answer"):
             holder = self.room_tabs.get(local)
             same = client is not None and client == self.room_held.get(local, (None,))[0]
             if holder is not None and holder != tab and holder in self.tabs and not same:
@@ -466,9 +470,16 @@ class Relay:
                                (answer or {}).get("detail", "the server refused") if isinstance(answer, dict)
                                else "the server refused")
         # an answer opens nothing yet: the one who said yes enters by room.join
-        if local is not None and tab is not None and kind in ("room.resume", "room.join"):
+        if local is not None and entry:
             room = answer.get("room") if isinstance(answer, dict) else None
-            self.room_tabs[local], self.room_held[local] = tab, (client, room)
+            with self.lock:
+                stays = tab in self.tabs
+                if stays:
+                    self.room_tabs[local], self.room_held[local] = tab, (client, room)
+            if not stays:                                # the tab closed while the server answered
+                if isinstance(room, str):
+                    reader.send({"type": "room.leave", "room": room})
+                raise live.Refused(503, "live_off", "the stream of this tab is closed: open it first")
             if isinstance(room, str):
                 self.room_ids[room] = local              # so that its room.leave frees the tab
         return answer if isinstance(answer, dict) else status
@@ -476,18 +487,20 @@ class Relay:
     def ids(self, reader: Reader, value, *, inward: bool):
         """A room message or event with the ids of this crystal translated (sync_ids: local ids stay here). Going
         out, a reference to a row of another crystal leaves as the copy this crystal holds, as a forwarded edit
-        does (body_out); one with no copy is refused: a private id never leaves (personal_reference)."""
+        does (body_out); one with no copy is refused: a private id never leaves (personal_reference). The question
+        is asked about the ids of this computer, as outgoing.refusals does: the server's id of a record may stand
+        here on a row of another crystal too (read-15 live-road-2)."""
         with self.app.state.pool.connection() as conn:
             ids = sync_ids.Ids(conn, reader.remote_id, reader.crystal)
             if inward:
                 return ids.inward(value)
-            out = ids.outward(ids.body_out(value))
-            refs = sorted({m.group(2) for m in sync_ids._REF.finditer(json.dumps(out)) if m.group(1) != "obj"})
+            refs = {uuid.UUID(m.group(2)) for m in sync_ids._REF.finditer(json.dumps(value)) if m.group(1) != "obj"}
+            refs -= set(sync_ids.held(conn, reader.crystal, refs))
             if refs and conn.execute("SELECT 1 FROM atom WHERE id = ANY(%s::uuid[]) AND crystal <> %s LIMIT 1",
-                                     (refs, reader.crystal)).fetchone():
+                                     (sorted(str(r) for r in refs), reader.crystal)).fetchone():
                 raise live.Refused(422, "personal_reference", "a record of another crystal cannot go into a shared "
                                    "text: link it by its name")
-            return out
+            return ids.outward(ids.body_out(value))
 
     def room_event(self, reader: Reader, event: str, data: dict) -> None:
         wire = data.get("record")
@@ -507,6 +520,8 @@ class Relay:
         if local is None and room:
             local = self.room_ids.get(room)
         holder = self.room_tabs.get(local) if local else None
+        if holder not in self.tabs:                      # nobody there: a question goes to every tab
+            holder = None
         for tab in list(self.tabs.values()):
             if reader.crystal in tab.crystals and (holder is None or tab.id == holder):
                 tab.push(event, {"crystal": reader.crystal, **data})

@@ -179,6 +179,7 @@ def test_a_room_message_gives_the_tab_the_answer_of_the_server_and_speaks_its_id
             return 404, b'{"code": "no_room", "detail": "no such room"}'
         return 200, b'{"room": "r1", "key": "k1"}'
     monkeypatch.setattr(remote, "send", send)
+    relay.tabs["t"] = types.SimpleNamespace(id="t", crystals=[CRYSTAL], push=lambda e, d: None)
     record = "44444444-4444-7444-8444-444444444444"
     share = {"base": LOCAL_BASE, "state": "AAA=", "fields": {"see_also": [f"atm:{LOCAL_REF}"]}, "slot": "ru"}
     got = relay.post({"crystal": CRYSTAL, "tab": "t", "type": "room.resume", "record": f"atm:{record}", "key": "k1",
@@ -264,3 +265,23 @@ def test_a_private_id_never_goes_into_a_shared_text():
     with pytest.raises(live.Refused) as e:
         relay.ids(reader, {"value": [f"atm:{PERSONAL}"]}, inward=False)
     assert (e.value.status, e.value.code) == (422, "personal_reference")
+
+
+class TwinConn(CrystalConn):
+    """The server's id of the referenced record is also the id of a row of the personal crystal here."""
+
+    def execute(self, sql, params=()):
+        if "crystal <> %s" in sql:
+            return types.SimpleNamespace(fetchone=lambda: (1,) if {PERSONAL, WIRE_REF} & set(params[0]) else None)
+        return super().execute(sql, params)
+
+
+def test_a_record_that_stands_in_two_crystals_here_goes_into_a_shared_text():
+    """read-15 live-road-2: the question «a row of another crystal?» was asked about the server's id, so the way back
+    into the room was refused for good."""
+    relay = _relay(TwinConn(ROW))
+    reader, _ = _reader(relay)
+    assert relay.ids(reader, {"value": [f"atm:{LOCAL_REF}"]}, inward=False) == {"value": [f"atm:{WIRE_REF}"]}
+    with pytest.raises(live.Refused) as e:
+        relay.ids(reader, {"value": [f"atm:{PERSONAL}"]}, inward=False)
+    assert e.value.code == "personal_reference"

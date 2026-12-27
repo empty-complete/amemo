@@ -6,9 +6,10 @@
 // Nothing about reading goes out: opening a record sends nothing. The pencil sends the id of the record and on
 // (mark), never its text. A crystal kept in brief, a disconnected one and a server without live answer hello with
 // live false, and the app shows nothing for them. A stream that does not open (503: four tabs, a server that starts)
-// is replaced by a read of /live/editing every 10 s while the record is open, and asked for again every 30 s.
+// is replaced by a read of /live/editing every 10 s while the record is open, and asked for again every 30 s. A
+// stream refused with 401 or 403 is asked for again only after another sign-in.
 import { useEffect, useSyncExternalStore } from "react";
-import { authHeaders } from "../../api/auth";
+import { auth, authHeaders } from "../../api/auth";
 import type { LivePerson } from "./state";
 
 export interface CrystalLive {
@@ -49,6 +50,8 @@ class LiveStream {
   private tab: string | null = null;
   private conn: string | null = null;
   private direct = false; // the server page: this tab holds the stream of the server itself
+  private denied: number | null = null; // the server page: 401 or 403 for its stream, the access is closed
+  private signedIn = auth.generation();
   private tries = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private poller: ReturnType<typeof setInterval> | null = null;
@@ -59,6 +62,16 @@ class LiveStream {
   private version = 0;
   private snapshot = 0;
   private opened = "";
+
+  constructor() {
+    // another sign-in: the stream of the old one says nothing about it
+    auth.subscribe(() => {
+      if (this.signedIn === auth.generation()) return;
+      this.signedIn = auth.generation();
+      this.denied = null;
+      this.reopen(true);
+    });
+  }
 
   subscribe = (l: Listener) => {
     this.listeners.add(l);
@@ -155,13 +168,16 @@ class LiveStream {
       this.poll(key);
       return;
     }
-    if (response.status >= 500) {
-      if (!abort.signal.aborted) this.retry(key); // a proxy whose server starts
+    if (response.status >= 500 || response.status === 429) {
+      // a proxy whose server starts; too many streams of this person: the old ones end within 90 s
+      if (!abort.signal.aborted) this.retry(key);
       return;
     }
     if (!response.ok || !response.body) {
       // 403, 404: no channel here (an old service, a model): nothing to show, nothing to ask again
-      if (abort === this.abort) this.abort = null;
+      if (abort !== this.abort) return; // of another sign-in
+      this.abort = null;
+      if (response.status === 401 || response.status === 403) this.denied = response.status;
       return;
     }
     this.tries = 0;
@@ -219,7 +235,8 @@ class LiveStream {
           const body = (await r.json()) as { editing?: { record: string; people: LivePerson[] }[] };
           const editing: Record<string, LivePerson[]> = {};
           for (const row of body.editing ?? []) editing[row.record] = row.people;
-          const was = this.state.get(crystal);
+          if (this.direct && this.conn) return; // the stream opened meanwhile, and says it itself
+          const was = this.get(crystal);
           this.state.set(crystal, { live: true, open: false, you: was?.you, editing, hellos: was?.hellos });
         } catch {
           // no connection: the next turn
@@ -259,6 +276,9 @@ class LiveStream {
         if (data.format !== "amem.live/1") return;
         this.conn = data.conn;
         this.direct = true;
+        this.denied = null;
+        // what was read while the stream was closed lies under the id of the crystal, and would hide this one
+        for (const other of [...this.state.keys()]) if (other !== SERVER) this.state.delete(other);
         this.startBeat();
       }
       const editing: Record<string, LivePerson[]> = {};
@@ -328,7 +348,10 @@ class LiveStream {
 
   /** A message of a shared text to the server of the crystal: the answer (JSON or status) or a refusal. */
   async room(crystal: string, body: Record<string, unknown>): Promise<RoomAnswer> {
-    if (this.direct && !this.conn) return { ok: false, status: 0, json: null, code: "offline" };
+    if (this.direct && !this.conn)
+      return this.denied
+        ? { ok: false, status: this.denied, json: null }
+        : { ok: false, status: 0, json: null, code: "offline" };
     const sent = this.conn ? { conn: this.conn, ...body } : { crystal, tab: this.tab, ...body };
     try {
       const r = await globalThis.fetch(`${base()}/live`, {

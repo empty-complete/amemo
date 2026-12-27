@@ -276,6 +276,14 @@ export function RecordEditor(p: RecordEditorProps) {
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
   const together = p.together;
   const sharedText = (together?.showing && together.shared) || null;
+  // the ordinary text of before, while a shared one is on the screen. A shared text that leaves an editor that stays
+  // open gives it back: left here, the shared one would go into the room a second time (read-15 live-editor-1)
+  const [before, setBefore] = useState<string | null>(null);
+  if (sharedText && before !== (together?.body ?? "")) setBefore(together?.body ?? "");
+  if (!sharedText && before !== null) {
+    setBefore(null);
+    setD({ ...d, body: before });
+  }
   // the ordinary draft in the browser. While the shared text is on the screen it keeps the body of before: the shared
   // text has a copy of its own, and must not go into the room a second time from here (read-13 live-0, live-2)
   const persist = useRef<(next: Draft) => void>(() => {});

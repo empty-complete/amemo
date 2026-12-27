@@ -93,8 +93,29 @@ export function draftText(raw: string): { name: string; text: string } {
 /** Quick capture drafts (features/write/quickDrafts.ts) lie under their own prefix. */
 const CAPTURE = "amemo.capture:";
 
+/** The unsent shared text of a record (features/live/kept.ts), on the server page in this browser alone. */
+const SHARED = "amemo.live.kept:";
+
+/** The name and the live text of a shared one; no text: nothing to offer. */
+function sharedText(raw: string): { name: string; text: string } {
+  try {
+    const kept = JSON.parse(raw) as { payload?: Record<string, unknown>; slot?: unknown } | null;
+    const filled = (v: unknown) => {
+      const all = typeof v === "string" ? [v] : Object.values(v ?? {});
+      return all.map(str).filter(Boolean);
+    };
+    const body = kept?.payload?.body as Record<string, unknown> | undefined;
+    const name = filled(kept?.payload?.label)[0] ?? "";
+    const text = str(body?.[str(kept?.slot)]) || (filled(body)[0] ?? "");
+    return { name, text: text && [name && `# ${name}`, text].filter(Boolean).join("\n\n") };
+  } catch {
+    return { name: "", text: "" };
+  }
+}
+
 /** Every draft with text in this browser: unsent captures (amemo.capture:*, newest first, the name is the first
- * line) and record drafts (amemo.draft:*). A capture already published is not left behind. Nothing is changed. */
+ * line), record drafts (amemo.draft:*) and unsent shared texts. A capture already published is not left behind.
+ * Nothing is changed. */
 export function leftDrafts(): LeftDraft[] {
   const captures: (LeftDraft & { updated: string })[] = [];
   const records: LeftDraft[] = [];
@@ -114,6 +135,9 @@ export function leftDrafts(): LeftDraft[] {
         captures.push({ key, name: text.split("\n")[0]?.trim() ?? "", text, updated: str(c.updated) });
       } else if (key?.startsWith(PREFIX)) {
         const { name, text } = draftText(store.getItem(key) ?? "");
+        if (text) records.push({ key, name, text });
+      } else if (key?.startsWith(SHARED)) {
+        const { name, text } = sharedText(store.getItem(key) ?? "");
         if (text) records.push({ key, name, text });
       }
     }

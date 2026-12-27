@@ -946,7 +946,6 @@ async def submit(request: Request) -> JSONResponse:
     if api.CREDIT_INPUT_FIELDS.intersection(body):
         raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
-    team = getattr(request.state, "team", None)
     room, shared = None, False
     if state.team and await run_in_threadpool(_replayed, request, body.get("client_key")):
         given = body.get("proposals")                  # the receipt answers; the room is not asked again
@@ -962,6 +961,25 @@ async def submit(request: Request) -> JSONResponse:
             rid = body["proposals"][0]["record_id"]
             return JSONResponse({"records": [{"ref": f"atm:{rid}", "record_id": rid, "same": "main"}],
                                  "same": "main"})
+    if room is None:
+        return JSONResponse(await _write(request, body, None, shared))
+    from .http_live import moved, release
+    try:
+        return JSONResponse(await _write(request, body, room, shared))
+    except api.CheckRejected as e:
+        if not any(issue["code"] == "revision_stale" for issue in e.issues):
+            raise
+        # another revision came while this one was being written (read-15 live-server-0): nothing is written, the
+        # room takes that revision in, and the app freezes its text again
+        await moved(request, room)
+        raise problems.Problem(409, "room_moved", "the record was changed meanwhile: freeze and write again") from None
+    finally:
+        release(room)
+
+
+async def _write(request: Request, body: dict, room, shared: bool) -> dict:
+    """The write of POST /submit; room — what http_live.save gave for a shared text."""
+    state, team = request.app.state, getattr(request.state, "team", None)
     together = {0: room[2]} if room is not None and room[2] else None
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
@@ -979,7 +997,7 @@ async def submit(request: Request) -> JSONResponse:
     if state.team:                                  # look goes out to the streams of the channel at once («Сейчас»)
         from .http_live import poke
         poke(request.app)
-    return JSONResponse(result)
+    return result
 
 
 def _replayed(request: Request, client_key) -> bool:

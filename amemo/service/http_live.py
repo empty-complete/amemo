@@ -38,11 +38,16 @@ async def _json(request: Request) -> dict:
     if len(raw) > limits.LIVE_MESSAGE:
         raise problems.Problem(413, "too_large", f"a message of the channel is at most {limits.LIVE_MESSAGE} bytes")
     try:
-        body = json.loads(raw or b"{}")
+        body = json.loads(raw.decode("utf-8") or "{}")     # out of bytes json would read half a character
     except ValueError:
         raise problems.Problem(400, "bad_message", "the body is not JSON") from None
     if not isinstance(body, dict):
         raise problems.Problem(400, "bad_message", "the body is a JSON object")
+    if b"\\u" in raw:                                # half a character («\\ud800») would break the streams it is sent to
+        try:
+            json.dumps(body, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:
+            raise problems.Problem(400, "bad_message", "the body holds half a character") from None
     return body
 
 
@@ -201,8 +206,9 @@ async def watch(app) -> None:
         hub.silent()
         if not hub.streams:
             continue
+        asked = hub.bases()
         try:
-            rows, seq, moved = await anyio.to_thread.run_sync(_check, app, hub.tokens(), hub.bases())
+            rows, seq, moved = await anyio.to_thread.run_sync(_check, app, hub.tokens(), asked)
         except Exception as e:                    # noqa: BLE001 — the check does not stop the service
             log.warning("live check failed: %s: %s", type(e).__name__, e)
             continue
@@ -211,6 +217,8 @@ async def watch(app) -> None:
         except Exception as e:                    # noqa: BLE001 — nothing of one stream stops the service
             log.warning("live check could not be applied: %s: %s", type(e).__name__, e)
         for record, current in moved.items():      # a revision written from outside a room («Правка со стороны»)
+            if hub.bases().get(record) != asked.get(record):
+                continue                           # being saved now, or saved meanwhile: the next check asks again
             try:
                 hub.revision(record, current, by=current.pop("by", None))
             except Exception as e:                # noqa: BLE001 — one room does not stop the service
@@ -363,6 +371,8 @@ def save(request: Request, body: dict):
     body["proposals"] = [proposal]
     same = content.version_key(payload) == content.version_key(room.base.get("payload") or {})
     value = None
+    if not same:
+        room.saving += 1                           # until release(): the caller has the write
     if snap.touched or snap.unknown:
         names = {p.uid: p.name for p in room.people.values()}
         value = {"room": room.id, "version": snap.version,
@@ -416,10 +426,31 @@ def _alone(request: Request, body: dict, proposals: list):
     # room stays in the proposal: no signature of one person; the server reads proposals by their fields
     proposal.update(record_id=record, base_revision=room.base.get("n"), payload=payload)
     body["proposals"] = [proposal]
+    room.saving += 1                               # until release()
     return room, snap, None, False, ALONE
 
 
 ALONE = "alone"
+
+
+def release(held) -> None:
+    """The write of a shared text ended, one way or another: the check looks at the room again."""
+    held[0].saving -= 1
+
+
+async def moved(request: Request, held) -> None:
+    """The record got another revision while the text was being written, and nothing was written: the room takes that
+    revision in at once, so that the version frozen next has it."""
+    room, hub = held[0], request.app.state.live
+    asked = {room.record: str(room.base.get("id"))}
+
+    def read():
+        with request.app.state.pool.connection() as conn:
+            return live.moved_rows(conn, asked)
+    current = (await anyio.to_thread.run_sync(read)).get(room.record)
+    # saving: 1 — this very write; more — another person's, whose own revision this may be
+    if current and room.saving <= 1 and str(room.base.get("id")) == asked[room.record]:
+        hub.revision(room.record, current, by=current.pop("by", None))
 
 
 async def saved(request: Request, held, result: dict) -> None:
@@ -429,8 +460,8 @@ async def saved(request: Request, held, result: dict) -> None:
     room, snap = held[0], held[1]
     alone = len(held) > 4 and held[4] == ALONE
     rec = next(iter(result.get("records") or []), None)
-    if not rec or not rec.get("revision_id"):
-        return
+    if not rec or not rec.get("revision_id") or rec.get("review_state") == "pending":
+        return                                     # nothing written, or a version that waits: not the room's base
 
     def number():
         with request.app.state.pool.connection() as conn:

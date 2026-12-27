@@ -9,6 +9,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import { i18n } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
@@ -753,6 +754,57 @@ test("beside a shared text the ordinary draft keeps the body of before, and «И
   expect(screen.queryByRole("button", { name: "Исходник" })).toBeNull();
   await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
   await waitFor(() => expect(loadDraft("shared-draft")).toMatchObject({ label: "Мачта", body: "до общего" }));
+  shared.leave();
+});
+
+test("a shared text that leaves an open editor gives back the text of before (read-15 live-editor-1)", async () => {
+  const shared = new SharedText({
+    crystal: "c",
+    record: "r",
+    room: "R",
+    key: "K",
+    me: { name: "Анна", color: "#000", colorLight: "#0003" },
+    slot: "ru",
+    post: async () => ({ ok: true, status: 200, json: null }),
+  });
+  shared.text.insert(0, "общий текст");
+  const together = {
+    shared,
+    showing: true,
+    body: "до общего",
+    typed: { current: null },
+    settle: vi.fn(),
+    tick: 0,
+    question: null,
+    waiting: false,
+    apart: null,
+    ask: null,
+    refused: null,
+    unsaved: null,
+  } as unknown as Together;
+  let away = () => {};
+  function Editor() {
+    const [on, setOn] = useState(true);
+    away = () => setOn(false);
+    return (
+      <RecordEditor
+        initial={{ ...emptyDraft(), body: "до общего" }}
+        draftKey="shared-away"
+        recordId={N1}
+        together={on ? together : { ...together, shared: null, showing: false, body: null }}
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+  }
+  await renderWithApp(<Editor />);
+  expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("общий текст");
+  act(() => away());
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Текст записи" })).toHaveTextContent("до общего"),
+  );
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
+  await waitFor(() => expect(loadDraft("shared-away")).toMatchObject({ label: "Мачта", body: "до общего" }));
   shared.leave();
 });
 

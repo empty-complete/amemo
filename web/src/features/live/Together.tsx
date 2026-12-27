@@ -14,7 +14,7 @@ import { ApiError } from "../../api/errors";
 import { draftFile } from "../write/drafts";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
-import { slotText } from "./fields";
+import { anyText, slotText } from "./fields";
 import { findKept, Keeper, type Kept } from "./kept";
 import { Left } from "./Left";
 import { liveStream, useLive } from "./stream";
@@ -24,6 +24,7 @@ import "./i18n/load";
 export const SHOWN = true;
 const SAVED_FOR = 5000; // ms: «Записано: Борис, 14:32» stands this long
 const COMES_BACK = 6000; // ms: a save waits this long for a room that was lost
+const CATCHES_UP = 1000; // ms: a save tried again waits this long for the last changes of the others
 /** The words of a «Вместе» that did not open. */
 const FAILED: Record<string, string> = {
   full: "live.full",
@@ -52,7 +53,10 @@ export interface TogetherInput {
   slot: string;
   /** The ordinary draft as it is now: the payload of base with the typed text. */
   draft: () => Record<string, unknown>;
+  /** The editor is open, and this person may write. */
   enabled: boolean;
+  /** The editor is open; without it, as enabled. Open and not enabled: the right to write is gone meanwhile. */
+  open?: boolean;
   /** The text in the editor began from base. false (another saved meanwhile, the merge not taken yet): counted from
    * base it would take every line of the newer revision as deleted, so «Вместе» waits for the merge. */
   fresh?: boolean;
@@ -112,10 +116,17 @@ export function failure(a: { status: number; code?: string } | null): string {
   return a.status >= 500 ? "offline" : "failed";
 }
 
+/** The copy of a shared text for this computer, with the letters another tab of this browser kept. */
+const copyOf = (inst: SharedText) => (other: Kept | null) => {
+  if (other) inst.adopt(other);
+  return inst.kept();
+};
+
 export function useTogether(i: TogetherInput): Together {
   const { t } = useTranslation();
   const [shared, setShared] = useState<SharedText | null>(null);
-  const [onScreen, setOnScreen] = useState<{ text: SharedText; body: string } | null>(null);
+  // the shared text on the screen, with the ordinary one it took the place of: its text and its language
+  const [onScreen, setOnScreen] = useState<{ text: SharedText; body: string; slot: string } | null>(null);
   const [tick, setTick] = useState(0);
   const [question, setQuestion] = useState<Question | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -138,6 +149,7 @@ export function useTogether(i: TogetherInput): Together {
   const crystal = i.crystal;
   const record = id(i.record);
   const service = i.service !== false;
+  const open = i.open ?? i.enabled;
   const can = !!crystal && i.enabled && liveStream.together(crystal);
   const fresh = i.fresh !== false;
   const keeper = useMemo(() => new Keeper(record, service), [record, service]);
@@ -182,17 +194,19 @@ export function useTogether(i: TogetherInput): Together {
     const here = typed.current ? typed.current() : { text, anchor: 0, head: 0, focused: false };
     if (!here) return; // «Исходник» is open: once it closes
     shown.current = inst;
-    // a room in another language of the body: this text is another field, and goes with the other ones at the save
-    const own = inst.slot === now.slot ? opened : here.text;
-    if (inst.slot === now.slot) {
+    // a room in another language of the body: this text is another field, and goes with the other ones at the save.
+    // A record without a text has one only, in the language the room gave it
+    const one = inst.slot === now.slot || !anyText(now.base?.payload);
+    const own = one ? opened : here.text;
+    if (one) {
       const why = inst.carry(opened, here.text);
       if (why) return giveUp(why);
     }
     inst.land(here.text, here);
     // first the copy with these letters, then the ordinary draft without them
-    if (keeper.now(inst.kept())) now.keepBody?.(own);
+    if (keeper.now(copyOf(inst))) now.keepBody?.(own);
     setAgreed(null);
-    flushSync(() => setOnScreen({ text: inst, body: own }));
+    flushSync(() => setOnScreen({ text: inst, body: own, slot: now.slot }));
   };
 
   /** Every change of a shared text. */
@@ -204,7 +218,8 @@ export function useTogether(i: TogetherInput): Together {
       if (inst.state === "closed" || (inst.state === "offline" && !inst.opened))
         return giveUp(failure(inst.refusal));
       show(inst);
-    } else if (inst.mine) keeper.soon(() => (current.current === inst ? inst.kept() : null));
+    } else if (inst.mine)
+      keeper.soon((other) => (current.current === inst ? copyOf(inst)(other) : null));
     setTick((n) => n + 1);
   };
   const settle = useCallback(() => {
@@ -285,27 +300,30 @@ export function useTogether(i: TogetherInput): Together {
     return () => clearTimeout(timer);
   }, [fresh, enterRoom, settle]);
 
-  // the stream opened anew: with the old one the server took this editor out of its room
+  /** The last letters are kept, then the room is told. */
+  const close = useCallback(() => {
+    const inst = current.current;
+    if (!inst) return;
+    if (shown.current === inst) keeper.hurry(copyOf(inst));
+    leave();
+  }, [keeper, leave]);
+
+  // the stream opened anew: with the old one the server took this editor out of its room. A text that ended with the
+  // access (another sign-in since) is offered again
   const hellos = liveNow?.hellos ?? 0;
   const heard = useRef(hellos);
   useEffect(() => {
     if (heard.current === hellos) return;
     heard.current = hellos;
-    current.current?.broken();
-  }, [hellos]);
+    if (current.current?.ended === "closed" && input.current.enabled) {
+      close();
+      offer();
+    } else current.current?.broken();
+  }, [hellos, close, offer]);
 
-  /** The last letters are kept, then the room is told. */
-  const close = useCallback(() => {
-    const inst = current.current;
-    if (!inst) return;
-    if (shown.current === inst) keeper.hurry(() => inst.kept());
-    leave();
-  }, [keeper, leave]);
-
-  // the editor opened: a text left here is offered. It closed, or the page goes away: out of the room, nothing lost
+  // the editor closed, or the page goes away: out of the room, nothing lost
   useEffect(() => {
-    if (!i.enabled) return;
-    offer();
+    if (!open) return;
     return () => {
       later.current = null;
       setUnsaved(null);
@@ -315,12 +333,30 @@ export function useTogether(i: TogetherInput): Together {
       setFailed(null);
       close();
     };
-  }, [i.enabled, offer, close]);
+  }, [open, close]);
+
+  // the editor opened: a text left here is offered. The right to write went meanwhile: the shared text stays on the
+  // screen, to copy; the right came back: it is offered again
+  useEffect(() => {
+    if (!open) return;
+    const inst = current.current;
+    if (i.enabled) {
+      if (inst?.ended === "read_only" || inst?.ended === "closed") close();
+      setFailed(null);
+      offer();
+      return;
+    }
+    later.current = null;
+    setWaiting(false);
+    if (inst && shown.current === inst) return inst.end("read_only");
+    leave();
+    if (crystal) setFailed("read_only");
+  }, [open, i.enabled, crystal, offer, close, leave]);
 
   useEffect(() => {
     const keep = () => {
       const inst = current.current;
-      if (inst && shown.current === inst) keeper.hurry(() => inst.kept());
+      if (inst && shown.current === inst) keeper.hurry(copyOf(inst));
     };
     const hidden = () => document.hidden && keep();
     window.addEventListener("pagehide", keep);
@@ -332,7 +368,7 @@ export function useTogether(i: TogetherInput): Together {
   }, [keeper]);
 
   const goOn = () => {
-    if (!unsaved || going.current || current.current) return;
+    if (!unsaved || !input.current.enabled || going.current || current.current) return;
     going.current = true;
     setUnsaved(null);
     void enterRoom(unsaved.room, unsaved.key, unsaved);
@@ -396,9 +432,9 @@ export function useTogether(i: TogetherInput): Together {
     const own = { ...payload };
     if (opened) {
       const body = { ...((opened.body as Record<string, unknown> | undefined) ?? {}) };
-      const slot = input.current.slot;
-      if (onScreen?.text === inst && inst.slot !== slot && onScreen.body !== slotText(opened, slot))
-        body[slot] = onScreen.body;
+      // its language is the one it was opened in, whatever the screen speaks now
+      const was = onScreen?.text === inst ? onScreen : null;
+      if (was && inst.slot !== was.slot && was.body !== slotText(opened, was.slot)) body[was.slot] = was.body;
       if (Object.keys(body).length) own.body = body;
       else delete own.body;
     }
@@ -418,9 +454,12 @@ export function useTogether(i: TogetherInput): Together {
       const no = refusal(sent);
       if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
       // saved: this editor leaves the room first, so no later event keeps the written text again as unsaved
-      // (read-6 live-moved-3); then the copy of this computer goes (the service applies the same rule)
+      // (read-6 live-moved-3); then the copy of this computer goes (the service applies the same rule), unless
+      // another tab of this browser kept letters in it that are not here
+      const other = keeper.other();
+      const all = !other || inst.holds(other);
       leave();
-      void keeper.drop(inst.origin);
+      if (all) void keeper.drop(inst.origin);
       return (sent as { data?: { same?: string } }).data?.same === "main"
         ? ("same" as const)
         : ("saved" as const);
@@ -462,6 +501,7 @@ export function useTogether(i: TogetherInput): Together {
     for (let tries = 0; tries < 2; tries++) {
       const version = await frozen();
       if (version === null) return "failed" as const;
+      if (tries) await inst.reaches(version, CATCHES_UP); // refused once: the change that moved it may be on its way
       const sent = await submit({
         target: "atom",
         record_id: record,
@@ -484,7 +524,7 @@ export function useTogether(i: TogetherInput): Together {
     settle,
     tick,
     // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
-    question: question && (fresh || showing) ? question : null,
+    question: question && i.enabled && (fresh || showing) ? question : null,
     waiting,
     asked,
     agreed,

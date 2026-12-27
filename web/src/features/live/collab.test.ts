@@ -451,6 +451,54 @@ describe("ids in a shared text", () => {
   });
 });
 
+describe("two tabs, a lost right, a bad cursor (read-15)", () => {
+  it("the copy of another tab comes in, and its letters go to the server from here (live-road-1)", async () => {
+    const { room, a, b } = await two("строка");
+    room.down.add(a);
+    type(a, 0, "Из первой. ");
+    const kept = a.kept() as Kept;
+    expect(b.holds(kept)).toBe(false);
+    b.adopt({ ...kept, origin: "another text", state: docOf("чужое") });
+    expect(b.text.toString()).toBe("строка");
+    b.adopt(kept);
+    expect(b.text.toString()).toBe("Из первой. строка");
+    expect(b.holds(kept)).toBe(true);
+    expect(await b.flush()).toBe(true);
+    expect(room.text).toBe("Из первой. строка");
+  });
+
+  it("a copy that lacks only an erasure says nothing new, one with an erasure does", async () => {
+    const { a, b } = await two("строка");
+    b.text.insert(0, "Ещё ");
+    const older = b.kept() as Kept;
+    b.text.delete(0, 4);
+    expect(b.holds(older)).toBe(true);
+    expect(a.holds(b.kept() as Kept)).toBe(true);
+    b.text.delete(0, 1);
+    expect(a.holds(b.kept() as Kept)).toBe(false);
+  });
+
+  it("the right to write is gone: out of the room for good, the text stays here (live-editor-1)", async () => {
+    const { room, a, b } = await two("строка");
+    a.end("read_only");
+    expect(a.state).toBe("closed");
+    expect(a.ended).toBe("read_only");
+    expect(room.inside.has(a)).toBe(false);
+    type(b, 0, "Ещё ");
+    await b.flush();
+    await a.enter();
+    expect(room.inside.has(a)).toBe(false);
+    expect(a.text.toString()).toBe("строка");
+  });
+
+  it("a cursor that cannot be read stops nothing (live-server-6)", async () => {
+    const { a } = await two("строка");
+    expect(() => a.receive("room.aware", { state: "%%%" })).not.toThrow();
+    expect(() => a.receive("room.aware", { state: btoa("\x05\x01") })).not.toThrow();
+    expect(a.state).toBe("open");
+  });
+});
+
 describe("the fields of a shared text (read-3 together-send-2)", () => {
   const fields = { kind: "note", label: { ru: "Старое" }, about: ["atm:1"] };
   const open = { room: "R", origin: "O", update: docOf(""), version: 1, base: 5, base_id: "rev5" };

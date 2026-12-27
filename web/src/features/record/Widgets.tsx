@@ -140,9 +140,7 @@ export function LinksWidget({ recordRef }: { recordRef: string }) {
           {groups.map(([dir, ls]) =>
             ls.map((l) => (
               <div className="rel" key={l.id}>
-                <span className="r">
-                  {relWords(t, l.rel, l.direction === "in")}
-                </span>
+                <span className="r">{relWords(t, l.rel, l.direction === "in")}</span>
                 <Link {...recordPath(l.other.ref)} title={dir}>
                   {l.other.label}
                 </Link>

@@ -48,7 +48,7 @@ describe("Keeper", () => {
   it("keeps in the browser at once, and gives the copy to the service", async () => {
     const { put } = service();
     const keeper = new Keeper("r", true);
-    expect(keeper.now(kept())).toBe(true);
+    expect(keeper.now(() => kept())).toBe(true);
     expect(localKept("r")).toEqual(kept());
     await vi.waitFor(() => expect(put).toEqual([kept()]));
     await vi.waitFor(() => expect(localKept("r")).toBeNull());
@@ -56,7 +56,7 @@ describe("Keeper", () => {
 
   it("a service that refuses, or none: the copy stays in the browser", async () => {
     const { put } = service({ put: () => problem(409, "other_text") });
-    new Keeper("r", true).now(kept());
+    new Keeper("r", true).now(() => kept());
     await vi.waitFor(() => expect(put).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 20));
     expect(localKept("r")).toEqual(kept());
@@ -78,6 +78,23 @@ describe("Keeper", () => {
     keeper.soon(read);
     keeper.hurry(read);
     expect(localKept("r")?.version).toBe(3);
+  });
+
+  it("what another tab wrote is read before it is written over (read-15 live-road-1)", () => {
+    const keeper = new Keeper("r", false);
+    const seen: (number | null)[] = [];
+    const read = (version: number) => (other: Kept | null) => {
+      seen.push(other?.version ?? null);
+      return kept({ version });
+    };
+    keeper.now(read(1));
+    keeper.now(read(2)); // the copy there is its own
+    window.localStorage.setItem("amemo.live.kept:r", JSON.stringify(kept({ version: 9 })));
+    expect(keeper.other()?.version).toBe(9);
+    keeper.now(read(3));
+    expect(seen).toEqual([null, null, 9]);
+    expect(localKept("r")?.version).toBe(3);
+    expect(keeper.other()).toBeNull();
   });
 
   it("deletes the copy of its own text only", async () => {

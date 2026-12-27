@@ -60,9 +60,10 @@ def _in(room: live_room.Room, uid: str, conn: str, client: int) -> Editor:
 
 @pytest.mark.parametrize("sample", SAMPLES["samples"], ids=[s["name"] for s in SAMPLES["samples"]])
 def test_the_shared_samples_give_one_text(sample):
-    room = _room(sample["start"])
+    room = _room("")                                       # a room made from a text has \n alone (lines)
     anna = _in(room, "anna", "c1", 101)
     boris = _in(room, "boris", "c2", 102)
+    boris.take(room.change("c1", anna.edit(0, 0, sample["start"])))
     if sample.get("private"):
         with pytest.raises(live_room.Refused) as e:
             for at, remove, insert in sample["edits"]:
@@ -228,7 +229,7 @@ def _stream(hub, person, token, role="member"):
 def _based(text: str, **extra) -> dict:
     """What the route reads for a yes and room.resume: the current revision with this text, and share.base is it."""
     current = {**BASE, "payload": {**BASE["payload"], "body": {"ru": text}}, **extra}
-    return {"current": current, "ancestor": current["payload"]}
+    return {"current": current, "ancestor": current["payload"], "since": current["n"]}
 
 
 def _typed(client: int, text: str) -> Editor:
@@ -237,12 +238,13 @@ def _typed(client: int, text: str) -> Editor:
     return editor
 
 
-def _back(hub, stream, principal, into, editor, base=None, **share):
-    """room.resume, as the app sends it: the whole document of the editor. into — a Room, or (key, origin)."""
+def _back(hub, stream, principal, into, editor, base=None, at=BASE["id"], **share):
+    """room.resume, as the app sends it: the whole document of the editor. into — a Room, or (key, origin); at —
+    share.base."""
     key, origin = into if isinstance(into, tuple) else (into.key, into.origin)
     return hub.message(stream.id, principal, {
         "type": "room.resume", "record": RECORD, "key": key, "origin": origin, "client": editor.client,
-        "share": {"state": live_room.b64(editor.doc.get_update()), "base": BASE["id"], "slot": "ru",
+        "share": {"state": live_room.b64(editor.doc.get_update()), "base": at, "slot": "ru",
                   "fields": {"kind": "fact", "label": {"ru": "Мачта"}}, **share}}, base)
 
 
@@ -808,3 +810,168 @@ def test_the_copy_a_room_was_made_from_adds_nothing_again_and_a_newer_one_does()
     anna.edit(len(str(anna)), 0, "Four.\n")
     _back(hub, a, pa, ("k", ORIGIN), anna, base)
     assert str(room.text) == typed + "Four.\n"
+
+
+# --- reading 15 ---
+
+def test_a_change_with_its_beginning_left_out_is_refused_and_nothing_of_it_stays():
+    """read-15 live-server-2: the library keeps the part that cannot go in and lets it in later under any name: letters
+    of Boris written by Mallory, and Boris's own next ones lost."""
+    room = _room("текст")
+    mallory, boris = _in(room, "mallory", "m", 1), _in(room, "boris", "b", 22)
+    forged = Editor(22)
+    forged.take(room.doc.get_update())
+    first, rest = forged.edit(0, 0, "раз "), forged.edit(0, 0, "чужое ")
+    own_first, own_rest = mallory.edit(0, 0, "один "), mallory.edit(0, 0, "два ")
+    for update in (rest, own_rest, live_room._erase({22: 5}), first):
+        with pytest.raises(live_room.Refused) as e:
+            room.change("m", update)
+        assert (e.value.status, e.value.code) == (400, "bad_change")
+    room.change("b", boris.edit(0, 0, "мой "))
+    assert str(room.text) == "мой текст" and room.freeze("m", 0).with_ == ["boris"]
+    room.change("m", own_first), room.change("m", own_rest)    # in order, nothing missing: they go in
+    assert sorted(str(room.text).split()) == ["два", "мой", "один", "текст"]
+
+
+def test_the_id_of_a_merge_is_not_given_to_an_editor():
+    room = _room("т")
+    for client in (live_room.MERGE, live_room.merge_id(3, 4), True, -1, "1"):
+        with pytest.raises(live_room.Refused) as e:
+            room.join("anna", "Anna", "c1", client)
+        assert e.value.code == "bad_message"
+    assert live_room.merge_of(live_room.merge_id(3, 4)) == (3, 4) and live_room.merge_of(7) is None
+    assert live_room.merge_id(4, 4) is None and live_room.merge_id(None, 1 << 16) is None
+
+
+def _revision(n: int, text: str, **extra) -> dict:
+    return {"id": f"{n}{n}{n}{n}{n}{n}{n}{n}-3333-7333-8333-333333333333", "n": n, "by": "vera",
+            "payload": {**BASE["payload"], "body": {"ru": text}}, **extra}
+
+
+def _went_apart():
+    """Anna's stream breaks with a line unsent; revision 4 comes from outside and is merged; Boris types a line."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    room = _room("A\n")
+    hub.rooms[RECORD] = room
+    anna, boris = _in(room, "anna", a.id, 1), _in(room, "boris", b.id, 2)
+    anna.edit(2, 0, "Анна\n")
+    hub.revision(RECORD, _revision(4, "A\nX\n"), by="vera")
+    boris.take(room.doc.get_update())
+    room.change(b.id, boris.edit(0, 0, "Борис\n"))
+    assert str(room.text) == "Борис\nA\nX\n"
+    hub.rooms.clear()                                         # the server restarted
+    into = (room.key, room.origin)
+    old = {"ancestor": _room("A\n").payload(), "since": 3}      # what Anna's document is based on
+
+    def anna_back(current, **share):
+        _back(hub, a, pa, into, anna, {"current": current, **old}, **share)
+
+    def boris_back(current, base, **share):
+        _back(hub, b, pb, into, boris, {"current": current, "ancestor": base["payload"], "since": base["n"]},
+              at=base["id"], **share)
+
+    def end(words):
+        """One text for everybody, each word once."""
+        room = hub.rooms[RECORD]
+        for editor in (anna, boris):
+            editor.take(room.doc.get_update())
+        assert str(anna) == str(boris) == str(room.text) and sorted(str(room.text).split()) == sorted(words)
+        assert len(room.marks) == len(str(room.text))
+    return anna_back, boris_back, end
+
+
+@pytest.mark.parametrize("first", ["anna", "boris"])
+def test_a_revision_merged_in_two_rooms_stands_once(first):
+    """read-15 live-road-0: the room is made again from the older copy, which takes revision 4 in once more; then the
+    newer one comes, with revision 4 in its own letters."""
+    anna_back, boris_back, end = _went_apart()
+    four = _revision(4, "A\nX\n")
+    steps = [lambda: anna_back(four), lambda: boris_back(four, four)]
+    for step in steps if first == "anna" else reversed(steps):
+        step()
+    end(["A", "X", "Анна", "Борис"])
+
+
+@pytest.mark.parametrize("last", [5, 6])
+@pytest.mark.parametrize("first", ["anna", "boris"])
+def test_letters_that_a_revision_brings_back_stand_once(first, last):
+    """read-15 live-server-1: Boris saved his line (revision 5) before the restart, and perhaps another wrote revision
+    6. Anna's older copy takes them in as letters of the server; Boris's copy has the same words as he typed them."""
+    anna_back, boris_back, end = _went_apart()
+    five = _revision(5, "Борис\nA\nX\n", together={"room": "R", "version": 7})
+    now = five if last == 5 else _revision(6, "Борис\nA\nX\nZ\n")
+    steps = [lambda: anna_back(now, room="R", version=0, synced="A\n"),
+             lambda: boris_back(now, five, room="R", version=7)]
+    for step in steps if first == "anna" else reversed(steps):
+        step()
+    end(["A", "X", "Анна", "Борис"] + (["Z"] if last == 6 else []))
+
+
+def test_a_text_being_saved_is_not_taken_for_a_foreign_revision(monkeypatch):
+    """read-15 live-server-3: the check read the database between the commit of a save and the word of it."""
+    import anyio
+
+    from amemo.service import http_live
+
+    hub, clock = _hub()
+    _stream(hub, "anna", "t1")
+    room = _room("текст")
+    hub.rooms[RECORD] = room
+    own = _revision(4, "текст и ещё")
+    room.saving += 1
+    assert hub.bases() == {}                                  # the check does not ask about it
+    http_live.release((room,))
+    assert hub.bases() == {RECORD: BASE["id"]}
+    told = []
+
+    def check(app, tokens, bases):                            # asked before the save, answered after it
+        room.base = own                                       # what hub.saved does; this runs in a thread
+        return {}, None, {RECORD: dict(own)}
+    monkeypatch.setattr(hub, "revision", lambda *a, **kw: told.append(a))
+    monkeypatch.setattr(http_live, "_check", check)
+    hub.times = {**hub.times, "check": 0.01}
+
+    class App:
+        class state:
+            live = hub
+
+    async def run():
+        with anyio.move_on_after(0.2):
+            await http_live.watch(App)
+    anyio.run(run)
+    assert told == [] and room.base["n"] == 4
+
+
+def test_frozen_versions_stay_one_for_each_person_and_not_for_long():
+    """read-15 live-server-5: a member that freezes without end filled the memory of the server."""
+    room = _room("текст")
+    anna, boris = _in(room, "anna", "c1", 1), _in(room, "boris", "c2", 2)
+    for i in range(30):
+        room.change("c1", anna.edit(0, 0, "а"))
+        last = room.freeze("c1", i / 10)
+    assert list(room.snapshots.values()) == [last]
+    boris.take(room.doc.get_update())
+    room.change("c2", boris.edit(0, 0, "б"))
+    room.freeze("c2", 4.0)
+    assert sorted(s.by for s in room.snapshots.values()) == ["anna", "boris"]
+    room.change("c2", boris.edit(0, 0, "б"))
+    room.freeze("c2", 100.0)                                  # Anna's is older than 60 s
+    assert [s.by for s in room.snapshots.values()] == ["boris"]
+
+
+def test_a_cursor_that_is_not_base64_goes_to_nobody():
+    """read-15 live-server-6: it broke the stream of everybody else in the room."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    room = _room("т")
+    hub.rooms[RECORD] = room
+    _in(room, "anna", a.id, 1), _in(room, "boris", b.id, 2)
+    for state in ("%%%", "\ud800", 5, None):
+        with pytest.raises(live.Refused) as e:
+            hub.message(a.id, pa, {"type": "room.aware", "room": room.id, "state": state})
+        assert e.value.status == 400
+    hub.message(a.id, pa, {"type": "room.aware", "room": room.id, "state": "AAEC"})
+    assert [d["state"] for e, d in _events(b) if e == "room.aware"] == ["AAEC"]

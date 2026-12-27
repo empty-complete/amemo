@@ -79,6 +79,10 @@ function dropLocal(record: string, which: { text: string } | { origin: string | 
 
 const at = (record: string) => ({ path: { ref: record } });
 
+/** Gives the copy to keep. other: what another tab of this browser wrote over the last one of this tab; it is taken
+ * in first, as the browser has one place for a record. */
+export type Read = (other: Kept | null) => Kept | null;
+
 /** Keeps the copy of one record: in this browser at once, then on the own service, one request at a time. */
 export class Keeper {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -92,21 +96,22 @@ export class Keeper {
   ) {}
 
   /** Within a second, however fast the text changes. */
-  soon(read: () => Kept | null) {
+  soon(read: Read) {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.now(read());
+      this.now(read);
     }, EVERY);
   }
 
   /** What waits is kept at once: the page goes away. */
-  hurry(read: () => Kept | null) {
-    if (this.timer) this.now(read());
+  hurry(read: Read) {
+    if (this.timer) this.now(read);
   }
 
   /** At once. false: this browser has no copy, only the service gets one. */
-  now(kept: Kept | null): boolean {
+  now(read: Read): boolean {
+    const kept = read(this.other());
     this.stop();
     if (!kept) return true;
     const text = JSON.stringify(kept);
@@ -114,6 +119,16 @@ export class Keeper {
     const here = keepLocal(this.record, text);
     if (this.service) this.send();
     return here;
+  }
+
+  /** The copy of this browser, when this tab did not write it. */
+  other(): Kept | null {
+    try {
+      if (window.localStorage.getItem(KEY(this.record)) === this.last) return null;
+    } catch {
+      return null; // no storage in this browser
+    }
+    return localKept(this.record);
   }
 
   /** The text is written, or the person deleted it. */

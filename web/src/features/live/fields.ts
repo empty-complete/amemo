@@ -50,6 +50,11 @@ export function slotText(payload: Record<string, unknown> | null | undefined, sl
   return typeof text === "string" ? text : "";
 }
 
+/** Whether a body has text in any language. One without any has one text only, whatever language it is typed in. */
+export function anyText(payload: Record<string, unknown> | null | undefined): boolean {
+  return Object.values(payload?.body ?? {}).some((x) => typeof x === "string" && x.trim() !== "");
+}
+
 /** What a save sends into the room before the freeze (together-send-2): the fields this person changed since the
  * editor opened (start), compared by value. A list changed here and in the room is merged (tags, sources: both
  * stay). clash: a single value changed here and, otherwise, in the room meanwhile; the save stops and says so.

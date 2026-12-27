@@ -68,6 +68,24 @@ def test_two_copies_of_one_text_are_joined_never_put_in_place_of_each_other(tmp_
     assert live_drafts.load(tmp_path, RECORD)["dirty"] is False
 
 
+def test_an_older_copy_does_not_make_the_kept_one_look_older_or_written(tmp_path):
+    """read-15 live-server-4: the copy of a page closed long ago comes from the browser. The kept one has its letters:
+    its version, base and fields stay, or the rule would delete the letters typed after the save."""
+    start = _doc("Мачта.")
+    base = {"id": "b3", "n": 3}
+    live_drafts.save(tmp_path, RECORD, _draft("Мачта. Раз.", state=_doc("", (2, " Раз."), base=start), version=9,
+                                              base=base, dirty=True, synced="Мачта."))
+    live_drafts.save(tmp_path, RECORD, _draft("Мачта.", state=start))
+    kept = live_drafts.load(tmp_path, RECORD)
+    assert (kept["version"], kept["base"], kept["dirty"], kept["synced"]) == (9, base, True, "Мачта.")
+    assert kept["payload"]["body"]["ru"] == "Мачта. Раз."
+    # letters of its own in the older copy: both are kept, the rest is of the later one
+    live_drafts.save(tmp_path, RECORD, _draft("Мачта. Два.", state=_doc("", (3, " Два."), base=start)))
+    kept = live_drafts.load(tmp_path, RECORD)
+    assert (kept["version"], kept["base"], kept["dirty"], kept["synced"]) == (9, base, True, "Мачта.")
+    assert sorted(kept["payload"]["body"]["ru"].split()) == ["Два.", "Мачта.", "Раз."]
+
+
 def test_another_text_does_not_replace_unsent_letters_nor_take_them_with_it(tmp_path):
     live_drafts.save(tmp_path, RECORD, _draft(dirty=True))
     with pytest.raises(live_drafts.DraftError) as e:
@@ -225,6 +243,29 @@ def test_a_tab_that_left_its_room_holds_the_record_no_more(monkeypatch):
     got = relay.post({"crystal": "crystal", "tab": "t2", "type": "room.resume", "record": RECORD, "key": "K",
                       "origin": "o1", "client": 2, "share": {"base": "b", "state": _doc("текст"), "fields": {}}})
     assert got == {"room": "R", "key": "K"} and relay.room_tabs[RECORD] == "t2"
+
+
+def test_a_tab_whose_stream_is_closed_gets_no_room(monkeypatch):
+    """read-15 live-road-3: nothing freed the room of a tab that was not there, and every later question about the
+    record went to it alone."""
+    relay, reader, asked = _relay_with_reader(monkeypatch)
+    sent, pushed = [], []
+    reader.send = lambda body: sent.append(body)
+    join = {"crystal": "crystal", "tab": "t1", "type": "room.join", "record": RECORD, "room": "R", "key": "K",
+            "client": 1}
+    with pytest.raises(live.Refused) as e:
+        relay.post(join)
+    assert (e.value.status, e.value.code) == (503, "live_off") and asked == [] and relay.room_tabs == {}
+    relay.tabs = {"t1": types.SimpleNamespace(id="t1", crystals=["crystal"])}
+    reader.ask = lambda body: relay.tabs.clear() or (200, {"room": "R", "key": "K"})   # closed while it answers
+    with pytest.raises(live.Refused) as e:
+        relay.post(join)
+    assert e.value.code == "live_off" and relay.room_tabs == {} and relay.room_held == {}
+    assert sent == [{"type": "room.leave", "room": "R"}]
+    relay.tabs = {"t2": types.SimpleNamespace(id="t2", crystals=["crystal"], push=lambda e, d: pushed.append(e))}
+    relay.room_tabs[RECORD] = "t1"                            # whatever left it there
+    reader._event("ask", '{"record": "wire-%s", "conn": "b"}' % RECORD)
+    assert pushed == ["ask"]
 
 
 def test_room_events_go_to_the_tab_of_the_room_with_local_ids(monkeypatch):

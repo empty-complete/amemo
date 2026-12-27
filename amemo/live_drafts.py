@@ -72,7 +72,7 @@ def save(state: Path, ref, body) -> dict:
     old = load(state, ref)
     if old is not None:
         if old.get("origin") == keep["origin"]:
-            _join(keep, old, doc, text)
+            keep = _join(keep, old, doc, text)
         elif old.get("dirty"):
             raise DraftError(409, "other_text", "another unsaved text of this record is kept here")
     keep["ref"] = f"atm:{_id(ref)}"
@@ -89,24 +89,35 @@ def save(state: Path, ref, body) -> dict:
     return keep
 
 
-def _join(keep: dict, old: dict, doc: bytes, text: str) -> None:
-    """The kept document may hold letters the new one lacks (a second tab, a page closed before the server had them):
-    they stay, and the draft stays unsent."""
+def _join(keep: dict, old: dict, doc: bytes, text: str) -> dict:
+    """The kept document may hold letters the new one lacks (a second tab, a page closed before the server had them).
+    A copy that adds nothing to the kept one changes nothing: an older one must not make the kept one look written
+    (its version, read-15 live-server-4). Two copies with letters of their own are joined, and the draft is unsent."""
     try:
-        both = pycrdt.merge_updates(live_room.unb64(old["state"], "state", limits.LIVE_DOC), doc)
-        joined = live_room.text_of(both)
+        there = live_room.unb64(old["state"], "state", limits.LIVE_DOC)
+        both = pycrdt.merge_updates(there, doc)
+        was, joined = live_room.text_of(there), live_room.text_of(both)
     except Exception:                             # noqa: BLE001 — a kept file that cannot be read holds nothing
-        return
-    if joined == text:
-        return
-    slot = keep.get("slot") or old.get("slot") or "ru"
-    payload = keep["payload"]
+        return keep
+    if joined == text and (joined != was or not _later(old, keep)):
+        return keep
+    if joined == was:
+        return {k: old.get(k) for k in KEYS}
+    last, slot = (old, old.get("slot")) if _later(old, keep) else (keep, keep.get("slot"))
+    payload = last.get("payload") if isinstance(last.get("payload"), dict) else {}
     body = payload.get("body") if isinstance(payload.get("body"), dict) else {}
-    keep.update(state=live_room.b64(both), payload={**payload, "body": {**body, slot: joined}})
-    if old.get("dirty"):
-        keep["dirty"] = True
-        if not isinstance(keep.get("synced"), str):
-            keep["synced"] = text
+    known = last.get("synced") if last.get("dirty") else was if last is old else text
+    return {**{k: last.get(k) for k in KEYS}, "state": live_room.b64(both), "dirty": True,
+            "synced": known if isinstance(known, str) else None,
+            "payload": {**payload, "body": {**body, slot or "ru": joined}}}
+
+
+def _later(a: dict, b: dict) -> bool:
+    """a is a later copy than b: by the version inside one room, else by the clock of this computer."""
+    va, vb = a.get("version"), b.get("version")
+    if a.get("room") == b.get("room") and isinstance(va, int) and isinstance(vb, int) and va != vb:
+        return va > vb
+    return str(a.get("at") or "") > str(b.get("at") or "")
 
 
 def load(state: Path, ref) -> dict | None:

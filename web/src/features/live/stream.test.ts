@@ -128,3 +128,64 @@ test("the server page without its stream sends nothing: the message waits for th
   expect(asked.filter((a) => a.startsWith("POST"))).toEqual([]);
   await end();
 });
+
+/** The stream of the server page that says hello and stays open. */
+const opened = () => {
+  const first = {
+    format: "amem.live/1",
+    conn: "s1",
+    live: true,
+    open: true,
+    editing: [],
+    features: ["together"],
+  };
+  const text = new TextEncoder().encode(`event: hello\ndata: ${JSON.stringify(first)}\n\n`);
+  return new Response(new ReadableStream({ start: (c) => c.enqueue(text) }), { status: 200 });
+};
+
+test("too many streams (429): asked for again, the old ones of this person end by themselves (read-15 live-road-5)", async () => {
+  let full = true;
+  const { stream, end } = await fresh((_url, init) =>
+    init?.method === "POST" || !full ? opened() : new Response(null, { status: 429 }),
+  );
+  expect(stream.get("c1")).toBeUndefined();
+  full = false;
+  await vi.advanceTimersByTimeAsync(1100);
+  await vi.waitFor(() => expect(stream.get("c1")).toMatchObject({ open: true }));
+  await end();
+});
+
+test("the server page: the stream that opens after a 503 is the one that counts (read-15 live-road-4)", async () => {
+  let full = true;
+  const { stream, end } = await fresh((url) => {
+    if (url.includes("/live/editing")) return Response.json({ editing: [{ record: "r1", people: [] }] });
+    return full ? new Response(null, { status: 503 }) : opened();
+  });
+  await vi.waitFor(() => expect(stream.get("c1")).toMatchObject({ open: false }));
+  expect(stream.together("c1")).toBe(false);
+  full = false;
+  await vi.advanceTimersByTimeAsync(31_000);
+  await vi.waitFor(() => expect(stream.together("c1")).toBe(true));
+  expect(stream.get("c1")).toMatchObject({ open: true, hellos: 1, editing: {} });
+  await end();
+});
+
+test("the server page: a closed access is said as it is, and another sign-in opens the stream (read-15 live-editor-3)", async () => {
+  const first = { format: "amem.live/1", conn: "s1", live: true, open: true, editing: [] };
+  const once = `event: hello\ndata: ${JSON.stringify(first)}\n\n`;
+  let answer = () => new Response(once, { status: 200 }); // the server ends the stream after the hello
+  const { stream, asked, end } = await fresh(() => answer());
+  const { auth } = await import("../../api/auth");
+  await vi.waitFor(() => expect(stream.get("c1")).toMatchObject({ hellos: 1, open: false }));
+  answer = () => new Response(null, { status: 401 });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(await stream.room("c1", { type: "room.resume" })).toEqual({ ok: false, status: 401, json: null });
+  const before = asked.length;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toHaveLength(before); // nothing to ask again
+  answer = opened;
+  auth.set("another", false);
+  await vi.waitFor(() => expect(stream.get("c1")).toMatchObject({ hellos: 2, open: true }));
+  await end();
+  auth.clear();
+});

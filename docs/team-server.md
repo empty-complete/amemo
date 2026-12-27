@@ -334,7 +334,7 @@ and the card of another id accepts that id here, so its signatures under that pe
 it back. Both stay on that computer.
 
 A bundle carries the signatures of the shown revisions and `keys.jsonl` (one line per signer: the person, computer and
-cancel statements); the format stays `amem.bundle/3`, so 0.1.0a18 still reads it. An import keeps a signature only
+cancel statements); the format stays `amem.bundle/3`, so an older amemo still reads it. An import keeps a signature only
 when it fits the written text and the record, and an id from a bundle is `waiting`, `by: import`: it is never
 accepted by itself and proves nothing about who the person is.
 

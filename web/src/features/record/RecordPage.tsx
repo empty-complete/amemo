@@ -10,7 +10,7 @@ import type { components } from "../../api/schema";
 import { creditName, formatDate } from "../../ui/format";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { pickText, slotOf } from "../../ui/lang";
+import { langOf, pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { useCopy } from "../../ui/useCopy";
@@ -396,12 +396,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // the revision the text in the editor began from, with its payload (read-6 live-moved-0, 2): set when the editor
   // opens and when a merge is taken; «Вместе», its kept draft and a save alone count from it, never from a newer
   // revision read meanwhile
-  type From = { id: string; n: number; payload: Record<string, unknown> };
+  // slot — the language of the text in the editor, the same until it closes, whatever the screen speaks meanwhile
+  type From = { id: string; n: number; payload: Record<string, unknown>; slot: string };
   const [from, setFrom] = useState<From | null>(null);
   const fromOf = (v: View, payload = v.payload): From => ({
     id: v.revision_id ?? "",
     n: v.revision,
     payload: payload as Record<string, unknown>,
+    slot: loadDraft(editKey)?.slots?.body ?? slotOf(payload.body as never, lang) ?? langOf(lang),
   });
   const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
@@ -412,13 +414,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setMergeNow(false);
   }, [editing]);
   // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
-  // the language of the text the editor opened, whatever another has added to the record since
-  const bodySlot: string = slotOf((from?.payload ?? view.payload).body as never, lang) ?? lang ?? "ru";
+  const bodySlot = from?.slot ?? slotOf(view.payload.body as never, lang) ?? langOf(lang);
   const together = useTogether({
     crystal: liveCrystal,
     record: view.ref,
     base: from?.id ? from : null,
     slot: bodySlot,
+    open: editing && !!from?.id,
     enabled: editing && person && !!from?.id,
     // a draft kept from an older revision than the one the editor opened with waits for the merge (together-send-1)
     fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === (startRev ?? view.revision),

@@ -3901,7 +3901,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if client_key is None:
         result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                          activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                         quotes=quotes, together=together)
+                         quotes=quotes, together=together, room_base=room_base)
         _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         return result
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
@@ -3925,7 +3925,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together)
+                             quotes=quotes, together=together, room_base=room_base)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
@@ -3997,7 +3997,7 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
             crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict",
-            together: dict | None = None) -> dict:
+            together: dict | None = None, room_base: bool = False) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -4062,8 +4062,9 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             warnings += _secret_like("", [("reason", kinds)])
         reason = cleaned or None
     # сервер команды: правка от устаревшей ревизии — расхождение, а не отказ (спецификация синхронизации)
-    # a shared text is written from its room's base only: stale is a refusal (room_moved), not a divergence
-    on_stale = "diverge" if team.initialised(conn) and together is None else "reject"
+    # a shared text is written from its room's base only, whether or not another's letters are in it (room_base):
+    # stale is a refusal (409 room_moved, http_v1.submit), not a divergence
+    on_stale = "diverge" if team.initialised(conn) and together is None and not room_base else "reject"
     # агент-модель не создаёт вторую запись той же вещи (спецификация дубликатов): отказ same_thing; человек — подсказка
     same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,

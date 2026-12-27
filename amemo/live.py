@@ -285,7 +285,8 @@ class Hub:
     def message(self, stream_id: str, principal, body, base: dict | None = None) -> int | dict:
         """POST /live: the message of a stream of the same token. Answer: the HTTP status (204) or a JSON body.
         base — for a yes and room.resume, what the route read from the database (base_rows): {"current": the
-        record's main revision, "ancestor": the payload of share.base} (None when either is unknown)."""
+        record's main revision, "ancestor": the payload of share.base (None when either is unknown), "since": its
+        number}."""
         stream = self.streams.get(stream_id) if isinstance(stream_id, str) else None
         if stream is None or stream.who.token != str(principal.token_id):
             raise Refused(409, "no_stream", "no open stream of this token has this conn: open GET /api/v1/live first")
@@ -442,7 +443,8 @@ class Hub:
         else:
             self._enter(stream, room, body.get("client"))
             try:
-                update = room.take(stream.id, state)
+                update = room.take(stream.id, state, (base or {}).get("since"),
+                                   self._start(room, share, state, base))
             except Refused:
                 self.leave(stream, {"room": room.id})
                 raise
@@ -459,7 +461,7 @@ class Hub:
         current = (base or {}).get("current")
         if not current or base.get("ancestor") is None:
             raise Refused(409, "base_unknown", "share.base: the server does not know this revision of the record")
-        start = {"id": str(share.get("base")), "n": None, "payload": base["ancestor"]}
+        start = {"id": str(share.get("base")), "n": base.get("since"), "payload": base["ancestor"]}
         if start["id"] == str(current["id"]):
             start = current
         slot = live_room.slot_of(start["payload"], share.get("slot"))
@@ -467,19 +469,33 @@ class Hub:
                                     origin=origin)
         if start is not current:                           # another revision was written since: it comes in
             room.merge_in(current["payload"], self._held(room, share, current), live_room.BASE,
-                          revision=current.get("n"), by=current.get("by"))
+                          revision=current.get("n"), since=start["n"], by=current.get("by"))
             room.base = current
             room.version = 0
         return room
 
     @staticmethod
-    def _held(room: live_room.Room, share: dict, current: dict) -> dict:
-        """The text the new revision and the document that comes back both began from. A revision written from the
-        very room of this document, no earlier than the document was in step with it (share.synced; absent — nothing
-        is unsent), holds all of that text. Any other one counts from share.base."""
+    def _holds(share: dict, current: dict) -> bool:
+        """The revision was written from the very room of the document that comes back, no earlier than the document
+        was in step with it: all of that text is in it."""
         made, version = current.get("together"), share.get("version")
-        if (isinstance(made, dict) and made.get("room") == share.get("room") and isinstance(version, int)
-                and isinstance(made.get("version"), int) and made["version"] >= version):
+        return (isinstance(made, dict) and made.get("room") == share.get("room") and isinstance(version, int)
+                and isinstance(made.get("version"), int) and made["version"] >= version)
+
+    def _start(self, room: live_room.Room, share: dict, state: bytes, base: dict | None) -> str | None:
+        """The text the document that comes back and the room's revision both began from (Room.take)."""
+        current, ancestor = (base or {}).get("current"), (base or {}).get("ancestor")
+        if not current or ancestor is None:
+            return None
+        if str(room.base.get("id")) == str(current["id"]) and self._holds(share, current):
+            return share["synced"] if isinstance(share.get("synced"), str) else live_room.text_of(state)
+        return (ancestor.get("body") or {}).get(room.slot) or ""
+
+    def _held(self, room: live_room.Room, share: dict, current: dict) -> dict:
+        """The text the new revision and the document a room is made again from both began from: that text itself (as
+        far as the server had it, share.synced; absent — nothing is unsent) when the revision holds it, else
+        share.base."""
+        if self._holds(share, current):
             whole = room.payload()
             if isinstance(share.get("synced"), str):
                 whole = {**whole, "body": {**(whole.get("body") or {}), room.slot: share["synced"]}}
@@ -506,9 +522,7 @@ class Hub:
     def aware(self, stream: Stream, body) -> None:
         """A cursor and a selection: passed on to the others in the room, never kept."""
         room = self._room(stream, body)
-        state = body.get("state")
-        if not isinstance(state, str) or len(state) > limits.LIVE_AWARE:
-            raise Refused(400, "bad_message", f"state: base64 of at most {limits.LIVE_AWARE} characters")
+        state = live_room.b64(live_room.unb64(body.get("state"), "state", limits.LIVE_AWARE))
         self._to_room(room, "room.aware", {"room": room.id, "from": room.who(stream.id).n, "state": state},
                       but=stream.id)
 
@@ -516,7 +530,7 @@ class Hub:
         room = self._room(stream, body)
         if body.get("update") is not None:
             self.change(stream, body)
-        snap = room.freeze(stream.id, self.clock())
+        snap = room.freeze(stream.id, self.clock(), self.times["snapshot"])
         return {"room": room.id, "version": snap.version, "base": room.base.get("n"), "with": snap.with_,
                 "touched": snap.touched, "unknown": snap.unknown}
 
@@ -557,8 +571,9 @@ class Hub:
                                            "base_id": live_room.id_of(revision), "version": room.version})
 
     def bases(self) -> dict[str, str]:
-        """record → the id of the base revision of its room: the check compares them with the database."""
-        return {record: str(room.base.get("id")) for record, room in self.rooms.items()}
+        """record → the id of the base revision of its room: the check compares them with the database. A room whose
+        text is being saved is left out: the revision just written is its own (read-15 live-server-3)."""
+        return {record: str(room.base.get("id")) for record, room in self.rooms.items() if not room.saving}
 
     def revision(self, record: str, current: dict, by: str | None = None, *, since: dict | None = None) -> None:
         """A revision written from outside the room: merged in (its letters are the base); a single field in dispute
@@ -571,7 +586,7 @@ class Hub:
         ancestor = since if since is not None else room.base.get("payload")
         try:
             update, left = room.merge_in(current["payload"], ancestor, live_room.BASE, revision=current.get("n"),
-                                         by=by)
+                                         since=room.base.get("n"), by=by)
         except Exception as e:                       # noqa: BLE001 — a revision the room cannot take stays outside
             log.warning("live: revision %s stays outside the room: %s: %s", current.get("n"), type(e).__name__, e)
             return
@@ -648,26 +663,26 @@ def device_of(conn, token) -> str | None:
 
 def base_rows(conn, record: str, share_base=None) -> dict:
     """For a yes and room.resume: the current main revision of the record (with who wrote it and the room it came
-    from) and the body of share.base (a revision of this record the server knows). Either unknown — None in its
-    place (409 base_unknown)."""
+    from) and the body and number of share.base (a revision of this record the server knows). Either unknown — None
+    in its place (409 base_unknown)."""
     # together from the table: the view atom_current was made before the column (0065)
     row = conn.execute("SELECT r.id::text, r.n, r.payload, a.together, c.person::text FROM atom_current r "
                        "JOIN atom_revision a ON a.id = r.id JOIN changeset c ON c.id = r.changeset_id "
                        "WHERE r.atom_id = %s", (record,)).fetchone()
     current = dict(zip(("id", "n", "payload", "together", "by"), row)) if row else None
-    ancestor = None
+    ancestor = since = None
     try:
         wanted = str(uuid.UUID(str(share_base)))
     except ValueError:
         wanted = None
     if wanted is not None and current is not None:
         if wanted == current["id"]:
-            ancestor = current["payload"]
+            ancestor, since = current["payload"], current["n"]
         else:
-            hit = conn.execute("SELECT payload FROM atom_revision WHERE id = %s AND atom_id = %s",
+            hit = conn.execute("SELECT payload, n FROM atom_revision WHERE id = %s AND atom_id = %s",
                                (wanted, record)).fetchone()
-            ancestor = hit[0] if hit else None
-    return {"current": current, "ancestor": ancestor}
+            ancestor, since = hit if hit else (None, None)
+    return {"current": current, "ancestor": ancestor, "since": since}
 
 
 def moved_rows(conn, bases: dict[str, str]) -> dict[str, dict]:

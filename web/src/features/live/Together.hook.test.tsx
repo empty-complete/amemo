@@ -1,7 +1,7 @@
 // useTogether: from «Вместе?» to the saved text. Nothing typed goes out before the room opened; then it goes in once
 // as this person's typing, and the ordinary draft keeps the body it was opened with. A closed or lost text is kept
 // on this computer and offered again.
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as Y from "yjs";
@@ -57,7 +57,9 @@ beforeEach(() => {
     }),
   );
 });
-afterEach(() => {
+afterEach(async () => {
+  cleanup(); // the closed editor hands its copy over now, not in the middle of the next test
+  await new Promise((r) => setTimeout(r, 50));
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
@@ -364,14 +366,16 @@ it("the editor closed with unsent letters: they are kept, the room is left, and 
   expect(result.current.unsaved?.payload).toEqual({ body: { ru: "Ещё текст" } });
 });
 
+/** The stream of the crystal opens (anew). */
+const hello = () =>
+  act(() =>
+    (liveStream as unknown as { handle: (e: string, d: string) => void }).handle(
+      "hello",
+      JSON.stringify({ crystal: "c", live: true, open: true, editing: [], features: ["together"] }),
+    ),
+  );
+
 it("a new stream: the editor goes back into its room with the whole document (read-13 live-1)", async () => {
-  const hello = () =>
-    act(() =>
-      (liveStream as unknown as { handle: (e: string, d: string) => void }).handle(
-        "hello",
-        JSON.stringify({ crystal: "c", live: true, open: true, editing: [], features: ["together"] }),
-      ),
-    );
   hello();
   const { result, sent, agree, open } = mount();
   await agree();
@@ -380,7 +384,7 @@ it("a new stream: the editor goes back into its room with the whole document (re
   await waitFor(() => expect(sent.some((b) => b.type === "room.resume")).toBe(true));
   const back = sent.find((b) => b.type === "room.resume");
   expect(back).toMatchObject({ key: "K", origin: "O" });
-  expect(textOf((back?.share as Body).state)).toBe("текст");
+  expect(textOf((back?.share as Body | undefined)?.state)).toBe("текст");
   expect(result.current.showing).toBe(true); // the shared text stays on the screen
 });
 
@@ -414,7 +418,7 @@ it("«Продолжить» brings the whole document of the copy into its room
     origin: "O",
     share: { base: "rev5", slot: "ru", room: "R" },
   });
-  expect(textOf((sent[0]?.share as Body).state)).toBe("строка общая");
+  expect(textOf((sent[0]?.share as Body | undefined)?.state)).toBe("строка общая");
   expect(result.current.showing).toBe(false);
   open("", { update: draft.state });
   expect(result.current.showing).toBe(true);
@@ -462,4 +466,97 @@ it("an old refusal of «Вместе» goes once a shared text opens (read-10 li
   open();
   expect(result.current.failed).toBeNull();
   expect(result.current.showing).toBe(true);
+});
+
+it("the language of the screen changed meanwhile: the other text of the body stays (read-15 live-editor-0)", async () => {
+  const bodies = submits();
+  const rev5 = { kind: "note", body: { ru: "строка", en: "line" } };
+  const { result, rerender, input, agree, open } = mount({
+    base: { id: "rev5", n: 5, payload: rev5 },
+    draft: () => rev5,
+  });
+  await agree();
+  open("строка", { fields: { kind: "note", body: { en: "line" } } });
+  rerender({ ...input, slot: "en" });
+  act(() => result.current.shared?.text.insert("строка".length, " и ещё"));
+  await act(async () => {
+    const own = { ...rev5, body: { ru: "строка и ещё", en: "line" } };
+    await expect(result.current.save(own)).resolves.toBe("saved");
+  });
+  expect(bodies[0]).toMatchObject({ payload: { body: { ru: "строка и ещё", en: "line" } } });
+});
+
+it("a record without a text has one, whatever language the room gave it (read-15 live-editor-4)", async () => {
+  const bodies = submits();
+  const rev5 = { kind: "note", label: { ru: "Мачта" } };
+  const { result, agree, open } = mount({
+    base: { id: "rev5", n: 5, payload: rev5 },
+    draft: () => ({ ...rev5, body: { ru: "абзац" } }),
+  });
+  await agree();
+  open("", { slot: "en", fields: rev5 }); // Boris reads in English, and his yes made the room
+  expect(result.current.shared?.text.toString()).toBe("абзац");
+  expect(result.current.body).toBe("");
+  await act(async () => {
+    await expect(result.current.save({ ...rev5, body: { ru: "абзац" } })).resolves.toBe("saved");
+  });
+  expect((bodies[0]?.payload as Body | undefined)?.body).toEqual({ en: "абзац" });
+});
+
+it("the right to write goes and comes back: the text stays on the screen, then it is offered (read-15 live-editor-1)", async () => {
+  const { result, rerender, input, sent, agree, open } = mount({ open: true, service: false });
+  await agree();
+  open();
+  act(() => result.current.shared?.text.insert(0, "Ещё "));
+  rerender({ ...input, enabled: false });
+  expect(result.current.showing).toBe(true);
+  expect(result.current.shared?.ended).toBe("read_only");
+  expect(result.current.shared?.text.toString()).toBe("Ещё текст");
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "room.leave", room: "R" }));
+  rerender(input);
+  expect(result.current.shared).toBeNull();
+  await waitFor(() => expect(result.current.unsaved).not.toBeNull());
+  expect(textOf(result.current.unsaved?.state)).toBe("Ещё текст");
+});
+
+it("the access was closed, and another sign-in opened the stream: the text is offered (read-15 live-editor-3)", async () => {
+  hello();
+  const closed: RoomAnswer = { ok: false, status: 401, json: null };
+  const answer = (body: Body) => (body.type === "room.change" ? closed : undefined);
+  const { result, agree, open } = mount({ service: false }, answer);
+  await agree();
+  open();
+  await waitFor(() => expect(result.current.shared?.ended).toBe("closed"));
+  hello();
+  await waitFor(() => expect(result.current.unsaved).not.toBeNull());
+  expect(result.current.shared).toBeNull();
+});
+
+it("two tabs of one browser: neither writes over the letters of the other (read-15 live-road-1)", async () => {
+  submits();
+  const KEY = "amemo.live.kept:r";
+  const there = () => JSON.parse(window.localStorage.getItem(KEY) ?? "null") as Kept;
+  /** The other tab types into the copy it has, and keeps it. */
+  const other = (text: string) => {
+    const copy = there();
+    const doc = new Y.Doc();
+    const update = Uint8Array.from(atob(copy.state), (c) => c.charCodeAt(0));
+    Y.applyUpdate(doc, update);
+    doc.getText("body").insert(0, text);
+    const state = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
+    window.localStorage.setItem(KEY, JSON.stringify({ ...copy, state }));
+  };
+  const { result, agree, open } = mount({ service: false });
+  await agree();
+  open();
+  other("Из другой. ");
+  act(() => result.current.shared?.text.insert("текст".length, " отсюда"));
+  await waitFor(() => expect(textOf(there().state)).toBe("Из другой. текст отсюда"), { timeout: 3000 });
+  expect(result.current.shared?.text.toString()).toBe("Из другой. текст отсюда");
+  // the other tab typed once more just before the save here: its copy stays
+  other("И ещё. ");
+  await act(async () => {
+    await expect(result.current.save({ body: { ru: "" } })).resolves.toBe("saved");
+  });
+  expect(textOf(there().state)).toBe("И ещё. Из другой. текст отсюда");
 });

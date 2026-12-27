@@ -104,6 +104,43 @@ def test_moved_text_and_same(server_, world, kb):
     assert by_boris.status_code == 409 and by_boris.json()["code"] == "room_moved"
 
 
+def test_a_revision_that_came_first_stops_the_save_and_enters_the_room(server_, world, kb):
+    """read-15 live-server-0: only Anna typed; the record had moved, and the room had not heard of it yet. Her text
+    was written as a waiting divergence, and the next check erased it for everybody."""
+    client = server_()
+    record, room, anna, boris = _setup(client, world, kb)
+    editor = Editor(1, room.doc.get_update())
+    room.change(anna.id, editor.type(0, "Северная. "))
+    room.saving = 1                                           # the check leaves the room out: the save comes first
+    outside = client.post(f"{V1}/submit", json={"proposals": [{
+        "target": "atom", "record_id": record, "base_revision": 1,
+        "payload": _payload("Мачта стоит.\nСнаружи.")}]}, headers=_auth(world, "member"))
+    assert outside.status_code == 200, outside.text
+    room.saving = 0
+    snap = room.freeze(anna.id, client.app.state.live.clock())
+    moved = _write(client, world, record, room, snap.version)
+    assert moved.status_code == 409 and moved.json()["code"] == "room_moved", moved.text
+    assert room.base["n"] == 2 and room.saving == 0
+    assert "Северная. " in str(room.text) and "Снаружи." in str(room.text)
+    snap = room.freeze(anna.id, client.app.state.live.clock())   # the app freezes and writes again
+    written = _write(client, world, record, room, snap.version)
+    assert written.status_code == 200, written.text
+    assert room.base["n"] == 3 and room.saving == 0
+    rows = kb.execute("SELECT n, review_state, payload->'body'->>'ru' FROM atom_revision WHERE atom_id = %s "
+                      "ORDER BY n", (record,)).fetchall()
+    assert [r[0] for r in rows] == [1, 2, 3] and rows[-1][2] == str(room.text)
+    assert not any(state == "pending" for _, state, _ in rows)
+
+
+def test_half_a_character_is_refused_at_the_door(server_, world):
+    """read-15 live-server-6: it is no text, and the streams it is sent to break."""
+    client = server_()
+    for raw in (b'{"type": "beat", "x": "\\ud800"}', b'{"type": "beat", "x": "\xed\xa0\x80"}'):
+        got = client.post(f"{V1}/live", content=raw, headers={**_auth(world, "admin"),
+                                                              "Content-Type": "application/json"})
+        assert got.status_code == 400 and got.json()["code"] == "bad_message", got.text
+
+
 def test_letters_typed_and_erased_name_nobody_and_a_break_makes_them_unknown(server_, world, kb):
     client = server_()
     record, room, anna, boris = _setup(client, world, kb)
