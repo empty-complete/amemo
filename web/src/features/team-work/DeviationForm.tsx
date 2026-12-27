@@ -324,7 +324,8 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
           issues: list.length ? list.map((x) => issueText(x)) : [message],
         });
         sending.current = false;
-        void navigate({ to: "/new", search: { kind: "deviation", was: wasRef } as never });
+        // the person is on another page by now: the form comes back for the crystal it was written for
+        void navigate({ to: "/new", search: { crystal: target, kind: "deviation", was: wasRef } as never });
       },
     });
     back();

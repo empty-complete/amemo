@@ -36,7 +36,7 @@ const DeviationForm = lazy(() =>
 );
 
 /** Хлебные крошки новой заметки, как в Obsidian: папка, куда она ляжет, и «Новая заметка». */
-function NewCrumbs({ folder }: { folder: string }) {
+function NewCrumbs({ folder, crystal }: { folder: string; crystal: string | null }) {
   const { t } = useTranslation();
   const parts = folder ? folder.split("/") : [];
   return (
@@ -46,7 +46,10 @@ function NewCrumbs({ folder }: { folder: string }) {
           parts.map((name, i) => (
             <span key={parts.slice(0, i + 1).join("/")}>
               {i > 0 && <span aria-hidden="true"> / </span>}
-              <Link to="/records" search={{ folder: parts.slice(0, i + 1).join("/") } as never}>
+              <Link
+                to="/records"
+                search={{ folder: parts.slice(0, i + 1).join("/"), crystal: crystal ?? undefined } as never}
+              >
                 {name}
               </Link>
             </span>
@@ -172,7 +175,10 @@ function GenericNew({
   };
   return (
     <article className="note note--new" aria-label={t("edit.new_title")}>
-      <NewCrumbs folder={folder === undefined ? newNoteFolder() : folder === "-" ? "" : folder} />
+      <NewCrumbs
+        folder={folder === undefined ? newNoteFolder() : folder === "-" ? "" : folder}
+        crystal={writeId}
+      />
       <RecordEditor
         crystal={crystal}
         key={`${key}:${refusal?.n ?? 0}`}
@@ -205,7 +211,11 @@ function GenericNew({
           if (!newer) saveDraft(key, d);
           refuse(id ? ownDraftKey(id) : plain, issues);
           keepForms();
-          navigate({ to: "/new", search: { about, related, kind: d.kind, folder, answers, draft: id } });
+          // человек уже на другой странице: запись возвращается для того же кристалла
+          navigate({
+            to: "/new",
+            search: { crystal, about, related, kind: d.kind, folder, answers, draft: id },
+          });
         }}
       />
     </article>

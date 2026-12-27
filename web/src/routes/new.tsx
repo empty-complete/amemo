@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, retainSearchParams } from "@tanstack/react-router";
 import { z } from "zod";
 import { crystalParam } from "../features/crystals/choice";
 import { NewRecord } from "../features/write/NewRecord";
@@ -29,6 +29,8 @@ export const Route = createFileRoute("/new")({
       .optional()
       .catch(undefined),
   }),
+  // запись, начатая на странице одного кристалла, пишется в него: любой путь сюда берёт кристалл с собой
+  search: { middlewares: [retainSearchParams(["crystal"])] },
   component: function NewRoute() {
     const s = Route.useSearch();
     return (

@@ -120,10 +120,10 @@ const pointOf = (e: MouseEvent) => {
 };
 
 type Point = { x: number; y: number };
-/** Что открыто правой кнопкой: пустое место панели, папка или выбранные заметки. */
+/** Что открыто правой кнопкой: пустое место панели, папка (crystal — чья ветка) или выбранные заметки. */
 type MenuAt =
   | { at: Point; on: "root" }
-  | { at: Point; on: "folder"; f: Folder }
+  | { at: Point; on: "folder"; f: Folder; crystal: string | null }
   | { at: Point; on: "records" };
 /** Что правится на месте: имя папки или новая папка внутри (path null — в корне). */
 type Edit = { path: string | null; mode: "rename" | "child" };
@@ -403,12 +403,12 @@ function FolderItem({
       e.preventDefault();
       e.stopPropagation();
       const rect = e.currentTarget.getBoundingClientRect();
-      onMenu({ at: { x: rect.left + 16, y: rect.bottom }, on: "folder", f });
+      onMenu({ at: { x: rect.left + 16, y: rect.bottom }, on: "folder", f, crystal: view.crystal });
     },
     onContextMenu: (e: MouseEvent<HTMLElement>) => {
       e.preventDefault();
       e.stopPropagation();
-      onMenu({ at: pointOf(e), on: "folder", f });
+      onMenu({ at: pointOf(e), on: "folder", f, crystal: view.crystal });
     },
   };
   return (
@@ -666,6 +666,7 @@ export function Library() {
   const onAction = async (k: string) => {
     if (!menu) return;
     const f = menu.on === "folder" ? menu.f : null;
+    const crystal = menu.on === "folder" ? menu.crystal : null;
     setError(null);
     if (menu.on === "records") {
       const refs = [...treePick.get()];
@@ -674,14 +675,15 @@ export function Library() {
       if (k === "clear") treePick.clear();
       return;
     }
-    if (k === "note") navigate({ to: "/new", search: { folder: f?.path ?? "-" } as never });
+    if (k === "note")
+      navigate({ to: "/new", search: { folder: f?.path ?? "-", ...(crystal ? { crystal } : {}) } as never });
     if (k === "child") {
       if (f) setFolderOpen(f.path, true);
       setEdit({ path: f?.path ?? null, mode: "child" });
     }
     if (k === "rename" && f) setEdit({ path: f.path, mode: "rename" });
     if (k === "move_folder" && f && dropFolder) folderMove.choose(f.path);
-    if (k === "list") navigate({ to: "/records", search: { ...everything, folder: f?.path } as never });
+    if (k === "list") navigate({ to: "/records", search: listSearch({ crystal, author }, f?.path) as never });
     if (k === "references" && f) references.open({ folder: f.path });
     if (k === "all") navigate({ to: "/records", search: everything as never });
     if (k === "import") navigate({ to: "/bundles", search: { tab: "import" } as never });

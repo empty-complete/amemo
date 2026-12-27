@@ -422,7 +422,7 @@ test("отказ проверки: открытая форма показыва�
       ),
     ),
   );
-  const { router } = await renderWithApp(<DeviationForm />, "/new");
+  const { router } = await renderWithApp(<DeviationForm />, `/new?crystal=${MAIN_CRYSTAL}`);
   await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
   await user.type(screen.getByLabelText("Было"), "Анкер М10");
   await user.type(screen.getByLabelText("Не прошло"), "Не держит.");
@@ -433,6 +433,8 @@ test("отказ проверки: открытая форма показыва�
   await user.type(await screen.findByLabelText("Не прошло"), "Болт коррозирует.");
   act(flushAll);
   expect(await screen.findByText("Нужна причина")).toBeVisible();
+  // it comes back for the crystal it was written for
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: MAIN_CRYSTAL }));
   expect(screen.getByLabelText("Было")).toHaveValue("Анкер М10");
   expect(screen.getByLabelText("Не прошло")).toHaveValue("Не держит.");
   expect(screen.getByLabelText("Решили")).toHaveValue("Поставили М12.");
