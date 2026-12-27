@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { keeperOf, useConnections } from "../../features/chat/api";
+import { finishJob, ownerKey, pendingJobs } from "../../features/chat/results";
 import { CRYSTAL_JOBS, useCrystalJobs } from "./jobs";
 import { crystalSignals, useCrystalSignals } from "./signals";
 import { type CrystalInput, type CrystalState, crystalState, nextChangeIn } from "./state";
@@ -46,24 +47,29 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
   const [sending, setSending] = useState(false);
 
   // задания Каталиста (команда, обход по запросу): идут — «думает» и без открытого чата, ждут решения — «нужен человек»
-  const { leader, active, waiting, running } = useCrystalJobs(scope, owner);
+  const { leader, active, waiting, running, read } = useCrystalJobs(scope, owner);
   const jobsKey = [CRYSTAL_JOBS, ...scope];
   // задания ушли из списка идущих: ведущий кристалл спрашивает каждое, чем оно кончилось, и даёт одну вспышку
   // «готово», только если все выполнены. Сбой, отмена, остановка по бюджету, ожидание решения или пропавший сеанс
   // приложения (задание ещё в очереди) — без вспышки.
   const runningKey = running.join(",");
   const seen = useRef(new Set(running));
+  const person = ownerKey(session.data?.base, session.data?.agent);
   useEffect(() => {
     const now = runningKey ? runningKey.split(",") : [];
-    const gone = [...seen.current].filter((id) => !now.includes(id));
+    const tracked = new Set([...seen.current, ...pendingJobs(person)]);
+    const gone = [...tracked].filter((id) => !now.includes(id));
     seen.current = new Set(now);
-    if (!leader || !gone.length) return;
+    if (!leader || !owner || !read || !gone.length) return;
     let stale = false;
     void Promise.all(
       gone.map((id) =>
         api
           .GET("/catalyst/jobs/{id}", { params: { path: { id } } })
-          .then((r) => r.data?.state ?? null)
+          .then((r) => {
+            if (r.data) finishJob(id, r.data.state);
+            return r.data?.state ?? null;
+          })
           .catch(() => null),
       ),
     ).then((states) => {
@@ -72,7 +78,7 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
     return () => {
       stale = true;
     };
-  }, [leader, runningKey]);
+  }, [leader, runningKey, person, owner, read]);
 
   // запрос Каталисту: идёт — «думает», закончился удачно — одна вспышка «готово»; запрос в новый диалог только
   // ставит задание, поэтому после него не вспышка, а свежий список заданий

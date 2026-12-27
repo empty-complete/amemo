@@ -36,6 +36,7 @@ import { Questions } from "./Questions";
 import { ResearchFinding } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
 import { citedAll, listed } from "./render";
+import { rememberRetry, seenJob, takeRequest, useRequest, useResult } from "./results";
 import { StatsCard } from "./Stats";
 import { CatalystAvatar, CatalystHero, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
@@ -203,6 +204,8 @@ function Conversation({
           },
         }),
       ),
+    onMutate: () => rememberRetry(owner, profile),
+    onError: (_, ask) => rememberRetry(owner, profile, (): Promise<unknown> => send.mutateAsync(ask)),
     onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
     onSuccess: (turn, ask) => {
       qc.setQueryData<History>(keyOf(turn.thread), (old) => ({
@@ -455,11 +458,30 @@ export function AgentChat({
         : undefined;
   const current = open === undefined ? (list[0]?.id ?? null) : open;
   const ready = !!selected && (open !== undefined || !threads.query.isPending);
+  const result = useResult(ownerId);
+  const request = useRequest(ownerId);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (result) seenJob(result.id);
+  }, [result]);
+  useEffect(() => {
+    if (!request) return;
+    setView("chat");
+    if (request.thread) {
+      selectedThreads.set(ownerId, request.thread);
+      setChoice({ owner: ownerId, id: request.thread });
+      takeRequest(request);
+    } else if (view === "chat" && !threads.query.isPending && !query.isPending) {
+      panel.current?.querySelector<HTMLTextAreaElement>(".chat-compose textarea")?.focus();
+      takeRequest(request);
+    }
+  }, [request, ownerId, view, threads.query.isPending, query.isPending]);
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
   const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
   const toggle = (next: View) => setView((v) => (v === next ? "chat" : next));
   return (
     <section
+      ref={panel}
       className="agent-chat"
       aria-label={t("chat.title")}
       onKeyDown={(e) => {
@@ -522,6 +544,18 @@ export function AgentChat({
           </p>
         )}
       </header>
+      {result && result.thread !== current && (
+        <button
+          type="button"
+          className="chat-textbtn"
+          onClick={() => {
+            setOpen(result.thread);
+            setView("chat");
+          }}
+        >
+          {t("statusbar.ready", { title: result.title })}
+        </button>
+      )}
       {view !== "chat" && (
         <div className="chat-subhead">
           <IconButton icon="back" label={t("chat.back")} onPress={() => setView("chat")} />
