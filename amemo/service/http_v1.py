@@ -1298,6 +1298,20 @@ async def move_records(request: Request) -> JSONResponse:
         store=request.app.state.store, create=body.get("create") is not False)))
 
 
+async def put_records_away(request: Request) -> JSONResponse:
+    session.person_only(request, "putting records away")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.records_away(
+        conn, body.get("refs"), agent=request.state.agent)))
+
+
+async def bring_records_back(request: Request) -> JSONResponse:
+    session.person_only(request, "bringing records back")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.records_back(
+        conn, body.get("refs"), agent=request.state.agent)))
+
+
 # --- подборки ---
 
 def _bundle_links(made: dict) -> dict:
@@ -1727,6 +1741,8 @@ ROUTES = [
     Route(f"{API}/folders/{{path:path}}", rename_folder, methods=["PATCH"]),
     Route(f"{API}/records", list_records, methods=["GET"]),
     Route(f"{API}/records/move", move_records, methods=["POST"]),
+    Route(f"{API}/records/away", put_records_away, methods=["POST"]),
+    Route(f"{API}/records/back", bring_records_back, methods=["POST"]),
     Route(f"{API}/records/{{ref}}", get_record, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/history", get_history, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/links", get_links, methods=["GET"]),
