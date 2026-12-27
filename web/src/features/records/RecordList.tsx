@@ -82,7 +82,7 @@ function RowMenu({ deeds }: { deeds: Deed[] }) {
 }
 
 const FIRST = 40;
-type WindowChoice = { mode: "tag" | "folder" | "crystal" | "export"; rows: Summary[] };
+type WindowChoice = { mode: "tag" | "folder" | "crystal" | "export"; rows: Summary[]; built?: boolean };
 
 export function RecordList({
   folder,
@@ -160,6 +160,13 @@ export function RecordList({
     select(new Set());
     selectAll("");
   }, []);
+  // Keep the download window open for the file. The list takes focus once the window closes.
+  const exported = useRef(false);
+  useEffect(() => {
+    if (dialog?.built) leave();
+    if (!dialog && exported.current) root.current?.querySelector("h1")?.focus({ preventScroll: true });
+    exported.current = !!dialog?.built;
+  }, [dialog, leave]);
   const pick = useCallback((refs: Set<string>) => {
     choose(true);
     pickedIn.current = current.current;
@@ -274,10 +281,7 @@ export function RecordList({
       result.push({
         id: "download",
         label: t("recordList.download"),
-        run: () => {
-          open({ mode: "export", rows: records });
-          leave();
-        },
+        run: () => open({ mode: "export", rows: records }),
       });
       result.push({
         id: "refs",
@@ -522,7 +526,12 @@ export function RecordList({
         isOpen={dialog?.mode === "export"}
         onOpenChange={(o) => !o && open(null)}
       >
-        {dialog?.mode === "export" && <ExportForm refs={refs} />}
+        {dialog?.mode === "export" && (
+          <ExportForm
+            refs={refs}
+            onBuilt={() => open((now) => (now === dialog ? { ...dialog, built: true } : now))}
+          />
+        )}
       </Window>
       {references.window}
     </section>

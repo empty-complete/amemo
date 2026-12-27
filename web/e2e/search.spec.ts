@@ -119,9 +119,18 @@ test("все отобранные — в папку одним запросом,
   await deed(bar, "Скачать");
   const dialog = page.getByRole("dialog", { name: "Выгрузить подборкой" });
   await expect(dialog.getByText(new RegExp(`^В подборке ${n} запис`))).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(bar).toContainText(`Выбрано ${n}`);
+  await expect(selected).toHaveCount(n);
+  await deed(bar, "Скачать");
   const request = page.waitForRequest((r) => r.url().endsWith("/bundles/export"));
   await dialog.getByRole("button", { name: "Собрать подборку" }).click();
   expect((await request).postDataJSON()).toMatchObject({ format: "bundle", selection: { refs } });
   await expect(dialog.getByRole("heading", { name: "Подборка собрана" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await expect(bar).toBeHidden();
+  await expect(selected).toHaveCount(0);
+  await expect(page.locator("#records-title")).toBeFocused();
 });
