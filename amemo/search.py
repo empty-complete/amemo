@@ -154,7 +154,11 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
 # поля. У остальных видов description — старое место того же текста. Держит tests/test_main_text.py; то же в вебе —
 # web/src/ui/textOf.ts.
 OWN_DESCRIPTION = frozenset({"deviation"})
+# Названия этих двух полей — те же, что на странице записи (teamwork.deviation.* в web/src/i18n).
+PART_NAMES = {"ru": {"body": "Не прошло", "description": "Решили"},
+              "en": {"body": "Did not work", "description": "Decided"}}
 _BREAK = re.compile(r"\n(?:[^\S\n]*\n)+")        # пустые строки между абзацами
+_BLOCK = re.compile(r"\s*(?:[#>|`$]|[-*+]\s|\d+[.)]\s)")        # начало списка, таблицы, цитаты — с новой строки
 
 
 def own_description(payload: dict) -> bool:
@@ -182,18 +186,37 @@ def shares(text: str, part: str) -> bool:
     return not {p for p in _paragraphs(part) if p}.isdisjoint(_paragraphs(text))
 
 
-def whole_text(payload: dict, language: str | None = None) -> str:
-    """Слова записи на языке language (lang.pick), ничего не пропуская: body, нет его — description; оба и разные —
-    body, пустая строка, description. «» — текста нет."""
+def text_fields(payload: dict, language: str | None = None) -> tuple[str, ...]:
+    """Поля, из которых складывается текст записи на языке language (lang.pick), по порядку: body, description или
+    оба. Одно, когда другого нет или его слова в нём уже есть; у вида со своим description заполненные — оба."""
     body, other = (lang_.pick(payload.get(field), language) or "" for field in ("body", "description"))
-    body, other = body if body.strip() else "", other if other.strip() else ""
-    if not other or (body and _holds(body, other)):
-        return body
-    return other if not body or _holds(other, body) else f"{body}\n\n{other}"
+    if not other.strip():
+        return ("body",) if body.strip() else ()
+    if not body.strip():
+        return ("description",)
+    if not own_description(payload):
+        if _holds(body, other):
+            return ("body",)
+        if _holds(other, body):
+            return ("description",)
+    return ("body", "description")
+
+
+def whole_text(payload: dict, language: str | None = None) -> str:
+    """Слова записи на языке language, ничего не пропуская: поля text_fields через пустую строку; «» — текста нет."""
+    return "\n\n".join(lang_.pick(payload[field], language) or "" for field in text_fields(payload, language))
 
 
 def main_text(payload: dict, language: str | None = None) -> str:
-    """Текст записи для чтения рядом с её названием: whole_text без первого абзаца, если он повторяет название."""
+    """Текст записи для чтения рядом с её названием: whole_text без первого абзаца, если он повторяет название.
+    У вида со своим description каждое поле названо: «Не прошло: …», «Решили: …»."""
+    if own_description(payload):
+        names = PART_NAMES[lang_.order(language)[0]]
+        parts: list[str] = []
+        for field in text_fields(payload, language):
+            text = lang_.pick(payload[field], language) or ""
+            parts.append(f"{names[field]}:" + ("\n\n" if _BLOCK.match(text) else " ") + text.strip("\n"))
+        return "\n\n".join(parts)
     text = whole_text(payload, language)
     title = lang_.pick(payload.get("label"), language) or ""
     first, *rest = _BREAK.split(text.lstrip(), maxsplit=1)

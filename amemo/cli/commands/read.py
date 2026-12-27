@@ -153,7 +153,8 @@ def record_text(view: dict) -> str:
         lines.append("About: " + "; ".join(f"{a['label']} ({a['ref']})" for a in view["about"]))
     summary = _lang(payload.get("summary_plain")) or _lang(payload.get("summary"))
     text = search.main_text(payload, lang.current())
-    if summary and not any(search.same_text(summary, said) for said in (label, text)):
+    said = (label, text, *(_lang(payload.get(field)) or "" for field in ("body", "description")))
+    if summary and not any(search.same_text(summary, words) for words in said):
         lines.append(summary)
     if text:
         lines.append(text)
