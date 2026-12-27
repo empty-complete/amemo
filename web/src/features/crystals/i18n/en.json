@@ -2,7 +2,7 @@
   "migrate": {
     "svc": {
       "deep": "{{path}}: folder deeper than {{n}} levels, the note is in {{folder}}",
-      "no_kind": "the kind «{{code}}» is not in the loaded packs",
+      "no_kind": "unknown kind “{{code}}”, the note was not brought in",
       "no_link_type": "the link type «{{code}}» is not in the loaded packs",
       "no_code": "the code «{{code}}» is not in the loaded packs",
       "symlink": "{{path}}: a link to another file — skipped",

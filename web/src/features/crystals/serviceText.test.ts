@@ -10,11 +10,11 @@ test("the service's English sentences are shown in Russian, the check's code is 
     "Заметки/А.md: папка глубже 8 уровней, заметка — в а/б/в",
   );
   expect(serviceText(t, "unknown_code: kind 'nosuchkind': the loaded packs have no such code")).toBe(
-    "вида «nosuchkind» нет в подключённых пакетах",
+    "вид «nosuchkind» неизвестен, заметка не перенесена",
   );
   // the place of a field in the program («items[0]») is dropped too
   expect(serviceText(t, "items[0]: kind 'nosuchkind': the loaded packs have no such code")).toBe(
-    "вида «nosuchkind» нет в подключённых пакетах",
+    "вид «nosuchkind» неизвестен, заметка не перенесена",
   );
   expect(serviceText(t, "unknown_code")).toBe("в заметке код, которого нет в подключённых пакетах");
   expect(serviceText(t, "something new went wrong")).toBe(
