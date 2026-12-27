@@ -219,8 +219,8 @@ def test_an_earlier_pasted_statement_does_not_replace_a_later_one(kb):
 
 
 def test_the_kept_page_names_the_remembered_owner_not_the_one_of_the_server(kb):
-    """people-network-5: after «Назначить владельцем» the members' amemo still knows the first id, so the new owner
-    gets no «Новый адрес»: a statement of theirs would count nowhere."""
+    """people-network-5: after «Назначить владельцем» without a signature the members' amemo still knows the first id,
+    so the new owner gets no «Новый адрес»: a statement of theirs would count nowhere."""
     first, later = _pair(), _pair()
     lab, _ = _connected(kb, first.id())
     about.store(kb, lab, {"hash": "h2", "owner": {"uid": str(uuid.uuid4()), "name": "Boris", "id": later.id()},

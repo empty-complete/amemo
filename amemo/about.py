@@ -8,6 +8,8 @@ connection to a neighbour is a person's own (amemo/remote.py, outside()).
 
 In the own amemo: the page of a connected crystal is kept in remote.about; it is read again when the hash in the
 state of the server changed, or by a click (fresh).
+
+A change of the owner is signed by the former one (a20): the rules and who can do what stand in amemo/owner_chain.py.
 """
 from __future__ import annotations
 
@@ -16,12 +18,14 @@ import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import crystals, limits, team
+from . import crystals, limits, owner_chain, team
 from .ids import uuid7
+from .owner_chain import AHEAD, N_MAX, moment
 
 TOPICS_MAX = 20
 ABOUT_MAX = 500
@@ -127,11 +131,54 @@ def _topics(chosen: list[str], counted: dict) -> list[dict]:
     return out[:TOPICS_MAX * 2]
 
 
-def page_hash(crystal, name: str, row: dict, owner: dict | None = None, near: list[dict] | None = None) -> str:
+def owner_steps(conn, crystal) -> list[dict]:
+    """The signed changes of the owner {signed, sig, public}, the last owner_chain.STEPS_MAX, oldest first."""
+    from . import keys
+    rows = conn.execute("SELECT s.signed, s.sig, p.public FROM crystal_owner_step s "
+                        "JOIN key_public p ON p.id = s.from_id WHERE s.crystal = %s ORDER BY s.n DESC LIMIT %s",
+                        (crystal, owner_chain.STEPS_MAX)).fetchall()
+    return [{"signed": signed, "sig": keys.b64url(bytes(sig)), "public": keys.b64url(bytes(public))}
+            for signed, sig, public in reversed(rows)]
+
+
+def _former(conn, crystal, owner) -> list[tuple]:
+    """The owners before this one, the latest first: (uid, name, id, able). id is the one they had as the owner, the
+    one the members' amemo may remember; able — it is still theirs, and they are an administrator, so they can sign
+    the change now. Who never had a key as the owner is nobody's remembered owner and is not listed."""
+    return conn.execute(
+        "SELECT o.person, p.name, k.id, coalesce(k.state = 'bound' AND m.role = 'admin' AND m.removed_at IS NULL, "
+        "false) FROM (SELECT person, max(id) AS last FROM access_log WHERE action = 'owner_change' GROUP BY person) o "
+        "JOIN person p ON p.uid = o.person LEFT JOIN member m ON m.person = o.person "
+        "JOIN LATERAL (SELECT w.id, w.state FROM person_key w WHERE w.person = o.person AND w.crystal = %s "
+        "AND w.state IN ('bound', 'replaced') AND w.seen <= (SELECT min(l.at) FROM access_log l "
+        "WHERE l.action = 'owner_change' AND l.id > o.last) ORDER BY w.seen DESC LIMIT 1) k ON true "
+        "WHERE o.person <> %s ORDER BY o.last DESC", (crystal, owner)).fetchall()
+
+
+def _chain(conn, crystal, owner: dict | None) -> dict:
+    """What the page says of the chain of owners, nothing for a crystal without one: n — the number of the last step;
+    handover {uid, name, able} — the former owner whose members no signed step leads to the present one, first one who
+    can still sign it."""
+    if owner is None:
+        return {}
+    steps = [{"id": a, "to": b, "n": n} for a, b, n in conn.execute(
+        "SELECT from_id, to_id, n FROM crystal_owner_step WHERE crystal = %s", (crystal,))]
+    out: dict = {"n": max(s["n"] for s in steps)} if steps else {}
+    if owner["id"] is not None:
+        open_ = [f for f in _former(conn, crystal, uuid.UUID(owner["uid"]))
+                 if owner_chain.walk(steps, f[2])[0] != owner["id"]]
+        if open_:
+            uid, name, _, able = next((f for f in open_ if f[3]), open_[0])
+            out["handover"] = {"uid": str(uid), "name": name, "able": able}
+    return out
+
+
+def page_hash(crystal, name: str, row: dict, owner: dict | None = None, near: list[dict] | None = None,
+              chain: dict | None = None) -> str:
     """16 characters of the hash of the page without the numbers and the frequent topics: GET /sync/state carries it,
     and a member reads the page again only when it changed. So every other part belongs here: the name and the id of
-    the owner, the statement of a new address, the neighbours. A part the crystal does not have adds nothing: its hash
-    stays the one of 0.1.0a19."""
+    the owner, the chain of owners, the statement of a new address, the neighbours. A part the crystal does not have
+    adds nothing: its hash stays the one of 0.1.0a19."""
     doc = {"crystal": str(crystal), "name": name, "about": row["about"], "chosen": row["topics"],
            "owner": str(row["owner"]) if row["owner"] else None}
     if owner:
@@ -140,6 +187,8 @@ def page_hash(crystal, name: str, row: dict, owner: dict | None = None, near: li
         doc["moved"] = row["moved_n"]
     if near:
         doc["neighbours"] = [n["id"] for n in near]          # a changed neighbour is a new row with its own id
+    if chain:
+        doc["owners"] = chain
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
@@ -150,22 +199,28 @@ def state_hash(conn) -> str | None:
     except AboutError:
         return None
     row = _row(conn, crystal)
-    return page_hash(crystal, name, row, _owner(conn, row["owner"], crystal), neighbours(conn))
+    owner = _owner(conn, row["owner"], crystal)
+    return page_hash(crystal, name, row, owner, neighbours(conn), _chain(conn, crystal, owner))
 
 
 def page(conn: psycopg.Connection, *, agent: bool = False) -> dict:
-    """The page of a reader or member: what it is about, topics, the exact number, the owner; neighbours — not for an
-    agent token (it reads the page only)."""
+    """The page of a reader or member: what it is about, topics, the exact number, the owner; neighbours and the signed
+    changes of the owner — not for an agent token (it reads the page only)."""
     crystal, name = _crystal(conn)
     row = _row(conn, crystal)
     counted = _count(conn, crystal, row["counted"])
     owner, near = _owner(conn, row["owner"], crystal), neighbours(conn)
+    chain = _chain(conn, crystal, owner)
     out = {"crystal": {"id": str(crystal), "name": name}, "about": row["about"], "chosen": row["topics"],
            "topics": _topics(row["topics"], counted), "records": counted["records"],
            "counted_at": counted["at"], "owner": owner, "moved": moved_get(conn),
-           "hash": page_hash(crystal, name, row, owner, near)}
+           "hash": page_hash(crystal, name, row, owner, near, chain)}
     if not agent:
         out["neighbours"] = near
+        if "n" in chain:
+            out["owners"] = owner_steps(conn, crystal)
+        if "handover" in chain:
+            out["handover"] = chain["handover"]
     return out
 
 
@@ -319,39 +374,63 @@ def neighbour_remove(conn: psycopg.Connection, nid, *, actor, address=None) -> N
     team._log(conn, "neighbour_remove", actor=actor, address=address, detail={"neighbour": str(nid)})
 
 
-def set_owner(conn: psycopg.Connection, uid, *, actor, address=None) -> dict:
-    """«Назначить владельцем»: only an acting administrator becomes the owner."""
+def set_owner(conn: psycopg.Connection, uid, *, actor, address=None, handover=None) -> dict:
+    """«Назначить владельцем»: only an acting administrator becomes the owner. handover — the same change signed by
+    the present owner {signed, sig, public} (owner_chain), or by a former one for a change made before without a
+    signature: uid is the owner already, only the step is added. A signature that does not fit changes nothing."""
     person = _uuid(uid, "uid")
     if conn.execute("SELECT 1 FROM member WHERE person = %s AND role = 'admin' AND removed_at IS NULL",
                     (person,)).fetchone() is None:
         raise AboutError("only an acting administrator becomes the owner", code="not_admin", status=409)
     crystal, _ = _crystal(conn)
-    conn.execute("INSERT INTO crystal_about (crystal, owner, updated_at, updated_by) VALUES (%s, %s, now(), %s) "
-                 "ON CONFLICT (crystal) DO UPDATE SET owner = EXCLUDED.owner, updated_at = now(), "
-                 "updated_by = EXCLUDED.updated_by", (crystal, person, actor))
-    team._log(conn, "owner_change", actor=actor, person=person, address=address)
+    with conn.transaction():
+        row = conn.execute("SELECT owner FROM crystal_about WHERE crystal = %s FOR UPDATE", (crystal,)).fetchone()
+        before, detail = row[0] if row else None, None
+        if handover is not None:
+            detail = {"n": _take_step(conn, crystal, handover, before=before, to=person)}
+        if handover is None or before != person:
+            conn.execute("INSERT INTO crystal_about (crystal, owner, updated_at, updated_by) VALUES "
+                         "(%s, %s, now(), %s) ON CONFLICT (crystal) DO UPDATE SET owner = EXCLUDED.owner, "
+                         "updated_at = now(), updated_by = EXCLUDED.updated_by", (crystal, person, actor))
+            team._log(conn, "owner_change", actor=actor, person=person, address=address, detail=detail)
+        else:
+            team._log(conn, "owner_sign", actor=actor, person=person, address=address, detail=detail)
     return page(conn)
+
+
+def _take_step(conn, crystal, envelope, *, before, to) -> int:
+    """Keep one signed step to the person `to`; its number. Signed by anyone but the owner of now or, when `to` is the
+    owner already, a former one — not_owner; another id of `to` or a number taken meanwhile — changed."""
+    from . import keys
+    try:
+        claim = owner_chain.step(envelope, crystal)
+    except owner_chain.StepRefused as e:
+        raise AboutError(str(e), code=e.code, status=e.status) from None
+    may = [f[2] for f in _former(conn, crystal, to) if f[3]] if before == to else [_owner_key(conn, before, crystal)[0]]
+    if claim["id"] not in may:
+        raise AboutError("the hand-over is not signed by the owner", code="not_owner", status=403)
+    last = conn.execute("SELECT max(n) FROM crystal_owner_step WHERE crystal = %s", (crystal,)).fetchone()[0]
+    if claim["to"] != _owner_key(conn, to, crystal)[0] or claim["n"] <= (last or 0):
+        raise AboutError("the id of the new owner or the chain changed meanwhile", code="changed", status=409)
+    conn.execute("INSERT INTO key_public (id, set, public) VALUES (%s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                 (claim["id"], keys.SET, keys.unb64url(envelope["public"])))
+    conn.execute("INSERT INTO crystal_owner_step (crystal, n, from_id, to_id, signed, sig) VALUES "
+                 "(%s, %s, %s, %s, %s, %s)", (crystal, claim["n"], claim["id"], claim["to"], envelope["signed"],
+                                              keys.unb64url(envelope["sig"])))
+    return claim["n"]
 
 
 # --- the crystal moved (spec «Кристаллы», «Кристалл переехал»; net-17) ---
 
 MOVED_MAX = 4096
-N_MAX = 2**31 - 1
-AHEAD = timedelta(days=1)          # a statement dated later than tomorrow is refused: the clock of its maker is wrong
 
 
-def _at(claim: dict) -> datetime | None:
-    try:
-        at = datetime.fromisoformat(str(claim.get("at")).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return at if at.tzinfo else None
-
-
-def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None, url: str | None = None) -> dict:
+def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None, url: str | None = None,
+                former=()) -> dict:
     """The claim of a statement `crystal` {crystal, url, was, n, id}, or AboutError: signed by the owner's id (its
     public key comes with it and must give that id), fits, names this crystal (or it in was), n greater than the
-    known one, an https address (equal to the pasted one when given), dated no later than tomorrow."""
+    known one, an https address (equal to the pasted one when given), dated no later than tomorrow. former — what the
+    owners before left valid (owner_chain): the one statement each of them named in the step to the next owner."""
     from . import keys
     from .remote import base_url
     if not isinstance(envelope, dict) or not all(isinstance(envelope.get(k), str) for k in ("signed", "sig",
@@ -362,15 +441,18 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
         raise AboutError("the id of the owner is not known here", code="owner_unknown", status=409)
     try:
         public = keys.unb64url(envelope["public"])
-        if keys.key_id(public) != owner_id:
+        signer = keys.key_id(public)
+        if signer != owner_id and signer not in {f["id"] for f in former}:
             raise AboutError("the statement is not signed by the owner", code="not_owner", status=403)
     except keys.KeyProblem:
         raise AboutError("public: not a key", code="bad_request") from None
     if keys.check({"signed": envelope["signed"], "sig": envelope["sig"]}, "crystal", public) != keys.FITS:
         raise AboutError("the signature of the statement does not fit", code="bad_signature", status=403)
     claim = keys.parse_signed(envelope["signed"]) or {}
-    if claim.get("id") != owner_id:
+    if claim.get("id") != signer:
         raise AboutError("the statement names another owner", code="not_owner", status=403)
+    if signer != owner_id and not owner_chain.stands(former, claim, envelope["signed"]):
+        raise AboutError("the owner changed before this statement", code="not_owner", status=403)
     if str(crystal) not in (claim.get("crystal"), claim.get("was")):
         raise AboutError("the statement is about another crystal", code="other_crystal", status=409)
     if not 1 <= claim["n"] <= N_MAX:
@@ -386,7 +468,7 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
         raise AboutError("url: an https address is required", code="bad_address")
     if url is not None and base_url(url) != address:
         raise AboutError("the statement names another address", code="other_address", status=409)
-    at = _at(claim)
+    at = moment(claim)
     if at is None or at > datetime.now(timezone.utc) + AHEAD:
         raise AboutError("the statement is dated in the future", code="clock", status=409)
     return {**claim, "url": address}
@@ -430,22 +512,43 @@ def moved_get(conn: psycopg.Connection) -> dict | None:
     return {"signed": row[0], "sig": keys.b64url(bytes(row[1])), "public": keys.b64url(bytes(public[0]))}
 
 
+def moved_open(conn: psycopg.Connection) -> dict | None:
+    """GET /about/moved: the statement with the signed changes of the owner (owners), so a member who remembers an
+    earlier one can check it; as many of the newest as a small answer holds (limits.OUTSIDE_MAX)."""
+    out = moved_get(conn)
+    if out is None:
+        return None
+    crystal, _ = _crystal(conn)
+    steps = owner_chain.fitting(owner_steps(conn, crystal), limits.OUTSIDE_MAX - MOVED_MAX * 4)
+    return {**out, **({"owners": steps} if steps else {})}
+
+
 # --- the own amemo ---
 
 def kept(conn: psycopg.Connection, crystal_id) -> dict:
     """The page of a crystal as it is kept here: the page of a connected crystal from remote.about, or one built
     from the copy (name, number of records, frequent tags) when the server has no about. owner_id — the remembered id
-    of the owner, never the page's word: only that one signs a new address the members accept."""
+    of the owner, never the page's word: only that one signs a new address the members accept. handover — a change of
+    the owner nobody signed, with mine (the former owner is this person) and to (the id to sign it for here)."""
     cid = _uuid(crystal_id, "crystal")
     from .far import BRIEF
     row = conn.execute(f"SELECT r.about, r.url, cr.name, r.role, r.id IS NOT NULL AND {BRIEF}, "
-                       "coalesce(r.owner_id, cr.mirror->>'owner_id') FROM crystal cr "
+                       "coalesce(r.owner_id, cr.mirror->>'owner_id'), r.member FROM crystal cr "
                        "LEFT JOIN remote r ON r.crystal = cr.id WHERE cr.id = %s", (cid,)).fetchone()
     if row is None:
         raise AboutError(f"no crystal {cid}", code="crystal_not_found", status=404)
-    stored, url, name, role, brief, owner_id = row   # «кратко» (net-9): connected, no copy here; disconnected is not
+    # «кратко» (net-9): connected, no copy here; disconnected is not
+    stored, url, name, role, brief, owner_id, member = row
     if stored:
-        return {**stored, "role": role, "url": url, "kept": True, "brief": brief, "owner_id": owner_id}
+        page_ = {k: v for k, v in stored.items() if k not in ("owners", "handover")}
+        waits = stored.get("handover")
+        if isinstance(waits, dict) and isinstance(waits.get("uid"), str):
+            able, owner = waits.get("able") is True, stored.get("owner")
+            uid = owner.get("uid") if isinstance(owner, dict) else None
+            page_["handover"] = {"uid": waits["uid"], "name": waits.get("name"), "able": able,
+                                 "mine": waits["uid"] == str(member),
+                                 "to": owner_to(conn, cid, uid) if able and uid else None}
+        return {**page_, "role": role, "url": url, "kept": True, "brief": brief, "owner_id": owner_id}
     records = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status NOT IN "
                            "('rejected', 'retracted', 'superseded')", (cid,)).fetchone()[0]
     tags = [{"name": t, "tag": t, "n": n} for t, n in conn.execute(
@@ -464,8 +567,9 @@ def store(conn: psycopg.Connection, crystal_id, fetched: dict) -> dict:
     for key in ("about",):
         if isinstance(clean.get(key), str):
             clean[key] = names.plain(clean[key])
-    if isinstance(clean.get("crystal"), dict) and isinstance(clean["crystal"].get("name"), str):
-        clean["crystal"] = {**clean["crystal"], "name": names.plain(clean["crystal"]["name"])}
+    for key in ("crystal", "handover"):
+        if isinstance(clean.get(key), dict) and isinstance(clean[key].get("name"), str):
+            clean[key] = {**clean[key], "name": names.plain(clean[key]["name"])}
     clean["fetched_at"] = datetime.now(timezone.utc).isoformat()
     cid = _uuid(crystal_id, "crystal")
     # a statement pasted by the person (moved_seen) stays until a page of the server replaces the whole value
@@ -475,15 +579,17 @@ def store(conn: psycopg.Connection, crystal_id, fetched: dict) -> dict:
     conn.execute("UPDATE remote SET about = %s WHERE crystal = %s", (Jsonb(clean), cid))
     # the id of the owner is remembered from the first page that names it (net-17): a statement of a new address is
     # checked by it. A later page never replaces it — a seized server could otherwise name its own id and lead the
-    # members away; the remembered one travels in the crystal row (a backup keeps it)
-    owner = clean.get("owner") if isinstance(clean.get("owner"), dict) else {}
-    from . import keys
-    if keys.valid_id(owner.get("id")):
-        conn.execute("UPDATE remote r SET owner_id = coalesce(c.mirror->>'owner_id', %s) FROM crystal c "
-                     "WHERE r.crystal = %s AND c.id = r.crystal AND r.owner_id IS NULL", (owner["id"], cid))
-        conn.execute("UPDATE crystal c SET mirror = c.mirror || jsonb_build_object('owner_id', r.owner_id) FROM remote r "
-                     "WHERE c.id = %s AND r.crystal = c.id AND r.owner_id IS NOT NULL AND c.mirror IS NOT NULL "
-                     "AND NOT c.mirror ? 'owner_id'", (cid,))
+    # members away; only a step the remembered owner signed leads on (a20, owner_chain). It travels in the crystal row
+    # (a backup keeps it)
+    known = _remembered(conn, cid)
+    if known is not None:
+        owner = clean.get("owner") if isinstance(clean.get("owner"), dict) else {}
+        from . import keys
+        if known.owner_id is not None:
+            _keep_owner(conn, cid, _followed(known, cid, clean.get("owners")))
+        elif keys.valid_id(owner.get("id")):
+            n, former = owner_chain.behind(clean.get("owners"), owner_id=owner["id"], crystal=cid)
+            _keep_owner(conn, cid, known._replace(owner_id=owner["id"], owner_n=n, former=former))
     return clean
 
 
@@ -492,48 +598,84 @@ def store(conn: psycopg.Connection, crystal_id, fetched: dict) -> dict:
 GO_FROM_PASTED = ("offline", "revoked", "other_server", "history_changed", "format_newer", "detached")
 
 
-def _remembered(conn, cid) -> tuple | None:
-    """(url, owner_id, about, sync_state, moved_n, brief) of a connected crystal, or None."""
+class Known(NamedTuple):
+    """What this amemo remembers of a connected crystal. owner_id, owner_n and former — the owner it follows, the
+    number of the last step it took and what the owners before left valid (owner_chain); said — the text of the last
+    statement of a new address signed on this computer."""
+    url: str
+    owner_id: str | None
+    about: dict | None
+    state: str | None
+    moved_n: int | None
+    brief: bool
+    owner_n: int
+    former: list[dict]
+    said: str | None
+
+
+def _remembered(conn, cid) -> Known | None:
     from .far import BRIEF
     row = conn.execute("SELECT r.url, coalesce(r.owner_id, cr.mirror->>'owner_id'), r.about, r.sync_state, "
-                       f"(cr.mirror->>'moved_n')::int, {BRIEF} FROM remote r JOIN crystal cr ON cr.id = r.crystal "
-                       "WHERE r.crystal = %s", (cid,)).fetchone()
-    return row
+                       f"(cr.mirror->>'moved_n')::int, {BRIEF}, coalesce((cr.mirror->>'owner_n')::int, 0), "
+                       "coalesce(cr.mirror->'former', '[]'::jsonb), cr.mirror->>'said' FROM remote r "
+                       "JOIN crystal cr ON cr.id = r.crystal WHERE r.crystal = %s", (cid,)).fetchone()
+    return Known(*row) if row else None
 
 
-def judge_n(envelope: dict) -> int:
-    """The number of a statement that is judged already."""
-    from . import keys
-    return (keys.parse_signed(envelope["signed"]) or {})["n"]
+def _followed(known: Known, cid, steps) -> Known:
+    """known after the signed changes of the owner a page or a statement brought (owner_chain.follow)."""
+    if known.owner_id is None or not steps:
+        return known
+    owner_id, n, left = owner_chain.follow(steps, owner_id=known.owner_id, crystal=cid, n=known.owner_n)
+    return known._replace(owner_id=owner_id, owner_n=n, former=[*known.former, *left][-owner_chain.STEPS_MAX:])
+
+
+def _keep_owner(conn, cid, known: Known) -> None:
+    """The remembered owner of the connection and of the crystal row, both at once; nothing when they are the same."""
+    chain = {"owner_n": known.owner_n, "former": known.former} if known.owner_n else {}
+    with conn.transaction():
+        conn.execute("UPDATE remote SET owner_id = %s WHERE crystal = %s AND owner_id IS DISTINCT FROM %s",
+                     (known.owner_id, cid, known.owner_id))
+        conn.execute("UPDATE crystal SET mirror = mirror || %(new)s WHERE id = %(c)s AND NOT mirror @> %(new)s",
+                     {"new": Jsonb({"owner_id": known.owner_id, **chain}), "c": cid})
+
+
+def _judged(known: Known, cid, envelope, url: str | None = None) -> dict:
+    return judge_moved(envelope, owner_id=known.owner_id, crystal=cid, moved_n=known.moved_n, url=url,
+                       former=known.former)
+
+
+def _newest(known: Known, claim: dict) -> tuple[bool, int]:
+    """The order of the checked statements: the one of the present owner first, then the greater number."""
+    return claim["id"] == known.owner_id, claim["n"]
 
 
 def moved(conn: psycopg.Connection, crystal_id) -> dict | None:
     """The checked new address of a connected crystal, or None: a statement signed by the remembered id of the
     owner (judge_moved). From its own server it counts at once; a pasted one (POST …/moved) only while the exchange
     with the former address stands or has no connection — a crystal kept in brief has none at all. Of the two the
-    later one (n) counts. Nothing moves here: «Перейти» is the person's press."""
+    later one counts (_newest). Nothing moves here: «Перейти» is the person's press."""
     from .remote import base_url
     cid = _uuid(crystal_id, "crystal")
-    row = _remembered(conn, cid)
-    if row is None:
+    known = _remembered(conn, cid)
+    if known is None:
         return None
-    url, owner_id, kept_page, state, moved_n, brief = row
-    kept_page = kept_page or {}
+    kept_page = known.about or {}
     found = []
     for source, env in (("server", kept_page.get("moved")), ("pasted", kept_page.get("moved_seen"))):
         if not isinstance(env, dict):
             continue
-        if source == "pasted" and state not in GO_FROM_PASTED and not brief:
+        if source == "pasted" and known.state not in GO_FROM_PASTED and not known.brief:
             continue
         try:
-            claim = judge_moved(env, owner_id=owner_id, crystal=cid, moved_n=moved_n)
+            claim = _judged(known, cid, env)
         except AboutError:
             continue
         found.append((claim, source))
     if not found:
         return None
-    claim, source = max(found, key=lambda one: one[0]["n"])
-    if url and base_url(url) == claim["url"]:
+    claim, source = max(found, key=lambda one: _newest(known, one[0]))
+    if known.url and base_url(known.url) == claim["url"]:
         # already at the new address: this statement is done, and an earlier one leads nowhere
         conn.execute("UPDATE crystal SET mirror = coalesce(mirror, '{}'::jsonb) || jsonb_build_object('moved_n', "
                      "%s::int) WHERE id = %s", (claim["n"], cid))
@@ -564,12 +706,7 @@ def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -
     if statement is not None:
         if url is not None:
             raise AboutError("url or statement: one of them", code="bad_request")
-        env = _pasted(statement)
-        row = _remembered(conn, cid)
-        if row is None:
-            raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)
-        judge_moved(env, owner_id=row[1], crystal=cid, moved_n=row[4])
-        return _keep_pasted(conn, cid, env)
+        return _look(conn, cid, _pasted(statement))
     if not isinstance(url, str) or len(url) > 400:
         raise AboutError("url: an https address is required", code="bad_address")
     try:
@@ -578,19 +715,25 @@ def moved_look(conn: psycopg.Connection, crystal_id, url=None, statement=None) -
         raise AboutError("url: an https address is required", code="bad_address") from None
     if not base.startswith("https://"):
         raise AboutError("url: an https address is required", code="bad_address")
-    row = _remembered(conn, cid)
-    if row is None:
+    _connected(conn, cid)                          # a crystal without a connection asks nobody
+    return _look(conn, cid, remote.outside("GET", f"{base}/api/v1/about/moved"), base)
+
+
+def _connected(conn, cid) -> Known:
+    known = _remembered(conn, cid)
+    if known is None:
         raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)
-    env = remote.outside("GET", f"{base}/api/v1/about/moved")
-    judge_moved(env, owner_id=row[1], crystal=cid, moved_n=row[4], url=base)
-    return _keep_pasted(conn, cid, env)
+    return known
 
 
-def _keep_pasted(conn, cid, env: dict) -> dict | None:
-    """env is judged already. A later statement of the same owner kept from an earlier paste stays."""
-    row, n = _remembered(conn, cid), judge_n(env)
+def _look(conn, cid, env, base: str | None = None) -> dict | None:
+    """Judge a statement from outside, after the changes of the owner that came with it, and keep it when it fits. A
+    later one kept from an earlier paste stays."""
+    known = _followed(_connected(conn, cid), cid, env.get("owners") if isinstance(env, dict) else None)
+    claim = _judged(known, cid, env, base)
+    _keep_owner(conn, cid, known)
     try:
-        if judge_moved((row[2] or {}).get("moved_seen"), owner_id=row[1], crystal=cid, moved_n=row[4])["n"] > n:
+        if _newest(known, _judged(known, cid, (known.about or {}).get("moved_seen"))) > _newest(known, claim):
             return moved(conn, cid)
     except AboutError:
         pass
@@ -602,7 +745,7 @@ def _keep_pasted(conn, cid, env: dict) -> dict | None:
 def moved_sign(conn: psycopg.Connection, crystal_id, url, secret: bytes) -> dict:
     """«Подписать»: the owner signs {crystal, url, n, id} with the private key of this amemo. The envelope with the
     public key is the statement; the caller puts it on the server and shows it for «Скопировать»."""
-    from . import keyfile, keys, remote
+    from . import keys, remote
     cid = _uuid(crystal_id, "crystal")
     if not isinstance(url, str) or len(url) > 400:
         raise AboutError("url: an https address is required", code="bad_address")
@@ -612,21 +755,89 @@ def moved_sign(conn: psycopg.Connection, crystal_id, url, secret: bytes) -> dict
         raise AboutError("url: an https address is required", code="bad_address") from None
     if not base.startswith("https://"):
         raise AboutError("url: an https address is required", code="bad_address")
-    row = _remembered(conn, cid)
-    if row is None:
-        raise AboutError(f"no connected crystal {cid}", code="crystal_not_found", status=404)
+    known = _connected(conn, cid)
+    pair = _owner_pair(conn, known, secret)
+    env = keys.sign_claim(pair, {"what": "crystal", "at": _now(), "crystal": str(cid), "url": base,
+                                 "n": _next_n(known), "id": pair.id()})
+    # remembered here even when the server does not answer: the step to the next owner names this very text
+    conn.execute("UPDATE crystal SET mirror = mirror || jsonb_build_object('said', %s::text) WHERE id = %s",
+                 (env["signed"], cid))
+    return {**env, "public": keys.b64url(pair.public())}
+
+
+def statement_text(conn: psycopg.Connection, crystal_id, envelope: dict) -> str:
+    """The text under «Заявление»: the statement with the signed changes of the owner, the newest as far as the field
+    of an amemo 0.1.0a19 takes them (_pasted)."""
+    def text(value) -> str:
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    page_ = _connected(conn, _uuid(crystal_id, "crystal")).about or {}
+    steps = owner_chain.fitting(page_.get("owners"), MOVED_MAX * 7 - len(text({**envelope, "owners": []})))
+    return text({**envelope, **({"owners": steps} if steps else {})})
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _owner_pair(conn, known: Known, secret: bytes):
+    """The private key of this amemo, only when its id is the owner the members remember."""
+    from . import keyfile, keys
     pair = keys.derive(secret, "identity")
     own = keyfile._own(conn)
     if own is None or pair.id() != own[0]:
         raise AboutError("this is not your key here", code="not_own", status=409)
-    if row[1] != own[0]:
-        raise AboutError("only the owner signs a new address", code="not_owner", status=403)
-    kept_n = [row[4] or 0]
-    for env in ((row[2] or {}).get("moved"), (row[2] or {}).get("moved_seen")):
-        claim = keys.parse_signed(env.get("signed")) if isinstance(env, dict) else None
-        if claim and type(claim.get("n")) is int:
-            kept_n.append(claim["n"])
-    claim = {"what": "crystal", "at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-             "crystal": str(cid), "url": base, "n": max(kept_n) + 1, "id": own[0]}
-    env = keys.sign_claim(pair, claim)
+    if known.owner_id != own[0]:
+        raise AboutError("only the owner signs this", code="not_owner", status=403)
+    return pair
+
+
+def _next_n(known: Known) -> int:
+    """The number of the next statement or step of this owner (owner_chain.next_n)."""
+    from . import keys
+    page_ = known.about or {}
+    steps = page_.get("owners")
+    shown = [page_.get("moved"), page_.get("moved_seen"), *(steps if isinstance(steps, list) else [])]
+    heard = [(keys.parse_signed(env.get("signed")) or {}).get("n") for env in shown if isinstance(env, dict)]
+    return owner_chain.next_n([known.moved_n, known.owner_n, (keys.parse_signed(known.said) or {}).get("n")], heard)
+
+
+# --- the change of the owner, signed in the own amemo (a20, owner_chain) ---
+
+def owner_to(conn: psycopg.Connection, crystal_id, uid) -> str | None:
+    """The id a hand-over to this person may name: the one this amemo knows already and shows in «Люди», never the
+    word of a page. None — nothing to sign here: the key of this computer is not the owner's, the owner on the page is
+    a third person, or no id of the new owner is known yet."""
+    from . import keyfile
+    cid = _uuid(crystal_id, "crystal")
+    known, own = _remembered(conn, cid), keyfile._own(conn)
+    if known is None or own is None or known.owner_id != own[0]:
+        return None
+    owner = (known.about or {}).get("owner")
+    if not isinstance(owner, dict) or (owner.get("id") != own[0] and owner.get("uid") != str(uid)):
+        return None
+    row = conn.execute("SELECT id FROM person_key WHERE person::text = %s AND crystal = %s AND state = 'bound' "
+                       "AND by <> 'import'", (str(uid), cid)).fetchone()
+    return row[0] if row and row[0] != own[0] else None
+
+
+def owner_step(conn: psycopg.Connection, crystal_id, to: str, secret: bytes) -> dict:
+    """The step to the next owner {signed, sig, public}, signed by the owner. It names the last statement of a new
+    address this owner made: of all of theirs only that one counts afterwards."""
+    from . import keys
+    cid = _uuid(crystal_id, "crystal")
+    known = _connected(conn, cid)
+    pair = _owner_pair(conn, known, secret)
+    page_, mine = known.about or {}, [known.said] if known.said else []
+    for env in (page_.get("moved"), page_.get("moved_seen")):
+        if isinstance(env, dict) and keys.check(env, "crystal", pair.public()) == keys.FITS:
+            mine.append(env["signed"])
+    claim, at = {"what": "owner", "crystal": str(cid), "id": pair.id(), "to": to, "n": _next_n(known)}, _now()
+    said = [(keys.parse_signed(text) or {}, text) for text in mine]
+    said = [one for one in said if one[0].get("id") == pair.id() and one[0].get("crystal") == str(cid)]
+    if said:
+        last, text = max(said, key=lambda one: one[0]["n"])
+        claim["moved"] = owner_chain.digest(text)
+        # another computer of this owner may run a little ahead: the step is not dated before the statement it names
+        at = max(at, last["at"], key=lambda one: moment({"at": one}) or datetime.min.replace(tzinfo=timezone.utc))
+    env = keys.sign_claim(pair, {**claim, "at": at})
     return {**env, "public": keys.b64url(pair.public())}

@@ -64,8 +64,8 @@ ACTIONS = ("team_init", "invite", "device_invite", "device_invite_for_member", "
            "people_close", "people_open", "people_brought",
            # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8)
            "about_change", "link_create", "link_close", "neighbour_add", "neighbour_remove", "owner_change",
-           # новый адрес, подписанный владельцем (net-17)
-           "moved_put")
+           # новый адрес, подписанный владельцем (net-17); подпись прежнего владельца под прошедшей сменой (a20)
+           "moved_put", "owner_sign")
 
 
 class TeamError(ValueError):
@@ -966,10 +966,10 @@ def members(conn: psycopg.Connection, *, viewer: uuid.UUID | None = None) -> dic
     """Участники (и исключённые) с числом действующих токенов; as_author — сколько записей было у человека, когда он
     вошёл под uid, известным серверу только как автор (иначе None), as_author_name — имя, с которым эти записи
     пришли (его заменило имя вошедшего). viewer — участник, не администратор: он сам и приглашённые им.
-    invited_by_name — имя пригласившего («приглашение: Борис»)."""
+    invited_by_name — имя пригласившего («приглашение: Борис»). id — принятый сервером id человека: перед подписью
+    смены владельца его сверяют с тем, что известен своему amemo (api.crystal_owner_to)."""
     _require(conn)
-    where, params = ("WHERE m.person = %(v)s OR m.invited_by = %(v)s", {"v": viewer}) if viewer is not None \
-        else ("", {})
+    where = "WHERE m.person = %(v)s OR m.invited_by = %(v)s" if viewer is not None else ""
     rows = conn.execute(
         "SELECT m.person, p.name, p.agent, m.role, m.joined_at, m.invited_by, m.removed_at, m.removed_by, "
         "(SELECT count(*) FROM access_token t WHERE t.person = m.person AND t.revoked_at IS NULL), "
@@ -977,13 +977,15 @@ def members(conn: psycopg.Connection, *, viewer: uuid.UUID | None = None) -> dic
         "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1), "
         "(SELECT l.detail->>'as_author_name' FROM access_log l WHERE l.action = 'join' AND l.person = m.person "
         "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1), "
-        "(SELECT q.name FROM person q WHERE q.uid = m.invited_by) "
-        f"FROM member m JOIN person p ON p.uid = m.person {where} ORDER BY m.joined_at, m.person", params).fetchall()
+        "(SELECT q.name FROM person q WHERE q.uid = m.invited_by), "
+        "(SELECT k.id FROM person_key k WHERE k.person = m.person AND k.crystal = %(c)s AND k.state = 'bound') "
+        f"FROM member m JOIN person p ON p.uid = m.person {where} ORDER BY m.joined_at, m.person",
+        {"v": viewer, "c": crystals.main_id(conn)}).fetchall()
     return {"members": [{"uid": str(r[0]), "name": r[1], "agent": r[2], "role": r[3], "joined_at": r[4].isoformat(),
                          "invited_by": str(r[5]) if r[5] else None,
                          "removed_at": r[6].isoformat() if r[6] else None,
                          "removed_by": str(r[7]) if r[7] else None, "tokens": r[8], "as_author": r[9],
-                         "as_author_name": r[10], "invited_by_name": r[11]} for r in rows]}
+                         "as_author_name": r[10], "invited_by_name": r[11], "id": r[12]} for r in rows]}
 
 
 def member(conn: psycopg.Connection, uid) -> dict:

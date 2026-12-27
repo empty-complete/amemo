@@ -117,6 +117,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
     # страница кристалла, ссылки на неё и соседи (0063) — только сервер
     "crystal_about": (SERVER, None), "about_link": (SERVER, None), "neighbour": (SERVER, None),
+    # подписанные смены владельца (0087): участнику идут на странице кристалла, не обменом
+    "crystal_owner_step": (SERVER, None),
 }
 
 COLUMNS: dict[str, dict[str, str]] = {
