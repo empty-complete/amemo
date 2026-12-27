@@ -3,15 +3,16 @@
 POST /documents/{card}/parts — «Ещё документ»: карточка диапазона страниц файла карточки, {pages: "120-131"} и, у
 карточки с несколькими файлами, object; ответ {card}. С own: true — «Страницы» одной из карточек всего файла: диапазон
 получает она сама, новой карточки нет. POST /documents/{card}/files — «Ещё файл»: карточка цитирует
-ещё один файл, который amemo уже знает, {object, version?}; ответ {added}. Своего пути адрес не принимает (граница
-части): файл приходит окном «Добавить» и только потом становится файлом карточки. Только человек своей службы; на
-сервере команды адресов нет (403 unavailable)."""
+ещё один файл, который amemo уже знает, {object, version?}; ответ {added} и quotes — сколько цитат из потерянных файлов
+карточки стоит в новом (same_quotes.compare). Своего пути адрес не принимает (граница части): файл приходит окном
+«Добавить» и только потом становится файлом карточки. Только человек своей службы; на сервере команды адресов нет (403
+unavailable)."""
 from __future__ import annotations
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import cards_fill, team, visibility
+from .. import cards_fill, objects, same_quotes, team, visibility
 from ..catalyst.dispatch import Refused
 from . import problems, session
 from .app import API
@@ -52,8 +53,10 @@ async def endpoint(request):
             if set(body) - {"object", "version"} or (version is not None and (type(version) is not int
                                                                                 or version < 1)):
                 raise Refused("invalid_request", 422)
-            return {"added": cards_fill.second_file(conn, store, card, _str(body, "object"), version,
-                                                    agent=agent)}
+            file = _str(body, "object")
+            if not cards_fill.second_file(conn, store, card, file, version, agent=agent):
+                return {"added": False}
+            return {"added": True, **same_quotes.counted(conn, store, {card: [(objects.object_uuid(file), version)]})}
 
     try:
         result = await _call(request, call)

@@ -197,28 +197,62 @@ function CardLine({ s }: { s: Source }) {
   );
 }
 
-/** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
-/** The quote with the text around it (lit-11): about 300 characters on each side, cut from the stored page text when
- * shown; only for the person of this service, by its own address. Text forgotten, or none: the quote alone. */
-function Quote({ s }: { s: Source }) {
-  const session = useQuery(q.session());
-  const own = !!session.data?.owner && !session.data?.role;
-  const file = s.object_kind !== "web" && s.object_kind !== "message";
-  const around = useQuery({
-    queryKey: ["around", s.object, s.object_version, s.page ?? null, s.quote],
-    enabled: own && file && !!s.quote && !s.prefix && !s.suffix,
+/** The text around the quote (lit-11) and `other`: when the file of the quote is not here, another file of the same
+ * card that has the quote (6.5). */
+function useAround(s: Source | undefined, own: boolean) {
+  const file = !!s && s.object_kind !== "web" && s.object_kind !== "message";
+  const quote = s?.quote ?? "";
+  return useQuery({
+    queryKey: ["around", s?.object, s?.object_version, s?.page ?? null, quote],
+    enabled: own && file && !!quote,
     queryFn: async () =>
       data(
         await api.GET("/objects/{id}/around", {
           params: {
-            path: { id: s.object },
-            query: { version: s.object_version, quote: s.quote ?? "", ...(s.page ? { page: s.page } : {}) },
+            path: { id: s?.object ?? "" },
+            query: { version: s?.object_version ?? 1, quote, ...(s?.page ? { page: s.page } : {}) },
           },
         }),
-      ).around,
+      ),
     staleTime: 60_000,
-  });
-  const got = around.data;
+  }).data;
+}
+
+type Around = NonNullable<ReturnType<typeof useAround>>;
+
+/** «Другой файл той же работы» (6.5): its page with the quote, for a file that is not here. The verdict of the source
+ * stays about its own file. */
+function OtherFile({ other, quote }: { other: NonNullable<Around["other"]>; quote: string }) {
+  const { t } = useTranslation();
+  const quotes = useMemo(() => [quote], [quote]);
+  const pdf = fileKind({ original_name: other.name }) === "pdf";
+  return (
+    <section className="srcpanel__other" aria-label={t("source.state.other_file")}>
+      <p>
+        <span className="status" data-tone="quiet">
+          <Icon name="file" />
+          {t("source.state.other_file")}
+        </span>
+        <Link to="/object/$id" params={{ id: other.object }}>
+          {other.name}
+        </Link>
+        {pdf && <span className="muted">{t("source.page_file", { n: other.page })}</span>}
+      </p>
+      {pdf ? (
+        <Suspense fallback={<RegionState state="loading" />}>
+          <PdfPage url={contentUrl(other.object, other.version)} page={other.page} quotes={quotes} />
+        </Suspense>
+      ) : (
+        <TextFragment id={other.object} version={other.version} page={other.page} quotes={quotes} />
+      )}
+    </section>
+  );
+}
+
+/** The quote with the text around it (lit-11): about 300 characters on each side, cut from the stored page text when
+ * shown; only for the person of this service, by its own address. Text forgotten, or none: the quote alone. */
+function Quote({ s, around }: { s: Source; around: Around["around"] | undefined }) {
+  const got = s.prefix || s.suffix ? null : around;
   return (
     <blockquote className="srcpanel__quote">
       {s.prefix ?? (got?.before ? <span className="srcpanel__around">…{got.before}</span> : null)}
@@ -277,6 +311,7 @@ function LostFile({ id, version, gone }: { id: string; version: number; gone: bo
   );
 }
 
+/** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
 export function SourcePanel({
   revision,
   sources,
@@ -293,7 +328,9 @@ export function SourcePanel({
   const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
-  const { last, here, gone, changed, looking } = useFile(sources[Math.min(active, sources.length - 1)], own);
+  const shown = sources[Math.min(active, sources.length - 1)];
+  const { last, here, gone, changed, looking } = useFile(shown, own);
+  const around = useAround(shown, own);
   const away = gone || changed;
   if (!sources.length) {
     return (
@@ -308,7 +345,7 @@ export function SourcePanel({
   const place = placeText(s.selectors, t);
   const file = s.object_kind !== "web" && s.object_kind !== "message";
   // the quote with the text around it; with no page to look at it takes the place of the page, not a second one
-  const quote = !!s.quote && (!!s.prefix || !!s.suffix || file) && <Quote s={s} />;
+  const quote = !!s.quote && (!!s.prefix || !!s.suffix || file) && <Quote s={s} around={around?.around} />;
   let link: URL | undefined;
   if (s.object_kind === "web" && s.object_name) {
     try {
@@ -383,6 +420,7 @@ export function SourcePanel({
         {(!here && quote) || (
           <Viewer key={`${s.object}-${active}`} s={s} here={here} away={away} looking={looking} />
         )}
+        {(away || !here) && around?.other && s.quote && <OtherFile other={around.other} quote={s.quote} />}
       </div>
       {here && !away && quote}
       {link ? (

@@ -155,7 +155,7 @@ def test_the_doi_is_found_first_and_the_quotes_take_only_the_time_left(tmp_path,
 
 def test_p6_24_a_file_with_all_quotes_is_offered_and_joins_the_card(start, kb, store, docs, tmp_path, monkeypatch):
     """The other half of П6.24: a card without a DOI. The file with every quote is offered, one with a quote missing
-    is not."""
+    is not; «Принять» counts the quotes and changes neither a verdict nor an open item."""
     monkeypatch.setattr(places, "TEMP_ROOTS", ())
     client = start(person=True)
     mine = pages_of(tmp_path / "old" / "report.pdf", ["Report on the facade", WIND], [ICE])
@@ -177,10 +177,22 @@ def test_p6_24_a_file_with_all_quotes_is_offered_and_joins_the_card(start, kb, s
     got = client.post(find, json=body).json()
     [offer] = got["other"]
     assert (offer["name"], offer["card"], got["cut"]) == ("s-0018.pdf", card, False)
-    assert len(client.get(f"{V1}/documents/{card}").json()["files"]) == 1      # nothing is written before «Принять»
+    around = f"{V1}/objects/{added['id']}/around"
+    where = {"version": 1, "page": 2, "quote": ICE}
+    assert "other" not in client.get(around, params=where).json()          # nothing is written before «Принять»
+    marks = "SELECT verdict, page, checked_at FROM source WHERE quote IS NOT NULL ORDER BY id"
+    items = "SELECT id, state FROM review_item ORDER BY id"
+    before = kb.execute(marks).fetchall(), kb.execute(items).fetchall()
     accepted = client.post(f"{find}/apply", json={"ids": [offer["id"]]})
-    assert accepted.json() == {"added": 1}, accepted.text
-    assert len(client.get(f"{V1}/documents/{card}").json()["files"]) == 2
+    assert accepted.json() == {"added": 1, "quotes": {"found": 2, "total": 2}}, accepted.text
+    assert (kb.execute(marks).fetchall(), kb.execute(items).fetchall()) == before
+    # the source of the lost file is shown its page in the other file
+    other = client.get(around, params=where).json()["other"]
+    assert (other["name"], other["page"], other["version"]) == ("s-0018.pdf", 3, 1)
+    # one more file, without a quote: the answer says so, once for every quote
+    less = client.post(f"{V1}/documents/add", json={"paths": [str(far / "less.pdf")]}).json()["added"][0]
+    joined = client.post(f"{V1}/documents/{card}/files", json={"object": less["id"]})
+    assert joined.json() == {"added": True, "quotes": {"found": 1, "total": 2}}, joined.text
 
 
 def test_a_folder_too_large_for_the_search_says_so(pg, store, tmp_path, monkeypatch):

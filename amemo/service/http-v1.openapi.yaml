@@ -524,7 +524,7 @@ paths:
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["object"], "properties": {"object": {"type": "string"}, "version": {"type": "integer", "minimum": 1}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "boolean", "description": "false — the card already had this file"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "boolean", "description": "false — the card already had this file"}, "quotes": {"$ref": "#/components/schemas/QuotesFound"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/proposals/accept:
     post:
@@ -614,7 +614,7 @@ paths:
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string", "format": "uuid"}}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "integer"}, "quotes": {"$ref": "#/components/schemas/QuotesFound"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/held:
     get:
@@ -3369,7 +3369,7 @@ paths:
       tags: [objects]
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "query", "required": true, "schema": {"type": "integer"}}, {"name": "page", "in": "query", "schema": {"type": "integer"}}, {"name": "quote", "in": "query", "required": true, "schema": {"type": "string"}}]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["around"], "properties": {"around": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["page", "before", "after"], "properties": {"page": {"type": "integer"}, "before": {"type": "string"}, "after": {"type": "string"}}}]}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["around"], "properties": {"around": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["page", "before", "after"], "properties": {"page": {"type": "integer"}, "before": {"type": "string"}, "after": {"type": "string"}}}]}, "other": {"type": "object", "additionalProperties": false, "description": "Only when the file of the quote is not found here: another file of the same card, which is here and has the quote word for word. The verdict of the source stays about its own file", "required": ["object", "version", "page", "name"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "page": {"type": "integer"}, "name": {"type": "string"}}}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/agents:
     put:
@@ -7312,6 +7312,14 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    QuotesFound:
+      type: object
+      additionalProperties: false
+      description: "The quotes of the records from the files of the card that are not found here, looked for word for word in the stored text of the files just added. Absent when there is nothing to say: no such quotes, or the new file has no text. No verdict of a source changes"
+      required: [found, total]
+      properties:
+        found: { type: integer }
+        total: { type: integer }
     FarList:
       type: object
       required: [items, state]

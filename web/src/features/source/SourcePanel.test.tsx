@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { server } from "../../mocks/node";
@@ -167,6 +167,23 @@ test("6.5: a lost file reads «Файл не найден» with «Указат�
   expect(await screen.findByText("Найдено 1 из 3")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("Файл не найден")).toBeNull());
   expect(screen.getByText("Найдено 1 из 3")).toBeInTheDocument();
+});
+
+test("6.5: a quote of a lost file shows its page in another file of the same work", async () => {
+  const other = { object: "0193b7c2-5e1a-7d40-9f2e-0000000000a2", version: 3, page: 4, name: "Скан.pdf" };
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))),
+    http.head("/api/v1/objects/:id/versions/:n/content", () => new HttpResponse(null, { status: 404 })),
+    http.get("/api/v1/objects/:id/around", () => HttpResponse.json({ around: null, other })),
+  );
+  await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
+  const there = within(await screen.findByRole("region", { name: "Другой файл той же работы" }));
+  expect(there.getByRole("link", { name: "Скан.pdf" })).toHaveAttribute("href", `/object/${other.object}`);
+  expect(there.getByText("стр. файла 4")).toBeInTheDocument();
+  expect(await there.findByText("Страница PDF")).toBeInTheDocument();
+  // the file of the source is still lost, and the verdict is still about it
+  expect(screen.getByText("Файл не найден")).toBeInTheDocument();
+  expect(screen.getAllByText("Страница PDF")).toHaveLength(1);
 });
 
 test("6.5: a moved file the service finds by itself is not called lost", async () => {

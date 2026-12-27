@@ -241,7 +241,8 @@
       "given": "Имя"
     },
     "find": {
-      "found": "Найдено {{found}} из {{total}}"
+      "found": "Найдено {{found}} из {{total}}",
+      "quotes": "Цитаты: {{found}} из {{total}}"
     },
     "checked": "Не найдено: {{not_found}} · Изменилось: {{changed}}",
     "pair": {

@@ -278,15 +278,18 @@ def same_work(conn: psycopg.Connection, folder: Path, files: list, *, first: uui
 
 
 def accept_work(conn: psycopg.Connection, store: ObjectStore, file: Path, digest: str, card: str, *,
-                agent: str) -> bool:
-    """«Принять» of one offer of same_work: the file is added from its place and becomes one more file of the card.
-    False — the card holds it already. The bytes are not the offered ones — MovedError other_file."""
+                agent: str) -> tuple[uuid.UUID, int] | None:
+    """«Принять» of one offer of same_work: the file is added from its place and becomes one more file of the card: its
+    (object_id, version). None — the card holds it already. The bytes are not the offered ones — MovedError
+    other_file."""
     from . import cards_fill
     if held._sha(file) != digest:
         raise MovedError("the file changed after it was offered", "other_file")
     got = objects.add_file(conn, store, file, agent=agent)
     held.settle(conn, file, got.version.digest, file.name)
-    return cards_fill.second_file(conn, store, card, str(got.version.object_id), got.version.n, agent=agent)
+    if not cards_fill.second_file(conn, store, card, str(got.version.object_id), got.version.n, agent=agent):
+        return None
+    return got.version.object_id, got.version.n
 
 
 UNCONFIRMED = ("fuzzy", "not_found", "no_file")       # the own check of an import did not confirm the place

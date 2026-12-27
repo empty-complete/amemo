@@ -6920,6 +6920,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The quotes of the records from the files of the card that are not found here, looked for word for word in the stored text of the files just added. Absent when there is nothing to say: no such quotes, or the new file has no text. No verdict of a source changes */
+        QuotesFound: {
+            found: number;
+            total: number;
+        };
         FarList: {
             items: {
                 /** Format: uuid */
@@ -13781,6 +13786,7 @@ export interface operations {
                     "application/json": {
                         /** @description false — the card already had this file */
                         added: boolean;
+                        quotes?: components["schemas"]["QuotesFound"];
                     };
                 };
             };
@@ -14073,6 +14079,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         added: number;
+                        quotes?: components["schemas"]["QuotesFound"];
                     };
                 };
             };
@@ -19177,6 +19184,14 @@ export interface operations {
                             page: number;
                             before: string;
                             after: string;
+                        };
+                        /** @description Only when the file of the quote is not found here: another file of the same card, which is here and has the quote word for word. The verdict of the source stays about its own file */
+                        other?: {
+                            /** Format: uuid */
+                            object: string;
+                            version: number;
+                            page: number;
+                            name: string;
                         };
                     };
                 };

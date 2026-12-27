@@ -241,7 +241,8 @@
       "given": "Given name"
     },
     "find": {
-      "found": "Found {{found}} of {{total}}"
+      "found": "Found {{found}} of {{total}}",
+      "quotes": "Quotes: {{found}} of {{total}}"
     },
     "checked": "Not found: {{not_found}} · Changed: {{changed}}",
     "pair": {

@@ -52,7 +52,7 @@ const added = () =>
   });
 
 /** Every request of the way to the card, in order. */
-function way(add: (sent: unknown) => Response = added) {
+function way(add: (sent: unknown) => Response = added, quotes?: S["QuotesFound"]) {
   const sent: unknown[] = [];
   server.use(
     http.post("/api/v1/documents/add", async ({ request }) => {
@@ -63,7 +63,7 @@ function way(add: (sent: unknown) => Response = added) {
     }),
     http.post(`/api/v1/documents/${CARD}/files`, async ({ request }) => {
       sent.push(await request.json());
-      return HttpResponse.json({ added: true });
+      return HttpResponse.json({ added: true, quotes });
     }),
     http.post(`/api/v1/objects/${OLD}/versions/1/place`, () => refused("other_file")),
   );
@@ -127,8 +127,8 @@ test("a card made from a DOI receives its file by «Ещё файл»", async ()
   expect(screen.queryByText(ru.docs.card.file_away)).toBeNull();
 });
 
-test("«Это другой файл.»: «Ещё файл» adds that very file to the card", async () => {
-  const sent = way();
+test("«Это другой файл.»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
+  const sent = way(added, { found: 5, total: 6 });
   await renderWithApp(<FileBlock o={object(OLD, "not_found")} type="PDF" owner />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: ru.docs.file.do.locate }));
@@ -137,6 +137,7 @@ test("«Это другой файл.»: «Ещё файл» adds that very file
   const line = (await screen.findByText(ru.docs.file.other)).parentElement as HTMLElement;
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
   expect(await within(line).findByText("Добавлено: 1")).toBeInTheDocument();
+  expect(within(line).getByText("Цитаты: 5 из 6")).toBeInTheDocument();
   expect(sent).toEqual([{ paths: ["/home/me/ветер.pdf"] }, { object: FILE, version: 1 }]);
 });
 
@@ -155,6 +156,7 @@ test("in the app the ticket of «Указать» serves «Ещё файл»; an
   expect(invoke).toHaveBeenCalledTimes(1);
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
   expect(await within(line).findByText("Добавлено: 1")).toBeInTheDocument();
+  expect(within(line).queryByText(/Цитаты/)).toBeNull();
   expect(invoke).toHaveBeenLastCalledWith("pick_documents", { kind: "file" });
   expect(sent).toEqual([{ ticket: FIRST }, { ticket: SECOND }, { object: FILE, version: 1 }]);
 });
