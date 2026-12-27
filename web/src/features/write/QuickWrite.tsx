@@ -42,6 +42,7 @@ import {
   type DeviceState,
   dropHeld,
   forgetOnDevice,
+  generationKey,
   holdOpen,
   newQuickDraft,
   publicDraftText,
@@ -130,7 +131,6 @@ export function QuickWrite({
   const onDevice = useRef(new Set<string>());
   // the generation (updated) of each draft's last confirmed device save: a deletion names exactly that one
   const generation = useRef(new Map<string, string>());
-  const generationKey = (id: string) => `amemo.device-generation:${id}`;
   function deviceGeneration(id: string) {
     try {
       return generation.current.get(id) ?? sessionStorage.getItem(generationKey(id));

@@ -167,6 +167,23 @@ test("a deleted draft takes along the copy the device got after the list was rea
   expect(await screen.findByText("Черновиков нет.")).toBeVisible();
 });
 
+test("a draft of an earlier session emptied at once takes along its copy on the device", async () => {
+  const updated = ago(60);
+  const dropped: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/drafts", () =>
+      HttpResponse.json({ drafts: dropped.length ? [] : [typed("4".repeat(32), "Вчерашнее", updated)] }),
+    ),
+    http.delete("*/api/v1/drafts/:id", ({ request, params }) => {
+      dropped.push([params.id, new URL(request.url).searchParams.get("updated")]);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const { field } = await continueFromList("Вчерашнее");
+  await userEvent.clear(field);
+  await waitFor(() => expect(dropped).toEqual([["4".repeat(32), updated]]));
+});
+
 test("continue opens the draft in the home capture field", async () => {
   draft("Обсудить обогрев корпуса");
   const { field } = await continueFromList("Обсудить обогрев корпуса");

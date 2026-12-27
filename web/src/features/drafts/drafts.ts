@@ -65,6 +65,8 @@ export type DraftRow = {
   canContinue: boolean;
   /** Can be sent from the list: a public text without files. */
   canRemember: boolean;
+  /** The generation of the browser draft's copy on the device, as the list read it. */
+  copy?: string | null;
 } & (
   | { local: QuickDraft; held?: never; shared?: never }
   | { held: HeldDraft; local?: never; shared?: never }
@@ -73,7 +75,7 @@ export type DraftRow = {
 
 const HELD: Reason[] = ["conflict", "rejected", "changed"];
 
-function localRow(d: QuickDraft): DraftRow {
+function localRow(d: QuickDraft, copy?: string | null): DraftRow {
   const published = d.delivery === "published";
   const hidden = !!d.privateRemoved || publicText(d.text) !== d.text;
   const title =
@@ -92,6 +94,7 @@ function localRow(d: QuickDraft): DraftRow {
           : null,
     canContinue: true,
     canRemember: !published && !hidden && !d.files?.length && !!d.text.trim(),
+    copy,
   };
 }
 
@@ -185,8 +188,11 @@ export function useDrafts(lang = "ru") {
     const recovering = new Set(local.flatMap((d) => (d.recover ? [d.recover] : [])));
     const held = (device.data ?? []).filter((d): d is HeldDraft => isHeld(d) && !recovering.has(d.file));
     const together = (shared.data ?? []).filter((d) => d.ref).map((d) => sharedRow(d, lang));
+    const copies = new Map<string, string | null>();
+    for (const d of device.data ?? []) if (d.file === `${d.id}.json`) copies.set(d.id, d.updated);
     const own = scope ? withDevice(local, device.data ?? [], scope) : [];
-    return [...own.map(localRow), ...held.map(heldRow), ...together].sort(byUpdated);
+    const mine = own.map((d) => localRow(d, copies.get(d.id)));
+    return [...mine, ...held.map(heldRow), ...together].sort(byUpdated);
   }, [local, device.data, shared.data, lang, scope]);
   return { rows, scope, ready: !!session.data && !device.isPending };
 }
@@ -206,7 +212,7 @@ function asLocal(row: DraftRow, scope: string, lang: string): QuickDraft {
 export function continueDraft(row: DraftRow, scope: string, lang: string) {
   const d = asLocal(row, scope, lang);
   if (!row.local?.homeScope) storeQuickDraft(d);
-  continueInHome(d.id, scope);
+  continueInHome(d.id, scope, row.copy);
 }
 
 /** Forget the copy of this draft on the device, the generation that stands there now: a list read earlier may not

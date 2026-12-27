@@ -108,11 +108,18 @@ export function homeDraftId(scope: string): string | null {
   }
 }
 
-/** Open a draft in the home capture field at its next start (the drafts list's "continue"). */
-export function continueInHome(id: string, scope: string) {
+/** Where this tab keeps the generation (`updated`) of a draft's copy on the device: a deletion names exactly that. */
+export const generationKey = (id: string) => `amemo.device-generation:${id}`;
+
+/** Open a draft in the home capture field at its next start (the drafts list's "continue"). `copy`: the generation of
+ * its copy on the device; the field forgets that copy when the text is emptied or goes with a file. */
+export function continueInHome(id: string, scope: string, copy?: string | null) {
   try {
     sessionStorage.setItem(`amemo.home:${scope}`, id);
     sessionStorage.setItem(`amemo.continue:${scope}`, id);
+    // the list may have been read before this tab wrote a later copy
+    if (copy && copy > (sessionStorage.getItem(generationKey(id)) ?? ""))
+      sessionStorage.setItem(generationKey(id), copy);
   } catch {
     // without session storage the capture field opens a new draft; the draft stays in the list
   }
