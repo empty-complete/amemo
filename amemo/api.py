@@ -3489,6 +3489,16 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
                     sync_docs.require_feature(sync.features(conn, remote, agent=agent), "merge")
                 except sync_docs.ServerTooOld as e:
                     raise sync.SyncError(str(e), code=e.code, status=409) from None
+                # the waiting text of a card came without the fields a card never sends: an older server reads that
+                # as their removal — from the text the edit began from, or from the main one it replaces whole
+                waits, details = conn.execute("SELECT r.payload, i.details FROM review_item i JOIN atom_revision r "
+                                              "ON r.id = i.atom_revision_id WHERE i.id = %s", (iid,)).fetchone()
+                if cards.is_card(waits.get("kind"), waits):
+                    details = details if isinstance(details, dict) else {}
+                    began = None if whole or details.get("proposal") is True else details.get("base_revision")
+                    number = sync._server_n(conn, row[2], began)[0] if type(began) is int else None
+                    sync.require_card_home(conn, remote, cards.home_gone(
+                        sync.home_there(conn, remote, row[2], number), waits), agent=agent)
             body = {"outcome": outcome, **({"note": note} if note is not None else {}),
                     **({"confidence": confidence} if confidence is not None else {}),
                     **({"choices": choices} if choices is not None else {}),
@@ -4136,16 +4146,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record", code="source_new_file")
                 # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
-                # never dropped in silence (cards-page-2)
-                from . import cards
+                # never dropped in silence (cards-page-2). Typed now — not in the text the edit began from
                 if isinstance(payload, dict) and proposal.get("record_id") and \
                         cards.is_card(payload.get("kind"), payload):
-                    try:
-                        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
-                                           (uuid.UUID(str(proposal["record_id"])),)).fetchone()
-                    except ValueError:
-                        row = None
-                    lost = cards.cut(payload, row[0] if row else None)
+                    lost = cards.cut(payload, sync.card_text(conn, proposal))
                     if lost:
                         raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
                                        f"cloud crystal: {', '.join(lost)}", code="card_home_field")
@@ -4163,6 +4167,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             proposals = [{k: v for k, v in p.items()
                           if not (k == "room_version" or k == "room") or (alone_ok and "room_version" in p)}
                          if isinstance(p, dict) else p for p in proposals]
+            proposals = sync.card_edits(conn, remote, proposals, agent=agent)
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             sign_as = None if shared_text else \

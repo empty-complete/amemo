@@ -1598,6 +1598,8 @@ def _cards(conn, crystal: uuid.UUID, action: str, *, agent: str, objects=None) -
         if e.state == "offline":
             raise VersionError("sending needs a connection: nothing is queued", code="needs_connection",
                                status=409) from None
+        if e.code == "card_home_old":
+            raise VersionError(str(e), code="card_home_old", status=409) from None
         raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
     return {"action": action, "state": "done", "done": out["accepted"], "skipped": out["rejected"],
             "total": out["sent"], "changeset_id": None, "pairing": None}

@@ -4083,7 +4083,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden */
+        /** review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden; принятие версии карточки на прежнем сервере, который стёр бы её поля, — 409 card_home_old */
         post: operations["resolveReviewItem"];
         delete?: never;
         options?: never;
@@ -4355,7 +4355,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large */
+        /** check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large; правка карточки облачного кристалла, у чьего сервера нет card_home, — 409 card_home_old, если у карточки есть поля, которые не уходят с компьютера: ничего не отправлено */
         post: operations["submit"];
         delete?: never;
         options?: never;
@@ -7581,7 +7581,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person */
+        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 card_home_old — an older server would erase the fields of this card that never leave a computer when it accepts the version; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person */
         post: operations["sendVersion"];
         delete?: never;
         options?: never;
@@ -29694,7 +29694,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
+                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
                      * @enum {string}
                      */
                     action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";
