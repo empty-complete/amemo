@@ -177,7 +177,8 @@
         "people_close": "card removed",
         "people_open": "card allowed",
         "people_brought": "cards from outside",
-        "moved_put": "new address"
+        "moved_put": "new address",
+        "owner_sign": "hand-over signed"
       },
       "confirm": "Confirm",
       "failed": "That did not work. {{error}}",

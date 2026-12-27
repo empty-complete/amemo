@@ -4,11 +4,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import main from "../../i18n/ru.json";
+import { SAMPLE_IDS } from "../../mocks/keys";
 import { server } from "../../mocks/node";
 import { connectTeam, ME, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
 import about from "../crystals/about/i18n/ru.json";
+import { shownId } from "../settings/identity/api";
 import dialogs from "./i18n/ru.json";
 import { TeamSection } from "./TeamSection";
 
@@ -34,6 +36,18 @@ function gleb(joined: string) {
 
 const admin = () =>
   renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="admin" me={ME} />);
+
+const page = (owner: string, name: string) => ({
+  crystal: { id: TEAM, name: "Метеостанция" },
+  about: null,
+  chosen: [],
+  topics: [],
+  records: 3,
+  owner: { uid: owner, name },
+  hash: "0123456789abcdef",
+  role: "admin",
+  kept: true,
+});
 
 test("a member at «Приглашают: все» sees their own invitations and the people they invited", async () => {
   team.passOn = true;
@@ -145,17 +159,6 @@ test("«Назначить владельцем»: an administrator who is not t
   const user = userEvent.setup();
   const asked: unknown[] = [];
   Object.assign(team.members[1] ?? {}, { role: "admin" });
-  const page = (owner: string, name: string) => ({
-    crystal: { id: TEAM, name: "Метеостанция" },
-    about: null,
-    chosen: [],
-    topics: [],
-    records: 3,
-    owner: { uid: owner, name },
-    hash: "0123456789abcdef",
-    role: "admin",
-    kept: true,
-  });
   server.use(
     http.get(`/api/v1/crystals/${TEAM}/about`, () => HttpResponse.json(page(ME, "Анна"))),
     http.put(`/api/v1/crystals/${TEAM}/about/owner`, async ({ request }) => {
@@ -171,6 +174,94 @@ test("«Назначить владельцем»: an administrator who is not t
   await user.click(buttons[0] as HTMLElement);
   await waitFor(() => expect(asked).toEqual([{ uid: BORIS }]));
   expect(await within(members).findByRole("status")).toHaveTextContent("Новый владелец: Борис");
+});
+
+test.each([
+  { password: "липа-Кедр-47", said: /^Новый владелец: Борис · [^·]+$/ },
+  { password: "", said: /^Новый владелец: Борис · .+ · Подпишите передачу в своём amemo\.$/ },
+])("the change is signed for the id on the screen, with the password «$password»", async (one) => {
+  const user = userEvent.setup();
+  const signed: unknown[] = [];
+  const plain: unknown[] = [];
+  const to = SAMPLE_IDS.file;
+  Object.assign(team.members[1] ?? {}, { role: "admin" });
+  server.use(
+    http.get("/api/v1/identity", () =>
+      HttpResponse.json({
+        uid: ME,
+        name: "Анна",
+        agent: "person:anna",
+        id: SAMPLE_IDS.made,
+        key: { state: "locked", saved: null },
+      }),
+    ),
+    http.get(`/api/v1/crystals/${TEAM}/about`, () => HttpResponse.json(page(ME, "Анна"))),
+    http.get(`/api/v1/crystals/${TEAM}/about/owner`, ({ request }) =>
+      HttpResponse.json({ to: new URL(request.url).searchParams.get("uid") === BORIS ? to : null }),
+    ),
+    http.post(`/api/v1/crystals/${TEAM}/about/owner`, async ({ request }) => {
+      signed.push(await request.json());
+      return HttpResponse.json(page(BORIS, "Борис"));
+    }),
+    http.put(`/api/v1/crystals/${TEAM}/about/owner`, async ({ request }) => {
+      plain.push(await request.json());
+      const handover = { uid: ME, name: "Анна", able: true, mine: true, to };
+      return HttpResponse.json({ ...page(BORIS, "Борис"), handover });
+    }),
+  );
+  connectTeam({ role: "admin" });
+  await admin();
+  const members = await screen.findByRole("region", { name: W.members });
+  await user.click(await within(members).findByRole("button", { name: about.about.make_owner }));
+  const dialog = await screen.findByRole("alertdialog", { name: about.about.make_owner });
+  expect(within(dialog).getByText(new RegExp(shownId(to)))).toBeInTheDocument();
+  expect([signed, plain]).toEqual([[], []]);
+  const field = await within(dialog).findByLabelText("Пароль");
+  if (one.password) await user.type(field, one.password);
+  await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(signed).toEqual(
+    one.password ? [{ uid: BORIS, to, window: expect.any(String), opener: { password: one.password } }] : [],
+  );
+  expect(plain).toEqual(one.password ? [] : [{ uid: BORIS }]);
+  expect(within(members).getByRole("status").textContent).toMatch(one.said);
+});
+
+test("an id only the server vouches for is named as new, and the change goes unsigned", async () => {
+  const user = userEvent.setup();
+  const plain: unknown[] = [];
+  const fresh = SAMPLE_IDS.file;
+  Object.assign(team.members[1] ?? {}, { role: "admin" });
+  server.use(
+    http.get("/api/v1/identity", () =>
+      HttpResponse.json({
+        uid: ME,
+        name: "Анна",
+        agent: "person:anna",
+        id: SAMPLE_IDS.made,
+        key: { state: "locked", saved: null },
+      }),
+    ),
+    http.get(`/api/v1/crystals/${TEAM}/about`, () => HttpResponse.json(page(ME, "Анна"))),
+    http.get(`/api/v1/crystals/${TEAM}/about/owner`, () => HttpResponse.json({ to: null, new: fresh })),
+    http.put(`/api/v1/crystals/${TEAM}/about/owner`, async ({ request }) => {
+      plain.push(await request.json());
+      const handover = { uid: ME, name: "Анна", able: true, mine: true, to: null };
+      return HttpResponse.json({ ...page(BORIS, "Борис"), handover });
+    }),
+  );
+  connectTeam({ role: "admin" });
+  await admin();
+  const members = await screen.findByRole("region", { name: W.members });
+  await user.click(await within(members).findByRole("button", { name: about.about.make_owner }));
+  const dialog = await screen.findByRole("alertdialog", { name: about.about.make_owner });
+  expect(within(dialog).getByText(`Новый id: ${shownId(fresh)}`)).toBeInTheDocument();
+  expect(within(dialog).getByText(about.about.unsigned_id)).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Пароль")).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  expect(plain).toEqual([{ uid: BORIS }]); // a signature would go by POST, which nothing answers here
+  expect(within(members).getByRole("status")).toHaveTextContent(about.about.handover_not_here);
 });
 
 test("no «Назначить владельцем» when the server keeps no page (built from the copy)", async () => {

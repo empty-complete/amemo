@@ -69,12 +69,16 @@ export function readDoor(): Promise<string | null> {
   return door;
 }
 
-/** The addresses that want the door: the private key, the own card, a crystal that moved (_person in the service). */
-const DOORS = /\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/moved$)/;
+/** The addresses that want the door: the private key, the own card, what the owner of a crystal signs (_person in the
+ * service), and the question whether the change of the owner is signed here. */
+const DOORS: Record<string, RegExp> = {
+  POST: /\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/(moved|owner)$)/,
+  GET: /\/api\/v1\/crystals\/[^/]+\/about\/owner$/,
+};
 
 const keyDoor: Middleware = {
   async onRequest({ request }) {
-    if (request.method !== "POST" || !DOORS.test(new URL(request.url).pathname)) return request;
+    if (!DOORS[request.method]?.test(new URL(request.url).pathname)) return request;
     const value = await readDoor();
     if (value) request.headers.set("X-Amemo-Door", value);
     return request;

@@ -41,6 +41,7 @@ for (const feature of [
   "keeper",
   "chat",
   "crystals",
+  "crystals/about",
   "settings",
   "review",
   "documents",
@@ -191,7 +192,7 @@ async function open(page, path, settle = 1200) {
 }
 
 /** The addresses that want the door, as DOORS of src/api/client.ts. */
-const DOORS = /^\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/moved$)/;
+const DOORS = /^\/api\/v1\/(identity\/|people\/me\/sign$|crystals\/[^/]+\/about\/(moved|owner)$)/;
 
 /** The requests that need the private key carry the door of the keys folder, as in the desktop app: the state
  * folder of each service comes in REVIEW_STATES («address=folder …»), and the service makes the file at the first
@@ -5970,6 +5971,92 @@ const scenes = {
     await sw.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     await shot(page, "109-team-outside-cards", { checked: await sw.isChecked() });
+  },
+  // 118. The change of the owner (a20): «Назначить владельцем» with the id and the password, with an id only the
+  // server vouches for, then «О кристалле» of the former owner and of the new one; the answers are faked, nothing
+  // is signed
+  async "118-owner-hand-over"(page) {
+    const boris = { uid: "0193b7c2-0000-7000-8000-00000000a002", name: "Борис Ким" };
+    const id = "H3YBM9knk9qkKm9egAPZB5VOVkOIUKTp4TvakOiGW7w";
+    const crystal = { id: teamId(0), name: NAMES[0] };
+    const about = `/api/v1/crystals/${crystal.id}/about`;
+    let to = { to: id };
+    let change = { owner: { uid: ME_UID, name: "Анна Смирнова" } };
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
+    await page.route(
+      (u) => u.pathname === `/api/v1/crystals/${crystal.id}/team/members`,
+      (route) =>
+        json(route, {
+          members: [{ uid: ME_UID, name: "Анна Смирнова" }, boris].map((one) => ({
+            ...one,
+            agent: `person:${one.uid.slice(-4)}`,
+            role: "admin",
+            joined_at: "2026-12-05T10:00:00Z",
+            invited_by: null,
+            removed_at: null,
+            removed_by: null,
+            tokens: 1,
+          })),
+        }),
+    );
+    await page.route(
+      (u) => u.pathname === "/api/v1/identity",
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const got = await route.fetch();
+        const body = await got.json();
+        return route.fulfill({ response: got, json: { ...body, key: { ...body.key, state: "locked" } } });
+      },
+    );
+    await page.route(
+      (u) => u.pathname === about || u.pathname.startsWith(`${about}/`),
+      (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === `${about}/links`) return json(route, []);
+        if (pathname === `${about}/owner`) return json(route, to);
+        return json(route, {
+          crystal,
+          about: "Наблюдения за ветром и осадками на площадке у реки.",
+          chosen: [],
+          topics: [],
+          records: 410,
+          neighbours: [],
+          hash: "0123456789abcdef",
+          role: "admin",
+          url: TEAM_URL,
+          kept: true,
+          fetched_at: "2026-12-21T10:00:00Z",
+          ...change,
+        });
+      },
+    );
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const appoint = page.locator(".teamsec").getByRole("button", { name: t("about.make_owner") });
+    const dialog = page.getByRole("alertdialog", { name: t("about.make_owner") });
+    for (const [scene, answer] of [
+      ["118-owner-hand-over", to],
+      ["118-owner-new-id", { to: null, new: id }],
+    ]) {
+      to = answer;
+      await appoint.click();
+      await dialog.waitFor();
+      await page.waitForTimeout(300);
+      await shot(page, scene, { dialog: await box(dialog) });
+      await dialog.getByRole("button", { name: t("team.cancel") }).click();
+      await dialog.waitFor({ state: "detached" });
+    }
+    const former = { uid: ME_UID, name: "Анна Смирнова", able: true };
+    change = { owner: { ...boris, id }, handover: { ...former, mine: true, to: id } };
+    await open(page, `/ui/crystal/${crystal.id}`);
+    await page.getByRole("heading", { name: t("about.handover") }).waitFor();
+    await shot(page, "118-owner-sign-later");
+    change = { owner: { ...boris, id }, handover: { ...former, mine: false, to: null } };
+    await open(page, `/ui/crystal/${crystal.id}`);
+    await page.getByText(t("about.handover_ask", { name: former.name })).waitFor();
+    await shot(page, "118-owner-signs-elsewhere");
   },
   // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
   // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.

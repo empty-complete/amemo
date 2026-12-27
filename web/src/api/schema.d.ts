@@ -5582,7 +5582,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** «Назначить владельцем»: an acting administrator becomes the owner (409 not_admin otherwise). An administrator, a person */
+        /** «Назначить владельцем»: an acting administrator becomes the owner (409 not_admin otherwise). handover — the change signed by the present owner, so the members' amemo follows it; or by a former owner when uid is the owner already (a change made before without a signature). A signature of anyone else: 403 not_owner; another id of the new owner or a number taken meanwhile: 409 changed; then nothing changes. An administrator, a person */
         put: operations["putAboutOwner"];
         post?: never;
         delete?: never;
@@ -5704,10 +5704,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        /** PUT /about/owner of the server. Only a person */
+        /** a20: the id «Назначить владельцем» signs the change for: the one this amemo already knows for this person. null — the change goes without a signature (the key of this computer is not the owner's or does not open, the page has no code of this computer, no id of the new owner is known, an older server). new — the id the server names in place of the one known here, without a signature of the former: nothing is signed for it. 409 changed — the members' list of the server names another id. Only a person */
+        get: operations["getCrystalAboutOwner"];
+        /** PUT /about/owner of the server without a signature. Only a person */
         put: operations["putCrystalAboutOwner"];
-        post?: never;
+        /** a20 «Назначить владельцем» with the signature of the owner (window as for /identity/…, opener when the key is locked), or the signature of a former owner for a change made before without one. to — the id the window showed: when it is not the known one any more, 409 changed and nothing is signed. Only a person */
+        post: operations["signCrystalAboutOwner"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8975,6 +8977,16 @@ export interface components {
             sig: string;
             /** @description The public key of the owner's id */
             public: string;
+            /** @description GET /about/moved: the signed changes of the owner, oldest first, when there are any: a member who remembers an earlier owner follows them */
+            owners?: components["schemas"]["OwnerStep"][];
+        };
+        /** @description One change of the owner signed by the former one */
+        OwnerStep: {
+            /** @description The canonical claim owner {crystal, id, to, n, moved}: moved — base64url of the SHA-256 of the last statement of a new address the signer made */
+            signed: string;
+            sig: string;
+            /** @description The public key of the former owner's id */
+            public: string;
         };
         /** @description The page of a crystal (net-8) */
         AboutPage: {
@@ -9002,8 +9014,24 @@ export interface components {
             role?: string | null;
             /** @description Own amemo: the address of the server (a link is <url>/about#<code>) */
             url?: string | null;
-            /** @description Own amemo: the id of the owner remembered here (the first one a page named); a new address counts only when this id signed it */
+            /** @description Own amemo: the id of the owner remembered here (the first one a page named, then along the signed changes); a new address counts only when this id signed it */
             owner_id?: string | null;
+            /** @description Team server: the signed changes of the owner, oldest first, the last 20; absent without them and for an agent token */
+            owners?: components["schemas"]["OwnerStep"][];
+            /** @description A change of the owner without a signature: the members' amemo still knows the former owner. Absent when there is none */
+            handover?: {
+                /** @description The former owner; of several the one to sign first */
+                uid: string;
+                name: string | null;
+                /** @description Team server: the id of their key that signs */
+                id?: string;
+                /** @description They still can sign it: an acting administrator with the same key */
+                able: boolean;
+                /** @description Own amemo: the former owner is this person */
+                mine?: boolean;
+                /** @description Own amemo: the id of the new owner to sign for on this computer (POST /crystals/{id}/about/owner); null — it cannot be signed here */
+                to?: string | null;
+            };
             /** @description Own amemo: the page as kept here */
             kept?: boolean;
             fetched_at?: string | null;
@@ -9792,6 +9820,8 @@ export interface components {
             as_author_name?: string | null;
             /** @description The name of the person who invited them («приглашение: Борис»); absent from older servers */
             invited_by_name?: string | null;
+            /** @description The id of the member's key accepted here; absent from older servers */
+            id?: string | null;
             /** @description Only in the answer of a removal with chain=1: the uids removed with them */
             chain?: string[];
         };
@@ -17404,7 +17434,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved" | "link" | "card";
+                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved" | "link" | "card" | "owner";
                 };
             };
         };
@@ -24424,6 +24454,7 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     uid: string;
+                    handover?: components["schemas"]["OwnerStep"];
                 };
             };
         };
@@ -24695,6 +24726,67 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalAboutOwner: {
+        parameters: {
+            query: {
+                uid: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        to: string | null;
+                        new?: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    signCrystalAboutOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    uid: string;
+                    to: string;
+                    window: string;
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
             };
             default: components["responses"]["Problem"];
         };

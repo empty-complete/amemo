@@ -23,8 +23,8 @@ from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 # moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link); card — «Готово»
-# своей визитки (a20, http_people.sign)
-PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link", "card")
+# своей визитки (a20, http_people.sign); owner — подпись под сменой владельца (a20, http_about.crystal_owner_sign)
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link", "card", "owner")
 
 
 def _windows(request: Request) -> keyfile.Windows:
@@ -45,6 +45,15 @@ def _person(request: Request, what: str, *, door: bool = True) -> None:
         raise problems.Problem(403, "local_only", f"{what} is done only in amemo that listens on this computer alone")
     if door and not _door_ok(request):
         raise problems.Problem(403, "door", f"{what} is done only in the amemo app of this computer's user")
+
+
+def signs(request: Request, what: str) -> bool:
+    """Подпишет ли служба ключом по просьбе этой страницы: условия _person ответом, а не отказом (a20)."""
+    try:
+        _person(request, what)
+    except problems.Problem:
+        return False
+    return True
 
 
 def _door_ok(request: Request) -> bool:

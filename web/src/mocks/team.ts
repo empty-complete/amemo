@@ -302,6 +302,8 @@ function teamRoutes(prefix: string) {
 export const handlersTeam = [
   // the requests this person sent by a crystal link (net-14): the status bar asks on every page
   http.get("/api/v1/asks", () => HttpResponse.json({ asks: [] })),
+  // «Назначить владельцем» (a20): nothing to sign here unless a test says so
+  http.get("/api/v1/crystals/:id/about/owner", () => HttpResponse.json({ to: null })),
   http.post("/api/v1/remotes/preview", async ({ request }) => {
     const { url, code } = (await request.json()) as { url: string; code: string };
     if (/^http:\/\//i.test(url)) return problem(400, "not_https");

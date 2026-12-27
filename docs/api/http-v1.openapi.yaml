@@ -1794,7 +1794,7 @@ paths:
               type: object
               required: [for]
               properties:
-                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved, link, card] }
+                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved, link, card, owner] }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -5779,10 +5779,10 @@ paths:
     put:
       tags: [team]
       operationId: putAboutOwner
-      summary: "«Назначить владельцем»: an acting administrator becomes the owner (409 not_admin otherwise). An administrator, a person"
+      summary: "«Назначить владельцем»: an acting administrator becomes the owner (409 not_admin otherwise). handover — the change signed by the present owner, so the members' amemo follows it; or by a former owner when uid is the owner already (a change made before without a signature). A signature of anyone else: 403 not_owner; another id of the new owner or a number taken meanwhile: 409 changed; then nothing changes. An administrator, a person"
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [uid], properties: { uid: { type: string, format: uuid } } } } }
+        content: { application/json: { schema: { type: object, required: [uid], properties: { uid: { type: string, format: uuid }, handover: { $ref: "#/components/schemas/OwnerStep" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5888,10 +5888,29 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/about/owner:
+    get:
+      tags: [sync]
+      operationId: getCrystalAboutOwner
+      summary: "a20: the id «Назначить владельцем» signs the change for: the one this amemo already knows for this person. null — the change goes without a signature (the key of this computer is not the owner's or does not open, the page has no code of this computer, no id of the new owner is known, an older server). new — the id the server names in place of the one known here, without a signature of the former: nothing is signed for it. 409 changed — the members' list of the server names another id. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: uid, in: query, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [to], properties: { to: { type: [string, "null"] }, new: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [sync]
+      operationId: signCrystalAboutOwner
+      summary: "a20 «Назначить владельцем» with the signature of the owner (window as for /identity/…, opener when the key is locked), or the signature of a former owner for a change made before without one. to — the id the window showed: when it is not the known one any more, 409 changed and nothing is signed. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [uid, to, window], properties: { uid: { type: string, format: uuid }, to: { type: string }, window: { type: string }, opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
     put:
       tags: [sync]
       operationId: putCrystalAboutOwner
-      summary: "PUT /about/owner of the server. Only a person"
+      summary: "PUT /about/owner of the server without a signature. Only a person"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
@@ -9300,6 +9319,16 @@ components:
         signed: { type: string, description: "The canonical claim crystal {crystal, url, was, n, id}" }
         sig: { type: string }
         public: { type: string, description: "The public key of the owner's id" }
+        owners: { type: array, items: { $ref: "#/components/schemas/OwnerStep" }, description: "GET /about/moved: the signed changes of the owner, oldest first, when there are any: a member who remembers an earlier owner follows them" }
+    OwnerStep:
+      type: object
+      description: "One change of the owner signed by the former one"
+      additionalProperties: false
+      required: [signed, sig, public]
+      properties:
+        signed: { type: string, description: "The canonical claim owner {crystal, id, to, n, moved}: moved — base64url of the SHA-256 of the last statement of a new address the signer made" }
+        sig: { type: string }
+        public: { type: string, description: "The public key of the former owner's id" }
     AboutPage:
       type: object
       description: "The page of a crystal (net-8)"
@@ -9318,7 +9347,19 @@ components:
         neighbours: { type: array, items: { $ref: "#/components/schemas/Neighbour" } }
         role: { type: [string, "null"], description: "Own amemo: the role here" }
         url: { type: [string, "null"], description: "Own amemo: the address of the server (a link is <url>/about#<code>)" }
-        owner_id: { type: [string, "null"], description: "Own amemo: the id of the owner remembered here (the first one a page named); a new address counts only when this id signed it" }
+        owner_id: { type: [string, "null"], description: "Own amemo: the id of the owner remembered here (the first one a page named, then along the signed changes); a new address counts only when this id signed it" }
+        owners: { type: array, items: { $ref: "#/components/schemas/OwnerStep" }, description: "Team server: the signed changes of the owner, oldest first, the last 20; absent without them and for an agent token" }
+        handover:
+          type: object
+          description: "A change of the owner without a signature: the members' amemo still knows the former owner. Absent when there is none"
+          required: [uid, name, able]
+          properties:
+            uid: { type: string, description: "The former owner; of several the one to sign first" }
+            name: { type: [string, "null"] }
+            id: { type: string, description: "Team server: the id of their key that signs" }
+            able: { type: boolean, description: "They still can sign it: an acting administrator with the same key" }
+            mine: { type: boolean, description: "Own amemo: the former owner is this person" }
+            to: { type: [string, "null"], description: "Own amemo: the id of the new owner to sign for on this computer (POST /crystals/{id}/about/owner); null — it cannot be signed here" }
         kept: { type: boolean, description: "Own amemo: the page as kept here" }
         fetched_at: { type: [string, "null"] }
         no_connection: { type: boolean }
@@ -9980,6 +10021,7 @@ components:
           type: [string, "null"]
           description: "With as_author: the name the records came with before this member's name replaced it («раньше: Ольга»)"
         invited_by_name: { type: [string, "null"], description: "The name of the person who invited them («приглашение: Борис»); absent from older servers" }
+        id: { type: [string, "null"], description: "The id of the member's key accepted here; absent from older servers" }
         chain: { type: array, items: { type: string, format: uuid }, description: "Only in the answer of a removal with chain=1: the uids removed with them" }
 
     TeamMemberList:

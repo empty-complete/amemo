@@ -64,6 +64,9 @@ SCHEMA: dict[str, dict[str, tuple[bool, str]]] = {
              "key": (OPT, "str"), "site": (OPT, "str"), "link": (OPT, "str")},
     "crystal": {"crystal": (REQ, "str"), "url": (REQ, "str"), "was": (OPT, "str"), "n": (REQ, "int"),
                 "id": (REQ, "str")},
+    # владелец id назначил владельцем to; moved — отпечаток его последнего «Нового адреса» (amemo/owner_chain.py)
+    "owner": {"crystal": (REQ, "str"), "id": (REQ, "str"), "to": (REQ, "str"), "n": (REQ, "int"),
+              "moved": (OPT, "str")},
 }
 FIELDS: dict[str, frozenset[str]] = {what: frozenset(COMMON) | frozenset(fields) for what, fields in SCHEMA.items()}
 # закрытые списки значений: незнакомое значение — unchecked

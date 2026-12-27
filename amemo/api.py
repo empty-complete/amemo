@@ -2511,7 +2511,43 @@ def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, m
     out = sync.forward(conn, remote, method, target, body, agent=agent)
     if method == "PUT" and isinstance(out, dict) and "hash" in out:
         about.store(conn, remote.crystal, out)
+        return {**about.kept(conn, remote.crystal), "kept": False}
     return out
+
+
+def crystal_owner_to(conn: psycopg.Connection, crystal_id, uid, *, agent: str) -> dict:
+    """«Назначить владельцем»: {to} — the id the change is signed for, the one this amemo already knows
+    (about.owner_to); None — the change goes without a signature, as before. With new — the id of this person came
+    from the server in place of a known one and is not proven here: nothing is signed for it, and the window says so.
+    The server's list names another id than the one known here: 409 changed. An older server names none and keeps no
+    signed changes: None."""
+    from . import about
+
+    _person_crystals(agent, "changes the owner of a crystal")
+    to, new = about.owner_to(conn, crystal_id, uid)
+    if to is None and new is None:
+        return {"to": None}
+    listed = remote_team(conn, crystal_id, agent=agent, method="GET", path="members")
+    row = next((m for m in listed.get("members") or [] if m.get("uid") == str(uid)), {})
+    if "id" not in row:
+        return {"to": None}
+    if row["id"] != (to or new):
+        raise about.AboutError("the server names another id of this person", code="changed", status=409)
+    return {"to": to} if to else {"to": None, "new": new}
+
+
+def crystal_owner_sign(conn: psycopg.Connection, crystal_id, uid, *, agent: str, to, secret: bytes) -> dict:
+    """The change of the owner signed with the private key of this amemo (about.owner_step), or the signature of a
+    change made before without one. to — the id the person saw before the press: when it is not the one known here
+    any more, nothing is signed."""
+    from . import about
+
+    crystal_about_fresh(conn, crystal_id, agent=agent)     # the last steps and the last statement the server has
+    if to is None or crystal_owner_to(conn, crystal_id, uid, agent=agent)["to"] != to:
+        raise about.AboutError("the id of the new owner is not the one shown", code="changed", status=409)
+    step = about.owner_step(conn, crystal_id, to, secret)
+    return crystal_about_forward(conn, crystal_id, agent=agent, method="PUT", path="about/owner",
+                                 body={"uid": str(uid), "handover": step})
 
 
 def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> dict:
@@ -2557,8 +2593,8 @@ def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> 
         page = sync.forward(conn, remote, "GET", "/api/v1/about", None, agent=agent)
     except sync.SyncError as e:
         return failed(e)
-    kept = about.store(conn, remote.crystal, page)
-    return {**kept, "role": remote.role, "url": remote.url, "kept": False, "brief": brief}
+    about.store(conn, remote.crystal, page)
+    return {**about.kept(conn, remote.crystal), "kept": False}
 
 
 def _about_link(link) -> tuple[str, str]:

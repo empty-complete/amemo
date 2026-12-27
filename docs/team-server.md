@@ -628,7 +628,9 @@ link, with a wrong or a closed one the server answers 404, the same way each tim
 A neighbour is an introduction: the page of another crystal, added by its link (`POST /api/v1/neighbours`, at most 50).
 Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server
 that goes down cuts nobody off from the others. «Назначить владельцем» makes an acting administrator the owner; the
-owner cannot be removed until another owner is named.
+owner cannot be removed until another owner is named. The owner does it in their own amemo on the computer with their
+key: the window shows the id of the new owner, and the key signs the change (see
+[Moving the server to another address](#moving-the-server-to-another-address)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/en/crystal-page-dark.png">
@@ -665,19 +667,32 @@ the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without 
 `GET /api/v1/about/moved`). The text under «Заявление» can also be copied and sent to the members.
 
 Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
-later page. Only a statement signed by that id, about this crystal, with a larger number and an `https://` address
-counts. Then the crystal's row in Settings shows «Кристалл переехал: <host>» · «Перейти». Nothing moves by itself.
-«Перейти» signs in at the new address with the key of the computer, so one press is enough. A server that does not
-know the key opens the connect window on the new address, and «Попросите новую ссылку» (Ask for a new link) says what
-to do. The copy keeps its connection row and its unsent edits, and the token of the old address is never sent to the
-new one. If the old address is already silent, a member can press «Новый адрес» under the row and paste the address the
-owner sent: the statement is read there and checked the same way. The same field takes the text under «Заявление»
-itself; then nobody is asked. A crystal kept in brief has «Новый адрес» at any time and stays in brief at the new
-address.
+later page alone: only the signature of the remembered owner under «Назначить владельцем» leads to the next one. Only a
+statement signed by that id, about this crystal, with a larger number and an `https://` address counts; of a former
+owner — the last one they signed before the change. Then the crystal's row in Settings shows «Кристалл переехал:
+<host>» · «Перейти». Nothing moves by itself. «Перейти» signs in at the new address with the key of the computer, so
+one press is enough. A server that does not know the key opens the connect window on the new address, and «Попросите
+новую ссылку» (Ask for a new link) says what to do. The copy keeps its connection row and its unsent edits, and the
+token of the old address is never sent to the new one. If the old address is already silent, a member can press «Новый
+адрес» under the row and paste the address the owner sent: the statement is read there and checked the same way. The
+same field takes the text under «Заявление» itself; then nobody is asked. A crystal kept in brief has «Новый адрес» at
+any time and stays in brief at the new address.
 
-Name another owner only after the move. The amemo of a member who joined before keeps the id of the first owner, so it
-does not accept a statement of the new one, and the new owner sees no «Новый адрес». Such members connect to the new
+The owner can be changed before the move or after it, as long as the former owner signs the change: the server keeps
+the signed changes (`owners` on the page and beside the statement, the last 20), and the members' amemo follow them
+one by one. A change made on the server's own page, by another administrator or without the password of the key is not
+signed. Nor is one made in a plain browser that was not given the code of the computer (`amemo identity`), or for an
+id the server named in place of the one your amemo knew («Новый id: …»). Then the members' amemo still know the former
+owner, the new one sees no «Новый адрес», and «О кристалле» says to the administrators who can sign it: «Передачу
+подписывает Анна в своём amemo.» Anna opens «О кристалле» on the computer with her key and presses «Подписать» (a
+plain browser asks for the code first); the change itself is not repeated. She can do it while she is an administrator
+and the key is the same. After several such changes the former owners sign in turn, the earliest first. «Здесь
+передачу не подписать.» means that this computer has no open key of the former owner or does not know the id of the
+new one. «Передачу подписать некому.» means that nobody can any more: the members who joined before connect to a new
 address with an invitation.
+
+The signatures need amemo 0.1.0a20 on the server and on the members' computers. A server of 0.1.0a19 changes the owner
+without one, and a member's amemo of 0.1.0a19 stays with the first owner it remembered.
 
 ### A server made again from a bundle
 

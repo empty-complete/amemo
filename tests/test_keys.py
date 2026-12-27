@@ -278,6 +278,7 @@ def claim_text(what: str, **fields) -> str:
     ("card", {"id": "a", "n": True, "name": "Анна"}),                            # n — bool
     ("card", {"id": "a", "n": 1, "name": "Анна", "gone": False}),                # gone только true
     ("crystal", {"crystal": "c", "url": "u", "id": "a"}),                        # нет n
+    ("owner", {"crystal": "c", "id": "a", "n": 1}),                              # нет to
 ])
 def test_missing_field_or_wrong_kind_is_bad(what, fields):
     assert keys.check(raw_envelope(PAIR, claim_text(what, **fields)), what, PAIR.public()) == keys.BAD
@@ -292,6 +293,7 @@ def test_missing_field_or_wrong_kind_is_bad(what, fields):
                  "quote": "q", "verdict": "v", "page": 3}),
     ("card", {"id": "a", "n": 2400, "name": "Анна", "gone": True, "was": ["x"]}),
     ("crystal", {"crystal": "c", "url": "u", "n": 2400, "id": "a"}),
+    ("owner", {"crystal": "c", "id": "a", "to": "b", "n": 2400, "moved": "d"}),
 ])
 def test_complete_claims_fit(what, fields):
     assert keys.check(raw_envelope(PAIR, claim_text(what, **fields)), what, PAIR.public()) == keys.FITS
