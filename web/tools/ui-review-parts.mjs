@@ -65,6 +65,7 @@ const SECONDS = {
   "99-about-link": 5,
   "108-people-not-here": 5,
   "109-team-outside-cards": 7,
+  "118-owner-hand-over": 11,
   "00-connection-wizard-quiet": 5,
   "39-connections": 6,
   "39-connection-wizard": 9,
