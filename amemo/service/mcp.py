@@ -64,7 +64,7 @@ from ..catalyst import destinations
 from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
-from ..agents import hook_tool, seen
+from ..agents import hook_tool, hostpath, seen
 from ..agents.cowork import HOMEPAGE
 from ..ids import uuid7
 from . import mcp_explorer, mcp_skills, problems
@@ -182,14 +182,23 @@ class Runtime:
     def plugin_api(self, ctx: Context) -> int | None:
         return None
 
+    def place(self, ctx: Context) -> str | None:
+        """Где работает программа (seen.place); None — на этом компьютере."""
+        return None
+
+    def note_folder(self, ctx: Context, folder: str | None) -> None:
+        """Папка клиента из хука плагина: по ней место узнаётся и у плагина, который его не называет."""
+
     def note_call(self, ctx: Context) -> None:
-        """Отметить обращение программы: агент и имя клиента MCP (clientInfo.name — так Claude Code и приложение Claude
-        с одним плагином различаются). Проверка «Подключений» не отмечается. Ошибка журнала молчит."""
+        """Отметить обращение программы: агент, имя клиента MCP (clientInfo.name — так Claude Code и приложение Claude
+        с одним плагином различаются) и место: вызов из WSL не отмечает программу Windows. Проверка «Подключений» не
+        отмечается. Ошибка журнала молчит."""
         try:
             agent = self.call_agent(ctx)
             if agent is None or self.probe(ctx):
                 return
-            seen.record(self.settings.state, agent, self.plugin_api(ctx), client=_client_name(ctx))
+            seen.record(self.settings.state, agent, self.plugin_api(ctx), client=_client_name(ctx),
+                        place=self.place(ctx))
         except Exception:  # noqa: BLE001 — журнал — справка, а не условие работы
             log.debug("connections log: the call was not noted", exc_info=True)
 
@@ -630,10 +639,15 @@ def build(runtime: Runtime) -> MCPServer:
     ) -> CallToolResult:
         data = {"session_id": session_id, "cwd": cwd, "prompt": prompt, "source": source,
                 "transcript_path": transcript_path, "stop_hook_active": stop_hook_active}
-        return await call(ctx, lambda conn, caller: hook_tool.answer(
-            conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session),
-            bind=(lambda crystal: runtime.bind(caller.session, crystal, hook_tool.root(data)))
-            if caller.bindable else None))
+
+        def work(conn, caller):
+            runtime.note_folder(ctx, cwd)
+            return hook_tool.answer(
+                conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session),
+                bind=(lambda crystal: runtime.bind(caller.session, crystal, hook_tool.root(data)))
+                if caller.bindable else None)
+
+        return await call(ctx, work)
 
     @server.tool(annotations=READ, description=(
         "Свойства записи по профилю её вида (amem.card/2): поля профиля с подписями. / Property view of a record."))
@@ -1217,6 +1231,7 @@ class ServiceRuntime(Runtime):
         self._settings = settings
         self.app = None
         self._open: collections.OrderedDict[str, tuple[str, float]] = collections.OrderedDict()
+        self._placed: collections.OrderedDict[str, str | None] = collections.OrderedDict()   # сессия → место по папке
 
     @property
     def settings(self) -> settings_.Settings:
@@ -1256,6 +1271,21 @@ class ServiceRuntime(Runtime):
     @staticmethod
     def issued_to(principal: str) -> str:
         return f"mcp:http:{principal}:"
+
+    def place(self, ctx: Context) -> str | None:
+        headers = ctx.request_context.request.headers
+        return seen.place(headers.get(seen.PLACE_HEADER)) or self._placed.get(headers.get(SESSION_HEADER))
+
+    def note_folder(self, ctx: Context, folder: str | None) -> None:
+        """Плагин до a20 места не называет: Claude Code внутри WSL выдаёт папка вида /home/… у службы в Windows."""
+        sid = ctx.request_context.request.headers.get(SESSION_HEADER)
+        if sid is None or sid in self._placed:
+            return
+        name = hostpath.distro(folder)
+        with self._lock:
+            self._placed[sid] = None if name is None else seen.WSL + name
+            while len(self._placed) > SESSIONS_KEPT:
+                self._placed.popitem(last=False)
 
     def caller(self, ctx: Context) -> Caller:
         request = ctx.request_context.request
@@ -1414,9 +1444,10 @@ class StdioRuntime(Runtime):
     после этого ответа (разд. 2 п. 6.7 спецификации обновлений)."""
 
     def __init__(self, settings: settings_.Settings, *, agent: str, pool, base_id: str | None, provider=None,
-                 provider_chosen: bool = False, run_credential: str | None = None) -> None:
+                 provider_chosen: bool = False, run_credential: str | None = None, place: str | None = None) -> None:
         super().__init__()
         self.run_credential = run_credential   # checked against the database on every call (expiry, revocation)
+        self._place = place                    # amemo mcp --place: программа работает в WSL
         from ..ocfl_store import ObjectStore
 
         self.settings, self.agent, self.pool, self.base_id = settings, agent, pool, base_id
@@ -1473,6 +1504,9 @@ class StdioRuntime(Runtime):
     def probe(self, ctx: Context) -> bool:
         return self.probing
 
+    def place(self, ctx: Context) -> str | None:
+        return self._place
+
     def caller(self, ctx: Context) -> Caller:
         if not self.run_credential:
             return Caller(self.agent, True, self.label, owner=self.settings.agent, bindable=True)
@@ -1487,7 +1521,7 @@ class StdioRuntime(Runtime):
 
 @contextlib.contextmanager
 def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready: Callable | None = None,
-               run_credential: str | None = None):
+               run_credential: str | None = None, place: str | None = None):
     """Пул и StdioRuntime для amemo mcp; ready(conn) — проверка, что база подготовлена (CLI: миграции)."""
     from psycopg_pool import ConnectionPool
 
@@ -1507,7 +1541,7 @@ def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready
             db.seed_ids(conn)
             row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         yield StdioRuntime(settings, agent=agent, pool=pool, base_id=row[0] if row else None, provider=provider,
-                           run_credential=run_credential)
+                           run_credential=run_credential, place=place)
     finally:
         pool.close()
 

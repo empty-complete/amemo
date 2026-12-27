@@ -25,8 +25,9 @@ def test_the_client_name_comes_from_the_journal_of_connections(tmp_path):
     (tmp_path / "connections-seen.json").write_text(json.dumps({
         "model:bot@claude-code": {"at": "2026-12-26T10:00:00+00:00", "plugin": 3},
         "model:bot@some-tool": {"at": "2026-12-25T10:00:00+00:00", "plugin": None},
+        "model:wsl@claude-code@wsl:Debian": {"at": "2026-12-25T10:00:00+00:00", "plugin": 2},
         "model:other@codex": {"at": "2026-12-27T10:00:00+00:00", "plugin": None}}), encoding="utf-8")
-    assert file_requests.client_of(tmp_path, BOT) == "Claude Code"
+    assert file_requests.client_of(tmp_path, BOT) == "Claude Code" == file_requests.client_of(tmp_path, "model:wsl")
     assert file_requests.client_of(tmp_path, "model:nobody") is None
     assert file_requests.client_of(None, BOT) is None
 

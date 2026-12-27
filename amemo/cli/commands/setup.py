@@ -44,7 +44,8 @@ def register(sub, shared) -> None:
     p.add_argument("--no-auth", action="store_true",
                    help="allow a non-loopback address without AMEMO_TOKENS (private networks or Docker Compose)")
 
-    add(sub, shared, "mcp", "Run the MCP server over stdio as a model agent (--agent model:<name>).", run_mcp)
+    p = add(sub, shared, "mcp", "Run the MCP server over stdio as a model agent (--agent model:<name>).", run_mcp)
+    p.add_argument("--place", metavar="wsl:NAME", help="the WSL distribution the calling program works in")
 
     p = add(sub, shared, "base",
             "Show the database summary: the database holds the crystals (amemo crystal). "
@@ -226,11 +227,15 @@ def run_mcp(ctx, args) -> int:
     from psycopg_pool import PoolTimeout
 
     from ... import mcp_bridge
+    from ...agents import seen
     from ...service import mcp
     from ..context import pending_migrations
 
     if not logging.getLogger().handlers:          # stdout — канал протокола: журнал только в stderr
         logging.basicConfig(level=logging.WARNING, format="amemo mcp: %(levelname)s %(name)s: %(message)s")
+    if args.place is not None and not (args.place.startswith(seen.WSL) and seen.distro(args.place[len(seen.WSL):])):
+        raise CliError(f"--place {args.place!r}: wsl:<name of the distribution> is required", exit=USAGE,
+                       code="bad_place")
     ctx.dsn()                                     # нет AMEMO_DSN — код 1 с подсказкой
     credential = ctx.env.get("AMEMO_RUN_CREDENTIAL", "").strip() or None
     agent = _run_agent(ctx, credential) if credential else mcp_agent(ctx)
@@ -245,10 +250,13 @@ def run_mcp(ctx, args) -> int:
     if url is not None:                           # служба этой базы работает — мост к её /mcp
         import sys
 
-        mcp_bridge.serve(mcp_bridge.Bridge(url, agent, sys.stdout.buffer, credential=credential), sys.stdin.buffer)
+        place = seen.place_header(args.place) if args.place else None
+        mcp_bridge.serve(mcp_bridge.Bridge(url, agent, sys.stdout.buffer, credential=credential, place=place,
+                                           probe=ctx.env.get(seen.PROBE_ENV) == "1"), sys.stdin.buffer)
         return 0
     try:
-        with mcp.open_stdio(ctx.settings, agent=agent, ready=ready, run_credential=credential) as runtime:
+        with mcp.open_stdio(ctx.settings, agent=agent, ready=ready, run_credential=credential,
+                            place=seen.place(args.place)) as runtime:
             mcp.serve_stdio(runtime)
     except PoolTimeout:
         raise CliError("the database is unavailable: the connection did not open", exit=ENV, code="db_unavailable") from None
