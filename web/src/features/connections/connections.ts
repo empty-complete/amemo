@@ -8,7 +8,7 @@ import { api, data, langHeaders } from "../../api/client";
 import { ApiError, offlineError, problemFromResponse } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { addressPending } from "../cloud/api";
+import { addressPending, useAskAway } from "../cloud/api";
 
 export type Connections = components["schemas"]["Connections"];
 export type ConnectionRow = components["schemas"]["ConnectionRow"];
@@ -178,6 +178,7 @@ async function cloudCall(method: "GET" | "POST", path: string): Promise<CloudAcc
 /** null — the service has no cloud access yet (404): the wizard leaves the step out. While access is on without a
  * ready address it is asked again: a lost address comes back by itself too. */
 export function useCloudAccess(enabled: boolean) {
+  const away = useAskAway();
   return useQuery({
     queryKey: CLOUD,
     queryFn: () => cloudCall("GET", "/cloud-access"),
@@ -187,6 +188,7 @@ export function useCloudAccess(enabled: boolean) {
       const s = query.state.data;
       return addressPending(s) || (s?.enabled && s.state === "error") ? 2_000 : false;
     },
+    refetchIntervalInBackground: away,
   });
 }
 

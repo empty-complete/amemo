@@ -1,6 +1,7 @@
 // Доступ из облачных чатов (OAuth службы): состояние, включение, адрес, ожидающие входы и выданный доступ.
 // Тот же GET /cloud-access читает мастер «Подключения» (feat/connections): 404 — шаг скрыт.
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -59,6 +60,21 @@ export const cloudGrants = queryOptions({
 /** Адрес ещё делается: человек сейчас, скорее всего, в браузере — входит в Tailscale или разрешает адрес. */
 export const addressPending = (s: CloudAccess | null | undefined): boolean =>
   !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
+
+/** Для refetchIntervalInBackground: пока адрес делается, состояние спрашивается и тогда, когда окно закрыто
+ * браузером. Вернулся человек — сразу: о возвращении говорит focus, видимость окна при этом меняется не всегда. */
+export function useAskAway(): boolean {
+  const client = useQueryClient();
+  const pending = addressPending(client.getQueryData(cloudAccess.queryKey));
+  useEffect(() => {
+    if (!pending) return;
+    const ask = () =>
+      void client.refetchQueries({ queryKey: cloudAccess.queryKey, exact: true }, { cancelRefetch: false });
+    window.addEventListener("focus", ask);
+    return () => window.removeEventListener("focus", ask);
+  }, [client, pending]);
+  return pending;
+}
 
 export const startCloud = async () => data(await api.POST("/cloud-access/start"));
 export const stopCloud = async () => data(await api.POST("/cloud-access/stop"));

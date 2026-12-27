@@ -1,5 +1,5 @@
 // «Облачные чаты»: одна кнопка, вход и разрешение в браузере, готовый адрес, отказ одной фразой, «Свой адрес».
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
@@ -95,6 +95,30 @@ test("ожидание сказано словами: чего нет и что 
   await renderWithApp(<CloudSection />);
   expect(await screen.findByText("Tailscale не отвечает. Проверьте интернет.")).toBeInTheDocument();
 });
+
+test("человек в браузере: состояние спрашивается и за закрытым окном, а по возвращении сразу", async () => {
+  let body: Record<string, unknown> = {
+    ...off,
+    enabled: true,
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/f/funnel",
+  };
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(body)));
+  const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  try {
+    await renderWithApp(<CloudSection />);
+    await screen.findByText("Разрешите в Tailscale публичный адрес и вернитесь сюда.");
+    body = { ...off, enabled: true, state: "starting" };
+    expect(await screen.findByText("Получаем адрес…", {}, { timeout: 5000 })).toBeInTheDocument();
+    // the next question of the timer is 3 seconds away: the window that got the focus does not wait for it
+    seen.mockReturnValue("visible");
+    body = { ...off, enabled: true, state: "on", address: "https://amemo.tail0.ts.net" };
+    fireEvent.focus(window);
+    expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
+  } finally {
+    seen.mockRestore();
+  }
+}, 10_000);
 
 test("готово: адрес для чата с копированием и «Подключить чат»", async () => {
   status({

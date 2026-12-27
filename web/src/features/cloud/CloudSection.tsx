@@ -25,6 +25,7 @@ import {
   setCloudAddress,
   startCloud,
   stopCloud,
+  useAskAway,
   usePerson,
   waitKey,
 } from "./api";
@@ -37,11 +38,13 @@ export function CloudSection() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const person = usePerson();
+  const away = useAskAway();
   const status = useQuery({
     ...cloudAccess,
     // while access is on the section keeps rereading it: a lost address or a new grant shows without reopening
     // (recheck N2)
     refetchInterval: (query) => (query.state.data?.enabled ? POLL : false),
+    refetchIntervalInBackground: away,
   });
   useRowsFollowCloud(status.data);
   const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data }); // names of the crystals

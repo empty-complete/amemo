@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -776,6 +776,39 @@ for (const [name, over] of [
     expect(onward).toBeTruthy();
   });
 }
+
+test("мастер: человек разрешил в браузере — шаг идёт дальше сам, без нажатия в мастере", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    enabled: true,
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/f/x",
+  };
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(state)));
+  const user = userEvent.setup();
+  // the browser covers the window: a hidden page asks nothing by default
+  const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  try {
+    await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+    await skipPrograms(user);
+    await screen.findByText("Подтвердите адрес в браузере. Потом вернитесь сюда.");
+    state = { ...cloudOff, enabled: true, state: "starting" };
+    expect(await screen.findByText("Получаем адрес…", {}, { timeout: 4000 })).toBeInTheDocument();
+    // the person is back: asked at once, the next question of the timer is 2 seconds away
+    seen.mockReturnValue("visible");
+    state = {
+      ...cloudOff,
+      enabled: true,
+      state: "on",
+      address: "https://amemo.tail0.ts.net",
+      connector_url: "https://amemo.tail0.ts.net/mcp",
+    };
+    fireEvent.focus(window);
+    expect(await screen.findByText("https://amemo.tail0.ts.net/mcp")).toBeInTheDocument();
+  } finally {
+    seen.mockRestore();
+  }
+}, 10_000);
 
 test("мастер: и ожидание, и ошибка названы словами, вместо вопроса об открытом доступе", async () => {
   const shown = (over: Record<string, unknown>) =>
