@@ -583,7 +583,7 @@ test("in the browser a job says to open the app; «/team» and a half-typed comm
       legacyReady={false}
     />,
   );
-  const note = "Open the amemo app: this will not start in the browser.";
+  const note = "It will start when you open the amemo app.";
   const field = screen.getByRole("textbox");
   await user.type(field, "/deep_revision");
   expect(await screen.findByText(note)).toBeInTheDocument();

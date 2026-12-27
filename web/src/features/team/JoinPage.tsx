@@ -205,7 +205,7 @@ export function JoinPage() {
                   <a className="pillbtn" href="/ui/">
                     {t("join.open")}
                   </a>
-                  <Button type="button" variant="ghost" className="pillbtn" onPress={() => setAgain(true)}>
+                  <Button type="button" variant="ghost" onPress={() => setAgain(true)}>
                     {t("join.again")}
                   </Button>
                 </div>
@@ -220,7 +220,7 @@ export function JoinPage() {
                 >
                   {t("join.open_app")}
                 </a>
-                <Button type="button" variant="ghost" className="pillbtn" onPress={() => setHere(true)}>
+                <Button type="button" variant="ghost" onPress={() => setHere(true)}>
                   {t("join.here")}
                 </Button>
                 <Button

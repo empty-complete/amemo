@@ -62,6 +62,9 @@ test("a file that came after the check is opened and downloaded, whatever that c
   );
   expect(await screen.findByText("Скачать")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Текст страницы" })).toBeInTheDocument();
+  // the page below shows the file; the quote waits for its check
+  expect(screen.queryByText("Файла здесь нет")).toBeNull();
+  expect(screen.getByText("Не сверено")).toBeInTheDocument();
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
 });
 

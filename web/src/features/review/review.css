@@ -534,6 +534,7 @@
 }
 .rbatch__actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--s-xs);
 }

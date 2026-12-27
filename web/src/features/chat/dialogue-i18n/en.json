@@ -428,6 +428,6 @@
   "revision_delete_confirm": "Delete this report",
   "revision_document": "Document",
   "revision_document_page": "Document, p. {{page}}",
-  "no_session": "Open the amemo app: this will not start in the browser.",
+  "no_session": "It will start when you open the amemo app.",
   "revision_full_check": "Full revision"
 }

@@ -180,7 +180,7 @@
 }
 /* on a phone too the buttons stay in one row at the right, as in the other dialogs, and wrap only when they must */
 .conn__pre {
-  max-height: 10rem;
+  max-height: 12rem;
   margin: 0;
   overflow: auto;
   padding: var(--s-xs);

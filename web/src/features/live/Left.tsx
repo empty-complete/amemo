@@ -1,4 +1,4 @@
-// «Не вошло: 2» · «Показать» (spec «Сейчас», «Общий редактор»): the fields where the shared text kept its own value.
+// «Не вошло: 2» · «Показать»/«Скрыть» (spec «Сейчас», «Общий редактор»): the fields where the shared text kept its own value.
 // A value of a revision saved outside the room is seen by everyone in it, also by who came in later; an own value that
 // gave way is seen by its person alone («Ваше»). Both values stand side by side, and a press on one sets it. Nothing
 // waits for the choice: «Записать» writes what stands in the text now («Сейчас»).
@@ -44,7 +44,7 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
     <span className="together-left">
       <span className="muted">{t("live.left_out", { count: fields.length })}</span>
       <Button size="sm" variant="ghost" onPress={() => setOpen((o) => !o)} aria-expanded={open}>
-        {t("live.show")}
+        {t(open ? "live.hide" : "live.show")}
       </Button>
       {open && (
         <ul>

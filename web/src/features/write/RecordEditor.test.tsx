@@ -1194,6 +1194,7 @@ test("«Своя версия» of a shared text that is over here takes the tex
   expect(screen.queryByRole("button", { name: "Своя версия" })).toBeNull();
   act(() => shared.end("closed"));
   expect(await screen.findByText("Доступ закрыт, текст здесь")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Записать" })).toBeDisabled();
   expect(title).toHaveAttribute("readonly"); // nobody would get what is typed there
   await userEvent.setup().click(screen.getByRole("button", { name: "Своя версия" }));
   await waitFor(() => expect(make).toHaveBeenCalledTimes(1));

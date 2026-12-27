@@ -267,6 +267,10 @@ blockquote.quote {
   /* документ листается внутри окна заданной высоты: страницы рисуются только рядом с видимой частью */
   height: min(80dvh, 900px);
 }
+/* nothing to show: the blocks below move up */
+.objpdf:has(> .pdf[data-empty]) {
+  height: auto;
+}
 .objimg {
   max-width: 100%;
   border-radius: var(--radius);

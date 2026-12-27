@@ -89,7 +89,7 @@ test.describe("English memory map", () => {
     const before = await canvas.boundingBox();
     await page.getByRole("button", { name: "Statistics", exact: true }).click();
     const stats = page.getByRole("region", { name: "Statistics", exact: true });
-    await expect(stats).toContainText("Thoughts");
+    await expect(stats).toContainText("Records");
     expect(await canvas.boundingBox()).toEqual(before);
     expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).not.toBe("0s");
   });

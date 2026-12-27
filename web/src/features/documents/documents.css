@@ -339,6 +339,10 @@ fieldset.docs-filters__set {
   display: inline-flex;
 }
 .file-block__trash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs);
   margin: var(--s-xs) 0 0;
   font-size: 0.875rem;
   color: var(--muted);

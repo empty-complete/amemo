@@ -272,7 +272,12 @@ export default function PdfPage({
   }, [full]);
 
   return (
-    <div className="pdf" data-original={original || undefined} data-full={full || undefined}>
+    <div
+      className="pdf"
+      data-original={original || undefined}
+      data-full={full || undefined}
+      data-empty={state === "error" || undefined}
+    >
       {state === "missing" && <p className="pdf__note">{t("source.quote_missing")}</p>}
       {state === "error" && (
         <p className="pdf__note" role="alert">

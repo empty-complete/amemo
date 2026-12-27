@@ -116,6 +116,7 @@
       "made_code": "Invitation code",
       "made_code_note": "The code is shown once. It needs the server address too.",
       "once": "The link is shown only once. Copy it now.",
+      "token_once": "The token is shown only once. Copy it now.",
       "copy": "Copy",
       "copied": "Copied",
       "unused": "Waiting to join",

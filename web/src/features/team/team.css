@@ -111,6 +111,10 @@
   border-radius: var(--radius);
   background: var(--surface-secondary);
 }
+/* a quiet button on the grey strip has the colour of the page, or it has no shape there */
+[data-theme="light"] :is(.recsync, .backup-files__notice) {
+  --default: var(--surface);
+}
 /* the bars of «Вместе»: the words and the buttons in one row, wrapping only when narrow */
 .recsync.together {
   display: flex;

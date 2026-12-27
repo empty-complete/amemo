@@ -48,7 +48,7 @@ export function RemoveDialog({
               {t("crystals.cancel")}
             </Button>
             <Button size="sm" variant="danger" isPending={busy} onPress={() => remove.mutate()}>
-              <Icon name="archive" />
+              <Icon name="minus" />
               {t("docs.do.remove")}
             </Button>
           </div>

@@ -59,7 +59,9 @@ function ProgramRow({
 }) {
   const { t } = useTranslation();
   const act = useConnectionActions();
-  const [icon, tone] = LOOK[row.state];
+  // «Доступ открыт» of a cloud chat is not the minus of a program that is not connected
+  const open = row.kind === "cloud" && row.state === "not_connected";
+  const [icon, tone]: (typeof LOOK)[ConnectionRow["state"]] = open ? ["check", "quiet"] : LOOK[row.state];
   const action = row.kind === "agent" && row.installed ? mainAction(row) : null;
   const busy =
     (act.connect.isPending && act.connect.variables === row.id) ||

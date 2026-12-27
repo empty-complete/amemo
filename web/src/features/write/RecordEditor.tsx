@@ -931,7 +931,8 @@ export function RecordEditor(p: RecordEditorProps) {
       {/* in view while a stored record is open, with the question of another above «Записать» */}
       <div className={p.recordId ? "editor__foot editor__foot--stick" : "editor__foot"}>
         {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
-        <Button className="pillbtn" onPress={save} isDisabled={busy}>
+        {/* a shared text that is over here cannot be written: the bar above offers «Своя версия» */}
+        <Button className="pillbtn" onPress={save} isDisabled={busy || sharedText?.state === "closed"}>
           {t("edit.save")}
         </Button>
         <Button variant="ghost" onPress={cancel}>

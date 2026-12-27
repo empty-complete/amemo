@@ -137,7 +137,7 @@ test("graph statistics open over the map in plain words", async () => {
   expect(stats.closest(".home__stage")).not.toBeNull();
   expect(stats.closest(".home__head")).toBeNull();
   const value = (term: string) => within(stats).getByText(term).nextElementSibling?.textContent;
-  expect(value("Thoughts")).toBe("32");
+  expect(value("Records")).toBe("32");
   expect(value("Confirmed links")).toBe("9");
   expect(value("No confirmed links")).toBe("24");
   expect(value("Links in review")).toBe("0");

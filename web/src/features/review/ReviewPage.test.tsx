@@ -160,7 +160,7 @@ test("принять уверенные: список перед примене�
   await user.click(buttons[0] as HTMLElement);
   const dialog = await screen.findByRole("dialog", { name: "Принять советы Каталиста" });
   await user.click(within(dialog).getByRole("button", { name: "Применить: 1" }));
-  expect(await screen.findByText("Принято: 1")).toBeInTheDocument();
+  expect(await screen.findByText("Применено: 1")).toBeInTheDocument();
   expect(db.reviewItems.find((i) => i.id === WARN)?.state).toBe("done");
   expect(db.reviewItems.find((i) => i.id === AUDIT)?.state).toBe("queued");
   await user.click(screen.getByRole("button", { name: "Отменить" }));

@@ -198,6 +198,7 @@ export function AiToken({ api, onMade }: { api: TeamInvitesApi; onMade: () => vo
               onPress={() => void copy(made.token, t("team.section.copied"))}
             />
           </span>
+          <span className="muted">{t("team.section.token_once")}</span>
           <span className="sr-only" aria-live="polite">
             {message}
           </span>

@@ -421,13 +421,13 @@
   "pages_read": "Прочитано страниц: {{read}} из {{total}}",
   "pages_cut": "Страницы прочитаны не целиком",
   "records_cut": "Сокращено записей: {{count}}",
-  "single_save": "Чтобы сохранить, спросите $Рецензента.",
+  "single_save": "Чтобы сохранить, позовите: $Рецензент",
   "revision_details": "Подробнее",
   "revision_compare_none": "Не сравнивать",
   "revision_delete": "Удалить отчёт",
   "revision_delete_confirm": "Удалить этот отчёт",
   "revision_document": "Документ",
   "revision_document_page": "Документ, с. {{page}}",
-  "no_session": "Откройте приложение amemo: в браузере не начнётся.",
+  "no_session": "Начнётся, когда откроете приложение amemo.",
   "revision_full_check": "Полная ревизия"
 }

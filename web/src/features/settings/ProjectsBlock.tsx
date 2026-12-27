@@ -328,7 +328,7 @@ function BindForm({ onDone, onCancel }: { onDone: (status: string) => void; onCa
             {bindError(bind.error, t, t("region.offline"))}
           </p>
         ))}
-      <p className="crystals-set__intro">{t("crystals.project_bind_hint")}</p>
+      {!replace && <p className="crystals-set__intro">{t("crystals.project_bind_hint")}</p>}
       <span className="settings__buttons">
         {replace ? (
           <Button size="sm" isPending={bind.isPending} onPress={() => send(true)}>

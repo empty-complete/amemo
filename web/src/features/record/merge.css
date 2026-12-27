@@ -3,6 +3,7 @@
 .merge__field,
 .merge__keep {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
 }
 .merge__lbl {

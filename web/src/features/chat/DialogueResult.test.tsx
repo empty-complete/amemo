@@ -279,6 +279,6 @@ test("ответ одной модели называет каждый файл,
   expect(screen.queryByText(/Полный\.txt/)).toBeNull();
   expect(screen.getByText("Сокращено записей: 2")).toBeInTheDocument();
   // an answer of one model is not saved: one line says how to get one that is
-  expect(screen.getByText("Чтобы сохранить, спросите $Рецензента.")).toHaveClass("muted");
+  expect(screen.getByText("Чтобы сохранить, позовите: $Рецензент")).toHaveClass("muted");
   expect(screen.queryByText("Действия с выводом")).toBeNull();
 });

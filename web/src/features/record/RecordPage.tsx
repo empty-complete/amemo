@@ -1099,7 +1099,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   />
                   <LinksWidget recordRef={view.ref} />
                   <MentionsWidget recordRef={view.ref} />
-                  <KindWidget recordRef={view.ref} />
+                  <KindWidget recordRef={view.ref} blocked={blocked} />
                   <DerivedWidget recordRef={view.ref} dialog={derived} onDialog={setDerived} />
                   {(view.status === "superseded" || kind === "deviation") && <ReplacementChain view={view} />}
                   <Link

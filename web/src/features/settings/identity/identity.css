@@ -83,6 +83,7 @@
 /* on a phone the list stands under its label, from the left edge of the row */
 @media (max-width: 40rem) {
   .settings__row > .keycomp {
+    align-items: flex-start;
     flex-basis: 100%;
   }
 }

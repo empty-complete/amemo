@@ -354,7 +354,7 @@ test("turning off lists records not sent and asks for a personal crystal", async
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Хранить кратко" }));
-  const dialog = await screen.findByRole("dialog", { name: "Хранить «Метеостанция» кратко?" });
+  const dialog = await screen.findByRole("dialog", { name: "Хранить кристалл «Метеостанция» кратко?" });
   expect(await within(dialog).findByText(/Копия удалится: 12 записей/)).toBeInTheDocument();
   expect(within(dialog).getByText("Не отправлены: 2")).toBeInTheDocument();
   // the names are in sight, not in the bubble of «i», which lay over «Отмена» (r8, 42-team-leave)
@@ -386,7 +386,7 @@ test("disconnect keeps the copy and says so", async () => {
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Отключить" }));
-  const dialog = await screen.findByRole("dialog", { name: "Отключить «Метеостанция»?" });
+  const dialog = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
   expect(await within(dialog).findByText(ru.team.disconnect_text)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
   expect(await screen.findByText("Кристалл «Метеостанция» отключён.")).toBeInTheDocument();
@@ -408,7 +408,7 @@ test("disconnecting offers to bring the person's own records home first, then as
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Отключить" }));
-  const ask = await screen.findByRole("dialog", { name: "Отключить «Метеостанция»?" });
+  const ask = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
   expect(await within(ask).findByText("Ваши записи останутся в копии: 3")).toBeInTheDocument();
   await user.click(within(ask).getByRole("button", { name: "Вернуть домой" }));
   // the step says how many go home and that the copy goes; nothing has happened yet
@@ -418,7 +418,7 @@ test("disconnecting offers to bring the person's own records home first, then as
   expect(calls).toEqual([]);
   await user.click(within(home).getByRole("button", { name: "Вернуть домой" }));
   // back at the question, with nothing of the person's own left behind
-  const again = await screen.findByRole("dialog", { name: "Отключить «Метеостанция»?" });
+  const again = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
   const off = await within(again).findByRole("button", { name: "Отключить" });
   expect(within(again).queryByText(/Ваши записи останутся/)).toBeNull();
   expect(calls).toEqual(["sync"]);

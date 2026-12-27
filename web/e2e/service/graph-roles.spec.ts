@@ -158,7 +158,7 @@ for (const scheme of ["light", "dark"] as const) {
     const stats = page.getByRole("region", { name: "Статистика", exact: true });
     const value = (term: string) =>
       stats.locator("div", { has: page.getByText(term, { exact: true }) }).locator("dd");
-    await expect(value("Мысли")).toHaveText(String(mine.totals.atoms));
+    await expect(value("Записи")).toHaveText(String(mine.totals.atoms));
     await expect(value("Подтверждённые связи")).toHaveText(String(mine.totals.pairs));
     await expect(value("Без подтверждённых связей")).toHaveText(String(mine.totals.isolated));
     await info.attach(`home-${scheme}`, {

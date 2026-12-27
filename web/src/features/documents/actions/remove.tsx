@@ -16,7 +16,7 @@ export function Action({ rows, done }: ActionProps) {
   return (
     <>
       <Button size="sm" variant="secondary" onPress={() => setAsking(true)}>
-        <Icon name="archive" />
+        <Icon name="minus" />
         {t("docs.do.remove")}
       </Button>
       {asking && (

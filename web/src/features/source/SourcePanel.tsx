@@ -349,7 +349,8 @@ export function SourcePanel({
           </span>
         </div>
         {last && <LostFile key={s.object} id={s.object} version={last.n} gone={gone} />}
-        <VerdictText verdict={s.verdict} />
+        {/* «Файла здесь нет» was true at the check; the page below shows the file came since */}
+        {!(here && s.verdict === "no_file") && <VerdictText verdict={s.verdict} />}
         {own && s.verdict === "no_text" && (
           <Suspense fallback={null}>
             <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />

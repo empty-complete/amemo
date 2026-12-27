@@ -319,9 +319,9 @@ test("задача в очереди без открытого приложен�
   const view = await renderWithApp(
     <ResourceDecision job={job(null, "queued", { session: false })} refresh={() => {}} />,
   );
-  expect(await screen.findByText("Откройте приложение amemo: в браузере не начнётся.")).toBeInTheDocument();
+  expect(await screen.findByText("Начнётся, когда откроете приложение amemo.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
   view.unmount();
   await renderWithApp(<ResourceDecision job={job(null, "queued", { session: true })} refresh={() => {}} />);
-  expect(screen.queryByText("Откройте приложение amemo: в браузере не начнётся.")).toBeNull();
+  expect(screen.queryByText("Начнётся, когда откроете приложение amemo.")).toBeNull();
 });
