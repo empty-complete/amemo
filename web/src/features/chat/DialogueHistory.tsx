@@ -1,10 +1,11 @@
 import { Button } from "@heroui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { CrystalLabel } from "../../ui/CrystalLabel";
@@ -14,7 +15,7 @@ import { langOf } from "../../ui/lang";
 import { Select } from "../../ui/Select";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { Acts, More } from "./Card";
-import { launchContext, previewEntries, type Source } from "./context";
+import { draft, draftKey, launchContext, previewEntries, type Source, updateDraft } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
@@ -347,6 +348,7 @@ export function Result({
   message = "",
   asked = false,
   refresh,
+  onEdit,
 }: {
   job: DialogueJob;
   thread: string;
@@ -355,6 +357,8 @@ export function Result({
   /** The same question stands below once more: it is not asked again from here. */
   asked?: boolean;
   refresh: () => void;
+  /** The description of a schema that did not come out goes back into the field, for this crystal. */
+  onEdit?: (crystal: string) => void;
 }) {
   const { t } = useTranslation();
   const reviewed = job.steps.find(
@@ -420,7 +424,7 @@ export function Result({
               items={(s.result as { bibliography?: Citation[] })?.bibliography ?? []}
             />
           ))}
-      {proposal && <OntologyProposal answer={proposal} />}
+      {proposal && <OntologyProposal answer={proposal} onEdit={onEdit} />}
       {result?.sources && <Sources items={result.sources} />}
       {result?.findings?.map((item, i) => (
         <FindingCard
@@ -480,9 +484,12 @@ export function DialogueHistory({
   owner,
   thread,
   onItems,
+  onEdit,
 }: {
   owner: string;
   thread: string | null;
+  /** Words of a question went back into the field: it takes the focus. */
+  onEdit?: () => void;
   /** How many Catalyst requests this thread holds, once loaded (null while loading or without a thread). */
   onItems?: (count: number | null) => void;
 }) {
@@ -500,6 +507,26 @@ export function DialogueHistory({
         ),
       ),
   });
+  const qc = useQueryClient();
+  // the description of a schema stands in the field again with its crystal, before whatever is written there
+  const editSchema = async (crystal: string, message: string) => {
+    const list = await qc.fetchQuery(q.crystals()).catch(() => null);
+    const label = list?.crystals.find((c) => c.id === crystal)?.name;
+    const key = draftKey(owner, thread);
+    const { text, entries } = draft(key);
+    const again = ["/ontology", label && `&${label}`, message].filter(Boolean).join(" ");
+    if (!text.startsWith(again)) {
+      const kept = (entries ?? []).filter((e) => e.kind !== "mention" || e.id !== crystal);
+      updateDraft(key, {
+        text: [again, text].filter(Boolean).join("\n"),
+        scoped: true,
+        explicitEmpty: false,
+        entries: label ? [...kept, { kind: "mention", type: "crystal", id: crystal, label }] : kept,
+      });
+    }
+    // the field may be drawn only now
+    setTimeout(() => onEdit?.(), 0);
+  };
   const history = useQuery({
     queryKey: ["dialogue-history", owner, thread],
     enabled: !!thread,
@@ -560,6 +587,7 @@ export function DialogueHistory({
                     message={item.message}
                     asked={items.slice(i + 1).some((later) => later.message === item.message)}
                     refresh={() => void history.refetch()}
+                    onEdit={(crystal) => void editSchema(crystal, item.message)}
                   />
                 </article>
               )}

@@ -299,7 +299,12 @@ function Conversation({
               onRetry={() => submit(turn.question, turn.task)}
             />
           ))}
-          <DialogueHistory owner={owner} thread={thread} onItems={setDialogueItems} />
+          <DialogueHistory
+            owner={owner}
+            thread={thread}
+            onItems={setDialogueItems}
+            onEdit={() => composer.current?.focus()}
+          />
           <PendingDecisions scope={scope} thread={thread} />
         </ol>
         {send.isPending && (
@@ -369,6 +374,7 @@ function Disconnected({
 }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<number | null>(null);
+  const composer = useRef<ComposerHandle>(null);
   const connect = (
     <Button size="sm" onPress={() => settingsWindow.open("keeper")}>
       {t("chat.connect")}
@@ -382,13 +388,19 @@ function Disconnected({
         {/* the way out stands under the sentence; once a history fills the log it waits at the foot instead */}
         {!items && connect}
         <ol className="chat-turns">
-          <DialogueHistory owner={owner} thread={thread} onItems={setItems} />
+          <DialogueHistory
+            owner={owner}
+            thread={thread}
+            onItems={setItems}
+            onEdit={() => composer.current?.focus()}
+          />
           <PendingDecisions scope={scope} thread={thread} />
         </ol>
       </div>
       <div className="chat-foot">
         <DialogueComposer
           owner={owner}
+          composerRef={composer}
           thread={thread}
           onThread={onThread}
           threadsKey={threadsKey}

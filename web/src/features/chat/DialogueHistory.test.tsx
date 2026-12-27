@@ -1,8 +1,11 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
+import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { draft, draftKey, updateDraft } from "./context";
 import { DialogueHistory } from "./DialogueHistory";
 
 type Items = components["schemas"]["DialogueHistory"]["items"];
@@ -53,6 +56,54 @@ test("задача ждёт нового выбора фрагмента: тол
   expect(await screen.findByText("Сравни выбранный фрагмент")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Показать актуальные фрагменты" })).toBeInTheDocument();
   expect(screen.queryByText(/после этого ответа/)).toBeNull();
+});
+
+test("схема не получилась: её слова снова в поле с кристаллом, написанное там остаётся ниже", async () => {
+  const [crystal] = db.crystals;
+  if (!crystal) throw new Error("no crystal in the mocks");
+  const words = "Виды для полевых замеров";
+  saved([
+    {
+      message: words,
+      job: {
+        id: "0193b000-0000-7000-8000-0000000000c3",
+        version: 2,
+        state: "completed",
+        proposal: null,
+        steps: [
+          {
+            step: "ontologist",
+            role: "ontologist",
+            attempt_id: "0193b000-0000-7000-8000-0000000000d1",
+            attempt: 1,
+            state: "completed",
+            reason: null,
+            connection: { id: "signin", client: "claude-code", model: "m", effort: null },
+            observed_model: "m",
+            usage: { cost: 0, tokens: null, calls: 1 },
+            result: { crystal: crystal.id, invalid: true },
+          },
+        ],
+      },
+    },
+  ]);
+  const owner = "base/person:schema";
+  const key = draftKey(owner, thread);
+  updateDraft(key, { text: "Моя мысль" });
+  const focus = vi.fn();
+  await renderWithApp(<DialogueHistory owner={owner} thread={thread} onEdit={focus} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Изменить описание" }));
+  await waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+  const text = `/ontology &${crystal.name} ${words}\nМоя мысль`;
+  expect(draft(key)).toMatchObject({
+    text,
+    entries: [{ kind: "mention", type: "crystal", id: crystal.id, label: crystal.name }],
+  });
+  // a second press only returns to the field
+  await user.click(screen.getByRole("button", { name: "Изменить описание" }));
+  await waitFor(() => expect(focus).toHaveBeenCalledTimes(2));
+  expect(draft(key).text).toBe(text);
 });
 
 test("вопрос задан ещё раз ниже: «Повторить» есть только у последнего", async () => {

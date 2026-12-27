@@ -7,16 +7,36 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ontology, type Preview } from "../../api/queries/ontology";
 import { OntologyImpact } from "../crystals/OntologyImpact";
+import { Acts } from "./Card";
 import "./dialogue-i18n/CatalystTexts";
 
 export type OntologyAnswer = { crystal: string; invalid?: true; preview?: Preview };
 
-export function OntologyProposal({ answer }: { answer: OntologyAnswer }) {
+export function OntologyProposal({
+  answer,
+  onEdit,
+}: {
+  answer: OntologyAnswer;
+  /** The words of the request go back into the field, for this crystal. */
+  onEdit?: (crystal: string) => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
-  if (answer.invalid || !answer.preview) return <p role="alert">{t("dialogue.ontology_invalid")}</p>;
+  if (answer.invalid || !answer.preview)
+    return (
+      <>
+        <p role="alert">{t("dialogue.ontology_invalid")}</p>
+        {onEdit && (
+          <Acts>
+            <Button size="sm" onPress={() => onEdit(answer.crystal)}>
+              {t("dialogue.ontology_edit")}
+            </Button>
+          </Acts>
+        )}
+      </>
+    );
   const preview = answer.preview;
   const apply = async () => {
     if (!preview.preview) return;
@@ -49,9 +69,11 @@ export function OntologyProposal({ answer }: { answer: OntologyAnswer }) {
         <p role="status">{t("dialogue.ontology_applied")}</p>
       ) : (
         preview.preview && (
-          <Button size="sm" isDisabled={state === "busy"} onPress={() => void apply()}>
-            {t("dialogue.ontology_apply")}
-          </Button>
+          <Acts>
+            <Button size="sm" isDisabled={state === "busy"} onPress={() => void apply()}>
+              {t("dialogue.ontology_apply")}
+            </Button>
+          </Acts>
         )
       )}
       {error && <p role="alert">{error}</p>}

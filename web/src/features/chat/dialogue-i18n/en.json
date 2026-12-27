@@ -8,7 +8,7 @@
   "ontology_preview": "The crystal is unchanged. Apply the schema in the crystal settings.",
   "ontology_apply": "Apply",
   "ontology_applied": "The schema is applied.",
-  "ontology_invalid": "The schema did not come out. Describe it in more detail and send again.",
+  "ontology_invalid": "It did not work",
   "source": "Source",
   "insufficient": "Insufficient evidence. Some citations could not be verified.",
   "actions": "Finding actions",
@@ -426,5 +426,6 @@
   "begin": "Start",
   "up_to": "{{act}}, up to {{cost}}",
   "check_save": "Check and save",
-  "no_answer": "No answer"
+  "no_answer": "No answer",
+  "ontology_edit": "Change the description"
 }

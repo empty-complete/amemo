@@ -5319,7 +5319,7 @@ const scenes = {
     await shot(page, "78-ontology-wizard");
   },
   // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой «Применить»; ответ, который
-  // не похож на схему, — одна короткая строка.
+  // не похож на схему, — «Не получилось» и «Изменить описание».
   async "79b-ontologist-proposal"(page) {
     const crystal = "0193b7c2-0000-7000-8000-00000000c001";
     const step = (n, result) => ({
@@ -5356,12 +5356,14 @@ const scenes = {
     const card = panel.locator(".cat-ontology");
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
-    const line = panel.getByText(t("dialogue.ontology_invalid"));
-    await line.waitFor();
     await shot(page, "79b-ontologist-proposal", {
       card: await box(card),
       apply: await card.getByRole("button", { name: t("dialogue.ontology_apply") }).count(),
     });
+    // не получилось: слова запроса возвращаются в поле
+    const edit = panel.getByRole("button", { name: t("dialogue.ontology_edit") });
+    await edit.scrollIntoViewIfNeeded();
+    await shot(page, "79b-ontologist-invalid", { button: await box(edit) });
   },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
   // попытки, повторённая попытка под «Подробнее», вопрос без ответа и причина, по которой проверка остановилась.
