@@ -16,6 +16,7 @@ import { rememberCrystal } from "../crystals/choice";
 import { useProfileName } from "../settings/profile";
 import { settingsWindow } from "../settings/store";
 import { AskForm } from "./Asks";
+import { afterPair, readPair } from "./pairLink";
 import { roleName } from "./words";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
@@ -47,30 +48,6 @@ export function splitAbout(text: string): string | null {
   return m?.[2] && m[3] && HOST.test(m[2])
     ? `${(m[1] ?? "https://").toLowerCase()}${m[2]}/about#${m[3]}`
     : null;
-}
-
-/** The link of a second computer amemo-add:<base64url of JSON> (net-10) → its name and crystals; anything else null.
- * It is read here only to show «Анна · кристаллов: 2»: the own service checks it again. */
-export function readPair(text: string): { link: string; name: string; crystals: number } | null {
-  const m = text.match(/amemo-add:([A-Za-z0-9_-]+)/);
-  if (!m?.[1] || m[1].length > 9000) return null;
-  try {
-    const b = m[1].replace(/-/g, "+").replace(/_/g, "/");
-    const bytes = Uint8Array.from(atob(b + "=".repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
-    const doc = JSON.parse(new TextDecoder().decode(bytes)) as {
-      v?: unknown;
-      name?: unknown;
-      crystals?: unknown;
-    };
-    if (doc.v !== 1 || !Array.isArray(doc.crystals) || doc.crystals.length === 0) return null;
-    return {
-      link: `amemo-add:${m[1]}`,
-      name: typeof doc.name === "string" ? doc.name : "",
-      crystals: doc.crystals.length,
-    };
-  } catch {
-    return null;
-  }
 }
 
 /** A bare server address (with or without https://) → its base; anything else — "". */
@@ -200,11 +177,7 @@ export function ConnectDialog({
   const running = step.kind === "done" && (made?.remote?.busy ?? true);
   const seen = step.kind === "seen" ? step.seen : null;
   const pairing = readPair(text);
-  // «Повторить» helps a crystal without a connection, and one that waits for the first computer: its word comes
-  // through a crystal connected already. Where neither can come, only a new link helps
-  const rows = new Set(paired?.crystals.map((c) => c.state));
-  const again = rows.has("unreachable") || (rows.has("waits") && rows.has("connected"));
-  const stuck = !!paired && !again && !rows.has("connected") && !rows.has("other_id");
+  const { again, stuck, otherId } = afterPair(paired?.crystals);
   const bare = splitLink(text) || splitAbout(text) || pairing ? "" : bareAddress(text);
   // a copy whose connection was revoked or detached is not «here»: its person may ask again
   const held = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
@@ -544,7 +517,7 @@ export function ConnectDialog({
                   ))}
                 </ul>
               )}
-              {rows.has("other_id") && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
+              {otherId && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
               {stuck && <p className="teamdlg__note">{t("team.pair.new_link")}</p>}
               {page && (
                 <section className="teamdlg__seen about" aria-label={t("about.title")}>
