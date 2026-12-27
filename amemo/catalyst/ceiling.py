@@ -1,6 +1,6 @@
 """How much of the weekly limit the passes nobody asked for may take («Не больше за неделю», 0092).
 
-Two brakes, both only for a sign-in: an own key has no weekly limit.
+Two brakes, both only for a sign-in: an own key has no weekly limit, and Claude Code may run on one too.
   week_full   the week is used to FULL percent, by whatever program. This is the provider's own number for the whole
               account, and what is left of it is the person's.
   week_share  the passes have used week_share percent. That can be said only when the share is estimated (share).
@@ -14,10 +14,17 @@ from datetime import datetime, timedelta
 
 from psycopg.rows import dict_row
 
+from ..agents import accounts
 from . import spending, spending_report as journal
 
 FULL = 90
 REASONS = ("week_share", "week_full")
+
+
+def signed_in(conn, client: str) -> str | None:
+    """The provider whose weekly limit this client spends; None — it runs on a key of the person."""
+    provider = spending.PROVIDERS[client] if client in spending.SIGNIN else None
+    return None if provider in accounts.keyed(conn) else provider
 
 
 def weeks(conn, provider: str) -> tuple[str | None, list[list[dict]]]:
@@ -37,9 +44,9 @@ def weeks(conn, provider: str) -> tuple[str | None, list[list[dict]]]:
 
 def held(conn, client: str, model: str, now: datetime | None = None) -> dict | None:
     """Why a pass by this client and model waits, and until when; None — it may go on."""
-    if client not in spending.SIGNIN:
+    now, provider = now or spending.now(), signed_in(conn, client)
+    if provider is None:
         return None
-    now, provider = now or spending.now(), spending.PROVIDERS[client]
     account, windows = weeks(conn, provider)
     mine = [w for w in windows if w[-1]["resets_at"] and journal.goes_on(w[-1], now)
             and journal.within(w[-1]["scope"], model)]

@@ -135,10 +135,10 @@ def advice_paused(conn, st: dict) -> bool:
 
 def _weeks(conn, st: dict, now: datetime) -> tuple[int, ...]:
     """The last WEEKS ended weeks of the account Catalyst works on, if they followed each other."""
-    client = (st["linker"] or "").partition(":")[0]
-    if client not in spending.SIGNIN:
+    provider = ceiling.signed_in(conn, (st["linker"] or "").partition(":")[0])
+    if provider is None:                                # an own key: what a sign-in has left is no reason to spend it
         return ()
-    _, windows = ceiling.weeks(conn, spending.PROVIDERS[client])
+    _, windows = ceiling.weeks(conn, provider)
     week = next((w for w in windows if w[-1]["kind"] == "week" and w[-1]["scope"] is None), None)
     if week is None:
         return ()

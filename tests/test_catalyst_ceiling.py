@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import pytest
 
+from amemo.agents import accounts
 from amemo.catalyst import spending
 from amemo.catalyst.ceiling import held
 from amemo.ids import uuid7
@@ -48,6 +49,8 @@ def test_the_rest_of_a_full_week_is_the_persons(kb):  # noqa: F811
     read(kb, 0, 90)
     assert held(kb, *OPUS)["reason"] == "week_full"
     assert held(kb, "claude-api", "claude-opus-5-5") is None             # an own key has no week
+    accounts.add(kb, "claude", "Mine", "fixture-key")             # and Claude Code runs on one now
+    assert held(kb, *OPUS) is None
 
 
 def test_only_the_pass_nobody_asked_for_waits(kb, monkeypatch):  # noqa: F811

@@ -5,6 +5,7 @@ from psycopg.types.json import Jsonb
 
 import contract
 from amemo import api, db
+from amemo.agents import accounts
 from amemo.catalyst import notices, offers, spending
 from amemo.catalyst.offers import Facts
 from amemo.ids import uuid7
@@ -151,6 +152,8 @@ def test_the_facts_are_read_from_the_journal_and_the_queue(kb, store, docs, run,
         read(kb, 2 + 168 * week, percent, left=-1 - 168 * week)
     assert offers._facts(kb, runs.state(kb), spending.now()) == Facts(
         tokens={"links": 460}, checks=(1, 1), unread=1, weeks=(100, 90, 40))
+    accounts.add(kb, "claude", "Mine", "fixture-key")             # that limit is not the one he spends now
+    assert offers._facts(kb, runs.state(kb), spending.now()).weeks == ()
     # «Пока не искать новые» ends by itself when few wait
     kb.execute("UPDATE maintenance_state SET advice_paused = true")
     assert not offers.advice_paused(kb, runs.state(kb)) and not runs.state(kb)["advice_paused"]
