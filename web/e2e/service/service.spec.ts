@@ -4,7 +4,7 @@ import { activateSampleLibrary, openCrystalBranch, openSampleCrystal } from "./s
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
 // поиск службы: идентификаторы у каждого запуска свои. Тесты идут по порядку и меняют базу.
-const WINDOW = 6500;
+const WINDOW = 8500;
 
 function watch(page: Page) {
   const problems: string[] = [];

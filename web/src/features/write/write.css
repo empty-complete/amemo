@@ -48,6 +48,9 @@
   font-weight: 600;
   cursor: pointer;
 }
+.undo button > svg {
+  display: block;
+}
 .undo button:hover {
   background: color-mix(in oklab, var(--press-ink) 14%, transparent);
 }

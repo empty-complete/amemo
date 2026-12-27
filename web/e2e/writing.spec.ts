@@ -3,7 +3,7 @@ import { expect, type Locator, test } from "@playwright/test";
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
-const WINDOW = 6500;
+const WINDOW = 8500;
 
 /**
  * Заменить текст редактора CodeMirror. fill() выделяет всё DOM-диапазоном и сразу вставляет текст, а на телефоне

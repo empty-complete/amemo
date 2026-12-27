@@ -241,8 +241,8 @@ const scenes = {
     await page.keyboard.type(sample.value, { delay: 160 });
     await pause(page, 500);
     await key(page, "Enter", "Enter ↵");
-    // значение уходит в базу после окна отмены (6 с) — тогда растёт полоса полноты и пропадает «Нужно»
-    await pause(page, 8000);
+    // значение уходит в базу после окна отмены (8 с) — тогда растёт полоса полноты и пропадает «Нужно»
+    await pause(page, 10_000);
     return start;
   },
   // карта: укладка графа, стрелки выбирают атом, Enter открывает его запись
