@@ -2121,7 +2121,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server */
+        /** «It's not me»: the own card is signed again with not: true and with the text it has: what waits in the draft stays there. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server */
         post: operations["denyClaims"];
         delete?: never;
         options?: never;
