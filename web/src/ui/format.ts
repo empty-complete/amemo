@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { components } from "../api/schema";
+import { MARKED, parseCallout, WIKI, wikiParts } from "./textMarks";
 
 // Значения, единицы, размеры и даты словами — одно место на весь интерфейс.
 
@@ -299,7 +300,12 @@ function dropTex(text: string) {
 /** A block of a formula goes when it is closed, or when it is cut off and formula source follows its mark. */
 const block = (all: string, before: string, body: string, end: string) =>
   end || hasTex(body) ? `${before} ` : all;
-const words = (_: string, target: string, shown?: string) => shown ?? target;
+const linkWords = (all: string, inside: string) => wikiParts(inside).words || all;
+/** The head of a callout is a line of its own, as a heading is. */
+const calloutHead = (all: string, line: string) => {
+  const callout = parseCallout(line);
+  return callout ? `## ${callout.lead}${callout.title}` : all;
+};
 
 /** A preview line of a record without its markup: formula source (TeX, closed or cut off) and the marks of Markdown
  * go, the words stay, and so do paths, money, «C#» and «T > 5». Used by the record card and by the search results. */
@@ -313,8 +319,11 @@ export function plainPreview(text: string) {
     .replace(/(?<!\w)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\w)/g, (all, x: string) => (inDollars(x) ? " " : all));
   const plain = dropTex(formulas)
     // links leave their words: [[record|words]], [words](address)
-    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, words)
+    .replace(WIKI, linkWords)
     .replace(/!?\[([^[\]\n]*)\]\([^()\s]*\)/g, "$1")
+    .replace(/(?<=^|\s)(?:>[ \t]*)*(\[![^\n]*)/g, calloutHead)
+    .replace(/(?<=(?:^|\s)(?:[-*+]|\d+[.)])[ \t]+)\[[ xX]\][ \t]+/g, "")
+    .replace(MARKED, "$1")
     // a heading is a line of its own: a full stop keeps it apart from the text under it
     .replace(/(?<=^|\s)#{1,6}[ \t]+([^\n]*[\p{L}\p{N}»)])[ \t]*\n+(?=\s*\S)/gu, "$1.\n")
     // marks at the start of a line: a heading (also after a cut), a point of a list, a quotation

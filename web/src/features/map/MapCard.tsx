@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Unfold } from "../../ui/Fold";
-import { formatDate } from "../../ui/format";
+import { formatDate, plainPreview } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
@@ -41,8 +41,9 @@ export function MapCard({
   const vocab = useKindVocab(rec.data?.crystal?.id);
   const text = textOf(rec.data?.payload, i18n.language);
   // a note shows its own words, any other record its plain sentence
-  const line =
-    (node.kind === "note" && !node.object && text) || summaryOf(rec.data?.payload, i18n.language) || text;
+  const line = plainPreview(
+    (node.kind === "note" && !node.object && text) || summaryOf(rec.data?.payload, i18n.language) || text,
+  );
   return (
     <section className={floating ? "mapcard home__card" : "mapcard"} aria-label={t("map.selected")}>
       <div className="mapcard__top">
@@ -58,7 +59,7 @@ export function MapCard({
         )}
       </div>
       <h3>{node.label}</h3>
-      {line && line.trim() !== node.label.trim() && <p className="mapcard__preview">{line}</p>}
+      {line && line !== plainPreview(node.label) && <p className="mapcard__preview">{line}</p>}
       {node.author && (
         <p className="muted mapcard__meta" data-author={node.author}>
           {t(`roles.author_${node.author}`)}

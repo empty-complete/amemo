@@ -102,6 +102,16 @@ test("signs that only look like Markdown stay, its marks go", () => {
   expect(plainPreview("| Марка | Цена |\n|---|---|\n| А1 | 5 |")).toBe("Марка Цена А1 5");
 });
 
+test("a preview line reads callouts, tasks, marked words and links as the page does", () => {
+  expect(plainPreview("> [!warning] Не готово\n> Ответа нет 3 дня.")).toBe("Не готово. Ответа нет 3 дня.");
+  expect(plainPreview("> [!tip]-\n> Смазать")).toBe("Совет. Смазать");
+  // a part of a longer text in one line, as the search gives it
+  expect(plainPreview("… до 5 мм. > [!note] Зазор …")).toBe("… до 5 мм. Зазор …");
+  expect(plainPreview("- [x] Снять трос")).toBe("- Снять трос");
+  expect(plainPreview("==важно== и x==1 и y==2")).toBe("важно и x==1 и y==2");
+  expect(plainPreview("[[Мачта\\|верх]], [[Мачта#Расчёт 2]]")).toBe("верх, Мачта#Расчёт 2");
+});
+
 test("день другого года назван с годом, и все дни на экране идут отсюда", () => {
   const now = new Date();
   const old = new Date(now.getFullYear() - 1, 4, 12);
