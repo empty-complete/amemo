@@ -47,7 +47,7 @@ export function RecordPick({
   if (value)
     return (
       <div className="tw-form__picked">
-        <output className="tw-form__chip" id={id} aria-describedby={describedBy}>
+        <output className="tw-form__chip" id={id} tabIndex={-1} aria-describedby={describedBy}>
           {value.label || value.ref}
           <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
         </output>

@@ -5664,8 +5664,8 @@ const scenes = {
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты.");
-    await page.locator(".tw-form__missing").waitFor();
-    await page.locator(".tw-form__foot").scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: t("teamwork.deviation.save") }).click();
+    await page.getByText(t("teamwork.deviation.missing.decided")).waitFor();
     await shot(page, "64-deviation-error");
   },
   async "65-deviation-filled"(page) {

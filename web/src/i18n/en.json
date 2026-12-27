@@ -3046,10 +3046,10 @@
       "save": "Remember",
       "cancel": "Cancel",
       "missing": {
-        "was": "Name what was.",
-        "failed": "Write what did not work.",
-        "decided": "Write what was decided.",
-        "about": "Name what it concerns.",
+        "was": "Say what happened",
+        "failed": "Say what did not work",
+        "decided": "Say what was decided",
+        "about": "Say what it concerns",
         "was_failed": "«Was» did not load. Choose the record again.",
         "was_readonly": "This record's crystal is read-only. Choose another.",
         "here_readonly": "This crystal is read-only. Choose another, or a record for «Was»."

@@ -139,9 +139,6 @@
   width: 100%;
   min-height: 5.5rem;
 }
-.tw-form__area[aria-invalid="true"] {
-  border-color: var(--danger);
-}
 .tw-form__picked {
   display: flex;
   flex-wrap: wrap;
@@ -186,10 +183,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--am-space-12);
-}
-.tw-form__missing {
-  color: var(--muted);
-  font-size: var(--t-label);
 }
 .tw-form__error {
   color: var(--am-error);
@@ -252,8 +245,4 @@
 }
 .tw-form__options [role="option"]:is(:hover, [data-active]) {
   background: var(--am-surface-container-highest);
-}
-.tw-form__save[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: not-allowed;
 }

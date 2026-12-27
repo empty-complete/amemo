@@ -1,14 +1,15 @@
 // Форма отклонения (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): «Было», «Не прошло», «Решили»,
-// «К чему относится». Пока нет «было», «не прошло» и «решили» — «Запомнить» недоступна и под кнопкой одна фраза,
-// чего не хватает. «Было» текстом — запись вида «заметка» в том же пакете, которую отклонение заменяет (план,
-// отступление 2). Название — из первой фразы «Решили», его можно исправить.
+// «К чему относится». Пока нет «было», «не прошло» и «решили», «Запомнить» ничего не отправляет: под первым пустым
+// полем одна строка, чего не хватает, и курсор в нём. «Было» текстом — запись вида «заметка» в том же пакете,
+// которую отклонение заменяет (план, отступление 2). Название — из первой фразы «Решили», его можно исправить.
 import { Button } from "@heroui/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
+import { Field, type Wrong } from "../../ui/Field";
 import { type LangString, pickText, typedString } from "../../ui/lang";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../records/RecordList";
@@ -127,28 +128,27 @@ export function deviationBatch(
 }
 
 function Area({
-  id,
   value,
   onChange,
   placeholder,
-  invalid,
+  ...input
 }: {
   id: string;
+  "aria-invalid": true | undefined;
+  "aria-describedby": string | undefined;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
-  invalid?: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(area, value, 3, 12);
   return (
     <textarea
       ref={area}
-      id={id}
+      {...input}
       className="fld tw-form__area"
       value={value}
       placeholder={placeholder}
-      aria-invalid={invalid || undefined}
       onChange={(e) => onChange(e.target.value)}
     />
   );
@@ -185,7 +185,7 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
   const lang = i18n.language;
   const navigate = useNavigate();
   const submit = useSubmit();
-  const base = useId();
+  const heading = useId();
   // «было» — запись или файл (документ, чертёж): файл открывается по obj:
   const isFile = (ref?: string | null) => !!ref?.startsWith("obj:");
   const source = useQuery({ ...q.record(wasRef ?? ""), enabled: !!wasRef && !isFile(wasRef) });
@@ -222,7 +222,8 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
   const [textMode, setTextMode] = useState(back0?.text ?? false);
   const [labelEdited, setLabelEdited] = useState(!!back0?.input.label);
   const [issues, setIssues] = useState<string[]>(back0?.issues ?? []);
-  const [tried, setTried] = useState(false);
+  // the press that found something lacking: the line stands until that is no longer lacking
+  const [asked, setAsked] = useState<{ lack: string; wrong: Wrong } | null>(null);
   const sending = useRef(false);
   // «было» со страницы записи: подставлено; «к чему относится» — её «о чём», иначе она сама
   useEffect(() => {
@@ -285,16 +286,24 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
   // «было» текстом пишется с отклонением в кристалл переключателя: туда тоже должно быть можно писать, иначе отказ
   // пришёл бы только после окна отмены, когда человек уже ушёл со страницы
   const hereGate = writeGate(useRemoteOf(here).remote).create;
-  const lack = wasFailed
+  const blocked = wasFailed
     ? "was_failed"
     : v.was && wasRecord.data && wasGate
       ? "was_readonly"
       : (isFile(v.was?.ref) || (!v.was && textMode)) && hereGate
         ? "here_readonly"
-        : missing({ ...v, label: title });
+        : null;
+  const lack = blocked ?? missing({ ...v, label: title });
+  // what no typing repairs is said at once, before the person has written the rest
+  const said = useMemo(
+    () => (blocked ? { text: t(`teamwork.deviation.missing.${blocked}`), quiet: true } : null),
+    [blocked, t],
+  );
+  const wrong = asked && asked.lack === lack ? asked.wrong : said;
+  const at = (...fields: string[]) => (lack && fields.includes(lack) ? wrong : null);
   const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
   const save = () => {
-    setTried(true);
+    if (lack) setAsked({ lack, wrong: { text: t(`teamwork.deviation.missing.${lack}`) } });
     if (lack || waiting || sending.current) return;
     // два быстрых Enter до смены страницы не ставят в очередь два пакета
     sending.current = true;
@@ -330,12 +339,9 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
     });
     back();
   };
-  const id = (x: string) => `${base}-${x}`;
-  // поле, которого не хватает, отмечено, когда форму уже начали заполнять
   // «было», подставленное со страницы записи или файла, — ещё не заполнение
   const prefilled = !!wasRef && v.was?.ref === wasRef;
   const filled = !!((v.was && !prefilled) || v.wasText.trim() || v.failed.trim() || v.decided.trim());
-  const touched = tried || filled;
   // чужой отказ уведёт со страницы или соберёт форму заново: набранное откладывается, один раз
   const hold = useRef(() => {});
   hold.current = () => {
@@ -344,18 +350,17 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
     keep(place, { input: { ...v, label: labelEdited ? v.label : "" }, text: textMode, issues });
   };
   useEffect(() => holdForm(() => hold.current()), []);
-  const bad = (x: string) => touched && lack === x;
   return (
     <form
       className="tw-form"
-      aria-labelledby={id("title")}
+      aria-labelledby={heading}
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
       <div className="page-head">
-        <h1 id={id("title")}>{t("teamwork.deviation.title")}</h1>
+        <h1 id={heading}>{t("teamwork.deviation.title")}</h1>
       </div>
       {issues.length > 0 && (
         <div className="tw-form__error" role="alert">
@@ -368,27 +373,31 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
         </div>
       )}
       <div className="tw-form__field">
-        <label htmlFor={id("was")}>{t("teamwork.deviation.was")}</label>
-        {textMode ? (
-          <Area
-            id={id("was")}
-            value={v.wasText}
-            onChange={(x) => set({ wasText: x })}
-            placeholder={t("teamwork.deviation.was_text_placeholder")}
-            invalid={bad("was")}
-          />
-        ) : (
-          <>
-            <RecordPick
-              id={id("was")}
-              value={v.was}
-              onChange={(p) => set({ was: p, ...(p && !v.about && !isFile(p.ref) ? { about: p } : {}) })}
-              search={t("teamwork.deviation.was_search")}
-              documents
-              invalid={bad("was")}
-            />
-          </>
-        )}
+        <Field
+          label={t("teamwork.deviation.was")}
+          wrong={at("was", "was_failed", "was_readonly", "here_readonly")}
+        >
+          {(input) =>
+            textMode ? (
+              <Area
+                {...input}
+                value={v.wasText}
+                onChange={(x) => set({ wasText: x })}
+                placeholder={t("teamwork.deviation.was_text_placeholder")}
+              />
+            ) : (
+              <RecordPick
+                id={input.id}
+                invalid={input["aria-invalid"]}
+                describedBy={input["aria-describedby"]}
+                value={v.was}
+                onChange={(p) => set({ was: p, ...(p && !v.about && !isFile(p.ref) ? { about: p } : {}) })}
+                search={t("teamwork.deviation.was_search")}
+                documents
+              />
+            )
+          }
+        </Field>
         {!wasRef && noteAllowed && (
           <Button
             size="sm"
@@ -403,65 +412,57 @@ function Form({ was: wasRef, about: aboutRef }: { was?: string; about?: string }
           </Button>
         )}
       </div>
-      <div className="tw-form__field">
-        <label htmlFor={id("failed")}>{t("teamwork.deviation.failed")}</label>
-        <Area
-          id={id("failed")}
-          value={v.failed}
-          onChange={(x) => set({ failed: x })}
-          placeholder={t("teamwork.deviation.failed_help")}
-          invalid={bad("failed")}
-        />
-      </div>
-      <div className="tw-form__field">
-        <label htmlFor={id("decided")}>{t("teamwork.deviation.decided")}</label>
-        <Area
-          id={id("decided")}
-          value={v.decided}
-          onChange={(x) => set({ decided: x })}
-          placeholder={t("teamwork.deviation.decided_help")}
-          invalid={bad("decided")}
-        />
-      </div>
-      <div className="tw-form__field">
-        <label htmlFor={id("about")}>{t("teamwork.deviation.about")}</label>
-        <RecordPick
-          id={id("about")}
-          value={v.about}
-          onChange={(p) => set({ about: p })}
-          search={t("teamwork.deviation.about_search")}
-          invalid={bad("about")}
-        />
-      </div>
-      <div className="tw-form__field">
-        <label htmlFor={id("label")}>{t("teamwork.deviation.label")}</label>
-        <input
-          id={id("label")}
-          className="fld"
-          value={title}
-          maxLength={200}
-          onChange={(e) => {
-            setLabelEdited(true);
-            set({ label: e.target.value });
-          }}
-        />
-      </div>
+      <Field label={t("teamwork.deviation.failed")} wrong={at("failed")}>
+        {(input) => (
+          <Area
+            {...input}
+            value={v.failed}
+            onChange={(x) => set({ failed: x })}
+            placeholder={t("teamwork.deviation.failed_help")}
+          />
+        )}
+      </Field>
+      <Field label={t("teamwork.deviation.decided")} wrong={at("decided")}>
+        {(input) => (
+          <Area
+            {...input}
+            value={v.decided}
+            onChange={(x) => set({ decided: x })}
+            placeholder={t("teamwork.deviation.decided_help")}
+          />
+        )}
+      </Field>
+      <Field label={t("teamwork.deviation.about")} wrong={at("about")}>
+        {(input) => (
+          <RecordPick
+            id={input.id}
+            invalid={input["aria-invalid"]}
+            describedBy={input["aria-describedby"]}
+            value={v.about}
+            onChange={(p) => set({ about: p })}
+            search={t("teamwork.deviation.about_search")}
+          />
+        )}
+      </Field>
+      <Field label={t("teamwork.deviation.label")}>
+        {(input) => (
+          <input
+            {...input}
+            className="fld"
+            value={title}
+            maxLength={200}
+            onChange={(e) => {
+              setLabelEdited(true);
+              set({ label: e.target.value });
+            }}
+          />
+        )}
+      </Field>
       <div className="tw-form__foot">
-        {/* недоступна, но в порядке Tab: с клавиатуры слышно, чего не хватает (aria-describedby и живая строка) */}
-        <Button
-          type="submit"
-          className="tw-form__save"
-          aria-disabled={lack ? true : undefined}
-          aria-describedby={lack ? id("lack") : undefined}
-        >
-          {t("teamwork.deviation.save")}
-        </Button>
+        <Button type="submit">{t("teamwork.deviation.save")}</Button>
         <Button variant="ghost" onPress={back}>
           {t("teamwork.deviation.cancel")}
         </Button>
-        <span className="tw-form__missing" id={id("lack")} role="status" aria-live="polite">
-          {lack ? t(`teamwork.deviation.missing.${lack}`) : ""}
-        </span>
       </div>
     </form>
   );
