@@ -5,6 +5,13 @@ const PREFIX = "amemo.draft:";
 
 export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}${mode}:${id ?? "none"}`;
 
+/** A new record with a draft of its own («В запись», a second text for one place): /new?draft=<id> opens it. */
+const OWN = draftKey("new", "quote:");
+export const ownDraftKey = (id: string) => `${OWN}${id}`;
+/** Such an id as routes/new.tsx lets in; crypto.randomUUID is not there on a server page over plain http. */
+export const newDraftId = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(16).padStart(8, "0")).join("");
+
 /** Editors open with unsaved text (spec «Сейчас»: the server page does not go to the sign-in while one is open). */
 const unsaved = new Set<() => boolean>();
 /** An open editor says, when asked, whether its text is unsaved; the returned call forgets it. */
@@ -29,6 +36,27 @@ export function saveDraft(key: string, d: Draft) {
   } catch {
     // хранилище недоступно — черновик живёт до закрытия окна
   }
+}
+
+/** Another text lies under the key of its place: this one gets a draft of its own that remembers the place. */
+export function saveBeside(key: string, d: Draft): string {
+  const id = newDraftId();
+  saveDraft(ownDraftKey(id), { ...d, beside: key });
+  return id;
+}
+
+/** The drafts put aside from this key by saveBeside: nothing else in the interface would show them. */
+export function draftsBeside(key: string): { id: string; draft: Draft }[] {
+  let own: string[] = [];
+  try {
+    own = Object.keys(window.localStorage).filter((k) => k.startsWith(OWN));
+  } catch {
+    // хранилище недоступно — черновиков нет
+  }
+  return own.sort().flatMap((k) => {
+    const draft = loadDraft(k);
+    return draft?.beside === key ? [{ id: k.slice(OWN.length), draft }] : [];
+  });
 }
 
 /** The draft as it lies in the browser: what dropDraft compares. */
@@ -70,6 +98,13 @@ function valueText(v: unknown): string {
   const amount = num(o.amount) || range || str(o.value_text);
   return amount ? [amount, str(o.unit)].filter(Boolean).join(" ") : "";
 }
+
+/** Something is typed in a draft of a new record; «О чём» comes from the page it was begun on. */
+export const hasText = (d: Draft | null) =>
+  !!d &&
+  (!!(str(d.label) || str(d.summary) || str(d.body)) ||
+    !!(d.sources?.length || d.extra?.length) ||
+    Object.entries(d.values ?? {}).some(([k, v]) => k !== "about" && !!valueText(v)));
 
 /** The text of a draft: the title as a heading, the summary, the body, then the fields that are not empty
  * («название: значение») and each source (its quote and its file). A value that is not a draft is kept as is. */

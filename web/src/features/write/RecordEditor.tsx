@@ -86,8 +86,11 @@ export interface RecordEditorProps {
   onCancel: () => void;
   onConfigure?: () => void;
   issues?: FieldIssues | null;
-  /** Отказ проверки после окна отмены — вернуть человека в правку с замечаниями. */
-  onRejected?: (d: Draft, issues: FieldIssues) => void;
+  /** The text comes back from a refused save: it is in no record, and «Отмена» asks from the start. */
+  refused?: boolean;
+  /** Отказ проверки после окна отмены — вернуть человека в правку с замечаниями. newer: под тем же ключом черновика
+   * лежит уже другой, более новый текст. */
+  onRejected?: (d: Draft, issues: FieldIssues, newer: boolean) => void;
   /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
   extraLinks?: { src: string; dst: string; rel: string }[];
   /** Write into this crystal, not the chosen one: a decision goes where its question is. */
@@ -301,7 +304,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const [picking, setPicking] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [cutFailed, setCutFailed] = useState(false);
-  const dirty = useRef(false);
+  const dirty = useRef(!!p.refused);
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
@@ -688,7 +691,8 @@ export function RecordEditor(p: RecordEditorProps) {
         onIssues: (list, message) => {
           const f = issuesToFields(list, tpl);
           if (!list.length) f.other.push(message);
-          p.onRejected?.(draft, f);
+          const now = draftMark(p.draftKey);
+          p.onRejected?.(draft, f, now !== null && now !== mark);
         },
       },
     );

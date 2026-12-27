@@ -6,10 +6,10 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { renderWithApp } from "../../test/render";
-import { loadDraft } from "../write/drafts";
+import { loadDraft, ownDraftKey } from "../write/drafts";
 import { type Picked, Selection } from "./Selection";
 import { placeText } from "./SourcePanel";
-import { cardFor, quoteDraft, quoteDraftKey } from "./toRecord";
+import { cardFor, quoteDraft } from "./toRecord";
 
 type Obj = components["schemas"]["ObjectView"];
 
@@ -51,7 +51,7 @@ test("П7.1: a selection on a page gives «В запись», and the draft hold
   expect(picks).toEqual([{ text: "Ветровая нагрузка на фасад", page: 4 }]);
 
   const id = quoteDraft(OBJ, { n: 2, digest: "sha256:abc" }, picks[0] as Picked);
-  const draft = loadDraft(quoteDraftKey(id));
+  const draft = loadDraft(ownDraftKey(id));
   expect(draft?.sources).toEqual([
     expect.objectContaining({
       object: OBJ.id,

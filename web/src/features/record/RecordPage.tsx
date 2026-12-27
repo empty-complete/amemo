@@ -432,9 +432,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
+  // no issues: a draft that comes back from a merge, not from a refused save
   const [rejected, setRejected] = useState<{
     draft: Draft;
-    issues: FieldIssues;
+    issues: FieldIssues | null;
   } | null>(null);
   const templates = useQuery({
     ...q.templates("atom", view.crystal?.id),
@@ -572,7 +573,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
   // again: the refusal itself asks for the comparison
   const conflict =
-    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues.stale)
+    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues?.stale)
       ? draft
       : null;
   // «Записать» over a revision another wrote meanwhile (spec «Правка по-старому рядом»): three texts are joined, and
@@ -606,7 +607,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     );
     if ("go" in found) return found.go;
     if (pressed.current !== mine) return null; // left meanwhile: no comparison over what is on the screen now
-    setRejected({ draft: found.ask, issues: { fields: {}, sources: {}, other: [] } });
+    setRejected({ draft: found.ask, issues: null });
     setMergeNow(true);
     return null;
   };
@@ -961,7 +962,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                       }
                     : { ...conflict, revision: saved.revision };
                   saveDraft(editKey, current);
-                  setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
+                  setRejected({ draft: current, issues: null });
                   // the editor opens again on the merged text, from the revision it was merged with
                   setFrom(fromOf(saved));
                   setMergeNow(false);
@@ -1019,6 +1020,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 catchUp={catchUp}
                 waits={saveWaits}
                 issues={rejected?.issues}
+                refused={!!rejected?.issues}
                 onQueued={closeEditor}
                 onCancel={closeEditor}
                 onRejected={(draft, issues) => {

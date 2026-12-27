@@ -79,6 +79,8 @@ export interface Draft {
   /** Links the kind asks for (Template.links) and a preset one such as `answers`: rel → the records picked. Only
    * new links are sent; an existing link is withdrawn in link review. */
   links?: Record<string, string[]>;
+  /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
+  beside?: string;
 }
 export interface Proposal {
   target: "atom" | "entity";
