@@ -35,9 +35,11 @@ log = logging.getLogger("amemo.agents")
 TIMEOUT = 20                     # секунд на одно чтение у клиента
 TTL = 300                        # секунд прочитанное считается свежим
 WAIT = 3                         # секунд ответ ждёт всех вместе; кто не успел, дочитывается в своём потоке
+FOLLOWED = 24 * 3600             # секунд после вопроса строки состояния лимит вправе прочитать и обход
 SUPPORTED = ("claude-code", "codex")
 _cache: dict = {}
 _running: dict = {}              # начатые и не законченные чтения: (провайдер, вход клиента) → Future
+_asked: float | None = None      # когда лимит спрашивала строка состояния
 _guard = threading.Lock()
 
 
@@ -47,8 +49,22 @@ class UsageError(RuntimeError):
 
 def reset() -> None:
     """Забыть прочитанное (тесты; следующее чтение спросит клиента снова)."""
+    global _asked
     _cache.clear()
     _running.clear()
+    _asked = None
+
+
+def asked() -> None:
+    """Лимит спросила строка состояния."""
+    global _asked
+    _asked = time.monotonic()
+
+
+def wanted() -> bool:
+    """Человек следит за лимитом: чтение выключают на экране, и служба знает о нём только по вопросам строки
+    состояния. Скрытое окно не спрашивает, поэтому срок — сутки, а не минуты."""
+    return _asked is not None and time.monotonic() - _asked < FOLLOWED
 
 
 def _iso(value) -> str | None:
@@ -253,17 +269,17 @@ def _reading(p: providers.Provider, system: bool) -> dict:
     return _entry(p, "reading", hit[1] if hit else None)
 
 
-def summary(env, *, refresh: bool = False, keyed: frozenset = frozenset()) -> dict:
+def summary(env, *, refresh: bool = False, keyed: frozenset = frozenset(), patience: float | None = None) -> dict:
     """{providers: [ProviderUsage]} — по каждому установленному провайдеру, у которого есть вход: окна (вид, процент,
     время сброса), когда прочитано и состояние: ok, unsupported (поддерживаемого пути нет), unavailable (клиент не
     ответил; окна — прошлое прочитанное), reading (клиент ещё не ответил, окна — прошлые; спросить через несколько
-    секунд). Провайдеры читаются разом, и ответ ждёт их не дольше WAIT секунд. Прочитанное живёт TTL секунд; refresh
-    читает заново.
+    секунд). Провайдеры читаются разом, и ответ ждёт их не дольше WAIT секунд (или patience). Прочитанное
+    живёт TTL секунд; refresh читает заново.
 
     env — окружение службы без закрытых переменных amemo (вход клиента на этом компьютере); keyed — провайдеры, у
     которых владелец выбрал учётную запись с ключом API: для них цифры нет (лимит ключа не читается)."""
     jobs = [(p, p.id not in keyed) for p in providers.REGISTRY]
     started = [_start(p, env, refresh, system) for p, system in jobs]
-    wait(started, timeout=WAIT)
+    wait(started, timeout=WAIT if patience is None else patience)
     rows = [job.result() if job.done() else _reading(p, system) for (p, system), job in zip(jobs, started)]
     return {"providers": [r for r in rows if r is not None]}

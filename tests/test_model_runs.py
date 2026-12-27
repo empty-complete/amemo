@@ -1,19 +1,21 @@
 """The journal of what Catalyst's work costs (0091): who writes a row, what is in it and what never is."""
+import contextlib
 import json
+import time
 import uuid
 from datetime import timedelta
 
 import pytest
 
 from amemo import db
-from amemo.agents import accounts, chat
-from amemo.catalyst import adapters, dispatch, jobs, prices, resources, spending, tariffs
+from amemo.agents import accounts, chat, usage
+from amemo.catalyst import adapters, dispatch, jobs, limits, prices, resources, spending, tariffs
 from amemo.maintenance import responses, runs
 from amemo.maintenance.executors import Result, Usage
 from test_agent_chat import PROFILE, client, start  # noqa: F401 — client is a fixture
 from test_catalyst_jobs import BODY
 from test_keeper_clients import MODEL, mock_openai, request
-from test_maintenance_runner import SAME_CLI, FakeExecutors, Spawner, go, kb  # noqa: F401 — kb is a fixture
+from test_maintenance_runner import SAME_CLI, FakeExecutors, FakeStore, Spawner, go, kb  # noqa: F401 — kb is a fixture
 
 SAID = Usage(100, 20, 300, 40, 10, hour=20)
 OWNER = "base/person:ann"
@@ -150,8 +152,8 @@ def test_a_step_on_an_own_key_has_its_price_and_never_the_key(pg, dsn, monkeypat
 
     monkeypatch.setattr(adapters.http.client, "HTTPSConnection", Upstream)
     reg = dispatch.default_registry()
-    reg.register_step("analyze", dispatch.StepType("analyst", "Analyze.", frozenset(), lambda envelope: dispatch.Outcome(
-        {"answer": envelope.generate()}), (spec,)))
+    reg.register_step("analyze", dispatch.StepType(
+        "analyst", "Analyze.", frozenset(), lambda envelope: dispatch.Outcome({"answer": envelope.generate()}), (spec,)))
     reg.register_intent("analyze", lambda s: [dispatch.Step("result", "analyze")])
     resources.configure(pg, OWNER, reg, {"cost": 2, "tokens": 1024, "calls": 1})
     job = jobs.create(pg, reg, OWNER, {**BODY, "intent": "analyze"})["id"]
@@ -202,6 +204,61 @@ def test_only_work_nobody_asked_for_stops_at_the_runs_of_the_day(kb, monkeypatch
     assert runs.state(kb)["checkpoint"] == checkpoint                   # what was not read waits
     out, spawn, _ = go(kb, SAME_CLI)
     assert out["result"] == "done" and len(spawn.seen) == 2
+
+
+# ---------- the readings of the limit ----------
+
+HOUR_AGO = spending.now() - timedelta(hours=1)
+
+
+def reading(minute, percent, *, slip=0, state="ok"):
+    """What agents.usage says of one weekly window at this minute; slip — seconds the named reset is off."""
+    window = {"kind": "week", "percent": percent, "scope": None, "minutes": 10080,
+              "resets_at": (HOUR_AGO + timedelta(days=3, seconds=slip)).isoformat()}
+    return [{"provider": "claude", "name": "Claude", "client": "claude-code", "state": state, "windows": [window],
+             "read_at": (HOUR_AGO + timedelta(minutes=minute)).isoformat()}]
+
+
+def percents(conn):
+    return [row[0] for row in conn.execute("SELECT percent FROM limit_reading ORDER BY read_at, id")]
+
+
+def test_a_window_is_kept_when_it_changed_and_around_a_pass(kb):  # noqa: F811
+    limits.store(kb, reading(0, 10))
+    limits.store(kb, reading(5, 10, slip=9))                            # the same reset, named a little differently
+    limits.store(kb, reading(10, 11))
+    limits.store(kb, reading(10, 12))                                   # the cached reading of ten minutes, again
+    limits.store(kb, reading(15, 20, state="unavailable"))
+    assert percents(kb) == [10, 11]
+    limits.store(kb, reading(20, 11), always=True)
+    limits.store(kb, reading(25, 11, slip=3 * 86400))                   # a new window
+    assert percents(kb) == [10, 11, 11, 11]
+    kb.execute("DROP TABLE limit_reading")
+    limits.store(kb, reading(30, 50))                                   # logged, never raised
+
+
+def test_a_pass_reads_the_limit_before_its_first_model_and_after_its_last(kb, monkeypatch):  # noqa: F811
+    seen, spawn = [], Spawner(kb)
+
+    def summary(env, **_kw):
+        seen.append(len(spawn.seen))
+        if len(seen) > 2:
+            raise OSError("no client")
+        return {"providers": reading(len(seen), 10)}
+
+    monkeypatch.setattr(usage, "summary", summary)
+    monkeypatch.setattr(usage, "_asked", None)
+    go(kb, SAME_CLI)
+    assert seen == []                                                   # the person does not follow the limit
+    monkeypatch.setattr(usage, "_asked", time.monotonic())
+    go(kb, SAME_CLI, spawn=spawn)
+    assert seen == [0, 2] and percents(kb) == [10, 10]
+    out, _, _ = go(kb, SAME_CLI)
+    assert out["result"] == "done" and len(seen) == 4                   # a reading that failed stops nothing
+    empty = FakeStore()
+    empty.reviewable = lambda conn: False
+    go(kb, SAME_CLI, store=empty, window=contextlib.nullcontext)
+    assert len(seen) == 4                                               # no model, no reading
 
 
 # ---------- keeping ----------

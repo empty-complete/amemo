@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import api, settings, visibility
-from ..catalyst import resources, scope, spending
+from ..catalyst import limits, resources, scope, spending
 from . import attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
 
@@ -258,8 +258,11 @@ def _idle(conn, run, res) -> bool:
     return not row["scan_seen"] and row["scan_complete_at"] is None
 
 
-def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo,
+def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo, begin,
          interval_start=None) -> dict:
+    """One run of a role. begin — catalyst.limits.around: it reads the limit before the first model of a pass."""
+    if role.problem is None and role.client in resources.SIGNIN:
+        begin()
     effort = None if role.client == "opencode" else role.effort
     run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
                      interval_end=interval_end, flags=flags, writer_role="catalyst", effort=effort)
@@ -462,7 +465,7 @@ def _spent(conn, role: Role, flags) -> bool:
             and resources.background_left(conn, runs.owner()) <= 0)
 
 
-def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder) -> dict:
+def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder, begin) -> dict:
     """Стадия проверки (maintenance.verify): Каталист на модели связывателя разбирает очередь порциями по
     verify.CHUNK, самые старые пункты первыми, пока не исчерпан бюджет владельца (verify_budget), не кончилась работа,
     порция не закончилась неудачей или не разобрала ни одного пункта. Выключено владельцем — ничего не запускается."""
@@ -486,8 +489,7 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
         runs.renew(conn, holder=holder)
         res = _one(conn, role=role, prompt=verify.prompt(semantic, other), interval_end=None,
                    flags=[*flags, f"semantic:{semantic}", f"other:{other}", f"stage:{stage}"], spawn=spawn,
-                   executors=executors,
-                   store=None, env=env, amemo=amemo)
+                   executors=executors, store=None, env=env, amemo=amemo, begin=begin)
         seen = runs.get(conn, res["run"])["scan_seen"] or 0
         done.append(res)
         handled += seen
@@ -505,14 +507,14 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
              scheduled: bool = False, holder: str | None = None, owner: str | None = None) -> dict:
     owner = owner or (runs.owner() if scope.current_step() else settings.load(env).agent)
     try:
-        with scope.operation(conn, owner, service=True):
+        with scope.operation(conn, owner, service=True), limits.around(conn, env) as begin:
             return _pass(conn, env, spawn=spawn, executors=executors, store=store, amemo=amemo,
-                         semantic_ok=semantic_ok, scheduled=scheduled, holder=holder)
+                         semantic_ok=semantic_ok, scheduled=scheduled, holder=holder, begin=begin)
     except (api.Forbidden, api.Conflict):
         return _finish(conn, {"result": "failed", "reasons": ["policy_changed"]}, record=False)
 
 
-def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder):
+def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder, begin):
     from ..agents import accounts
 
     from ..catalyst import recovery
@@ -584,7 +586,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         else:
             out["linker"] = _one(
                 conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn,
-                executors=executors, store=store, env=env, amemo=list(amemo),
+                executors=executors, store=store, env=env, amemo=list(amemo), begin=begin,
                 prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each returned cursor, "
                        f"until it answers complete: true; it lists every atom changed since {since}, up to "
                        f"{end.isoformat()}. The pass counts only if you page through all of it. "
@@ -599,7 +601,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 out["verifier"] = {"state": "skipped", "reason": out["linker"]["reason"], "runs": [], "handled": 0}
             else:
                 out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn,
-                                                executors=executors, env=env, amemo=list(amemo), holder=holder)
+                                                executors=executors, env=env, amemo=list(amemo), holder=holder,
+                                                begin=begin)
             return _finish(conn, out, started_at=end)
         if strict and read and out["linker"]["model_source"] != "observed":
             out["reasons"].append("model_unattested")
@@ -615,7 +618,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         else:
             out["reviewer"] = _one(
                 conn, role=reviewer, interval_end=None, flags=flags, spawn=spawn, executors=executors, store=store,
-                env=env, amemo=list(amemo),
+                env=env, amemo=list(amemo), begin=begin,
                 prompt=f"Use the amemo-link-review skill: review up to {REVIEW_LIMIT} proposals.")
             if out["reviewer"]["state"] != "done":
                 out["reasons"].append(out["reviewer"]["reason"])
@@ -625,7 +628,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             with runs.publication(conn):
                 store.mark_waiting(conn, reason="reviewer_unavailable")
         out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,
-                                        env=env, amemo=list(amemo), holder=holder)
+                                        env=env, amemo=list(amemo), holder=holder, begin=begin)
         if out["verifier"].get("reason") and (out["verifier"]["state"] not in ("done", "skipped")
                                               or out["verifier"]["reason"] == "runs_limit"):
             out["reasons"].append(out["verifier"]["reason"])

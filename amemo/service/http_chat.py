@@ -10,12 +10,12 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api, derived
-from ..catalyst import scope, spending
+from ..catalyst import limits, scope, spending
 from ..agents import accounts, chat, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
-from .app import API, provider
+from .app import API, connection, provider
 from .http_v1 import _body, _call
 
 
@@ -188,16 +188,19 @@ async def provider_models(request: Request) -> JSONResponse:
 
 async def provider_usage(request: Request) -> JSONResponse:
     """Расход лимитов по провайдерам (agents.usage): из кэша или, по refresh=true, прочитанный заново. Клиенты
-    отвечают до TIMEOUT секунд, ответ ждёт их не дольше usage.WAIT — в пуле потоков, не держит цикл событий."""
+    отвечают до TIMEOUT секунд, ответ ждёт их не дольше usage.WAIT — в пуле потоков, не держит цикл событий.
+    Изменившееся окно остаётся в журнале (catalyst.limits)."""
     _owner(request)
     refresh = request.query_params.get("refresh") == "true"
-
-    def keyed(conn):
-        return frozenset(p for p, rows in accounts.listing(conn).items()
-                         if any(r["active"] and r["id"] != accounts.SYSTEM for r in rows))
-    chosen = await _call(request, keyed)
+    chosen = await _call(request, accounts.keyed)
     env = accounts.drop_private(os.environ)
-    return JSONResponse(await run_in_threadpool(lambda: usage.summary(env, refresh=refresh, keyed=chosen)))
+
+    def read():
+        usage.asked()
+        out = usage.summary(env, refresh=refresh, keyed=chosen)
+        limits.store(lambda: connection(request), out["providers"])
+        return out
+    return JSONResponse(await run_in_threadpool(read))
 
 
 async def provider_accounts(request: Request) -> JSONResponse:

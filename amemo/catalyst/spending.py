@@ -125,7 +125,7 @@ def save(target, book: Journal) -> None:
         return
     try:
         with (target() if callable(target) else nullcontext(target)) as conn, conn.transaction():
-            _sweep(conn)
+            sweep(conn)
             for start in book.starts:
                 _insert(conn, book, start)
     except Exception:
@@ -154,8 +154,8 @@ def runs_today(conn) -> int:
                         "AND (reason IS NULL OR reason <> ALL(%s))", (list(SIGNIN), list(UNUSED))).fetchone()[0]
 
 
-def _sweep(conn) -> None:
-    """The first write of a day deletes what is too old."""
+def sweep(conn) -> None:
+    """Before a write: the first one of a day deletes what is too old."""
     if conn.execute("SELECT EXISTS (SELECT 1 FROM model_run WHERE started_at >= date_trunc('day', now())) OR EXISTS "
                     "(SELECT 1 FROM limit_reading WHERE read_at >= date_trunc('day', now()))").fetchone()[0]:
         return

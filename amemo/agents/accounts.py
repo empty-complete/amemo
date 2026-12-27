@@ -102,6 +102,11 @@ def listing(conn) -> dict[str, list[dict]]:
     return out
 
 
+def keyed(conn) -> frozenset:
+    """The providers that run on an API key the owner chose: their own sign-in and its limit are not used."""
+    return frozenset(p for p, rows in listing(conn).items() if any(r["active"] and r["id"] != SYSTEM for r in rows))
+
+
 def _provider(provider) -> str:
     if provider not in KEY_PROVIDERS:
         raise AccountError(404, "not_found", "this provider has no API-key accounts")
