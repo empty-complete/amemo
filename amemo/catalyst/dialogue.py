@@ -52,6 +52,26 @@ def start(conn, registry, owner, login, body, *, limits=None):
         return {**result, "thread": thread}
 
 
+def again(conn, registry, owner, login, job, body):
+    """The question of a finished job asked once more, its whole records read as they are now. check: the answer of one
+    model goes to the two roles whose answer can be saved."""
+    if set(body) != {"client_key", "check"} or type(body["check"]) is not bool:
+        raise Refused("invalid_dialogue")
+    with conn.transaction():
+        row = jobs._row(conn, owner, job)
+        intent, context = row["intent"], jobs._renewed(conn, registry, row) or row["context"]
+        # research and a check of the base are offered with their own words and price
+        if row["state"] not in jobs.TERMINAL or intent in ("research", "deep_revision"):
+            raise Refused("invalid_transition", 409)
+        if body["check"]:
+            if intent not in ("chat", "specialist"):
+                raise Refused("invalid_transition", 409)
+            intent = "compare"
+            context = {**context, "mentions": [m for m in context.get("mentions", []) if m["kind"] != "role"]}
+        return start(conn, registry, owner, login, {"thread": str(row["thread"]), "client_key": body["client_key"],
+                                                    "intent": intent, "context": context})
+
+
 def _stale(conn, registry, owner, job):
     """When a visible source of the job has a newer revision than the one it read: every visible source of the job,
     for the button to select again (the answer stays). A source no longer visible hides the whole item (inspect)."""

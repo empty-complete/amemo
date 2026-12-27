@@ -1392,6 +1392,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/dialogue/{job}/again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the question of a finished job once more */
+        post: operations["repeatDialogue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/dialogue/{job}/proposal": {
         parameters: {
             query?: never;
@@ -16201,6 +16218,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DialogueHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    repeatDialogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    client_key: string;
+                    /** @description true: an answer of one model goes to the two roles whose answer can be saved. 409 for research and a check of the base, which start from their own offer */
+                    check: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        thread: string;
+                        /** Format: uuid */
+                        id: string;
+                        state: string;
+                        version: number;
+                    };
                 };
             };
             default: components["responses"]["Problem"];

@@ -13,13 +13,13 @@ import { Fold } from "../../ui/Fold";
 import { langOf } from "../../ui/lang";
 import { Select } from "../../ui/Select";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
-import { Acts } from "./Card";
+import { Acts, More } from "./Card";
 import { launchContext, previewEntries, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { ResearchFinding } from "./ResearchOffer";
-import { ResourceDecision, stepName } from "./ResourceDecision";
+import { asks, ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
 
 type Finding = {
@@ -182,7 +182,7 @@ function FindingCard({
                 ))}
               </Select>
             )}
-            <div className="cat-finding__buttons">
+            <Acts>
               <Button
                 size="sm"
                 variant="outline"
@@ -199,7 +199,7 @@ function FindingCard({
               >
                 {t("dialogue.create")}
               </Button>
-            </div>
+            </Acts>
             {offer && (
               <div className="cat-finding__offer">
                 <p className="muted">
@@ -244,13 +244,15 @@ function FindingCard({
                 )}
                 {offer.before && <del>{offer.before}</del>}
                 <ins>{offer.after}</ins>
-                <Button
-                  size="sm"
-                  isDisabled={confirm.isPending || preview.isPending}
-                  onPress={() => confirm.mutate()}
-                >
-                  {t("dialogue.confirm")}
-                </Button>
+                <Acts>
+                  <Button
+                    size="sm"
+                    isDisabled={confirm.isPending || preview.isPending}
+                    onPress={() => confirm.mutate()}
+                  >
+                    {t("dialogue.confirm")}
+                  </Button>
+                </Acts>
               </div>
             )}
             {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
@@ -286,7 +288,74 @@ function refusals(job: DialogueJob): { shown: JobStep; done?: JobStep }[] {
   return out;
 }
 
-export function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; refresh: () => void }) {
+/** Who worked on the answer, and a step that came out only from another connection or attempt. Nothing for one model
+ *  that answered at once: the question itself named it. */
+function made(t: (key: string, o?: Record<string, unknown>) => string, job: DialogueJob) {
+  const notes = new Map<string, string>();
+  for (const { shown, done } of refusals(job)) {
+    if (!done) continue;
+    const same =
+      done.connection.client === shown.connection.client && done.connection.id === shown.connection.id;
+    notes.set(shown.step, t(same ? "dialogue.attempt_repeated" : "dialogue.attempt_replaced"));
+  }
+  const steps = job.steps.filter((s) => s.state === "completed");
+  if (steps.length < 2 && !notes.size) return [];
+  return [...new Set(steps.map((s) => [stepName(t, s), notes.get(s.step)].filter(Boolean).join(" · ")))];
+}
+
+/** The question of a finished job asked once more; `check`: the answer of one model goes to the two whose answer can
+ *  be saved. */
+function Again({ job, check = false, refresh }: { job: string; check?: boolean; refresh: () => void }) {
+  const { t } = useTranslation();
+  // a press repeated after a lost answer asks once
+  const [key] = useState(() => crypto.randomUUID());
+  const ask = useMutation({
+    // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
+    mutationKey: ["keeper-work", "dialogue"],
+    mutationFn: async () =>
+      data(
+        await api.POST("/catalyst/dialogue/{job}/again", {
+          params: { path: { job } },
+          body: { client_key: key, check },
+        }),
+      ),
+    onSuccess: refresh,
+  });
+  return (
+    <>
+      <Acts>
+        <Button
+          size="sm"
+          variant={check ? "outline" : "primary"}
+          isDisabled={ask.isPending}
+          onPress={() => ask.mutate()}
+        >
+          {t(check ? "dialogue.check_save" : "chat.retry_send")}
+        </Button>
+      </Acts>
+      {ask.error && <p role="alert">{errorText(ask.error, t("chat.offline"))}</p>}
+    </>
+  );
+}
+
+// only these jobs have an answer
+const ANSWERED = ["completed", "partial"];
+
+export function Result({
+  job,
+  thread,
+  message = "",
+  asked = false,
+  refresh,
+}: {
+  job: DialogueJob;
+  thread: string;
+  /** The words of the question. */
+  message?: string;
+  /** The same question stands below once more: it is not asked again from here. */
+  asked?: boolean;
+  refresh: () => void;
+}) {
   const { t } = useTranslation();
   const reviewed = job.steps.find(
     (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
@@ -296,10 +365,7 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
     job.steps.find(
       (s) =>
         s.state === "completed" &&
-        (s.role === "dialectician" ||
-          s.step === "specialist" ||
-          s.step === "answer" ||
-          s.step === "ontologist"),
+        (s.role === "dialectician" || s.step === "specialist" || s.step === "answer"),
     );
   // one model answered by itself (a single step or one specialist): its own checked quotes, no saving
   const single = !reviewed && (last?.step === "answer" || last?.step === "specialist");
@@ -316,49 +382,34 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
       }
     | undefined;
   const cited = result?.findings?.some((f) => f.citations?.length);
-  // a schema that did not come out is said by the proposal itself, never as «done»
-  const noSchema = !!proposal && (proposal.invalid || !proposal.preview);
+  const over = ANSWERED.includes(job.state);
+  const empty = over && !proposal && !result?.findings?.length && !result?.sources?.length;
+  // an answer speaks for itself, and a job that asks says so in its question: neither has a state line above it
+  const state = empty
+    ? t("dialogue.no_answer")
+    : job.state === "completed" || asks(job)
+      ? null
+      : stateText(t, job.state, job.proposal);
+  // once a key was offered or chosen in this job, the advice to connect a key is left out
+  const advised = job.switch || job.offered || job.ended === "key_budget";
+  const reasons = refusals(job).flatMap(({ shown, done }) => {
+    if (done) return [];
+    if (shown.reason === "browser_isolation_unavailable") return [t("research.isolation")];
+    const short = advised && t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
+    return [short || t(`error.code.${shown.reason}`, { defaultValue: t("chat.offline") })];
+  });
+  const steps = over ? made(t, job) : [];
   return (
     <>
-      {/* the state and who answered in one line */}
-      <p role="status" className="cat-result__state">
-        {/* a job that asks a question says so in the question itself, not in a state line above it */}
-        {[
-          (job.state === "waiting_user" && job.proposal) ||
-          (job.state === "waiting_budget" && job.proposal?.waiting) ||
-          noSchema
-            ? null
-            : stateText(t, job.state, job.proposal),
-          last && stepName(t, last),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
+      {state && (
+        <p role="status" className="cat-result__state">
+          {state}
+        </p>
+      )}
       {job.ended && <p>{t(`error.code.${job.ended}`)}</p>}
-      {refusals(job).map(({ shown, done }) => {
-        if (done) {
-          // the step was tried again and finished: one quiet note
-          const same =
-            done.connection.client === shown.connection.client && done.connection.id === shown.connection.id;
-          return (
-            <p key={shown.attempt_id} className="muted">
-              {stepName(t, shown)} · {t(same ? "dialogue.attempt_repeated" : "dialogue.attempt_replaced")}
-            </p>
-          );
-        }
-        // once a key was offered or chosen in this job, the advice to connect a key is left out
-        const short =
-          (job.switch || job.offered || job.ended === "key_budget") &&
-          t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
-        return (
-          <p key={shown.attempt_id}>
-            {stepName(t, shown)} ·{" "}
-            {shown.reason === "browser_isolation_unavailable"
-              ? t("research.isolation")
-              : short || t(`error.code.${shown.reason}`, { defaultValue: t("chat.offline") })}
-          </p>
-        );
-      })}
+      {[...new Set(reasons)].map((reason) => (
+        <p key={reason}>{reason}</p>
+      ))}
       {/* the sources the browser read, once: inside the findings when they cite them, otherwise here */}
       {!cited &&
         job.steps
@@ -371,6 +422,17 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
           ))}
       {proposal && <OntologyProposal answer={proposal} />}
       {result?.sources && <Sources items={result.sources} />}
+      {result?.findings?.map((item, i) => (
+        <FindingCard
+          key={JSON.stringify([i, item])}
+          item={reviewed || single ? item : { ...item, unverified: true }}
+          saving={!single}
+          index={i}
+          job={job.id}
+          thread={thread}
+          refresh={refresh}
+        />
+      ))}
       {/* each file read in part, cut inside a page or without text: its name and how much the model got */}
       {result?.read?.map(
         (r, i) =>
@@ -390,25 +452,29 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
           ),
       )}
       {!!result?.cut && <p className="muted">{t("dialogue.records_cut", { count: result.cut })}</p>}
-      {result?.findings?.map((item, i) => (
-        <FindingCard
-          key={JSON.stringify([i, item])}
-          item={reviewed || single ? item : { ...item, unverified: true }}
-          saving={!single}
-          index={i}
-          job={job.id}
-          thread={thread}
-          refresh={refresh}
-        />
-      ))}
-      {/* an answer of one model cannot be saved: the line says how to get one that can */}
-      {single && !!result?.findings?.length && <p className="muted">{t("dialogue.single_save")}</p>}
+      {steps.length > 0 && (
+        <More>
+          {steps.map((step) => (
+            <p key={step}>{step}</p>
+          ))}
+        </More>
+      )}
+      {/* research is asked again from its own card: the words that leave and the price stand in it */}
+      {(empty || job.state === "failed") &&
+        !asked &&
+        (job.intent === "research" ? (
+          <Acts>
+            <ResearchFinding thread={thread} claim={message} onStart={refresh} />
+          </Acts>
+        ) : (
+          <Again job={job.id} refresh={refresh} />
+        ))}
+      {/* the answer of one model is not saved: two others check it first */}
+      {single && !asked && !!result?.findings?.length && <Again job={job.id} check refresh={refresh} />}
       <ResourceDecision job={job} refresh={refresh} />
     </>
   );
 }
-// only these jobs have an answer to stand below
-const ANSWERED = ["completed", "partial"];
 
 export function DialogueHistory({
   owner,
@@ -457,7 +523,7 @@ export function DialogueHistory({
   if (history.error) return <li role="alert">{errorText(history.error, t("chat.offline"))}</li>;
   return (
     <>
-      {history.data?.items.map((item) => (
+      {history.data?.items.map((item, i, items) => (
         <li className="chat-turn" key={item.job.id}>
           {item.stale_atoms && !item.message ? (
             <>
@@ -488,7 +554,13 @@ export function DialogueHistory({
                 />
               ) : (
                 <article className="cat-ui cat-card cat-result">
-                  <Result job={item.job} thread={thread ?? ""} refresh={() => void history.refetch()} />
+                  <Result
+                    job={item.job}
+                    thread={thread ?? ""}
+                    message={item.message}
+                    asked={items.slice(i + 1).some((later) => later.message === item.message)}
+                    refresh={() => void history.refetch()}
+                  />
                 </article>
               )}
               {/* the answer stays (a person often edits a note because of it), with one line below it; a job that

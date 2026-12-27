@@ -20,7 +20,18 @@ const step = (attempt: number, state: string, reason: string | null, client = "c
   usage: { cost: 0, tokens: null, calls: 0 },
 });
 
-test("шаг выполнен через другое подключение: отказ первой попытки — тихая строка без совета", async () => {
+const JOB = "0193b7c2-0000-7000-8000-0000000000eb";
+const FINDING = {
+  kind: "hypothesis",
+  status: "supported",
+  alternative: "",
+  limitations: "",
+  action: "",
+  evidence: [],
+  unverified: false,
+};
+
+test("шаг выполнен через другое подключение: это сказано под «Подробнее», без совета", async () => {
   const job = {
     id: "0193b7c2-0000-7000-8000-0000000000e1",
     state: "completed",
@@ -30,7 +41,8 @@ test("шаг выполнен через другое подключение: о
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText(/шаг выполнен через другое подключение/)).toHaveClass("muted");
+  const note = await screen.findByText("Диалектик · шаг выполнен через другое подключение");
+  expect(note.closest(".cat-more")).not.toBeNull();
   expect(screen.queryByText(/Лимит Claude Code или Codex исчерпан/)).toBeNull();
 });
 
@@ -72,19 +84,69 @@ test("пока открыт вопрос о ключе, строка отказ�
   expect(screen.queryByText(/добавьте ключ API/)).toBeNull();
 });
 
-test("готовый шаг назван ролью словами, а не кодом", async () => {
-  const done = { ...step(1, "completed", null), label: "dialectician" };
+test("над ответом нет строки «Готово»; кто работал, сказано под «Подробнее» словами, не кодом", async () => {
+  const finding = { ...FINDING, claim: "Замеры утром точнее" };
   const job = {
     id: "0193b7c2-0000-7000-8000-0000000000e4",
     state: "completed",
     version: 2,
     proposal: null,
-    steps: [done],
+    steps: [
+      { ...step(1, "completed", null), label: "dialectician" },
+      {
+        ...step(2, "completed", null),
+        step: "reviewer",
+        role: "reviewer",
+        label: "reviewer",
+        result: { findings: [finding] },
+      },
+    ],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByRole("status")).toHaveTextContent("Готово · Диалектик");
-  expect(document.body.textContent).not.toMatch(/dialectician/);
+  expect(await screen.findByText("Замеры утром точнее")).toBeInTheDocument();
+  expect(screen.queryByRole("status")).toBeNull();
+  for (const name of ["Диалектик", "Рецензент"])
+    expect(screen.getByText(name).closest(".cat-more")).not.toBeNull();
+  expect(document.body.textContent).not.toMatch(/Готово|dialectician|reviewer/);
+  // an answer is there: nothing to ask again
+  expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+});
+
+test("ответа нет: одна строка и «Повторить», которое задаёт тот же вопрос один раз", async () => {
+  const user = userEvent.setup();
+  const asked: { path: string; body: unknown }[] = [];
+  let lost = true;
+  server.use(
+    http.post("/api/v1/catalyst/dialogue/:job/again", async ({ request }) => {
+      asked.push({ path: new URL(request.url).pathname, body: await request.json() });
+      if (lost) return HttpResponse.error();
+      return HttpResponse.json({ thread: JOB, id: JOB, state: "queued", version: 1 });
+    }),
+  );
+  const refresh = vi.fn();
+  const job = {
+    id: JOB,
+    state: "completed",
+    version: 2,
+    proposal: null,
+    steps: [step(1, "completed", null)],
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
+  await renderWithApp(<Result job={job as any} thread="t" refresh={refresh} />);
+  expect(await screen.findByRole("status")).toHaveTextContent("Ответа нет");
+  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(refresh).not.toHaveBeenCalled();
+  lost = false;
+  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  // a press after a lost answer names the same request: the service asks once
+  expect(asked[0]).toEqual({
+    path: `/api/v1/catalyst/dialogue/${JOB}/again`,
+    body: { client_key: expect.any(String), check: false },
+  });
+  expect(asked[1]).toEqual(asked[0]);
 });
 
 test("задача остановлена после пяти отказов: одна строка на шаг, и без совета подключить уже выбранный ключ", async () => {
@@ -278,7 +340,15 @@ test("ответ одной модели называет каждый файл,
   expect(screen.getByText("Скан.pdf: В файле нет текста")).toBeInTheDocument();
   expect(screen.queryByText(/Полный\.txt/)).toBeNull();
   expect(screen.getByText("Сокращено записей: 2")).toBeInTheDocument();
-  // an answer of one model is not saved: one line says how to get one that is
-  expect(screen.getByText("Чтобы сохранить, позовите: $Рецензент")).toHaveClass("muted");
+  // an answer of one model is not saved: a button asks the two whose answer can be
   expect(screen.queryByText("Действия с выводом")).toBeNull();
+  let body: unknown;
+  server.use(
+    http.post("/api/v1/catalyst/dialogue/:job/again", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json({ thread: JOB, id: JOB, state: "queued", version: 1 });
+    }),
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: "Проверить и сохранить" }));
+  await waitFor(() => expect(body).toEqual({ client_key: expect.any(String), check: true }));
 });

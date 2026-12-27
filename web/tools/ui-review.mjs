@@ -5364,7 +5364,7 @@ const scenes = {
     });
   },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
-  // попытки, тихая строка повторённой попытки в истории и причина, по которой проверка остановилась.
+  // попытки, повторённая попытка под «Подробнее», вопрос без ответа и причина, по которой проверка остановилась.
   async "79-catalyst-question"(page) {
     for (const reason of SWITCH_REASONS) {
       const panel = await catalystChat(page, { items: [questionItem(reason)] });
@@ -5376,20 +5376,26 @@ const scenes = {
       });
     }
     // the wait in its forms: the subscription today, tomorrow, after the job's deadline; a retry of its own;
-    // amemo's own runs of the day
+    // amemo's own runs of the day; a job the service holds, and one with no model to go on with
     for (const [name, item] of WAITS()) {
       const waiting = await catalystChat(page, { items: [item] });
       const wait = waiting.locator(".resource-decision");
       await wait.waitFor();
       await wait.scrollIntoViewIfNeeded();
-      const turn = waiting.locator("[role=status]").last();
-      await shot(page, `79-catalyst-${name}`, { question: await box(wait), state: await box(turn) });
+      await shot(page, `79-catalyst-${name}`, { question: await box(wait) });
     }
-    const done = await catalystChat(page, { items: [replacedItem()] });
-    const quiet = done.locator(".muted").filter({ hasText: t("dialogue.attempt_replaced") });
-    await quiet.waitFor();
-    await quiet.scrollIntoViewIfNeeded();
-    await shot(page, "79-catalyst-replaced", { line: await box(quiet) });
+    // an answer whose step went to another connection: said under «Подробнее»; then a question without an answer
+    const done = await catalystChat(page, { items: [answeredItem(HEIGHTS)] });
+    await done.locator(".cat-finding").waitFor();
+    await done.getByRole("button", { name: t("dialogue.revision_details") }).click();
+    const made = done.locator(".cat-more").getByText(t("dialogue.attempt_replaced"));
+    await made.waitFor();
+    await made.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-replaced", { line: await box(made) });
+    const silent = await catalystChat(page, { items: [answeredItem()] });
+    const retry = silent.getByRole("button", { name: t("chat.retry_send") });
+    await retry.waitFor();
+    await shot(page, "79-catalyst-no-answer", { button: await box(retry) });
     const panel = await catalystChat(page, { reports: true, stopped: true });
     const report = await openReport(panel, REPORT_STOPPED.id);
     await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
@@ -5431,7 +5437,7 @@ const scenes = {
 
   // 80. Каталист отвечает тем, что предлагает: «что нового» карточками и пустой ответ одной строкой; предложение
   // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; ответ одной модели по файлу,
-  // прочитанному не целиком; вопрос перед долгой проверкой.
+  // прочитанному не целиком, с «Проверить и сохранить»; вопрос перед долгой проверкой.
   async "80-catalyst-offer"(page) {
     const hits = await (
       await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
@@ -6515,6 +6521,11 @@ const waitingItem = (extra = {}, reason = "provider_limit", clients = ["codex-ap
     retry: ahead(90),
     ...extra,
   });
+/** A job the service holds itself: what it read changed. */
+const heldItem = () => {
+  const { message, job } = dialogueJob(2, "paused", [], null);
+  return { message, job: { ...job, held: "input_changed" } };
+};
 const WAITS = () => [
   ["waiting", waitingItem()],
   ["waiting-tomorrow", waitingItem({ retry: dayAt(1, 9) })],
@@ -6522,6 +6533,8 @@ const WAITS = () => [
   ["retry", waitingItem({ waiting: "retry", retry: ahead(3) }, "provider_failed", [])],
   ["runs", waitingItem({}, "runs_limit")],
   ["waiting-signin", waitingItem({}, "provider_refused")],
+  ["held", heldItem()],
+  ["blocked", dialogueJob(2, "waiting_user", [], null)],
 ];
 const SETTINGS_JOBS = () => [
   {
@@ -6538,14 +6551,25 @@ const SETTINGS_JOBS = () => [
     created: ahead(-300),
   },
 ];
-const replacedItem = () =>
+const HEIGHTS = {
+  kind: "contradiction",
+  claim: "Высота мачты в двух записях разная: 2 м и 1,5 м.",
+  status: "needs_context",
+  alternative: "Мачту переставили после ветра.",
+  limitations: "",
+  action: "",
+  evidence: [],
+  unverified: false,
+};
+/** A finished question whose first step went to another connection, with these findings. */
+const answeredItem = (...findings) =>
   dialogueJob(
     3,
     "completed",
     [
       dialogueStep(1, "dialectician", "failed", "provider_limit"),
       dialogueStep(2, "dialectician", "completed", null, "codex-api"),
-      dialogueStep(1, "reviewer", "completed", null, "codex-api"),
+      { ...dialogueStep(1, "reviewer", "completed", null, "codex-api"), result: { findings } },
     ],
     null,
   );

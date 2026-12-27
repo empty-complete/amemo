@@ -201,7 +201,8 @@ export function ResearchOffer({
   );
 }
 
-/** Under a finding: a quiet button, and in its place the card with the words of the finding. */
+/** Under a finding: a quiet button, and in its place the card with the words of the finding. Without one the question
+ *  itself is asked again, and the button says so. */
 export function ResearchFinding({
   claim,
   thread,
@@ -210,15 +211,19 @@ export function ResearchFinding({
 }: {
   claim: string;
   thread: string | null;
-  finding: NonNullable<S["ResearchRequest"]["finding"]>;
+  finding?: S["ResearchRequest"]["finding"];
   onStart: (thread: string) => void;
 }) {
   const { t } = useTranslation();
   const [topic, setTopic] = useState<string | null>(null);
   if (topic === null)
     return (
-      <Button size="sm" variant="ghost" onPress={() => setTopic(claim.slice(0, QUESTION.max))}>
-        {t("dialogue.commands.research")}
+      <Button
+        size="sm"
+        variant={finding ? "ghost" : "primary"}
+        onPress={() => setTopic(claim.slice(0, QUESTION.max))}
+      >
+        {t(finding ? "dialogue.commands.research" : "chat.retry_send")}
       </Button>
     );
   return (

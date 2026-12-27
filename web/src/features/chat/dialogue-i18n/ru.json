@@ -410,7 +410,6 @@
   "pages_read": "Прочитано страниц: {{read}} из {{total}}",
   "pages_cut": "Страницы прочитаны не целиком",
   "records_cut": "Сокращено записей: {{count}}",
-  "single_save": "Чтобы сохранить, позовите: $Рецензент",
   "revision_details": "Подробнее",
   "revision_compare_none": "Не сравнивать",
   "revision_delete": "Удалить отчёт",
@@ -425,5 +424,7 @@
   "revision_again": "Читать всё заново",
   "revision_repeat": "Проверить снова",
   "begin": "Начать",
-  "up_to": "{{act}}, до {{cost}}"
+  "up_to": "{{act}}, до {{cost}}",
+  "check_save": "Проверить и сохранить",
+  "no_answer": "Ответа нет"
 }

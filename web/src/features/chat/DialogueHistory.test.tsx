@@ -54,3 +54,17 @@ test("задача ждёт нового выбора фрагмента: тол
   expect(screen.getByRole("button", { name: "Показать актуальные фрагменты" })).toBeInTheDocument();
   expect(screen.queryByText(/после этого ответа/)).toBeNull();
 });
+
+test("вопрос задан ещё раз ниже: «Повторить» есть только у последнего", async () => {
+  const unanswered = (id: string) => ({
+    message: "Что говорит запись?",
+    job: { id, version: 2, state: "completed" as const, proposal: null, steps: [] },
+  });
+  saved([
+    unanswered("0193b000-0000-7000-8000-0000000000c4"),
+    unanswered("0193b000-0000-7000-8000-0000000000c5"),
+  ]);
+  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
+  expect(await screen.findAllByText("Ответа нет")).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "Повторить" })).toHaveLength(1);
+});

@@ -410,7 +410,6 @@
   "pages_read": "Pages read: {{read}} of {{total}}",
   "pages_cut": "Pages not read in full",
   "records_cut": "Records shortened: {{count}}",
-  "single_save": "To save, ask $Reviewer.",
   "revision_details": "Details",
   "revision_compare_none": "Do not compare",
   "revision_delete": "Delete report",
@@ -425,5 +424,7 @@
   "revision_again": "Read everything again",
   "revision_repeat": "Check again",
   "begin": "Start",
-  "up_to": "{{act}}, up to {{cost}}"
+  "up_to": "{{act}}, up to {{cost}}",
+  "check_save": "Check and save",
+  "no_answer": "No answer"
 }

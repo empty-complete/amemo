@@ -1047,6 +1047,24 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/DialogueHistory"}
         default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/{job}/again:
+    post:
+      summary: Ask the question of a finished job once more
+      operationId: repeatDialogue
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "job", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["client_key", "check"], "properties": {"client_key": {"type": "string", "minLength": 1, "maxLength": 128}, "check": {"type": "boolean", "description": "true: an answer of one model goes to the two roles whose answer can be saved. 409 for research and a check of the base, which start from their own offer"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["thread", "id", "state", "version"], "properties": {"thread": {"type": "string", "format": "uuid"}, "id": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}}}
+        default: { $ref: "#/components/responses/Problem" }
   /catalyst/dialogue/{job}/proposal:
     post:
       summary: Preview a write based on reviewed evidence
