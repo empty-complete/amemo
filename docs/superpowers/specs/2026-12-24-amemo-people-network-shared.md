@@ -84,13 +84,16 @@ Windows и в `amemo.service --check` `keys.py` подписывает и про
 | `witness` | ключ компьютера | `uid`, `id`, `key`, `record`, `text`, `source`, `digest`, `quote`, `verdict`, `page`: «я сверил эту цитату с этим файлом» | 3,8 |
 | `card` | ключ человека; с `gone: true` и ключ компьютера | `id`, `n`, `name`, `about`, `was`, `now`, `not`, `gone`; `key` — только у отзыва, подписанного ключом компьютера | 7,4 с кириллицей, предел 9,4; отзыв ключом компьютера около 11 |
 | `crystal` | ключ владельца, никогда ключ компьютера | `crystal`, `url`, `was`, `n`, `id` | 3,6 |
+| `owner` (a20) | ключ прежнего владельца: «теперь владелец — `to`» | `crystal`, `id`, `to`, `n`, `moved` — отпечаток его последнего заявления `crystal` | 3,6; с открытым ключом 5,5 |
 
 - Подпись ключа компьютера считается, только если есть его `computer` от того же `id` и нет `cancel`.
 - `join` служит трижды: доказательство входа по коду; заявка на доступ (тот же `code` потом становится
   приглашением, `link` называет ссылку на кристалл); вход по ключу без кода (`nonce`, `at` не старше 5 минут).
 - `n` у `card` и `crystal`: дни с 1 января 2026 × 100 + счётчик 0–99. `n` обязан соответствовать своему `at`,
   `at` — не дальше суток вперёд; побеждает больший. Кража или ошибка не замораживает визитку или адрес навсегда.
-- У сервера своего ключа нет: заявление кристалла — только `crystal`.
+- У `owner` и `crystal` одного кристалла счёт `n` общий: шаг идёт после заявлений подписавшего, заявление следующего
+  владельца — после шага (`amemo/owner_chain.py`).
+- У сервера своего ключа нет: заявление кристалла — только `crystal`, смена владельца — только `owner`.
 - `witness` описывает, хранит и везёт литература (её раздел 10.6). Проверяет его, как всё, `keys.check(…, "witness")`.
 
 | `as` | Значит |
@@ -432,7 +435,7 @@ state)`: «в этом кристалле у человека этот id».
 |---|---|---|---|
 | Личность | `keys`, `signatures` | `0061_keys.sql` | `key_public`, `person_key`, `computer_key`, `revision_signature`, `person_was`, `written_here (changeset, how)`: `how` — `author` или `sent` |
 | Доступ | `join_key`, `agent_token`, `name`, `ask`, `pass_on` | `0062_join.sql` | `invitation.author`, `.by_token`, `.ask`; `access_token.key`, `.agent`, `.invitation`, `.closed`; `access_ask`; `asked`; проверка `access_log.action` |
-| Кристаллы | `same`, `about`, `neighbours`, `moved` | `0063_same.sql` | `atom.same`, `atom_family`, `crystal_about`, `about_link`, `neighbour`, `far_page`; `remote.about`, `.owner_id`; ключи `owner` и `moved_n` в `crystal.mirror` |
+| Кристаллы | `same`, `about`, `neighbours`, `moved` | `0063_same.sql` | `atom.same`, `atom_family`, `crystal_about`, `about_link`, `neighbour`, `far_page`; `remote.about`, `.owner_id`; ключи `owner` и `moved_n` в `crystal.mirror`; a20: `crystal_owner_step` (`0087_owner_step.sql`), ключи `owner_n`, `former`, `said` |
 | Люди | `people` | `0064_people.sql` | `people_card`, `people_note`, `people_there` (день, не время); `remote.people_after` |
 | Сейчас | `live`, `together` | `0065_together.sql` | `atom_revision.together` |
 
