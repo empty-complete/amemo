@@ -54,9 +54,12 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
   await dialog.getByLabel("Путь").fill(folder);
   await dialog.getByRole("button", { name: "Папка" }).click();
   const remembered = join(folder, "references.ris");
-  await expect(dialog.getByText("references.ris")).toBeVisible();
+  await expect(dialog.getByTitle(remembered)).toBeVisible();
   expect(existsSync(remembered)).toBe(true);
+  // the hand edit comes after the first «Обновить» has ended, not into the middle of its write
+  const written = page.waitForResponse((r) => r.url().endsWith("/refresh"));
   await dialog.getByRole("button", { name: "Обновить" }).click();
+  await written;
   writeFileSync(remembered, `${readFileSync(remembered, "utf8")}N1  - mine\r\n`);
   await dialog.getByRole("button", { name: "Обновить" }).click();
   await expect(dialog.getByText("Файл изменён не amemo.")).toBeVisible();

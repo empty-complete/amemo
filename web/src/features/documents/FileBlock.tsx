@@ -176,7 +176,7 @@ export function FileBlock({
       {o.zotero?.trash && (
         // the trash is the last moment the file is whole (spec 9.4): «Хранить копию» stands beside the line
         <p className="file-block__trash">
-          {t("zotero.trash")}
+          <span>{t("zotero.trash")}</span>
           {owner && last.state !== "copy" && (
             <Button
               size="sm"

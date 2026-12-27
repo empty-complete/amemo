@@ -3611,7 +3611,7 @@ const scenes = {
       .click();
     await page
       .getByRole("dialog")
-      .getByText(t("team.off_home", { count: 5 }))
+      .getByText(t("team.off_home_many", { count: 5 }))
       .waitFor();
     await shot(page, "42-team-home-first");
   },
