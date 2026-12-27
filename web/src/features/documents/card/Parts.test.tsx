@@ -6,6 +6,8 @@ import type { components } from "../../../api/schema";
 import objects from "../../../mocks/fixtures/objects-b.json";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
+import { waitingSave } from "../../../test/waitingSave";
+import { resetQueue } from "../../write/submitQueue";
 import ru from "../i18n/ru.json";
 import { Parts } from "./Parts";
 
@@ -13,6 +15,7 @@ const base = (
   Array.isArray(objects) ? objects[0] : Object.values(objects)[0]
 ) as components["schemas"]["ObjectView"];
 const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c1";
+afterEach(resetQueue);
 
 test("«Ещё документ» sends the file of its block", async () => {
   const sent: unknown[] = [];
@@ -64,4 +67,30 @@ test("a file with only cards of pages still lists them", async () => {
   await renderWithApp(<Parts o={o} />);
   expect(await screen.findByRole("link", { name: "Доклад" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.docs.file.do.another_document })).not.toBeInTheDocument();
+});
+
+test("a refused save of the text of the card stops its pages and its other file", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  server.use(
+    http.post(`/api/v1/documents/${CARD}/:what`, ({ params }) => {
+      sent.push(params.what);
+      return HttpResponse.json({ added: true });
+    }),
+  );
+  const whole = { id: `atm:${CARD}`, label: "Первый доклад", part: null, short: "Иванов, 2020" };
+  const second = "atm:0193b7c2-5e1a-7d40-9f2e-0000000000c2";
+  await renderWithApp(<Parts o={{ ...base, cards: [whole, { ...whole, id: second, label: "Второй" }] }} />);
+  const pages = waitingSave(whole.id, true);
+  await user.click(await screen.findByRole("button", { name: "Страницы: Первый доклад" }));
+  await user.type(screen.getByLabelText(ru.docs.parts.pages), "6-9");
+  await user.click(screen.getByRole("button", { name: ru.docs.card.do.save }));
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(pages).toHaveLength(1);
+  const file = waitingSave(whole.id, true);
+  await user.click(screen.getByRole("button", { name: ru.docs.file.do.another_file }));
+  await user.type(screen.getByRole("searchbox", { name: ru.docs.title }), "meteo");
+  await user.click(await screen.findByRole("button", { name: "meteo.pdf" }));
+  await waitFor(() => expect(file).toHaveLength(1));
+  expect(sent).toEqual([]);
 });

@@ -7,8 +7,11 @@ import type { components } from "../../../api/schema";
 import views from "../../../mocks/fixtures/records-b.json";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
+import { waitingSave } from "../../../test/waitingSave";
+import { resetQueue } from "../../write/submitQueue";
 import { FileBlock } from "../FileBlock";
 import ru from "../i18n/ru.json";
+import { AnotherFile } from "./AnotherFile";
 import CardPage from "./CardPage";
 
 type S = components["schemas"];
@@ -71,6 +74,7 @@ function way(add: (sent: unknown) => Response = added) {
 }
 
 afterEach(() => {
+  resetQueue();
   delete (window as { __TAURI__?: unknown }).__TAURI__;
 });
 
@@ -157,4 +161,14 @@ test("in the app the ticket of «Указать» serves «Ещё файл»; an
   expect(await within(line).findByText("Добавлено: 1")).toBeInTheDocument();
   expect(invoke).toHaveBeenLastCalledWith("pick_documents", { kind: "file" });
   expect(sent).toEqual([{ ticket: FIRST }, { ticket: SECOND }, { object: FILE, version: 1 }]);
+});
+
+test("a refused save of the text of the card: the file does not join it past that save", async () => {
+  const sent = way();
+  const saves = waitingSave(`atm:${CARD}`, true);
+  await renderWithApp(<AnotherFile card={CARD} known={{ paths: ["/home/me/ветер.pdf"] }} />);
+  await userEvent.click(await screen.findByRole("button", { name: ANOTHER }));
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(saves).toHaveLength(1);
+  expect(sent).toEqual([{ paths: ["/home/me/ветер.pdf"] }]);
 });

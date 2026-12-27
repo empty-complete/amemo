@@ -20,9 +20,10 @@ import {
   versionsMock,
 } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
+import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
 import { RecordPage } from "../record/RecordPage";
-import { enqueue, flushAll, resetQueue } from "../write/submitQueue";
+import { flushAll, resetQueue } from "../write/submitQueue";
 import { CrystalSummary } from "./CrystalSummary";
 import ru from "./i18n/ru.json";
 import { MergeStep } from "./MergeStep";
@@ -633,39 +634,6 @@ test("«Взять эту» on a cloud dot names the chats that read only my cry
   await waitFor(() => expect(calls("take")).toHaveLength(1));
 });
 
-/** My save of a record that still waits for its time to undo, and the service that takes it or refuses it. */
-function waitingSave(ref: string, refuse = false) {
-  const sent: { base_revision?: number; restore_revision?: number }[] = [];
-  server.use(
-    http.post("/api/v1/submit", async ({ request }) => {
-      const { proposals } = (await request.json()) as { proposals: typeof sent };
-      sent.push(...proposals);
-      if (refuse)
-        return HttpResponse.json(
-          { type: "about:blank", title: "refused", status: 422, code: "check_rejected", issues: [] },
-          { status: 422, headers: { "content-type": "application/problem+json" } },
-        );
-      return HttpResponse.json({
-        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
-        complete: true,
-        records: [{ ref, record_id: ref.slice(4) }],
-        queued: [],
-        report: {},
-      });
-    }),
-  );
-  enqueue({
-    label: "Моя правка",
-    what: "заметка",
-    kind: "note",
-    about: [],
-    body: {
-      proposals: [{ target: "atom", payload: { kind: "note" }, record_id: ref.slice(4), base_revision: 3 }],
-      links: [],
-    },
-  });
-  return sent;
-}
 afterEach(resetQueue);
 
 test("«Вернуть» lets my save that still waits go first and goes over the revision it made", async () => {
@@ -696,6 +664,35 @@ test("a refused save of mine stops «Взять эту»: nothing is written pas
   expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(calls("take")).toEqual([]);
+});
+
+test("a refused save of mine stops «Обновить мою» of the strip too", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "newer";
+  const sent = waitingSave(VERSIONED, true);
+  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
+  const strip = await screen.findByRole("region", { name: V.title });
+  await user.click(within(strip).getByRole("button", { name: V.strip.update }));
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(calls("take")).toEqual([]);
+});
+
+test("a refused save of mine stops the merge: nothing is written, the choices stay", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 1;
+  const onDone = vi.fn();
+  await renderWithApp(merge(onDone));
+  await user.click(await screen.findByRole("radio", { name: /^Лаборатория/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
+  const sent = waitingSave(VERSIONED, true);
+  await user.click(screen.getByRole("button", { name: V.merge.save }));
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(calls("merge")).toEqual([]);
+  expect(onDone).not.toHaveBeenCalled();
+  expect(screen.getByRole("radio", { checked: true })).toBeInTheDocument();
 });
 
 /** The cloud record's page as the service answers it (the shared mock serves only my record's page). */

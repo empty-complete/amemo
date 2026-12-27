@@ -3,10 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
+import { waitingSave } from "../../test/waitingSave";
+import { resetQueue } from "../write/submitQueue";
+import { KindWidget } from "./Kind";
 import { RecordPage } from "./RecordPage";
+import { TitleProposal } from "./TitleProposal";
 
 vi.mock("../source/PdfPage", () => ({ default: () => <div>PDF</div> }));
 
@@ -94,6 +99,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  resetQueue();
   await i18n.changeLanguage("ru");
 });
 
@@ -130,6 +136,20 @@ test("owner changes the kind of the revision shown; the choice is pinned and rec
   expect(within(history).getByText(/Факт → Вопрос/)).toBeInTheDocument();
   await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения AI" }));
   expect(await within(kind).findByRole("button", { name: "Закрепить вид" })).toBeInTheDocument();
+});
+
+test("a new kind goes after my save that still waits, over the revision it made", async () => {
+  const user = userEvent.setup();
+  const sent = waitingSave(A3);
+  const page = () => HttpResponse.json({ ...views[A3], revision: 1 + sent.length });
+  server.use(http.get("/api/v1/records/:ref", page));
+  await renderWithApp(<KindWidget recordRef={A3} />, `/atom/${A3}`);
+  await user.click(within(await section()).getByRole("button", { name: "Изменить вид…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Изменить вид" });
+  await chooseValue(user, "Вид", "question", dialog);
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(puts).toEqual([{ kind: "question", revision: 2 }]));
+  expect(sent).toHaveLength(1);
 });
 
 test("a kind whose template the record does not meet keeps the current kind and says why", async () => {
@@ -232,6 +252,25 @@ test("a proposed title waits under the record's title; the owner takes one varia
     expect(screen.queryByRole("region", { name: "Каталист предлагает заголовок" })).toBeNull(),
   );
   expect(await within(kind).findByText("Заголовок: Привычка держится на малом шаге")).toBeInTheDocument();
+});
+
+test("a refused save of mine stops a proposed title: it is not taken past it", async () => {
+  proposals = [title()];
+  let taken = 0;
+  server.use(
+    http.post("/api/v1/enrichment/proposals/:id/accept", () => {
+      taken += 1;
+      return HttpResponse.json(proposals[0]);
+    }),
+  );
+  const sent = waitingSave(A3, true);
+  await renderWithApp(<TitleProposal recordRef={A3} />, `/atom/${A3}`);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Взять заголовок «Привычка держится на малом шаге»" }),
+  );
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(sent).toHaveLength(1);
+  expect(taken).toBe(0);
 });
 
 test("the owner keeps the title as it is", async () => {
