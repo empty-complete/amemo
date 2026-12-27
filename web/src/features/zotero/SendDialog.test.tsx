@@ -71,7 +71,7 @@ test.each([
   expect(screen.queryByText(/^Файлы не/)).toBeNull();
 });
 
-test("«Отправить 28» sends with the files as chosen in the rows; the choice waits for the press", async () => {
+test("«Отправить 28» sends with the files as chosen; the choice waits for the press", async () => {
   localStorage.clear();
   const sent: unknown[] = [];
   server.use(
