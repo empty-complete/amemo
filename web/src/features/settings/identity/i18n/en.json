@@ -107,6 +107,7 @@
     "join_admin": "{{crystal}}: waits for the administrator",
     "join_no_link": "{{crystal}}: no connection",
     "join_closed": "{{crystal}}: access closed",
+    "join_clock": "{{crystal}}: check the clock",
     "join_again": "{{crystal}}: open the file again"
   }
 }

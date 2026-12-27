@@ -349,7 +349,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # своя визитка (net-12): черновик, «Показать», «Убрать»
     ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
     ("POST", f"{V}/people/me/remove"): LOC, ("POST", f"{V}/people/me/deny"): LOC,
-    ("DELETE", f"{V}/people/me/before"): LOC, ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,
+    ("DELETE", f"{V}/people/me/former"): LOC, ("DELETE", f"{V}/people/me/before"): LOC,
+    ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/people"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/people"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено

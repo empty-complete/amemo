@@ -5,9 +5,9 @@ Anna is a member; her key is made at her first exchange and saved as a key file 
 the administrator: «Подключить» by key is refused (403 key_refused) and the server gives him no token. A new computer
 of Anna enters the key file: the crystal of the file has its row, «Подключить» logs in by key at the address of the
 file, and her records come. Then the server moves: its database goes to the second server of the stand (the same
-base at another address) and the owner signs the new address on the old one. The new computer reads the statement and
-«Перейти» logs in by key at the second server, again without a code. The second server is taken down at the end: the
-scenarios after this one start their own.
+base at another address) and the owner signs the new address on the old one. The statement comes to the new computer
+with an ordinary exchange, and «Перейти» logs in by key at the second server, again without a code. The second server
+is taken down at the end: the scenarios after this one start their own.
 """
 import json
 
@@ -118,7 +118,7 @@ def _road(world, server, second):
 
     with step("«Перейти»: the new computer goes to the second server by key, without a code"):
         def moved():
-            new.get(f"/api/v1/crystals/{crystal}/about", fresh="1")
+            new.exchange()                                   # no «Обновить»: the state of the server says it (a20)
             return (new.remote().get("moved") or {}).get("url") == second.url
         wait("the new computer reads the checked statement of the new address", moved, timeout=60)
         before = _joined_by_key(second, anna.uid)            # the copied journal holds the join on the first server

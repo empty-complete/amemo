@@ -464,8 +464,10 @@ def test_entering_the_key_that_is_here_already(kb, state, me):
 def test_own_accepted_key_stays_and_the_entered_one_becomes_before(kb, state, me):
     keyfile.make(kb, state, me)
     own = doc(state)["person"]["id"]
+    assert keyfile.takes_uid(kb)                          # nobody has accepted the own id: a file brings its uid
     kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
                (me, uuid.uuid4(), own))
+    assert not keyfile.takes_uid(kb)
     entered = bytes([9]) * 16
     found = keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(entered)})
     assert found["case"] == "before" and found["own"]["needed"] is False
@@ -541,6 +543,29 @@ def test_a_card_that_was_not_shown_is_not_made_and_the_former_text_waits_in_the_
     assert _cards(kb) == {theirs.id(): (None, None, None, own.id())}
     draft = kb.execute("SELECT draft FROM people_note WHERE who = %s", (str(me),)).fetchone()[0]
     assert draft == {"about": "старый текст", "was": [theirs.id()]}
+
+
+@pytest.mark.parametrize("shown", [True, False])
+def test_the_ids_the_former_card_named_stay_named(kb, state, me, shown):
+    """Три ключа по очереди: визитка второго называла первый, а став указателем, ничего не называет. Его id берёт своя
+    визитка, и та, что второй уже назвала; не показана — черновик."""
+    from amemo import people
+    own, second, first = _accepted_key(kb, state, me), keys.derive(bytes([9]) * 16, "identity"), \
+        keys.derive(bytes([8]) * 16, "identity")
+    _card(kb, first, now=second.id())
+    _card(kb, second, name="Анна", was=[first.id()])
+    if shown:
+        _card(kb, own, name="Анна П.", was=[second.id()])
+    words = {"words": keyfile.to_words(bytes([9]) * 16)}
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)
+    draft = kb.execute("SELECT draft FROM people_note WHERE who = %s", (str(me),)).fetchone()[0]
+    assert draft["was"] == [first.id(), second.id()]
+    if shown:
+        assert _cards(kb)[own.id()][2] == [first.id(), second.id()]
+        assert people._own_former(kb, own.id()) == [second.id(), first.id()]
+    signed = kb.execute("SELECT id, signed FROM people_card ORDER BY id").fetchall()
+    keyfile.enter(kb, state, PERSON, me, words, yes=True)                         # once more: nothing new
+    assert kb.execute("SELECT id, signed FROM people_card ORDER BY id").fetchall() == signed
 
 
 def test_a_former_id_i_answered_no_about_is_not_joined_by_its_key(kb, state, me):
@@ -710,6 +735,22 @@ def test_enter_through_the_service_writes_only_with_yes(start, kb):
     assert wrong["n"] == 12
     done = person.post(f"{V1}/identity/enter", json={"window": w, "opener": {"words": words}, "yes": True})
     assert contract.check(done, "/identity/enter", "post")["identity"]["key"]["state"] == "open"
+
+
+def test_a_former_key_entered_sends_the_cards_to_crystals_in_brief_with_the_same_press(start, monkeypatch):
+    """people-network-12: a crystal in brief has no exchange, so «Ввести ключ» carries the signed cards itself. The
+    question alone and a key that signs no card carry nothing."""
+    from amemo import people_net
+    person, sent, answer = start(person=True), [], {}
+    monkeypatch.setattr(keyfile, "enter", lambda *a, yes=False, **kw: {**answer, **({"done": True} if yes else {})})
+    monkeypatch.setattr(people_net, "send_in_brief", lambda conn: sent.append(answer["case"]))
+    for case in ("before", "yours", "connect"):
+        answer["case"] = case
+        w = window(person, "enter")
+        for body in ({}, {"yes": True}):
+            asked = person.post(f"{V1}/identity/enter", json={"window": w, "opener": {"words": "x"}, **body})
+            assert asked.status_code == 200, asked.text
+    assert sent == ["before"]
 
 
 IDENTITY_POSTS = ("window", "make", "id", "save", "saved", "words", "words/check", "enter", "new", "computers/link")

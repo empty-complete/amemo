@@ -2262,9 +2262,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server */
+        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body, else the one signed at «Show» is taken (OwnCard: revocable); without it a threshold stays here and the servers drop the card by the token. The old cards of former ids go with it. A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server */
         post: operations["removeOwnCard"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/me/former": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Remove» at «old card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange; a removal that already waits for a crystal in brief goes there again. no-store. Only the person of the app; off on a team server */
+        delete: operations["removeFormerCard"];
         options?: never;
         head?: never;
         patch?: never;
@@ -9304,6 +9321,8 @@ export interface components {
                  * @description The crystal of this connection
                  */
                 crystal_id?: string | null;
+                /** @description A card shown with a former own id lies there and the new one does not: «old card» with «Remove» (DELETE /people/me/former); with result unshow its removal waits for connection */
+                former?: boolean;
             }[];
             name_changed: boolean;
             /** @description Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF» */
@@ -9315,6 +9334,8 @@ export interface components {
             proven?: string[];
             /** @description Cards that name the own id as former: «Claim to be you: 2» */
             claims?: number;
+            /** @description The revocation of this card is signed already (at «Show», kept on this computer only): «Remove» reaches everybody without a password */
+            revocable?: boolean;
         };
         PeopleSettings: {
             pass?: boolean;
@@ -17051,6 +17072,36 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    removeFormerCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    remote: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCard"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getPerson: {
         parameters: {
             query?: never;
@@ -22715,7 +22766,7 @@ export interface operations {
                     name?: string;
                     note?: string;
                     via?: string;
-                    /** @description To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); any other id — as without a proof */
+                    /** @description To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); by any other id — an author of records here is named as a claim (proven: false), anybody else as without a proof */
                     proof?: {
                         join?: Record<string, never>;
                         keys?: Record<string, never>[];

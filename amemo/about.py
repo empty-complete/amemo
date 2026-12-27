@@ -42,11 +42,11 @@ def _crystal(conn) -> tuple[uuid.UUID, str]:
 
 
 def _row(conn, crystal) -> dict:
-    row = conn.execute("SELECT about, topics, counted, owner, updated_at FROM crystal_about WHERE crystal = %s",
-                       (crystal,)).fetchone()
-    return {"about": row[0], "topics": list(row[1] or []), "counted": row[2], "owner": row[3],
-            "updated_at": row[4]} if row else {"about": None, "topics": [], "counted": None, "owner": None,
-                                               "updated_at": None}
+    row = conn.execute("SELECT about, topics, counted, owner, updated_at, moved_n FROM crystal_about "
+                       "WHERE crystal = %s", (crystal,)).fetchone()
+    return {"about": row[0], "topics": list(row[1] or []), "counted": row[2], "owner": row[3], "updated_at": row[4],
+            "moved_n": row[5]} if row else {"about": None, "topics": [], "counted": None, "owner": None,
+                                            "updated_at": None, "moved_n": None}
 
 
 def _count(conn, crystal, stored: dict | None) -> dict:
@@ -127,10 +127,19 @@ def _topics(chosen: list[str], counted: dict) -> list[dict]:
     return out[:TOPICS_MAX * 2]
 
 
-def page_hash(crystal, name: str, row: dict) -> str:
-    """16 characters of the hash of the page without the exact number: GET /sync/state carries it."""
+def page_hash(crystal, name: str, row: dict, owner: dict | None = None, near: list[dict] | None = None) -> str:
+    """16 characters of the hash of the page without the numbers and the frequent topics: GET /sync/state carries it,
+    and a member reads the page again only when it changed. So every other part belongs here: the name and the id of
+    the owner, the statement of a new address, the neighbours. A part the crystal does not have adds nothing: its hash
+    stays the one of 0.1.0a19."""
     doc = {"crystal": str(crystal), "name": name, "about": row["about"], "chosen": row["topics"],
            "owner": str(row["owner"]) if row["owner"] else None}
+    if owner:
+        doc["owner_name"], doc["owner_id"] = owner["name"], owner["id"]
+    if row["moved_n"] is not None:
+        doc["moved"] = row["moved_n"]
+    if near:
+        doc["neighbours"] = [n["id"] for n in near]          # a changed neighbour is a new row with its own id
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
@@ -140,7 +149,8 @@ def state_hash(conn) -> str | None:
         crystal, name = _crystal(conn)
     except AboutError:
         return None
-    return page_hash(crystal, name, _row(conn, crystal))
+    row = _row(conn, crystal)
+    return page_hash(crystal, name, row, _owner(conn, row["owner"], crystal), neighbours(conn))
 
 
 def page(conn: psycopg.Connection, *, agent: bool = False) -> dict:
@@ -149,12 +159,13 @@ def page(conn: psycopg.Connection, *, agent: bool = False) -> dict:
     crystal, name = _crystal(conn)
     row = _row(conn, crystal)
     counted = _count(conn, crystal, row["counted"])
+    owner, near = _owner(conn, row["owner"], crystal), neighbours(conn)
     out = {"crystal": {"id": str(crystal), "name": name}, "about": row["about"], "chosen": row["topics"],
            "topics": _topics(row["topics"], counted), "records": counted["records"],
-           "counted_at": counted["at"], "owner": _owner(conn, row["owner"], crystal), "moved": moved_get(conn),
-           "hash": page_hash(crystal, name, row)}
+           "counted_at": counted["at"], "owner": owner, "moved": moved_get(conn),
+           "hash": page_hash(crystal, name, row, owner, near)}
     if not agent:
-        out["neighbours"] = neighbours(conn)
+        out["neighbours"] = near
     return out
 
 

@@ -24,6 +24,8 @@ function wordsCode(code: string | undefined, extra: Record<string, unknown>): st
     const reason = extra.reason ?? (typeof extra.server === "string" ? "role" : "");
     return FORBIDDEN[String(reason)] ?? code;
   }
+  // a signature with a wrong time: the clock is to be set right, an update of amemo would not help
+  if (code === "proof_invalid" && extra.reason === "clock") return "clock";
   return code === "review_forbidden" && extra.review === "claimed" ? "review_claimed" : code;
 }
 

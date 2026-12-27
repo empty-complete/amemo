@@ -147,6 +147,17 @@ async def deny(request: Request) -> JSONResponse:
     return JSONResponse(await _run(request, "answering a claim", run), headers=NO_STORE)
 
 
+async def remove_former(request: Request) -> JSONResponse:
+    """«Убрать» у «старая визитка»: {remote}. Уход, который у кристалла «кратко» уже ждёт, уходит ещё раз (_sent)."""
+    body = await _body(request)
+    agent = request.app.state.settings.agent
+
+    def run(c, uid):
+        name = (identity.find(c, agent) or {}).get("name")
+        return _sent(c, uid, name, people.remove_former(c, uid, name, body.get("remote")))
+    return JSONResponse(await _run(request, "removing an old card", run), headers=NO_STORE)
+
+
 async def not_before(request: Request) -> Response:
     """«Нет» у «Раньше вы были»: {id}."""
     body = await _body(request)
@@ -269,6 +280,7 @@ ROUTES = [
     Route(f"{API}/people/me/show", show, methods=["POST"]),
     Route(f"{API}/people/me/remove", remove_own, methods=["POST"]),
     Route(f"{API}/people/me/deny", deny, methods=["POST"]),
+    Route(f"{API}/people/me/former", remove_former, methods=["DELETE"]),
     Route(f"{API}/people/me/before", not_before, methods=["DELETE"]),
     Route(f"{API}/people/clear", clear, methods=["POST"]),
     Route(f"{API}/people/settings", put_settings, methods=["PUT"]),

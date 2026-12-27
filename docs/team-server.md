@@ -222,6 +222,12 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   `409 identity_mismatch` before the code is used unless `--this-is-me` is given; it then prints the new id. The own
   records of that computer move to the id. Or, in Settings there, enter the key file of the first device first
   («Ввести ключ», Enter key: the file carries the member's id), then connect with the same code.
+- One amemo has one person id. A computer already connected to a cloud crystal under its own id keeps it: a link of
+  «Добавить компьютер» (Add a computer) and an invitation made for another id are refused there («другой id», another
+  id) before a code is used, and nothing changes. Make an ordinary invitation and connect with it: that computer joins
+  as one more member, and the others can join the two rows in «Люди» with «Один человек с…». To have one id on both
+  computers, paste the link before the second one is connected anywhere. Do not enter the key file of the first
+  computer on such a computer: its id would become a former id of the second one, while the first still uses it.
 
 ### When an id is refused
 
@@ -310,9 +316,13 @@ A member may write a business card (Profile → «Визитка»): the name of
 the member's own key. It reaches a server only after «Показать» for that crystal; the server keeps it only for an id it
 knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every member's amemo checks the
 signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
-lays a revocation. When the key is saved with a password, the window offers a field for it: with the password the
-revocation is signed and reaches the others, without it the servers drop the card by the token and copies others hold
-may stay. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
+lays a revocation, which reaches the others too. It is signed together with the card, at «Показать», and until then lies
+only in the member's own base, so no password is asked. A card shown by 0.1.0a19 or changed on another computer has none
+there: when the key is saved with a password, the window offers a field for it; without it the servers drop the card by
+the token and copies others hold may stay. After «Новый ключ» the card shown with the former id stays where the new one
+is not shown: the Profile names it («Кухня · старая визитка»), and «Убрать» beside it takes it off that server only.
+Without a connection the line is «Убрать: Кухня · ждёт связи», and the same «Убрать» sends it again. An
+administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
 `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
 `people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in
 `GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
@@ -638,7 +648,8 @@ The asker's amemo signs the request with the person's own key, for this server, 
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
 себя» (Calls themselves): «Анна · автор 128 записей» with «Принять», or «Анна · доступ закрыт 3 декабря» with
 «Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
-the same id. Any other request is «Называет себя: Анна».
+the same id. A request signed by an id that is not accepted here names only an author: «Называет себя автором 128
+записей» with «Это автор». Any other request is «Называет себя: Анна».
 
 Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
 100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
@@ -674,8 +685,11 @@ by themselves, and one crystal link brings everybody back:
 1. The owner sets up the server, imports the bundle and makes one crystal link («Ссылки» on «О кристалле»,
    `POST /api/v1/about/links`), then sends it to all members.
 2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
-3. An administrator answers in «Заявки»: «Принять». A person whose records the bundle holds comes back there as
-   «Называет себя автором 128 записей», because the bundle alone proves nothing about them; «Это автор» lets them in.
+3. An administrator answers in «Заявки». A person whose records the bundle holds stands there as «Называет себя автором
+   128 записей», because the bundle alone proves nothing about them: compare the id in the window and press «Это
+   автор». Anybody else gets «Принять». The amemo of an author without a personal key, and a server without its public
+   address (`AMEMO_PUBLIC_URL`), cannot sign or check the request: then it is «Принять» first and «Это автор» after the
+   member's «Подключить».
 4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this the same crystal, made
    again?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
 

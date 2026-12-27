@@ -694,6 +694,23 @@ def test_an_unknown_server_agent_is_not_mapped_to_the_local_person(two):
     assert work.agent(b.agent) != b.agent                    # тот же текст имени, но человек сервера неизвестен
 
 
+def test_texts_under_a_former_uid_of_mine_come_back_as_mine(two):
+    """Кристалл отключили, id сменили и подключили снова: свои тексты под прежним uid — не чужие «Анна (2)»."""
+    from amemo import people
+    from amemo.catalyst import credits
+    a, b = two["a"], two["b"]
+    b.conn.execute("INSERT INTO person_was (uid) VALUES (%s)", (a.uid,))
+    a.write(doc("Под прежним id"))
+    a.exchange()
+    b.exchange()
+    rev, agent, person = b.conn.execute(
+        "SELECT r.id::text, cs.agent, cs.person::text FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+        "WHERE r.payload->'label'->>'ru' = 'Под прежним id'").fetchone()
+    told = credits.revisions(b.conn, [rev])[rev]
+    assert (agent, person, told["writer"], told["person"]["uid"]) == (b.agent, b.uid, b.agent, b.uid)
+    assert a.uid not in {p["who"] for p in people.listing(b.conn, b.uid)["met"]}
+
+
 # --- M9: порядок единиц по ссылкам ---
 
 def test_a_published_chain_goes_in_reference_order(two):

@@ -107,6 +107,7 @@
     "join_admin": "{{crystal}}: ждёт администратора",
     "join_no_link": "{{crystal}}: нет связи",
     "join_closed": "{{crystal}}: доступ закрыт",
+    "join_clock": "{{crystal}}: проверьте часы",
     "join_again": "{{crystal}}: откройте файл ещё раз"
   }
 }

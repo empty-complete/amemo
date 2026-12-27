@@ -189,8 +189,8 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
   up. Save the key to a password-protected file and write down the 12 words; it never goes to a server. On a second
   computer press **Enter** beside **Private key** and choose the key file or type the 12 words. Or press **Add
   computer** on the first one, copy the link and paste it on the second in Settings → Crystals → **Connect a crystal**:
-  it joins all cloud crystals and works for 24 hours. Then the first computer asks **Is “Laptop” yours?** — compare the
-  code on both and answer **Yes**.
+  it joins all cloud crystals and works for 24 hours. The second computer must not be connected to a crystal under an
+  id of its own yet. Then the first computer asks **Is “Laptop” yours?** — compare the code on both and answer **Yes**.
 - **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → **People**: who wrote in the cloud crystals of this computer. **My name for

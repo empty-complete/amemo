@@ -1,7 +1,7 @@
 """Визитка (net-12; спецификация «Люди», раздел «Визитка»): подпись ключом человека, правила полей, номер по дню,
 победа большего `n`, порог. Проверки без базы — проверка визитки; с базой — что лежит в people_card."""
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -81,6 +81,84 @@ def test_fields_go_together_as_the_rules_say():
     assert people.judge_card(pointer, PAIR.public(), today=TODAY)[1]["now_id"] == keys.key_id(OTHER.public())
 
 
+@pytest.mark.parametrize("days,old", [(364, False), (365, False), (366, True)])
+def test_only_a_card_with_a_text_grows_too_old(days, old):
+    n = 10_000
+    today = people.card_day(n) + timedelta(days=days)
+
+    def fields(**kw):
+        return people.judge_card(people.sign_own(PAIR, ID, n=n, today=today, **kw), PAIR.public(), today=today)[1]
+    assert people.aged(fields(name="Анна"), today) is old
+    assert not people.aged(fields(now=OTHER.id()), today) and not people.aged(fields(gone=True), today)
+
+
+def _locked(kb, monkeypatch):
+    """Свой ключ заперт паролем: секрет открывает только opener. Кристалл отмечен, сервер ещё ничего не ответил."""
+    from amemo import ids, keyfile
+    from amemo.keyfile import KeyfileError
+    me, remote, secret = str(uuid.uuid4()), str(ids.uuid7()), bytes(range(16))
+
+    def opened(state, opener):
+        if opener is None:
+            raise KeyfileError("bad_request", "the password", 400)
+        return secret
+    monkeypatch.setattr(keyfile, "read", lambda state: {"person": {"state": "locked"}})
+    monkeypatch.setattr(keyfile, "opened", opened)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')", (me, ID))
+
+    def show(about: str = "", day=TODAY):
+        people.save_draft(kb, me, {"about": about, "where": [remote]})
+        return people.show(kb, None, me, "Анна", {"password": "x"}, today=day)
+
+    def remove(day=TODAY):
+        return people.remove_own(kb, None, me, "Анна", today=day)
+    return show, remove
+
+
+def _here(kb) -> tuple:
+    """(номер, подписанный ли это отзыв) своей визитки."""
+    return kb.execute("SELECT n, gone AND signed IS NOT NULL FROM people_card WHERE id = %s", (ID,)).fetchone()
+
+
+def test_a_card_is_removed_everywhere_without_the_password_it_was_shown_with(kb, monkeypatch):
+    """Отзыв подписан вместе с визиткой: «Убрать» без пароля кладёт его и через 200 дней. Второе нажатие, пока сервер
+    не ответил, его не портит: обмен несёт подписанный отзыв. Показать снова — номер больше."""
+    from amemo import people_net
+    show, remove = _locked(kb, monkeypatch)
+    assert show("раз")["revocable"] is True
+    later = TODAY + timedelta(days=200)
+    for _ in range(2):
+        gone = remove(later)
+        assert _here(kb) == (N + 1, True) and gone["revocable"] is True
+        assert [(c["want"], c["result"]) for c in gone["crystals"]] == [(False, "remove")]
+    assert gone["draft"]["about"] == "раз"
+    server = _ClickedMeanwhile(kb, "SELECT 1")
+    remote = type("R", (), {"id": gone["crystals"][0]["remote"], "name": "lab"})()
+    assert people_net._send_own(kb, remote, server) == 1 and [m for m, _ in server.calls] == ["PUT"]
+    assert show("раз", later)["card"]["gone"] is False and _here(kb)[0] > N + 1
+
+
+@pytest.mark.parametrize("change", ["another computer", "a hundredth version", "another id"])
+def test_a_revocation_signed_for_another_card_is_not_used(kb, monkeypatch, change):
+    """Номер уже занят версией с другого компьютера, номеров за день больше нет, отзыв подписан прежним id: остаётся
+    порог, и визитку уберёт сервер по токену."""
+    show, remove = _locked(kb, monkeypatch)
+    if change == "a hundredth version":
+        env = card(n=N + 98)
+        people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=TODAY)[1])
+    show("раз")
+    if change == "another computer":
+        env = card(n=N + 1, about="с другого компьютера")
+        people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=TODAY)[1])
+    if change == "another id":
+        kb.execute("UPDATE meta SET value = jsonb_set(value, '{id}', to_jsonb(%s::text)) WHERE key = 'people_gone'",
+                   (OTHER.id(),))
+    assert remove()["revocable"] is False
+    assert _here(kb)[1] is False and kb.execute("SELECT signed FROM people_card").fetchone() == (None,)
+
+
 def test_the_larger_n_wins_and_a_threshold_holds_older_versions(kb):
     first, second = card(), card(about="новое", n=N + 1)
     for env in (second, first):                            # order of arrival does not matter
@@ -133,7 +211,7 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
     assert not any(c["want"] for c in gone["crystals"])
     model = start()
     for method, path in (("GET", "/people/me"), ("PUT", "/people/me"), ("POST", "/people/me/show"),
-                         ("POST", "/people/me/remove")):
+                         ("POST", "/people/me/remove"), ("DELETE", "/people/me/former")):
         assert model.request(method, f"{V1}{path}", json={}).status_code == 403, path
 
 
@@ -258,8 +336,6 @@ def test_an_id_accepted_later_still_belongs_to_the_one_who_presented_it_first(kb
 def test_a_card_named_by_another_crystal_never_replaces_the_known_one_by_date(kb):
     """signatures-3: кристалл A назвал id X человека раньше, кристалл B позже назвал свой Z и дал визитку Z с датой
     завтра. На странице — визитка X; визитка Z — отдельно, «по словам: B»."""
-    from datetime import timedelta
-
     from amemo import crystals
     from test_person_keys import Who
     uid = uuid.uuid4()
@@ -389,8 +465,6 @@ def test_show_makes_no_second_key_when_a_server_already_names_an_id_of_this_pers
 def test_a_card_set_aside_for_its_date_is_checked_again_at_the_next_exchange(kb, monkeypatch):
     """signatures-6: часы отстают на три дня — визитка отложена; часы поправили — следующий обмен проверяет
     отложенные первым шагом и кладёт её, отложенной она больше не числится."""
-    from datetime import timedelta
-
     from amemo import ids, people_net
     from test_person_keys import Who
     remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
@@ -567,6 +641,93 @@ class _FarServer:
         return [m for m, path in self.calls if path.startswith("/api/v1/people/cards")]
 
 
+def _moved(kb, *, sync: bool = True) -> tuple[str, list]:
+    """Новый ключ: его визитка лежит в A, прежняя осталась в A и в B, в C она ещё не дошла. Кристалл B — «кратко»,
+    если sync снят."""
+    from amemo import ids
+    from versions_support import cloud_crystal
+    me, today = str(uuid.uuid4()), date.today()
+    remotes = [type("R", (), {"id": ids.uuid7(), "name": name})() for name in ("a", "b", "c")]
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, NULL, %s, 'own', 'here', "
+               "NULL), (%s, NULL, %s, 'replaced', 'here', %s)", (me, ID, me, OTHER.id(), ID))
+    for pair, name in ((OTHER, "Анна Прежняя"), (PAIR, "Анна")):
+        env = people.sign_own(pair, pair.id(), name=name, n=people.next_n(today, None), today=today)
+        people.keep_card(kb, env, pair.public(), people.judge_card(env, pair.public(), today=today)[1])
+    for r in remotes:
+        crystal = cloud_crystal(kb) if r.name == "b" else None
+        kb.execute("INSERT INTO remote (id, name, url, token, crystal, sync) VALUES (%s, %s, %s, 'amt_x', %s, %s)",
+                   (r.id, r.name, f"https://{r.name}.example.org", crystal, sync or r.name != "b"))
+        kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, true, %s)",
+                   (r.id, OTHER.id(), "wait" if r.name == "c" else "seen"))
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, true, 'seen')", (remotes[0].id, ID))
+    return me, remotes
+
+
+def _states(crystals) -> dict:
+    return {c["crystal"]: (c["want"], c["result"], c.get("former", False)) for c in crystals}
+
+
+def test_the_card_of_a_former_id_is_seen_where_it_lies_and_leaves_only_by_a_press(kb):
+    """Новый id: прежняя визитка в B видна как former, без нажатия туда ничего не идёт; «Убрать» убирает её там и не
+    трогает новую в A. Снятая галочка в A уносит и прежнюю: старой визитки там не остаётся."""
+    from amemo import people_net
+    me, (a, b, c) = _moved(kb)
+    assert _states(people._clouds(kb)) == {"a": (True, "seen", False), "b": (False, None, True),
+                                           "c": (False, None, False)}
+    server = _Refusing("kept")
+    assert [people_net._send_own(kb, r, server) for r in (a, b, c)] == [0, 0, 0] and server.calls == []
+    with pytest.raises(people.PeopleError):
+        people.remove_former(kb, me, "Анна", None)
+    assert _states(people.remove_former(kb, me, "Анна", str(a.id))["crystals"])["a"] == (True, "seen", False)
+    assert _states(people.remove_former(kb, me, "Анна", str(b.id))["crystals"])["b"] == (False, "unshow", True)
+    assert [people_net._send_own(kb, r, server) for r in (a, b, c)] == [0, 1, 0]
+    assert server.calls == [("DELETE", "/api/v1/people/cards/me")]
+    assert _states(people._clouds(kb)) == {"a": (True, "seen", False), "b": (False, None, False),
+                                           "c": (False, None, False)}
+    kb.execute("UPDATE people_there SET want = false, result = 'unshow' WHERE id = %s", (ID,))
+    assert people_net._send_own(kb, a, server) == 1 and _states(people._clouds(kb))["a"] == (False, None, False)
+
+
+def test_remove_takes_the_former_cards_too_and_the_token_goes_before_the_revocation(kb, monkeypatch):
+    """«Убрать» уносит обе визитки. DELETE снимает на сервере всё под id участника и стёр бы лежащий отзыв, поэтому
+    отзыв идёт после него. Своей визитки ещё нет — прежние уходят и так."""
+    from amemo import keyfile, people_net
+    me, (a, b, c) = _moved(kb)
+    monkeypatch.setattr(keyfile, "read", lambda state: {"person": {"state": "open"}})
+    monkeypatch.setattr(keyfile, "opened", lambda state, opener: bytes(range(16)))
+    people.remove_own(kb, None, me, "Анна")
+    server = _Refusing("kept")
+    assert people_net._send_own(kb, a, server) == 2 and [m for m, _ in server.calls] == ["DELETE", "PUT"]
+    assert people_net._send_own(kb, b, server) == 1 and [m for m, _ in server.calls] == ["DELETE", "PUT", "DELETE"]
+    assert people_net._send_own(kb, c, server) == 0
+    kb.execute("DELETE FROM people_card WHERE id = %s", (ID,))
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, true, 'seen')", (b.id, OTHER.id()))
+    assert _states(people.remove_own(kb, None, me, "Анна")["crystals"])["b"] == (False, "unshow", True)
+
+
+def test_a_former_card_leaves_a_crystal_in_brief_with_the_press_and_waits_without_connection(start, kb, monkeypatch):
+    """Кристалл «кратко» обмена не ведёт: DELETE уходит этим нажатием. Нет связи — строка ждёт и говорит об этом."""
+    from amemo import person_keys, sync
+    from test_service_write import V1
+    server = _FarServer()
+    person = start(person=True)
+    monkeypatch.setattr(person_keys, "send", lambda *a: None)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: server)
+    _, (_, b, _) = _moved(kb, sync=False)
+
+    def press():
+        answer = person.request("DELETE", f"{V1}/people/me/former", json={"remote": str(b.id)})
+        assert answer.status_code == 200, answer.text
+        return _states(answer.json()["crystals"])["b"]
+    assert press() == (False, "unshow", True) and server.cards() == []
+    server.there = True
+    assert press() == (False, None, False) and server.cards() == ["DELETE"]
+    # снятая галочка, чей уход там ещё ждёт: то же нажатие шлёт и его, а показанная в A визитка остаётся
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'unshow')", (b.id, ID))
+    assert press() == (False, None, False) and server.cards() == ["DELETE", "DELETE"]
+    assert _states(people._clouds(kb))["a"] == (True, "seen", False)
+
+
 def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait_without_connection(kb, monkeypatch):
     """people-network-1: a crystal in brief has no exchange. «Показать» and «Убрать» send the card themselves; no
     connection — the row waits, and the same press repeats it. Another click there never carries the card."""
@@ -621,6 +782,36 @@ def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait
     assert [(c["want"], c["result"]) for c in people._clouds(kb)] == [(False, None)]
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_a_former_key_found_reaches_a_crystal_in_brief_with_the_press(kb, monkeypatch, named):
+    """people-network-12: «Ввести ключ» signs the pointer and, when the own card does not name the former id yet, the
+    card again: both leave with one sending. The card that names it already stays there; only the pointer goes."""
+    from amemo import ids, people_net, person_keys, sync
+    from versions_support import cloud_crystal
+    remote, server, me, today = ids.uuid7(), _FarServer(), uuid.uuid4(), date.today()
+    server.there = True
+    monkeypatch.setattr(person_keys, "HOME", ["state"])
+    monkeypatch.setattr(person_keys, "_owner", lambda conn, remote: me)
+    monkeypatch.setattr(person_keys, "send", lambda *a: None)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: server)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, sync) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', %s, false)", (remote, cloud_crystal(kb)))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, NULL, %s, 'own', 'here', "
+               "NULL), (%s, NULL, %s, 'replaced', 'import', %s)", (me, ID, me, OTHER.id(), ID))
+    env = people.sign_own(PAIR, ID, name="Анна", was=[OTHER.id()] if named else (), n=people.next_n(today, None),
+                          today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want, result, n) VALUES (%s, %s, true, 'seen', %s)",
+               (remote, ID, people.next_n(today, None)))
+    assert people_net.send_in_brief(kb) is False                     # nothing waits before the key is entered
+    people.found(kb, me, OTHER, PAIR)
+    assert people_net.send_in_brief(kb) is True
+    assert server.cards() == (["PUT"] if named else ["PUT", "PUT"])
+    assert dict(kb.execute("SELECT id, result FROM people_there").fetchall()) == \
+        {ID: "seen" if named else "kept", OTHER.id(): "kept"}
+    assert people_net.send_in_brief(kb) is False
+
+
 def test_the_press_of_the_card_answers_with_what_the_server_of_a_crystal_in_brief_said(start, kb, monkeypatch):
     """people-network-1: the answer of POST /people/me/show and /people/me/remove is read after the sending."""
     from amemo import ids, sync
@@ -647,8 +838,6 @@ def test_the_press_of_the_card_answers_with_what_the_server_of_a_crystal_in_brie
 def test_a_known_person_s_card_set_aside_keeps_its_seven_days(kb, monkeypatch):
     """repairs-net-6: Anna's card has been known for a month (row read 30 days ago); her new version is set aside
     for its date. The next exchange, still with the slow clock, keeps it aside; once the clock is right it is taken."""
-    from datetime import timedelta
-
     from amemo import ids, people_net
     from test_person_keys import Who
     remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
@@ -730,6 +919,79 @@ def test_the_server_takes_the_pointer_of_a_replaced_id_and_not_its_card(kb, worl
     assert people_net.take(kb, member, {"cards": cards, "mine": mine}, crystal=crystal)["results"] == \
         ["kept", "other", "kept"]
     assert pointer["signed"] in [c["signed"] for c in people_net.listing(kb, after=0, limit=100)["cards"]]
+
+
+def _older(kb, me):
+    """Ещё один прежний id: его указатель ведёт к среднему (OTHER), а своя визитка называет обоих."""
+    first, today = keys.derive(bytes([3]) * 16, "identity"), date.today()
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, NULL, %s, 'replaced', "
+               "'import', %s)", (me, first.id(), OTHER.id()))
+    for pair, n, fields in ((first, 0, {"now": OTHER.id()}), (PAIR, 1, {"name": "Анна",
+                                                                       "was": [first.id(), OTHER.id()]})):
+        env = people.sign_own(pair, pair.id(), n=people.next_n(today, None) + n, today=today, **fields)
+        people.keep_card(kb, env, pair.public(), people.judge_card(env, pair.public(), today=today)[1])
+    return first.id()
+
+
+def test_every_pointer_of_a_chain_goes_where_only_the_newest_card_lies(kb):
+    """Три id одного человека: на сервере, где видна только нынешняя визитка, нужны оба указателя, ближний первым."""
+    from amemo import people_net
+    remote, me = _found(kb)
+    first = _older(kb, me)
+    kb.execute("UPDATE people_there SET result = 'kept'")
+    server = _Words("kept", "kept")
+    assert people_net._send_former(kb, remote, server) == 2
+    assert [kid for kid, _ in server.asked] == [OTHER.id(), first]
+    assert people_net._send_former(kb, remote, server) == 0
+
+
+def test_the_server_takes_a_chain_of_pointers_from_a_reader(kb, world):
+    """Читатель чужих визиток не несёт: указатель на средний id — свой, потому что тот уже ведёт к принятому. Лишних
+    указателей так не положить: на всю цепочку их столько же, сколько прежних id в визитке."""
+    from amemo import people_net, sync_docs
+    from test_person_keys import Who
+    crystal = sync_docs.team_crystal(kb)
+    me, caller = _member(kb, world, "reader")
+    first, second = Who(45), Who(46)
+
+    def word(who, now) -> str:
+        return people_net.take(kb, caller, {"cards": [_own(who, now=now)], "mine": [me.id, who.id]},
+                               crystal=crystal)["results"][0]
+    assert word(first, second.id) == "other"                  # the middle one says nothing yet
+    assert word(second, me.id) == "kept" and word(first, second.id) == "kept"
+    assert word(Who(47), first.id) == "kept" and word(Who(48), second.id) == "other"
+
+
+def test_a_pointer_and_a_revocation_older_than_a_year_are_still_taken_and_passed_on(kb, world, monkeypatch):
+    """The former secret is not kept, so a pointer cannot be signed again: the server, a reader and «Передавать» take it
+    at any age, as a revocation. A card with a text of the same day is refused."""
+    from amemo import ids, people_net, sync_docs
+    from test_person_keys import Who
+    crystal, n = sync_docs.team_crystal(kb), 10_000
+    today = people.card_day(n) + timedelta(days=400)
+    boris, member = _member(kb, world)
+    old, far, plain = Who(45), Who(46), Who(47)
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, %s, %s, 'replaced', "
+               "'put', %s)", (member.person, crystal, old.id, boris.id))
+    mine, brought = _own(old, n=n, now=boris.id), _own(far, n=n, now=Who(48).id)
+    text = _own(plain, n=n)
+    body = {"cards": [mine, _own(boris, n=n, gone=True), brought, text], "mine": [boris.id, old.id]}
+    assert people_net.take(kb, member, body, crystal=crystal, today=today)["results"] == \
+        ["kept", "kept", "kept", "bad"]
+    people.keep_card(kb, text, plain.pair.public(), people.judge_card(text, plain.pair.public(), today=today)[1])
+    kb.execute("UPDATE people_card SET got_at = now() - interval '8 days'")
+    there = {c["id"] for c in people_net.candidates(kb, ids.uuid7(), [], today=today)}
+    assert there == {old.id, boris.id, far.id}
+
+    class Later(date):
+        @classmethod
+        def today(cls):
+            return today
+    monkeypatch.setattr(people_net, "date", Later)
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    assert [people_net._take_home(kb, remote, env, page=0) for env in (mine, brought, text)] == [1, 1, 0]
 
 
 @pytest.mark.parametrize("role", ["member", "reader"])

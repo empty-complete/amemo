@@ -704,8 +704,9 @@ def reclaim(conn) -> int:
         own = conn.execute("SELECT agent FROM person WHERE uid = %s AND agent IS NOT NULL", (uid,)).fetchone()
         if own is not None:
             credit = _credit(conn, rev)
-            if credit:
-                credits.save(conn, rev, {**credit, "writer": own[0]})
+            if credit:                                  # a text under my former uid (person_was) names me as I am now
+                person = {**credit["person"], "uid": str(uid)} if credit.get("person") else None
+                credits.save(conn, rev, {**credit, "writer": own[0], "person": person})
         clear_elsewhere(conn, rev)
         n += 1
     return n

@@ -67,6 +67,13 @@ afterEach(async () => {
   await changeLocale("ru");
 });
 
+test("proof_invalid с reason clock — слова о часах, без него — о подписи", async () => {
+  const said = async (extra: object) =>
+    problemText(await problem({ title: "x", status: 400, code: "proof_invalid", ...extra }, 400));
+  expect(await said({ reason: "clock" })).toBe("Проверьте часы компьютера.");
+  expect(await said({})).toBe("Подпись не принята, обновите amemo.");
+});
+
 test("у кода со своими словами на экране они одни, на любом языке подробности", async () => {
   const english = await problem(
     { title: "Not found", status: 404, code: "not_found", detail: "no record with the key wind_old" },
