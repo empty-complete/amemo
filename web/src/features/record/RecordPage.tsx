@@ -39,12 +39,13 @@ import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-wo
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
 import { readRecord } from "../write/afterOwnSaves";
-import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
+import { draftKey, draftMark, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import {
   type Draft,
   type FieldIssues,
   fromPayload,
+  saysNothingNew,
   type Template,
   toProposal,
   typedSlots,
@@ -503,19 +504,54 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setEditing(false);
   };
   const readNow = () => readRecord(qc, view.ref);
+  /** The draft of another revision than this one: the editor would open with a comparison. */
+  const oldDraft = (now: number) => {
+    const left = rejected ? null : loadDraft(editKey);
+    return left?.revision && left.revision !== now ? { ...left, revision: left.revision } : null;
+  };
+  /** The window was closed before the answer to «Записать», or others wrote the shared text since: the record says all
+   * the draft does, and there is nothing to compare. Any doubt (no answer, a link not there): the draft stays. */
+  const dropSaid = async (now: View) => {
+    const mark = draftMark(editKey);
+    const left = oldDraft(now.revision);
+    const form = templates.data?.find((x) => x.code === left?.kind);
+    if (!left || !form) return;
+    const ask = { retry: false, networkMode: "always" } as const;
+    const compare = async () => {
+      const [was, known] = await Promise.all([
+        qc.fetchQuery({ ...q.recordAt(view.ref, left.revision), ...ask }),
+        qc.fetchQuery({ ...q.links(view.ref), ...ask }),
+      ]);
+      // a record named in «О чём» gets no link of its own
+      const linked = (ref: string, rel?: string) =>
+        known.some((l) => l.direction === "out" && l.other.ref === ref && (!rel || l.rel === rel)) ||
+        (!rel && !!now.about?.some((a) => a.ref === ref));
+      return saysNothingNew(left, form, was.payload as never, now.payload as never, linked);
+    };
+    if (await within(compare().catch(() => false), CATCH_UP_MS, false)) dropDraft(editKey, mark);
+  };
   const openEditor = async () => {
     pressed.current += 1;
     const mine = pressed.current;
     // a save already answered counts until the record is read again: the screen still shows the text before it
-    if (!landing(uuid) && !qc.getQueryState(q.record(view.ref).queryKey)?.isInvalidated)
+    if (!landing(uuid) && !qc.getQueryState(q.record(view.ref).queryKey)?.isInvalidated) {
+      if (oldDraft(saved.revision)) {
+        setOpening({ n: null });
+        await dropSaid(saved);
+        if (pressed.current !== mine) return;
+        setOpening(null);
+      }
       return setEditing(true);
+    }
     setNote("");
     setOpening({ n: null });
     const land = async () => {
       const { kept } = await landSaves(uuid);
       // refused: the editor is open again with its text, and nothing is read under it
       if (pressed.current !== mine) return null;
-      return { kept, now: await readNow().catch(() => null) };
+      const now = await readNow().catch(() => null);
+      if (now) await dropSaid(now);
+      return { kept, now };
     };
     const found = await within(land(), OPEN_MS, "late" as const);
     if (pressed.current !== mine || !found) return;

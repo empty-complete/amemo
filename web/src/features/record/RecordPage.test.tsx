@@ -1,14 +1,17 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
+import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { liveStream } from "../live/stream";
+import { draftKey, loadDraft, saveDraft } from "../write/drafts";
+import { type Draft, fromPayload, type Template } from "../write/proposal";
 import { flushAll, resetQueue } from "../write/submitQueue";
 import { OPEN_MS, RecordPage } from "./RecordPage";
 
@@ -802,6 +805,57 @@ test("«Выйти без записи» while «Записать» waits for an
   await act(async () => new Promise((done) => setTimeout(done, 50)));
   flushAll();
   expect(sent).toEqual([]);
+});
+
+const DRAFT = draftKey("edit", N1);
+const COMPARED = { name: "Сверьте черновик с записью" };
+
+/** The window was closed after «Записать»: the draft of revision 1 is still in the browser, and the record is of
+ * revision 2 with the text sent, the title as its summary and the #tag of the text. The pencil is pressed. */
+async function leftBehind(changed: Partial<Draft> = {}) {
+  const was = views[N1].payload;
+  const label = "Крепление мачты";
+  const body = "Хомуты затянуты #буря";
+  const now = {
+    ...was,
+    label: { ru: label },
+    summary_plain: { ru: label },
+    body: { ru: body },
+    tags: ["буря"],
+  };
+  server.use(
+    http.get("/api/v1/records/:ref", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("revision") === "1"
+          ? views[N1]
+          : { ...views[N1], revision: 2, payload: now },
+      ),
+    ),
+  );
+  const note = (templates as Template[]).find((x) => x.code === "note");
+  const typed = { ...fromPayload(was, note, "atom"), revision: 1, label, summary: "", body, ...changed };
+  saveDraft(DRAFT, typed);
+  const user = userEvent.setup();
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+}
+
+test("a draft the record already says all of is not compared: the editor opens on the record", async () => {
+  await leftBehind();
+  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Крепление мачты");
+  expect(screen.queryByRole("region", COMPARED)).toBeNull();
+  expect(loadDraft(DRAFT)).toBeNull();
+});
+
+test("a draft with one more letter or a link not written yet is compared as before", async () => {
+  await leftBehind({ label: "Крепление мачты 2" });
+  expect(await screen.findByRole("region", COMPARED)).toBeInTheDocument();
+  expect(loadDraft(DRAFT)?.label).toBe("Крепление мачты 2");
+  cleanup();
+  await leftBehind({ links: { answers: [A16] } });
+  expect(await screen.findByRole("region", COMPARED)).toBeInTheDocument();
+  expect(loadDraft(DRAFT)?.links).toEqual({ answers: [A16] });
+  window.localStorage.clear();
 });
 
 /** N1 is a record of a cloud crystal whose server offers «Вместе», and Борис edits it; copy: a text left here.

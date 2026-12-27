@@ -32,6 +32,7 @@ import {
   type FieldIssues,
   issuesToFields,
   type Proposal,
+  storedBodies,
   type Template,
   toProposal,
   wikiKey,
@@ -248,14 +249,6 @@ async function runMenu(key: string, e: BodyEditorApi) {
     if (text) e.insert(text);
     else e.focus();
   }
-}
-
-/** The body of a stored record in all its language slots; a new record has none. */
-function storedBodies(base: Record<string, unknown> | undefined): string[] {
-  const b = base?.body;
-  if (typeof b === "string") return [b];
-  if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
-  return [];
 }
 
 /** Правка записи (разд. 5.4) — тот же экран, что чтение: заголовок, вид, свойства, тело, источники. */
