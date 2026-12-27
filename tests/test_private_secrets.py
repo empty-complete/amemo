@@ -81,7 +81,8 @@ def test_submit_with_secret_is_written_not_rejected(start, kb):
     assert [r["status"] for r in found["records"]] == ["verified"]
     assert [(w["code"], w["ref"], w["path"]) for w in found["warnings"]] == [("secret_like", "@a",
                                                                              "summary_plain.ru")]
-    assert "AKIA" in kb.execute("SELECT payload->'summary_plain'->>'ru' FROM atom_revision").fetchone()[0]
+    assert "AKIA" in kb.execute("SELECT payload->'summary_plain'->>'ru' FROM atom_revision "
+                                "WHERE payload ? 'summary_plain'").fetchone()[0]
 
 
 def test_private_text_is_not_checked_for_secrets(start, kb):

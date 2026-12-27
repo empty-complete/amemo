@@ -207,6 +207,30 @@ def _ocr(doc, pages: list[str], scans: list[int]) -> tuple[set[int], set[int]]:
     return ocr, set()
 
 
+def read_page(file: Path, number: int) -> tuple[str, str, int]:
+    """(текст, откуда — layer или ocr, страниц в файле) одной страницы PDF (с 1): длинный скан распознаётся по
+    странице, и работу можно остановить (amemo/scans.py). Нечем распознать или распознавание сломалось — OcrError;
+    файл не читается — ValueError."""
+    import pymupdf
+
+    try:
+        with pymupdf.open(file) as doc:
+            total = len(doc)
+            page = doc[number - 1]
+            text = page.get_text()
+            if len(text.strip()) >= MIN_CHARS_PER_PAGE or not page.get_images():
+                return text, "layer", total
+            pages = [""] * (number - 1) + [text]
+            _, image = _ocr(doc, pages, [number - 1])
+    except pymupdf.FileNotFoundError as e:      # подкласс RuntimeError, как в extract_text
+        raise FileNotFoundError(str(file)) from e
+    except (RuntimeError, IndexError, pymupdf.mupdf.FzErrorBase) as e:
+        raise ValueError(f"{file.name}: page {number} is not readable: {e}") from e
+    if image:
+        raise OcrError("no language data for reading scans")
+    return pages[-1], "ocr", total
+
+
 _WARNED: set[str] = set()                # предупреждения о неверной настройке OCR — по разу на текст
 
 

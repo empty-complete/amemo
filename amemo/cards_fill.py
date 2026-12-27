@@ -3,16 +3,19 @@
 from_file — шаг 0, из самого файла, всегда: тип «Документ», название из свойств PDF (происхождение file, самое
 слабое), иначе имя файла по правилу названия; свойства как пришли — строкой card_raw формата pdf. Файлу, который
 уже держит запись (карточка, редакция, старая запись document), второй записи не делается (5.9, П5.19).
-create_all — «Создать»: карточки файлам без держателя, пачкой до limit, от имени нажавшего (П4.9: сама служба
-их не делает). mark_checked — «Верно»: карточка становится verified; дальше машина не меняет в ней ни одного поля."""
+create_all — «Создать»: карточки файлам без держателя, пачкой до limit, от имени нажавшего (П4.9: старым файлам сама
+служба их не делает); without_card — эти файлы, по ним же идёт работа заботы (amemo/care_jobs.py). quoted — карточка
+файла папки документов, который запись впервые привела в amemo, сразу. mark_checked — «Верно»: карточка становится
+verified; дальше машина не меняет в ней ни одного поля."""
 from __future__ import annotations
 
 import json
 import logging
 import uuid
+from datetime import datetime
 from pathlib import Path
 
-from . import cards, check, document_list, objects, records, visibility
+from . import cards, check, crystals, document_list, objects, records, visibility
 from .catalyst.dispatch import Refused
 from .check import Proposal
 from .ids import uuid7
@@ -95,11 +98,16 @@ def _write(conn, store, items: list[tuple], *, agent: str) -> list[uuid.UUID]:
 
 
 def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None = None) -> uuid.UUID | None:
-    """Карточка добавленного файла (П5.1) или держатель, который у него уже есть (П5.19)."""
+    """Карточка добавленного файла (П5.1) или держатель, который у него уже есть (П5.19). Карточку этого файла убрали
+    из списка — возвращается она, а не вторая."""
     object_id = objects.object_uuid(object_id)
     held = holder(conn, object_id)
     if held is not None:
         return held
+    removed = document_list.removed_card(conn, object_id)
+    if removed is not None:
+        document_list.restore(conn, [str(removed)], agent=agent)
+        return removed
     row = conn.execute("SELECT o.original_name, v.digest FROM object o JOIN object_version v ON v.object_id = o.id "
                        "WHERE o.id = %s AND v.n = %s AND o.kind = 'file'", (object_id, n)).fetchone()
     if row is None:
@@ -176,20 +184,51 @@ def by_pattern(conn, store, atom_id, *, agent: str, file: Path | None = None) ->
     return card_proposals.machine(conn, store, atom_id, patch, "pattern", agent=agent)
 
 
+def without_card(conn, limit: int, *, after: uuid.UUID = uuid.UUID(int=0), only: list | None = None) -> list[tuple]:
+    """[(id, последняя версия, имя, отпечаток)] — свои файлы без держателя по порядку id после after; only — из этих."""
+    return conn.execute(
+        "SELECT o.id, v.n, coalesce(o.original_name, ''), v.digest FROM object o "
+        "JOIN object_version v ON v.object_id = o.id AND v.n = (SELECT max(n) FROM object_version m "
+        "WHERE m.object_id = o.id) WHERE v.digest IS NOT NULL AND " + document_list.WITHOUT_CARD + " "
+        "AND o.id > %(after)s AND (%(only)s::uuid[] IS NULL OR o.id = ANY(%(only)s)) "
+        "ORDER BY o.id LIMIT %(limit)s",
+        {"retired": document_list.RETIRED, "limit": limit, "after": after, "only": only}).fetchall()
+
+
+def quoted(conn, store, paths: list[str], since: datetime, *, agent: str) -> list[uuid.UUID]:
+    """Файл папки документов, который запись или отметка впервые привела в amemo (paths — пути, как их назвали; since —
+    время до этого): карточка — сразу, как у добавленного файла (П5.1), и число «без карточки» не растёт само. Старый
+    файл карточки от новой цитаты не получает (П4.9). Файл облачного кристалла — тоже: карточку делает его автор.
+    Карточка ложится в основной кристалл: вызов, которому туда писать нельзя, её не делает. В сеть ничего не уходит;
+    сбой пишется в журнал: запись уже принята, «Создать» сделает карточку потом."""
+    if not paths or objects.TEAM_OBJECTS.get() is not None or objects._team_server(conn):
+        return []
+    allowed = visibility.current()
+    if allowed is not None and (visibility.current_atoms() is not None or crystals.main_id(conn) not in allowed):
+        return []
+    made: list[uuid.UUID] = []
+    try:
+        with conn.transaction():
+            new = [r[0] for r in conn.execute(
+                "SELECT DISTINCT o.id FROM object_path op JOIN object o ON o.id = op.object_id WHERE op.path = ANY(%s) "
+                "AND o.created_at >= %s", ([objects.path_key(p) for p in paths], since))]
+            every = [r[0] for r in conn.execute("SELECT id FROM crystal")] if new else []
+        with visibility.using(every):
+            for object_id, n, _, _ in without_card(conn, len(new), only=new) if new else ():
+                with conn.transaction():
+                    card = from_file(conn, store, object_id, n, agent=agent)
+                if card is not None:
+                    made.append(card)
+    except Exception:                                   # noqa: BLE001 — карточка необязательна, запись уже есть
+        log.warning("a quoted file got no card", exc_info=True)
+    return made
+
+
 def create_all(conn, store, *, agent: str, limit: int = CREATE_STEP) -> dict:
     """«Создать»: карточки файлам без держателя (строки «Без карточки»), не больше limit за вызов."""
     every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
     with visibility.using(every):
-        rows = conn.execute(
-            "WITH held AS (" + document_list.HELD + "), attached AS (" + document_list.ATTACHED + ") "
-            "SELECT o.id, v.n, coalesce(o.original_name, ''), v.digest FROM object o "
-            "JOIN object_version v ON v.object_id = o.id AND v.n = (SELECT max(n) FROM object_version m "
-            "WHERE m.object_id = o.id) WHERE o.kind = 'file' AND v.digest IS NOT NULL "
-            "AND o.id NOT IN (SELECT object_id FROM held) "
-            "AND " + document_list.LISTED + " "
-            "AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) "
-            "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) "
-            "ORDER BY o.id LIMIT %(limit)s", {"retired": document_list.RETIRED, "limit": limit}).fetchall()
+        rows = without_card(conn, limit)
         made = 0
         for start in range(0, len(rows), 100):
             made += len(_write(conn, store, [(*r, None) for r in rows[start:start + 100]], agent=agent))

@@ -32,7 +32,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import objects, places
+from . import cards, objects, places
 from .ocfl_store import ObjectStore
 
 _ROOT: list[Path] = []
@@ -143,9 +143,12 @@ def _sha(file: Path) -> str | None:
         return None
 
 
-def _files(folders: list[Path], sizes, *, limit: int, cut: list) -> Iterator[tuple[Path, int]]:
-    """(файл, размер) — файлы папок с размером из sizes. limit — записей одной папки: дальше её подпапки не читаются, и
-    это отмечается в cut (True)."""
+PAUSE = 200                   # записей папки между паузами поиска: работа со «Стоп» идёт короткими шагами
+
+
+def _files(folders: list[Path], sizes, *, limit: int, cut: list) -> Iterator[tuple[Path, int] | None]:
+    """(файл, размер) — файлы папок с размером из sizes; None — место для паузы. limit — записей одной папки: дальше
+    её подпапки не читаются, и это отмечается в cut (True)."""
     walked: set[str] = set()
     for folder in folders:
         seen = 0
@@ -158,8 +161,11 @@ def _files(folders: list[Path], sizes, *, limit: int, cut: list) -> Iterator[tup
                 cut.append(True)
                 break
             walked.add(key)
+            yield None
             for entry in files:
                 seen += 1
+                if seen % PAUSE == 0:
+                    yield None
                 file = Path(here) / entry
                 try:
                     st = file.stat()
@@ -170,39 +176,52 @@ def _files(folders: list[Path], sizes, *, limit: int, cut: list) -> Iterator[tup
                     yield file, st.st_size
 
 
-def _search_all(folders: list[Path], wanted: list[tuple[str, str, int]], *, limit: int,
-                cut: list | None = None) -> dict[str, Path]:
-    """{отпечаток: файл} для wanted (отпечаток, имя, размер), все за один обход папок: сначала то же имя и размер,
-    потом тот же размер и отпечаток. limit — записей одной папки; кто-то не нашёлся, а папка пройдена не до конца, —
-    отметка в cut (True)."""
+def search(folders: list[Path], wanted: list[tuple[str, str, int]], *, limit: int,
+           cut: list | None = None) -> Iterator[tuple[str, Path] | None]:
+    """Файлы для wanted (отпечаток, имя, размер), все за один обход папок: сначала то же имя и размер, потом тот же
+    размер и отпечаток. Находка — (отпечаток, файл), каждый отпечаток один раз; None — место для паузы. limit —
+    записей одной папки; кто-то не нашёлся, а папка пройдена не до конца, — отметка в cut (True)."""
     named: dict[tuple[str, int], set[str]] = {}
     sized: dict[int, set[str]] = {}
     for digest, name, size in wanted:
         named.setdefault((_nfc(name), size), set()).add(digest)
         sized.setdefault(size, set()).add(digest)
     every = {digest for digest, _, _ in wanted}
-    found: dict[str, Path] = {}
+    found: set[str] = set()
     hashed: dict[Path, str | None] = {}
     others: list[tuple[Path, int]] = []
     stopped: list = []
-    for file, size in _files(folders, sized, limit=limit, cut=stopped) if wanted else ():
+    for entry in _files(folders, sized, limit=limit, cut=stopped) if wanted else ():
+        if entry is None:
+            yield None
+            continue
+        file, size = entry
         same = named.get((_nfc(file.name), size))
         if same:
             sha = hashed[file] = _sha(file)
-            if sha is not None and sha in same:
-                found.setdefault(sha, file)
+            if sha is not None and sha in same and sha not in found:
+                found.add(sha)
+                yield sha, file
                 if len(found) == len(every):
-                    return found
+                    return
         others.append((file, size))
     for file, size in others:
-        if all(digest in found for digest in sized[size]):
+        if sized[size] <= found:
             continue
         sha = hashed[file] if file in hashed else _sha(file)
-        if sha is not None and sha in sized[size]:
-            found.setdefault(sha, file)
+        if sha is not None and sha in sized[size] and sha not in found:
+            found.add(sha)
+            yield sha, file
+        else:
+            yield None
     if stopped and cut is not None and len(found) < len(every):
         cut.append(True)
-    return found
+
+
+def _search_all(folders: list[Path], wanted: list[tuple[str, str, int]], *, limit: int,
+                cut: list | None = None) -> dict[str, Path]:
+    """{отпечаток: файл} — search без пауз."""
+    return dict(got for got in search(folders, wanted, limit=limit, cut=cut) if got is not None)
 
 
 def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int | None = None,
@@ -302,13 +321,18 @@ def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
     there = _search_all([folder], files, limit=FOLDER_MAX, cut=cut)
     for digest, _, _ in files:
         found = there.get(digest)
-        if found is None:
-            continue
-        objects.add_file(conn, store, found, agent=agent)
-        if places.counts(found):
-            release(conn, digest)
-            bound += 1
+        bound += found is not None and bind(conn, store, digest, found, agent=agent)
     return bound
+
+
+def bind(conn: psycopg.Connection, store: ObjectStore, digest: str, file: Path, *, agent: str) -> bool:
+    """Придержанные байты нашлись файлом file: он получает место, байты отпускаются. False — место не считается
+    (временная папка, корзина): байты остаются."""
+    objects.add_file(conn, store, file, agent=agent)
+    if not places.counts(file):
+        return False
+    release(conn, digest)
+    return True
 
 
 def save(conn: psycopg.Connection, store: ObjectStore, digests: list[str] | None = None) -> int:
@@ -330,19 +354,23 @@ def save(conn: psycopg.Connection, store: ObjectStore, digests: list[str] | None
     return saved
 
 
+# SQL: сколько текущих записей цитируют файл с отпечатком {digest} или держат его вложением — по индексам источников
+# и вложений. The card of the file holds it as a source without a quote (lit-15): it is not a record that cites the file
+CITED = ("(SELECT count(*) FROM (SELECT r.atom_id FROM object_version cv JOIN source s ON s.object_id = cv.object_id "
+         "JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id WHERE cv.digest = {digest} "
+         "AND NOT (s.quote IS NULL AND a.kind IN ('document', 'edition')) AND r.id = " + cards.current_sql("a.id")
+         + " UNION SELECT ar.atom_id FROM object_version cv JOIN atom_revision ar ON ar.payload->'attachments' @> "
+         "jsonb_build_array(jsonb_build_object('object', 'obj:' || cv.object_id::text)) WHERE cv.digest = {digest} "
+         "AND ar.id = " + cards.current_sql("ar.atom_id") + ") cited)")
+
+
 def drop(conn: psycopg.Connection, digests: list[str]) -> int:
     """«Удалить»: стереть придержанные байты. Файл, который цитируют записи, не удаляется: HeldError records с числом
     записей. Строки, которые не «Без места», не трогаются."""
     rows = _held(conn, digests)
     for digest, _, _ in rows:
-        # the card of the file holds it as a source without a quote (lit-15): it is not a record that cites the file
-        cited = conn.execute(
-            "SELECT count(DISTINCT r.atom_id) FROM atom_current r JOIN atom a ON a.id = r.atom_id "
-            "JOIN object_version v ON v.digest = %s WHERE "
-            "EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = r.id AND s.object_id = v.object_id AND "
-            "  NOT (s.quote IS NULL AND a.kind IN ('document', 'edition'))) OR "
-            "r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || v.object_id::text))",
-            (digest,)).fetchone()[0]
+        cited = conn.execute("SELECT " + CITED.format(digest="d.digest") + " FROM (SELECT %s::text AS digest) d",
+                             (digest,)).fetchone()[0]
         if cited:
             raise HeldError(f"{cited} records cite the file", "records", cited)
     for digest, _, _ in rows:
@@ -355,3 +383,10 @@ def waiting(conn: psycopg.Connection) -> tuple[int, int]:
         return 0, 0
     count, size = conn.execute("SELECT count(*), coalesce(sum(size), 0) FROM object_held").fetchone()
     return int(count), int(size)
+
+
+def files(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
+    """Файлы, которые ждут места, для «Сохранить» и «Удалить»; cited — сколько записей держит файл: не удаляется."""
+    rows = conn.execute("SELECT h.digest, h.name, h.size, " + CITED.format(digest="h.digest") + " FROM object_held h "
+                        "ORDER BY h.held_at, h.digest LIMIT %s", (limit,)).fetchall()
+    return [{"digest": digest, "name": name, "size": size, "cited": cited} for digest, name, size, cited in rows]

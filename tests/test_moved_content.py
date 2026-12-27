@@ -136,9 +136,9 @@ def test_the_doi_is_found_first_and_the_quotes_take_only_the_time_left(tmp_path,
     pages_of(tmp_path / "a.pdf", [WIND, ICE])
     pages_of(tmp_path / "z.pdf", ["Wind load on the facade", f"https://doi.org/{DOI}"])
     first = uuid7()
-    monkeypatch.setattr(moved, "_works", lambda conn, files: {DOI: [("doi-card", set())]})
+    monkeypatch.setattr(moved, "_works", lambda conn, files, one: {DOI: [("doi-card", set(), [])]})
     monkeypatch.setattr(moved, "_quoted", lambda conn, files, one, offered: [
-        [(("quoted-card", set()), _need((WIND, 1)))], [(("later-card", set()), _need((ICE, 1)))]])
+        [(("quoted-card", set(), [first]), _need((WIND, 1)))], [(("later-card", set(), [first]), _need((ICE, 1)))]])
 
     def offered(cut):
         got = moved.same_work(None, tmp_path, [first], first=first, cut=cut)
@@ -198,6 +198,54 @@ def test_p6_24_a_file_with_all_quotes_is_offered_and_joins_the_card(start, kb, s
     less = client.post(f"{V1}/documents/add", json={"paths": [str(far / "less.pdf")]}).json()["added"][0]
     joined = client.post(f"{V1}/documents/{card}/files", json={"object": less["id"]})
     assert joined.json() == {"added": True, "quotes": {"found": 1, "total": 2}}, joined.text
+
+
+def test_an_accepted_file_stands_for_the_lost_file_whose_quotes_it_has(start, kb, store, docs, tmp_path, monkeypatch):
+    """A card with two lost files: «Это он» ended the search for the first of them, whichever was offered, for good."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    client = start(person=True)
+    old, away, far = tmp_path / "old", tmp_path / "away", tmp_path / "far"
+    extra = pages_of(old / "tables.pdf", ["Tables of another laboratory"])
+    mine = pages_of(old / "report.pdf", ["Report on the facade", WIND], [ICE])
+    added = client.post(f"{V1}/documents/add", json={"paths": [str(extra), str(mine)]}).json()["added"]
+    card, (tables, report) = added[0]["card"], (uuid.UUID(one["id"]) for one in added)
+    assert client.post(f"{V1}/documents/{card}/files", json={"object": str(report)}).json()["added"] is True
+    digest = kb.execute("SELECT digest FROM object_version WHERE object_id = %s", (report,)).fetchone()[0]
+    own = {"object": f"obj:{report}", "object_version": 1, "digest": digest}
+    quoted = [{"ref": f"@n{page}", "kind": "note", "label": {"ru": f"Заметка {page}"},
+               "summary_plain": {"ru": f"Отчёт, страница {page}."},
+               "sources": [{**own, "selectors": [{"type": "page", "value": str(page)}], "quote": text}]}
+              for text, page in ((WIND, 1), (ICE, 2))]
+    result = check.submit(kb, store, docs, [Proposal("atom", q) for q in quoted], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    extra.unlink()
+    away.mkdir()
+    mine.rename(away / "report.pdf")
+    pages_of(far / "s-0018.pdf", ["Downloaded by Bob"], ["Report on the facade", WIND], [ICE])
+
+    def lost() -> set:
+        left: list = []
+        moved.find_folder(kb, store, old, agent=PERSON, left=left)
+        return set(left)
+
+    assert lost() == {tables, report}
+    find = f"{V1}/documents/find"
+    [offer] = client.post(find, json={"paths": [str(far)], "object": str(tables)}).json()["other"]
+    assert offer["name"] == "s-0018.pdf"
+    accepted = client.post(f"{find}/apply", json={"ids": [offer["id"]]})
+    assert accepted.json() == {"added": 1, "quotes": {"found": 2, "total": 2}}, accepted.text
+    assert lost() == {tables}
+    # the lost file itself is found and lost once more: it is counted again
+    assert moved.find_folder(kb, store, away, agent=PERSON, also=report) == (1, 2)
+    (away / "report.pdf").unlink()
+    assert lost() == {tables, report}
+    # a DOI names the work, not the file: the pressed one or the only one, else it is not known
+    n, payload = kb.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()
+    payload = {k: v for k, v in payload.items() if k != "bib_by"} | {"bib": {**payload["bib"], "DOI": DOI}}
+    result = check.submit(kb, store, docs, [Proposal("atom", payload, uuid.UUID(card), base_revision=n)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    assert [moved._works(kb, files, first)[DOI][0][2] for files, first in (
+        ([tables, report], report), ([tables, report], None), ([tables], None))] == [[report], [], [tables]]
 
 
 def test_a_folder_too_large_for_the_search_says_so(pg, store, tmp_path, monkeypatch):

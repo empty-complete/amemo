@@ -1836,6 +1836,8 @@
       "no_question": "The question is gone.",
       "base_unknown": "The server does not know this version of the record.",
       "job_running": "This job is running already.",
+      "ocr_unavailable": "Reading scans is off.",
+      "care_changed": "There is more to remove now. Look again.",
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
       "records": "Records cite the file.",

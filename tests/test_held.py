@@ -110,8 +110,11 @@ def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keep
     got = again.delete(f"/api/v1/documents/held/{digest}")
     assert got.status_code == 409 and got.json()["code"] == "records" and got.json()["count"] == 1
     assert len(_held_files(tmp_path)) == 2
+    # the line of the care says it before the press: which of them cannot be deleted
+    [line] = [x for x in again.get("/api/v1/documents/care").json()["lines"] if x["code"] == "no_place"]
+    assert [(f["name"], f["cited"]) for f in line["files"]] == [("журнал.pdf", 1), ("замеры.pdf", 0)]
     other = rows[two["id"]]["digest"]
-    assert again.delete(f"/api/v1/documents/held/{other}").json() == {"deleted": 1}
+    assert again.delete(f"/api/v1/documents/held/{other}").json() == {"deleted": 1, "left": 1}
     assert len(_held_files(tmp_path)) == 1
     # «Сохранить»: the held bytes go to «Загрузки», the store of copies stays empty
     assert again.post("/api/v1/documents/held/save", json={}).json() == {"saved": 1}
@@ -122,7 +125,7 @@ def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keep
     rows = {r["object"]: r for r in again.get("/api/v1/documents").json()["items"]}
     assert rows[one["id"]]["state"] == "in_place"
     # «Удалить» touches only rows «Без места»
-    assert again.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 0}
+    assert again.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 0, "left": 0}
 
 
 def test_p6_4_the_ticket_of_pick_folder_works_once(serve, pg, tmp_path):
@@ -160,7 +163,7 @@ def test_a_held_file_deleted_later_does_not_stop_the_snapshot(serve, pg, dsn, tm
     client = _client(serve, tmp_path)
     dropped = _drop(client, "удалённый.pdf", _pdf("deleted"))
     digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[dropped["id"]]["digest"]
-    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1, "left": 0}
     made = backup.snapshot(dsn, tmp_path / "objects", tmp_path / "snapshots", docs=tmp_path / "docs",
                            held=tmp_path / "state")
     assert "held" not in made and len(made["objects"]["missing"]) == 1       # held is listed only when not empty
@@ -178,7 +181,7 @@ def test_a_dropped_file_goes_only_to_the_person_until_for_ai(serve, pg, tmp_path
         got = model.get(url)
         assert got.status_code == 403 and got.json()["code"] == "person_required", url
     digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
-    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1, "left": 0}
     got = model.get(urls[1])
     assert got.status_code == 403 and got.json()["code"] == "person_required"
 
@@ -190,7 +193,7 @@ def test_after_delete_the_row_says_not_found_and_never_copy(serve, pg, tmp_path,
     client = _client(serve, tmp_path)
     oid = _drop(client, "черновик.pdf", _pdf("draft"))["id"]
     digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
-    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1, "left": 0}
     row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
     assert row["state"] == "not_found"
 
@@ -298,6 +301,21 @@ def test_many_files_are_looked_for_in_one_walk_of_the_folder(tmp_path, monkeypat
     got = held._search_all([tmp_path], wanted, limit=10)
     assert {d: f.name for d, f in got.items()} == {wanted[0][0]: "a.pdf", wanted[1][0]: "другое имя.pdf"}
     assert walks == [tmp_path]
+
+
+def test_a_search_of_a_job_pauses_between_the_files_of_a_folder(tmp_path, monkeypatch):
+    """«Стоп» waited for the whole folder: the walk had no place between two steps."""
+    from amemo import held
+
+    monkeypatch.setattr(held, "PAUSE", 2)
+    for k in range(6):
+        (tmp_path / f"{k}.txt").write_bytes(b"x" * k)
+    data = _pdf("a")
+    (tmp_path / "другое имя.pdf").write_bytes(data)
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    got = list(held.search([tmp_path], [(digest, "a.pdf", len(data))], limit=10))
+    assert [one for one in got if one] == [(digest, tmp_path / "другое имя.pdf")]
+    assert got.count(None) == 4                             # the folder itself, then every second file of seven
 
 
 def test_a_folder_past_the_limit_of_folders_is_named_unless_a_taken_one_holds_it(tmp_path, monkeypatch):

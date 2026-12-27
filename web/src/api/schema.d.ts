@@ -408,7 +408,7 @@ export interface paths {
         };
         /**
          * List visible documents
-         * @description With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation).
+         * @description With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place), removed (taken off the list by «Убрать из списка», state and status null: documentRestore brings them back). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation).
          */
         get: operations["documentList"];
         put?: never;
@@ -428,7 +428,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one. The answer names no path. */
+        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one, and one whose card was removed from the list has that card back. The answer names no path. */
         post: operations["documentAdd"];
         delete?: never;
         options?: never;
@@ -632,8 +632,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed */
+        /** «Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay: kept says how many of each. documentRestore brings the rows back. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed */
         post: operations["documentRemove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Вернуть»: rows of the filter removed (card ids or file ids) come back: a card with the status it had, the files with their places; their text may be read again. A card whose file got another card meanwhile is offered with it as a pair of duplicates. 404 not_found when one of them is not removed; then nothing is brought back */
+        post: operations["documentRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -666,8 +683,144 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Принять»: the offered files (the ids of other of documentFind) are added from their places and become files of their cards, as by «Ещё файл». An unknown or old offer — 409 ticket_unavailable; a file that changed since — 409 other_file. Only a person. */
+        /** «Принять»: the offered files (the ids of other of documentFind) are added from their places and become files of their cards, as by «Ещё файл». The lost file whose quotes it has (else the one «Найти» was pressed at, the only one or the first of the card) is neither looked for nor counted any more; its card and quotes stay. no — «Нет»: these files are not offered again. An unknown or old offer — 409 ticket_unavailable; a file that changed since — 409 other_file. Only a person. */
         post: operations["documentFindApply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The care lines above the list of Documents: requests of programs, files in Zotero's trash, not found, waiting for a place, changed, duplicates, without a card, scans without text, extra copies and text; the numbers of the filters; the last look and the jobs. Counted from what is written down: the answer never reads the disk */
+        get: operations["documentCare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Only the look and the jobs of the care: what the page asks while a job runs */
+        get: operations["documentCareJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Looks at every place on the disk as a job with a count: a file that does not answer is not found from now on, one that came back is there again, other bytes are a new version. A running look is answered, one stopped less than an hour ago goes on. «Стоп» is documentJobStop */
+        post: operations["documentCareLook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Найти»: a job that looks for every file that is not found, and for the files that wait for a place, by name, size and fingerprint. {} — in all known folders; «Указать папку» — a ticket of the desktop dialog or, in a browser, one folder path of the person: only there, and then the files of the same work are offered (result.offers). 409 job_running */
+        post: operations["documentCareFind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Хранить копию» of the files in Zotero's trash that are nowhere else, as a job; a file amemo has not read yet is asked from Zotero. 409 job_running */
+        post: operations["documentCareKeep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Создать»: a card for every file without one, as a job; the title comes from the file, nothing goes online. 409 job_running */
+        post: operations["documentCareCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Распознать»: the scans without text are read on this computer, page by page, as a job; after «Стоп» the pages read stay. {} — all of them, object — one file from its own page (404 not_found when it is not a scan without text). 409 ocr_unavailable when reading scans is off or has no language data, 409 job_running */
+        post: operations["documentCareScans"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/care/extra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Убрать» of what is extra, as a job: copies whose file the person has too, each file read again before its copy goes, and the text of earlier versions no record needs. Never the person's own file, a copy without another file, a copy kept by «Хранить копию». copies and texts are the numbers that were shown: more now — 409 care_changed and nothing is removed. result says what was removed and how many copies stay */
+        post: operations["documentCareExtra"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7787,6 +7940,10 @@ export interface components {
             digest: string | null;
             /** @enum {string|null} */
             state: "changing" | "copy" | "in_place" | "not_downloaded" | "no_access" | "not_found" | "in_zotero" | "in_cloud" | "no_place" | "not_here" | "no_file" | null;
+            /** @description Where the file lies on this computer («Лежит: …»), else its last known place; absent when none is known. Only for the person: an agent is never given it */
+            path?: string;
+            /** @description true — «Это скан, текста нет»: documentCareScans with this object reads it */
+            scan?: boolean;
         };
         DocumentCard: {
             /** Format: uuid */
@@ -7896,6 +8053,129 @@ export interface components {
             stopped_at: string | null;
             /** Format: date-time */
             finished_at: string | null;
+        };
+        /** @description One line of the care of documents; only the fields its button needs */
+        CareLine: {
+            /** @enum {string} */
+            code: "requests" | "zotero_trash" | "not_found" | "no_place" | "changed" | "duplicates" | "no_card" | "scans" | "extra";
+            count: number;
+            /** @description requests: as in FileRequests */
+            items?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                path: string;
+                client: string | null;
+                /** Format: date-time */
+                asked: string;
+            }[];
+            /** @description no_place: the first 200 files that wait, the oldest first */
+            files?: {
+                digest: string;
+                name: string;
+                size: number;
+                /** @description Current records that hold the file: above zero it cannot be deleted */
+                cited: number;
+            }[];
+            /** @description no_place, extra */
+            bytes?: number;
+            /** @description changed: records to look at */
+            records?: number;
+            /** @description extra: copies whose file the person has too */
+            copies?: number;
+            /** @description extra: earlier versions whose text nobody needs */
+            texts?: number;
+        };
+        /** @description A job of the care of documents with its result; only the fields of its kind */
+        CareJob: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "care_look" | "care_find" | "care_keep" | "care_cards" | "care_scans" | "care_extra";
+            /** @enum {string} */
+            state: "running" | "stopped" | "done" | "failed";
+            total: number | null;
+            done: number;
+            failed: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            stopped_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            result: {
+                /** @description care_look: files with other bytes; each has a new version now */
+                changed?: number;
+                /** @description care_find */
+                found?: number;
+                /** @description care_find: files still not found */
+                left?: number;
+                /** @description care_find: files that waited for a place and have one now */
+                bound?: number;
+                /** @description care_find: the search stopped at a limit; a narrower folder is needed */
+                cut?: boolean;
+                /** @description care_find with a folder: files of the same work, for documentFindApply; an offer waits an hour */
+                offers?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    card: string;
+                    label: string;
+                    name: string;
+                }[];
+                /**
+                 * @description care_keep: why files were not read
+                 * @enum {string}
+                 */
+                code?: "zotero_closed" | "zotero_silent" | "zotero_forbidden" | "zotero_version";
+                /** @description care_scans: the scan that is read now */
+                name?: string;
+                page?: number;
+                pages?: number;
+                /** @description care_extra: copies removed */
+                copies?: number;
+                /** @description care_extra: bytes freed */
+                bytes?: number;
+                /** @description care_extra: earlier versions whose text was removed */
+                texts?: number;
+                /** @description care_extra: copies that stayed */
+                stay?: number;
+            };
+        };
+        CareStatus: {
+            /**
+             * Format: date-time
+             * @description When the last whole look at the disk ended
+             */
+            checked_at: string | null;
+            /** @description The newest look was stopped or could not read every file: never «Всё в порядке» */
+            partial: boolean;
+            /** @description No look runs and the last one is older than ten minutes: the page starts documentCareLook */
+            due: boolean;
+            /** @description The newest job of each kind that runs or ended in the last ten minutes */
+            jobs: components["schemas"]["CareJob"][];
+        };
+        DocumentCare: {
+            /** @description Only lines above zero, in the order of the page */
+            lines: components["schemas"]["CareLine"][];
+            /** @description Rows each filter of the list would show */
+            filters: {
+                drafts: number;
+                proposals: number;
+                copy: number;
+                removed: number;
+            };
+            /**
+             * Format: date-time
+             * @description When the last whole look at the disk ended
+             */
+            checked_at: string | null;
+            /** @description The newest look was stopped or could not read every file: never «Всё в порядке» */
+            partial: boolean;
+            /** @description No look runs and the last one is older than ten minutes: the page starts documentCareLook */
+            due: boolean;
+            /** @description The newest job of each kind that runs or ended in the last ten minutes */
+            jobs: components["schemas"]["CareJob"][];
         };
         FillPlan: {
             files: number;
@@ -14144,7 +14424,7 @@ export interface operations {
         parameters: {
             query?: {
                 offset?: number;
-                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place";
+                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place" | "removed";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -14526,10 +14806,48 @@ export interface operations {
                 content: {
                     "application/json": {
                         removed: number;
+                        /** @description What stayed */
+                        kept: {
+                            /** @description Files on the disk that were in their place */
+                            files: number;
+                            /** @description Copies in the store */
+                            copies: number;
+                            /** @description Held bytes that wait for a place */
+                            waiting: number;
+                        };
                     };
                 };
             };
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        restored: number;
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };
@@ -14591,7 +14909,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids: string[];
+                    ids?: string[];
+                    no?: string[];
                 };
             };
         };
@@ -14605,7 +14924,198 @@ export interface operations {
                     "application/json": {
                         added: number;
                         quotes?: components["schemas"]["QuotesFound"];
+                        declined?: number;
                     };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCare"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCareJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CareStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCareLook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCareFind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    ticket?: string;
+                    paths?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCareKeep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCareCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCareScans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    object?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCareExtra: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    copies: number;
+                    texts: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -14683,6 +15193,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         deleted: number;
+                        /** @description Files that still wait for a place */
+                        left: number;
                     };
                 };
             };

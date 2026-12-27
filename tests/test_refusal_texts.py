@@ -52,6 +52,8 @@ def _codes() -> dict[str, str]:
                 code = code if rel in ("amemo/api.py", "amemo/binding.py") else None
             elif name == "TeamError" and code:
                 code = code if code in TEAM else None
+            elif name == "JobError" and len(node.args) == 2 and isinstance(node.args[1], ast.Constant):
+                code = node.args[1].value                   # a third argument is another status than its own 409
             elif name == "UpdateError" and args and args[0] != "bad_request":
                 code = args[0]
             else:

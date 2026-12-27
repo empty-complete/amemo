@@ -5,7 +5,8 @@ GET /documents (http_documents) без offset — строки страницы 
 карточки по имени; один запрос на страницу, курсор. С offset — прежний список файлов для боковой панели до lit-17b.
 GET /documents/types — семнадцать типов карточки; GET /documents/{id}/proposals — открытые предложения карточки;
 POST /documents/proposals/accept и /decline; POST /documents/status — «Верно»; POST /documents/cards — «Создать»
-для файлов без карточки (сама служба их не делает); POST /documents/remove — «Убрать».
+для файлов без карточки (старым файлам сама служба их не делает); POST /documents/remove — «Убрать из списка»: kept —
+сколько файлов, копий и придержанных байт осталось; POST /documents/restore — «Вернуть»: {ids} из фильтра removed.
 Всё — только человек своей службы; на сервере команды адресов нет (403 unavailable)."""
 from __future__ import annotations
 
@@ -61,6 +62,8 @@ async def endpoint(request):
                 return cards_fill.create_all(conn, store, agent=agent, limit=limit)
             if path.endswith("/documents/remove"):
                 return document_list.remove(conn, _ids(body, "ids"), agent=agent)
+            if path.endswith("/documents/restore"):
+                return document_list.restore(conn, _ids(body, "ids"), agent=agent)
             raise Refused("not_found", 404)
 
     try:
@@ -76,5 +79,5 @@ ROUTES = [
     Route(API + "/documents/types", endpoint, methods=["GET"]),
     Route(API + "/documents/{id:uuid}/proposals", endpoint, methods=["GET"]),
     *[Route(API + "/documents/" + end, endpoint, methods=["POST"])
-      for end in ("proposals/accept", "proposals/decline", "status", "cards", "remove")],
+      for end in ("proposals/accept", "proposals/decline", "status", "cards", "remove", "restore")],
 ]

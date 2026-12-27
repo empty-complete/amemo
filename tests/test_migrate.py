@@ -223,7 +223,7 @@ def test_a_pdf_of_the_notes_is_a_row_of_documents_and_leaves_the_list_without_br
         page = document_list.rows(kb, store)
         assert [r["name"] for r in page["items"] if r["name"] in ("отчёт.pdf", "схема.png")] == ["отчёт.pdf"]
         assert next(r for r in page["items"] if r["name"] == "отчёт.pdf")["state"] == "in_place"
-        assert document_list.remove(kb, [pdf[0]], agent=PERSON) == {"removed": 1}
+        assert document_list.remove(kb, [pdf[0]], agent=PERSON)["removed"] == 1
         assert "отчёт.pdf" not in [r["name"] for r in document_list.rows(kb, store)["items"]]
     assert objects.locate(kb, store, *pdf).is_file()                    # the note still opens its file
 

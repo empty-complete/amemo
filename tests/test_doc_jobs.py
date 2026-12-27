@@ -192,6 +192,33 @@ def test_running_jobs_are_stepped_in_turn_so_a_young_list_job_is_not_starved(mon
     assert calls[:2] == ["folder", "list"] and calls.count("list") >= 1
 
 
+def test_a_step_may_count_several_files_and_one_that_always_falls_ends_its_job(monkeypatch):
+    """A step whose place is a dictionary was asked again for ever when it fell: the job never ended."""
+    job, asked = {"state": "running", "cursor": {}, "done": 0, "failed": 0}, []
+
+    class Conn:
+        def execute(self, sql, params=()):
+            row = None
+            if sql.startswith("SELECT id, kind") and job["state"] == "running" and "a" not in params[1]:
+                row = ("a", "fake", dict(job["cursor"]), {})
+            elif "SET state" in sql:
+                job["state"] = "failed" if "'failed'" in sql else "done"
+            elif "SET cursor" in sql:
+                job.update(cursor=params[0].obj, done=job["done"] + params[1], failed=job["failed"] + params[2])
+            return SimpleNamespace(fetchone=lambda: row)
+
+    def step(conn, ctx, params, cursor):
+        asked.append(cursor)
+        if len(asked) != 2 and cursor.get("i") != 2:
+            return {"i": cursor.get("i", 0) + 1}, (3, 1)
+        raise ValueError("a broken step")
+    monkeypatch.setattr(doc_jobs, "STEPS", {"fake": step})
+    doc_jobs._steps(Conn(), None, deadline=time.monotonic() + 5)
+    # the second call falls once and the same place is asked again; at place 2 every call falls
+    assert asked == [{}, {"i": 1}, {"i": 1}, {"i": 2}, {"i": 2}, {"i": 2}]
+    assert (job["state"], job["done"], job["failed"]) == ("failed", 6, 2)
+
+
 def test_a_list_job_takes_its_step_before_an_older_folder_job(monkeypatch):
     # styles-3: a list in an added style waits for its own process; it starts that process before any folder step
     import time

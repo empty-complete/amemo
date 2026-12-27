@@ -5,10 +5,13 @@
 
   register(kind, step) — вид работы вносит себя сам (модуль своей части): step(conn, ctx, params, cursor) делает
     один шаг и отвечает (новый курсор, удача: True, False — шаг не вышел и посчитан в failed, None — шагов больше
-    нет). ctx — то, что даёт служба (store, forbidden).
+    нет, (3, 1) — шаг взял несколько файлов: три вышли, один нет). ctx — то, что даёт служба (store, forbidden).
+    Курсор — номер файла или словарь; шаг со словарём, упавший FALLS раза подряд, кончает работу (failed). Поле result
+    такого словаря — итог работы для экрана (last). bar=False — у работы своё место на экране, полоса её не называет.
   start(conn, kind, params=…, total=…, by=…) — новая работа в состоянии running; работа того же вида уже идёт —
     JobError job_running.
-  stop(conn, id) / resume(conn, id) — «Стоп» и «Продолжить»; view(conn) — последние работы для экрана.
+  stop(conn, id) / resume(conn, id) — «Стоп» и «Продолжить»; view(conn) — последние работы для экрана; last(conn,
+    виды) — последняя работа каждого вида с итогом.
   interrupted(conn) — при запуске службы: незаконченная работа становится stopped, человек продолжает её сам.
   tick(conn, ctx, budget=…) — исполнитель службы: шаги идущих работ, пока не кончится время budget; шаг короткий,
     блокировка объектов — на один файл (её берёт сам шаг), служба отвечает во время работы.
@@ -18,6 +21,7 @@
 Работы без сети: шаг читает только файлы этого компьютера (П2.3)."""
 from __future__ import annotations
 
+import logging
 import os
 import time
 import uuid
@@ -31,9 +35,12 @@ from psycopg.types.json import Jsonb
 from . import objects, places
 from .ids import uuid7
 
-Step = Callable[[psycopg.Connection, object, dict, object], tuple[object, bool | str | None]]
+log = logging.getLogger(__name__)
+Step = Callable[[psycopg.Connection, object, dict, object], tuple[object, bool | str | tuple[int, int] | None]]
 WAIT = "wait"
+FALLS = 3                       # падений подряд одного шага со словарём-курсором: дальше работа кончена, а не вечна
 STEPS: dict[str, Step] = {}
+OWN_PLACE: set[str] = {"list"}  # виды со своим местом на экране: окно «Список», строки заботы (amemo/care.py)
 STATES = ("running", "stopped", "done", "failed")
 JOBS_LOCK = 0x616D656D0000000A         # ключ pg_advisory_lock исполнителя: «amemo» + 10, один на базу
 
@@ -45,8 +52,10 @@ class JobError(ValueError):
         self.status = status
 
 
-def register(kind: str, step: Step) -> None:
+def register(kind: str, step: Step, *, bar: bool = True) -> None:
     STEPS[kind] = step
+    if not bar:
+        OWN_PLACE.add(kind)
 
 
 def _now() -> datetime:
@@ -75,7 +84,8 @@ def _uuid(job_id) -> uuid.UUID:
         raise JobError(f"no job {job_id}", "not_found", 404) from None
 
 
-def start(conn: psycopg.Connection, kind: str, *, params: dict, total: int | None, by: str | None) -> dict:
+def start(conn: psycopg.Connection, kind: str, *, params: dict, total: int | None, by: str | None,
+          cursor: object = 0) -> dict:
     if kind not in STEPS:
         raise JobError(f"unknown kind of job {kind!r}", "invalid_request", 422)
     job_id = uuid7()
@@ -83,7 +93,7 @@ def start(conn: psycopg.Connection, kind: str, *, params: dict, total: int | Non
         with conn.transaction():
             conn.execute("INSERT INTO doc_job (id, kind, state, total, cursor, params, by, started_at) "
                          "VALUES (%s, %s, 'running', %s, %s, %s, %s, %s)",
-                         (job_id, kind, total, Jsonb(0), Jsonb(params), by, _now()))
+                         (job_id, kind, total, Jsonb(cursor), Jsonb(params), by, _now()))
     except psycopg.errors.UniqueViolation:
         raise JobError(f"a job {kind} is running already", "job_running") from None
     return _row(conn, job_id)
@@ -112,17 +122,25 @@ def resume(conn: psycopg.Connection, job_id) -> dict:
 def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
     """Идущие и остановленные работы, потом последние законченные. Только виды с шагами: у «Прочитать» Zotero нет
     «Стоп» и «Продолжить», его счёт — в разделе Zotero."""
-    # a list job is shown by its own window «Список», never in the bar of «Документы»
+    # a kind with its own place on the screen (OWN_PLACE) is never in the bar of «Документы»
     rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
-                        "WHERE kind = ANY(%s) AND kind <> 'list' "
+                        "WHERE kind = ANY(%s) "
                         # a look up put away («Убрать», «Принять» on a set) leaves the bar (documents-pages-3)
                         "AND NOT (kind = 'lookup' AND coalesce(params->>'closed', '') = 'true') "
                         # one card is answered in its own window; a finished set waits before the other finished
                         # jobs, which would push it out of the bar with its answers (documents-lookup-1)
                         "AND NOT (kind = 'lookup' AND state IN ('done', 'failed') AND coalesce(total, 0) <= 1) "
                         "ORDER BY (state IN ('running', 'stopped')) DESC, (kind = 'lookup') DESC, started_at DESC "
-                        "LIMIT %s", (list(STEPS), limit)).fetchall()
+                        "LIMIT %s", ([k for k in STEPS if k not in OWN_PLACE], limit)).fetchall()
     return [_view(r) for r in rows]
+
+
+def last(conn: psycopg.Connection, kinds: list[str]) -> list[dict]:
+    """The newest job of each of these kinds with result: what its steps wrote under that name in the cursor."""
+    rows = conn.execute("SELECT DISTINCT ON (kind) id, kind, state, total, done, failed, started_at, stopped_at, "
+                        "finished_at, cursor->'result' FROM doc_job WHERE kind = ANY(%s) "
+                        "ORDER BY kind, started_at DESC, id DESC", (list(kinds),)).fetchall()
+    return [{**_view(r[:9]), "result": r[9]} for r in rows]
 
 
 def interrupted(conn: psycopg.Connection) -> int:
@@ -162,10 +180,20 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
         job_id, kind, cursor, params = row
         stepped.append(job_id)
         step = STEPS[kind]
+        fell = cursor.pop("fell", 0) if isinstance(cursor, dict) else 0
         try:
             cursor, ok = step(conn, ctx, params or {}, cursor)
         except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
-            cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
+            if isinstance(cursor, dict):        # такой курсор сам не идёт дальше: шаг спрашивают ещё раз, но не вечно
+                if fell + 1 >= FALLS:
+                    log.warning("the job %s fell %s times in a row and is ended", kind, FALLS, exc_info=True)
+                    conn.execute("UPDATE doc_job SET state = 'failed', finished_at = %s WHERE id = %s",
+                                 (_now(), job_id))
+                    worked = True
+                    continue
+                cursor, ok = {**cursor, "fell": fell + 1}, (0, 0)
+            else:
+                cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
         try:
             if ok == WAIT:
                 conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
@@ -176,8 +204,9 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
                 conn.execute("UPDATE doc_job SET state = 'done', finished_at = %s WHERE id = %s AND state = 'running'",
                              (_now(), job_id))
                 continue
+            done, failed = ok if isinstance(ok, tuple) else (int(bool(ok)), int(not ok))
             conn.execute("UPDATE doc_job SET cursor = %s, done = done + %s, failed = failed + %s WHERE id = %s",
-                         (Jsonb(cursor), int(ok), int(not ok), job_id))
+                         (Jsonb(cursor), done, failed, job_id))
         except psycopg.Error:
             # a cursor the base refuses (jsonb takes no NUL) must not keep the job running: the same step would be
             # asked again for ever and hold every later job

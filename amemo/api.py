@@ -34,7 +34,7 @@ import unicodedata
 import uuid
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg
@@ -1573,7 +1573,10 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
             raise BadRequest(f"{path}: the document is not in the crystal and the documents folder is not set "
                              "(AMEMO_DOCS)")
         objects.require_accepted(conn, path)          # сервер команды: только уже принятый файл
+        since = datetime.now(timezone.utc)
         ref = f"obj:{objects.ingest(conn, store, docs, path, agent=agent).object_id}"
+        from . import cards_fill
+        cards_fill.quoted(conn, store, [path], since, agent=agent)      # у нового файла сразу есть карточка
     cleaned = _note(note)
     objects.mark(conn, ref, status, agent=agent, note=cleaned)
     if visibility.current() is not None:
@@ -4041,11 +4044,17 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                           activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination,
                           person_status=person_status, quotes=quotes, typed=typed, outside=outside)
+    since = datetime.now(timezone.utc)
     if client_key is None:
-        result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                         activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                         quotes=quotes, together=together, room_base=room_base, outside=outside)
-        _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
+        try:
+            result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
+                             activity=activity, provider=provider, crystal=crystal, person_status=person_status,
+                             quotes=quotes, together=together, room_base=room_base, outside=outside)
+            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
+        except CheckRejected:
+            _quoted_files(conn, store, proposals, since, agent=agent)
+            raise
+        _quoted_files(conn, store, proposals, since, agent=agent)
         return result
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
@@ -4075,9 +4084,23 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         else:
             conn.execute("INSERT INTO submit_receipt (client_key, agent, digest, response) VALUES (%s, %s, %s, %s)",
                          (client_key, agent, digest, Jsonb(result)))
+    _quoted_files(conn, store, proposals, since, agent=agent)
     if rejected is not None:
         raise rejected
     return result
+
+
+def _quoted_files(conn, store, proposals: list, since: datetime, *, agent: str) -> None:
+    """A file this batch brought into amemo by its path has a card at once (cards_fill.quoted), also when the check
+    rejected the batch: the file is in amemo already."""
+    from . import cards_fill
+    paths = []
+    for proposal in proposals:
+        payload = proposal.get("payload") if isinstance(proposal, dict) else None
+        listed = payload.get("sources") if isinstance(payload, dict) else None
+        paths += [s["path"] for s in (listed if isinstance(listed, list) else ())
+                  if isinstance(s, dict) and isinstance(s.get("path"), str) and not s.get("object")]
+    cards_fill.quoted(conn, store, paths, since, agent=agent)
 
 
 def _signature_check(conn, revision) -> dict:

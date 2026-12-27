@@ -2,13 +2,15 @@
 раздел 6.2): П6.3, П6.27, П6.36."""
 import json
 
-from amemo.service import http_add, http_find, http_held, tickets
+from amemo.service import http_add, http_care, http_find, http_held, tickets
 
 PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 ADD = "/api/v1/documents/add"
 # every address that takes a path or a ticket of the dialog; a new one fails here until it is checked below
-CHECKED = {("POST", ADD), ("POST", "/api/v1/documents/find"), ("POST", "/api/v1/objects/{id}/versions/{n}/place")}
+CARE_FIND = "/api/v1/documents/care/find"
+CHECKED = {("POST", ADD), ("POST", "/api/v1/documents/find"), ("POST", "/api/v1/objects/{id}/versions/{n}/place"),
+           ("POST", CARE_FIND)}
 
 
 def _client(serve, tmp_path, **env):
@@ -22,8 +24,8 @@ def _person(client):
 
 def test_p6_3_p6_36_a_path_comes_only_from_the_person_and_the_app_service_takes_only_a_ticket(
         serve, pg, tmp_path, monkeypatch):
-    taking = {(m, r.path) for r in (*http_add.ROUTES, *http_held.ROUTES, *http_find.ROUTES) for m in (r.methods or ())
-              if m == "POST" and r.path.endswith(("/add", "/find", "/place"))}
+    taking = {(m, r.path) for r in (*http_add.ROUTES, *http_held.ROUTES, *http_find.ROUTES, *http_care.ROUTES)
+              for m in (r.methods or ()) if m == "POST" and r.path.endswith(("/add", "/find", "/place"))}
     assert taking == CHECKED
     file = tmp_path / "a.pdf"
     file.write_bytes(PDF)
@@ -34,11 +36,15 @@ def test_p6_3_p6_36_a_path_comes_only_from_the_person_and_the_app_service_takes_
     _person(client)
     got = client.post(ADD, json={"paths": [str(file)]}, headers={"X-Amemo-Agent": "model:helper"})
     assert got.status_code == 403 and got.json()["code"] == "person_required"
+    got = client.post(CARE_FIND, json={"paths": [str(tmp_path)]}, headers={"X-Amemo-Agent": "model:helper"})
+    assert got.status_code == 403 and got.json()["code"] == "person_required"
     # the service without the app takes the person's paths
     assert client.post(ADD, json={"paths": [str(file)]}).status_code == 200
     # the service the app started: paths 403, a ticket of its dialog is taken
     monkeypatch.setenv("AMEMO_DESKTOP_PIPE", "1")
     got = client.post(ADD, json={"paths": [str(file)]})
+    assert got.status_code == 403 and got.json()["code"] == "ticket_required"
+    got = client.post(CARE_FIND, json={"paths": [str(tmp_path)]})
     assert got.status_code == 403 and got.json()["code"] == "ticket_required"
     root = tmp_path / "state" / tickets.ADD
     root.mkdir(parents=True, exist_ok=True)

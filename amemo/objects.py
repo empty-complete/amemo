@@ -148,6 +148,11 @@ def _clean(path: str) -> str:
     return path.strip().replace("\\", "/")
 
 
+def path_key(path: str) -> str:
+    """Путь файла папки документов, каким его держит object_path."""
+    return _nfc(posixpath.normpath(_clean(path)))
+
+
 def _is(check, path: Path | None) -> bool:
     """is_file / is_dir без исключения: слишком длинное имя или нет прав — «нет такого»."""
     try:
@@ -617,7 +622,7 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         raise ObjectError(f"{path}: no such file in the documents folder")
     if places.online_only(file):
         raise _online_only(path)
-    key = _nfc(posixpath.normpath(path))
+    key = path_key(path)
     name = _nfc(file.name)          # имя самого файла: у ссылки без расширения текст извлекался бы как у «без текста»
     try:
         with open(file, "rb") as f:
@@ -1321,7 +1326,7 @@ def require_accepted(conn, path: str) -> None:
     заставил бы сервер прочесть и выдать читателям любой файл папки документов сервера. Вне режима команды — ничего."""
     if not _team_server(conn):
         return
-    key = _nfc(posixpath.normpath(_clean(path)))
+    key = path_key(path)
     if conn.execute("SELECT 1 FROM object_path WHERE path = %s", (key,)).fetchone() is None:
         raise ObjectError(f"{path}: on a team server a document is a file uploaded to the server, and this path is "
                           "not one — upload the file, or cite an object (obj:)", code="not_found")
@@ -1476,7 +1481,8 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
             # меняется. Текст страниц — не кэш (0070, amemo_text_guard): строка скана уходит только в транзакции
             # нового чтения тех же байт, и настройка живёт до её конца
             if cached[0][0] == 0:       # весь файл был сканом без текста: строка page 0 уступает страницам
-                scans, rows = ([0], rows) if got.pages is not None else ([], [])
+                # распознано, а текста не нашлось (схема, фото) — none: распознавать его снова незачем
+                scans, rows = ([0], rows) if got.pages is not None or not got.ocr_unavailable else ([], [])
             else:
                 scans = [page for page, _, src in cached if src == "image"]
                 fresh = {r[1]: r for r in rows}
@@ -1492,6 +1498,12 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
                 got = _from_cache(sorted(kept.values()), total)
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
+        if read is not None and got.pages is not None and got.numbers is None:
+            # начатый по страницам скан (amemo/scans.py) прочитан здесь весь
+            cur.execute("UPDATE object_facts SET pages = %s, read_pages = %s::jsonb WHERE digest = %s "
+                        "AND jsonb_array_length(read_pages) < %s",
+                        (len(got.pages), "[" + ",".join(str(i + 1) for i in range(len(got.pages))) + "]", digest,
+                         len(got.pages)))
     return got
 
 

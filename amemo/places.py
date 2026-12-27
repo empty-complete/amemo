@@ -207,6 +207,11 @@ def form(path: str | os.PathLike, *, side: str | None = None, distro: str | None
     return Form("posix", text, text)
 
 
+def shown(host: str, value: str) -> str:
+    """Путь места, каким его знает человек: D:\\Книги\\paper.pdf, /home/…, без имени дистрибутива WSL."""
+    return value.replace("/", "\\") if host == "win" else value.partition(":")[2] if host == "wsl" else value
+
+
 _DRIVE_REMOTE = 4                   # GetDriveTypeW: a drive letter mapped to a share of another machine
 
 
@@ -538,6 +543,7 @@ def _temp_roots() -> tuple[Path, ...]:
 TEMP_ROOTS: tuple[Path, ...] = _temp_roots()      # временные папки и корзины; тесты подменяют
 AMEMO_ROOTS: list[Path] = []                       # папки amemo (данные, состояние): служба вписывает свои
 DOCS_ROOTS: list[Path] = []                        # папка документов: считается всегда, где бы ни лежала
+TRASH = frozenset({"$recycle.bin", ".trash", ".trashes"})
 
 
 def counts(path) -> bool:
@@ -550,6 +556,21 @@ def counts(path) -> bool:
         real = target
     if any(_inside(real, root) for root in DOCS_ROOTS):
         return True
-    if any(part.lower() in ("$recycle.bin", ".trash", ".trashes") for part in real.parts):
+    if any(part.lower() in TRASH for part in real.parts):
         return False
     return not any(_inside(real, root) or _inside(target, root) for root in (*TEMP_ROOTS, *AMEMO_ROOTS))
+
+
+def counter() -> Callable[[str], bool]:
+    """counts для счёта многих мест сразу: по записи пути, без взгляда на диск (ссылка на другую папку не видна).
+    Удаление решает counts."""
+    def under(roots) -> tuple[str, ...]:
+        return tuple(os.path.normcase(str(root)).rstrip("\\/") + os.sep for root in roots)
+    docs, away = under(DOCS_ROOTS), under((*TEMP_ROOTS, *AMEMO_ROOTS))
+
+    def by_name(path: str) -> bool:
+        text = os.path.normcase(path)
+        if text.startswith(docs):
+            return True
+        return not text.startswith(away) and not TRASH.intersection(re.split(r"[\\/]", text.lower()))
+    return by_name

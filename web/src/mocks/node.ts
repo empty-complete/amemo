@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setupServer } from "msw/node";
+import { handlersCare } from "./care";
 import { handlersConnections } from "./connections";
 import { handlersCrystals } from "./crystals";
 import { handlersDocuments } from "./documents";
@@ -31,6 +32,7 @@ export const server = setupServer(
     const b = readFileSync(resolve(process.cwd(), "src/mocks/fixtures/bundle-sample.zip"));
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   }),
+  ...handlersCare,
   ...handlersDocuments,
   ...handlersU,
   ...handlersConnections,
