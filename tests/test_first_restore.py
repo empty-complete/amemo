@@ -12,7 +12,9 @@ from amemo import card_step, settings
 from amemo.backup import BackupError
 from amemo.cli import first_restore
 from amemo.cli.commands import local
+from amemo.cli.errors import CliError
 
+RESTORED = "amemo_restore_1a2b3c4d"
 OLD, NEW = "0190c3f0-0000-7000-8000-000000000001", "0190c3f0-0000-7000-8000-000000000002"
 
 
@@ -34,8 +36,8 @@ class Cluster:
         if isinstance(query, str):
             assert query.startswith("SELECT 1 FROM pg_database")
             return SimpleNamespace(fetchone=lambda: (1,) if values[0] in self.names else None)
-        assert "DROP DATABASE " in repr(query) and "'amemo_restore'" in repr(query)
-        self.names.remove(first_restore.RESTORED)
+        assert "DROP DATABASE " in repr(query) and f"'{RESTORED}'" in repr(query)
+        self.names.remove(RESTORED)
 
 
 @pytest.fixture
@@ -48,8 +50,9 @@ def here(tmp_path):
     for name in ("objects/0=ocfl_1.1", "held/sha256-aa"):
         (left / name).parent.mkdir(parents=True, exist_ok=True)
         (left / name).write_bytes(b"1")
-    (left / first_restore.PLAN).write_text(json.dumps(
-        {"base_id": OLD, "folder": str(tmp_path / "Бэкапы"), "mount": "/", "agent": "person:ann"}), encoding="utf-8")
+    (left / first_restore.PLAN).write_text(json.dumps({
+        "restored": RESTORED, "base_id": OLD, "folder": str(tmp_path / "Бэкапы"), "mount": "/",
+        "agent": "person:ann"}), encoding="utf-8")
 
     def loaded():
         return settings.load({"AMEMO_CONFIG": str(config), "HOME": str(tmp_path), "LOGNAME": "boris"})
@@ -57,12 +60,36 @@ def here(tmp_path):
                            settle=lambda: first_restore.settle("", loaded(), config))
 
 
-@pytest.mark.parametrize("names", [{"amemo", "amemo_restore"}, {"amemo"}])
-def test_a_restore_cut_before_the_switch_leaves_nothing(here, monkeypatch, names):
-    cluster = Cluster(monkeypatch, *names)
+@pytest.mark.parametrize(("names", "base_id", "whole"), [
+    ({RESTORED}, NEW, True), ({RESTORED}, OLD, True), ({RESTORED}, NEW, False), (set(), NEW, False)])
+def test_a_restore_cut_before_the_switch_leaves_nothing(here, monkeypatch, names, base_id, whole):
+    """Also over the emptied base with the same id: while the restored one stands, nothing was decided."""
+    cluster = Cluster(monkeypatch, "amemo", *names, base_id=base_id)
+    if not whole:                                                        # the copy was still being read
+        (here.left / first_restore.PLAN).write_text(json.dumps({"restored": RESTORED}), encoding="utf-8")
     before = here.config.read_bytes()
     assert here.settle() is False
     assert cluster.names == {"amemo"} and here.config.read_bytes() == before and list(here.data.iterdir()) == []
+
+
+def test_setup_drops_only_the_base_it_made(here, monkeypatch):
+    """A base of the person with a name like ours stays, and so does ours, once it is put into amemo.toml by hand."""
+    cluster = Cluster(monkeypatch, "amemo", "amemo_restore", RESTORED)
+    local.set_config_value(here.config, "dsn", f"postgresql://localhost/{RESTORED}")
+    assert here.settle() is False
+    assert cluster.names == {"amemo", "amemo_restore", RESTORED} and (here.left / "objects").is_dir()
+    local.set_config_value(here.config, "dsn", "postgresql://localhost/amemo_restore")
+    assert here.settle() is False
+    assert cluster.names == {"amemo", "amemo_restore"} and not here.left.exists()
+
+
+def test_a_restore_does_not_drop_a_base_it_has_not_looked_at(here, monkeypatch):
+    """amemo.toml names another, empty base of the cluster: that says nothing about the records in the base amemo."""
+    monkeypatch.setattr(first_restore, "_connect", lambda dsn: pytest.fail(f"opened: {dsn}"))
+    local.set_config_value(here.config, "dsn", "postgresql://localhost/empty")
+    with pytest.raises(CliError, match="the database empty") as refused:
+        first_restore.run(here.data, "", here.loaded(), here.config)
+    assert refused.value.code == "restore_base" and here.left.is_dir()
 
 
 @pytest.mark.parametrize("moved", [False, True])

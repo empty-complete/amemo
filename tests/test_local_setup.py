@@ -513,6 +513,8 @@ def test_a_new_computer_begins_with_the_backup(run, tmp_path, docs, monkeypatch)
     """Компьютер ann сделал автобэкап, новый, с другим именем пользователя, начинает с него. Прервали до замены базы —
     нет ничего, после — база целая. Та же папка ещё раз ничего не меняет, поверх новых записей копия не встаёт, а сама
     она только читается."""
+    from psycopg.conninfo import make_conninfo
+
     from amemo import db
     from amemo.autobackup import Autobackup
     from test_autobackup import make, note, sha256, tree
@@ -534,7 +536,7 @@ def test_a_new_computer_begins_with_the_backup(run, tmp_path, docs, monkeypatch)
     def cut(*args):
         raise KeyboardInterrupt
 
-    def cut_in_the_switch(admin):
+    def cut_in_the_switch(admin, *more):
         with first_restore._connect(admin) as conn:
             conn.execute("DROP DATABASE amemo")
         cut()
@@ -575,6 +577,19 @@ def test_a_new_computer_begins_with_the_backup(run, tmp_path, docs, monkeypatch)
         note(new.dsn, "new", "Новое")
         code, problem, said = setup(*again)
         assert (code, problem["code"], said) == (1, "restore_taken", [("running", None), ("failed", "taken")])
+
+        # человек сам завёл рядом базу amemo_restore и вписал её в amemo.toml: setup её не сносит, а восстановление,
+        # которое видит только её, не трогает записи в amemo
+        with first_restore._connect(new.dsn) as conn:
+            conn.execute("CREATE DATABASE amemo_restore")
+        (tmp_path / "own").mkdir()
+        for key, value in (("dsn", make_conninfo(new.dsn, dbname="amemo_restore")),
+                           ("data", tmp_path / "own" / "objects")):
+            local.set_config_value(tmp_path / "new.toml", key, value)
+        code, own, _ = setup("new", "boris")
+        assert code == 0 and own["base_id"] != base_id
+        code, problem, said = setup(*again)
+        assert (code, problem["code"], said) == (1, "restore_base", [("running", None)])
         with db.connect(new.dsn) as conn:
             assert conn.execute("SELECT count(*) FROM atom").fetchone()[0] == 4
         assert tree(chosen) == copy
