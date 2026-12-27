@@ -5700,12 +5700,17 @@ const scenes = {
     await shot(page, "68-text-look");
     await page.locator(".prose pre").scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-end");
+    await page.locator("details.callout > summary").click();
+    await page.locator(".prose .task").last().scrollIntoViewIfNeeded();
+    await shot(page, "68-text-look-callouts");
     await page.keyboard.press("ControlOrMeta+e");
     const code = page.locator(".cm--edit .cm-lp-pre").last();
     await code.waitFor();
     await shot(page, "68-text-look-editor");
     await code.scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-end");
+    await page.locator(".cm--edit .cm-lp-co-head").last().scrollIntoViewIfNeeded();
+    await shot(page, "68-text-look-editor-callouts");
   },
   // the same text away from the page of a record: a record of a foreign crystal and a Markdown file, each opened first
   async "68-text-outside"(page) {
@@ -6853,7 +6858,7 @@ const MARKED_TEXT = `## Что проверить
 | Растяжка | Натяжение, кН | Норма, кН |
 | --- | --- | --- |
 | северная | 1,8 | 2,0 |
-| южная | 2,1 | 2,0 |
+| южная | 2,1 | [[Норма натяжения|2,0]] |
 
 > После бури натяжение проверяют заново.
 
@@ -6863,7 +6868,19 @@ const MARKED_TEXT = `## Что проверить
 \`\`\`
 растяжка;натяжение
 северная;1,8
-\`\`\``;
+\`\`\`
+
+> [!warning] Ветер
+> Выше 15 м/с на мачту не поднимаются.
+
+> [!note]- Как меряли
+> Динамометр ставят на 200 мм выше талрепа.
+>
+> > [!tip]
+> > Показание читают через минуту.
+
+- [x] северная растяжка
+- [ ] ==южная== растяжка: [[Норма натяжения|по норме]]`;
 
 /** Настройки → «Кристаллы» → значок «Виды записей» у кристалла name (null — у первого). */
 /** One open question of its own (no answer yet), made once per run. */
