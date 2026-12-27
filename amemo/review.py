@@ -772,16 +772,17 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
 
 
 def reopen(conn, t: str, record_id: uuid.UUID, proposal_wire, *, agent: str, at: datetime,
-           changeset_id: uuid.UUID) -> uuid.UUID | None:
+           changeset_id: uuid.UUID, reason: str = "divergence") -> uuid.UUID | None:
     """Отмена принятия (records.revert ревизии объединения): предложение снова ждёт решения (server-3). Решённую
     ревизию не открыть заново, поэтому её точный текст пишется новой ждущей ревизией (подпись — автора предложения,
     родитель — она сама) с тем же вопросом divergence; основная версия при этом уже возвращена к тексту до
-    принятия. Предложения нет — None. Вызывается в транзакции отмены, запись заблокирована."""
+    принятия. Предложения нет — None. Вызывается в транзакции отмены, запись заблокирована.
+    reason edit и imported — «Вернуть» ответа «Нового» (needs.undo): вопрос остаётся вопросом того же пакета."""
     row = _by_wire(conn, t, record_id, proposal_wire)
     if row is None:
         return None
-    asked = conn.execute(f"SELECT details FROM review_item WHERE {t}_revision_id = %s AND reason = 'divergence' "
-                         "ORDER BY created_at DESC, id DESC LIMIT 1", (row[0],)).fetchone()
+    asked = conn.execute(f"SELECT details, changeset_id FROM review_item WHERE {t}_revision_id = %s AND reason = %s "
+                         "ORDER BY created_at DESC, id DESC LIMIT 1", (row[0], reason)).fetchone()
     if asked is None:
         return None
     body = verbatim.overlay(conn, t, row[0], row[1])
@@ -792,7 +793,8 @@ def reopen(conn, t: str, record_id: uuid.UUID, proposal_wire, *, agent: str, at:
     made = records._write_revision(conn, plan, changeset_id, agent, "undo of an accept: the version waits again", at)
     credits.copy(conn, made.revision_id, row[0])
     now = conn.execute(f"SELECT id, n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
-    insert_item(conn, t, record_id, made.revision_id, "divergence", changeset_id=changeset_id,
+    insert_item(conn, t, record_id, made.revision_id, reason,
+                changeset_id=changeset_id if reason == "divergence" else asked[1],
                 details={**(asked[0] or {}), "current_revision_id": _wire(conn, t, now[0]),
                          "current_revision": now[1], "reopened_from": _wire(conn, t, row[0])}, agent=agent, at=at)
     return made.revision_id
