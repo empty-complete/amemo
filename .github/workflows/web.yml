@@ -34,7 +34,8 @@ jobs:
       # errors alone: twenty warnings in front would hide which file is wrong
       - run: npm run lint -- --diagnostic-level=error --max-diagnostics=200
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
-      - run: npm run api:check
+      - name: npm run api:check, and what differs
+        run: npm run api:check || { npm run api:types; git diff src/api/schema.d.ts | head -200; exit 1; }
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
       - run: npm run typecheck
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
